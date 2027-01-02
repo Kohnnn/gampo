@@ -6,6 +6,7 @@ import { nextRoll } from '../../core/rng'
 import { useWalletStore } from '../../core/walletStore'
 import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { playSound } from '../../core/audio'
+import { triggerHaptic } from '../../core/haptics'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
 import {
   getOddsModeConfig,
@@ -14,6 +15,7 @@ import {
   oddsPayoutMultiplier,
 } from '../../core/oddsModeStore'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { AnimeCutInOverlay, type AnimeCutInPayload } from '../../ui/AnimeCutInOverlay'
 import { Live2DTableHost, type TableHostMood } from '../../ui/Live2DTableHost'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import {
@@ -198,6 +200,7 @@ export function RouletteGame() {
   const oddsCfg = getOddsModeConfig(oddsMode)
   const effectiveRtpPct = oddsBoostedRtp(97.3, oddsMode)
   const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
+  const [cutIn, setCutIn] = useState<AnimeCutInPayload | null>(null)
 
   const totalStake = useMemo(
     () => Object.values(bets).reduce<number>((sum, amount) => sum + (amount ?? 0), 0),
@@ -229,6 +232,7 @@ export function RouletteGame() {
   const chooseBet = useCallback(
     (key: string) => {
       if (spinning) return
+      triggerHaptic('tap')
       playSound('chip')
       setBets((current) => ({ ...current, [key]: (current[key] ?? 0) + chipValue }))
       setBetHistoryStack((stack) => [...stack, { key, delta: chipValue }])
@@ -345,6 +349,7 @@ export function RouletteGame() {
       setLastBets({ ...roundBets })
       setSpinning(true)
       setMessage('No more stakes · Wheel spinning…')
+      triggerHaptic('spinKick')
       playSound('spin')
       window.setTimeout(() => wheelRef.current?.spin(selected), 40)
       pendingReceiptRef.current = receipt
@@ -380,7 +385,25 @@ export function RouletteGame() {
       })
       creditReturn(payout, 'roulette', { number, nonce: receipt?.nonce })
       const roundMultiplier = stake > 0 ? round2(payout / stake) : 0
+      const hitStraightUp = Boolean(roundBets[`number:${number}`])
       if (payout > 0) {
+        if (hitStraightUp || roundMultiplier >= 10) {
+          setCutIn({
+            id: `roulette-win-${Date.now()}-${number}`,
+            title: hitStraightUp
+              ? `STRAIGHT UP #${number}!`
+              : `${formatMultiplier(roundMultiplier)} SPIN!`,
+            subtitle: `Pocket #${number} · ${formatCredits(payout)}`,
+            badge: hitStraightUp ? '36× STRAIGHT HIT' : 'ROULETTE BIG HIT',
+            mascotSrc: '/assets/games/hosts/host-roulette-win.webp',
+            accentHex: number === 0 ? '#00e701' : '#f5cf6b',
+            secondaryHex: '#083223',
+            durationMs: 1150,
+          })
+          triggerHaptic('bigWin')
+        } else {
+          triggerHaptic('win')
+        }
         if (roundMultiplier >= getBigWinThreshold('roulette')) {
           setBigWin({ amount: payout, multiplier: roundMultiplier })
           playSound('bigwin')
@@ -997,6 +1020,96 @@ export function RouletteGame() {
         </div>
       </div>
 
+      {/* Sticky Mobile Thumb Action Bar (< md): Quick Chips + Red | Black | Zero + Spin CTA */}
+      <div
+        data-mobile-thumb-bar="roulette-actions"
+        className="sticky bottom-0 z-30 mt-2.5 flex flex-col gap-1.5 rounded-2xl border-t border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.65)] backdrop-blur-md md:hidden"
+      >
+        <div className="flex items-center justify-between gap-1.5">
+          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+            {CHIP_VALUES.map((val) => (
+              <button
+                key={`mob-chip-${val}`}
+                type="button"
+                disabled={spinning}
+                onClick={() => {
+                  triggerHaptic('tap')
+                  playSound('click')
+                  setChipValue(val)
+                }}
+                className={`min-h-[30px] shrink-0 rounded-lg border px-2 py-1 text-[10px] font-black tabular-nums transition ${
+                  chipValue === val
+                    ? 'border-[#f5cf6b] bg-[#f5cf6b]/20 text-[#fde68a]'
+                    : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-muted)]'
+                }`}
+              >
+                {val}
+              </button>
+            ))}
+          </div>
+          {totalStake > 0 && (
+            <button
+              type="button"
+              disabled={spinning}
+              onClick={() => {
+                triggerHaptic('tap')
+                clearBets()
+              }}
+              aria-label="Clear board bets"
+              className="grid h-[30px] w-[30px] shrink-0 place-items-center rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-muted)]"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-[1fr_1fr_1fr_1.35fr] gap-1.5">
+          <button
+            type="button"
+            disabled={spinning}
+            onClick={() => chooseBet('red')}
+            className="flex min-h-[42px] flex-col items-center justify-center rounded-xl border border-[#e3c26f]/55 bg-gradient-to-b from-[#d92644] to-[#9f142b] px-1 py-1 text-[11px] font-black text-white active:scale-[0.97] disabled:opacity-45"
+          >
+            <span>Red</span>
+            {bets.red ? (
+              <span className="text-[9px] text-[#fde68a] tabular-nums">{compactChipAmount(bets.red)}</span>
+            ) : null}
+          </button>
+          <button
+            type="button"
+            disabled={spinning}
+            onClick={() => chooseBet('black')}
+            className="flex min-h-[42px] flex-col items-center justify-center rounded-xl border border-[#e3c26f]/45 bg-gradient-to-b from-[#233340] to-[#131d25] px-1 py-1 text-[11px] font-black text-white active:scale-[0.97] disabled:opacity-45"
+          >
+            <span>Black</span>
+            {bets.black ? (
+              <span className="text-[9px] text-[#fde68a] tabular-nums">{compactChipAmount(bets.black)}</span>
+            ) : null}
+          </button>
+          <button
+            type="button"
+            disabled={spinning}
+            onClick={() => chooseBet('number:0')}
+            className="flex min-h-[42px] flex-col items-center justify-center rounded-xl border border-[#e3c26f]/70 bg-gradient-to-b from-[#00bc58] to-[#00823d] px-1 py-1 text-[11px] font-black text-white active:scale-[0.97] disabled:opacity-45"
+          >
+            <span>Zero</span>
+            {bets['number:0'] ? (
+              <span className="text-[9px] text-[#fde68a] tabular-nums">{compactChipAmount(bets['number:0'])}</span>
+            ) : null}
+          </button>
+          <button
+            type="button"
+            disabled={spinning}
+            onClick={() => spin(false)}
+            className="gampo-cta-primary flex min-h-[42px] items-center justify-center rounded-xl px-2 py-1 text-xs font-black uppercase tracking-wider active:scale-[0.98] disabled:opacity-45"
+          >
+            <span className="truncate">
+              {spinning ? 'Spinning…' : totalStake > 0 ? `Spin · ${compactChipAmount(totalStake)}` : 'Spin'}
+            </span>
+          </button>
+        </div>
+      </div>
+
       <BigWinOverlay
         open={Boolean(bigWin)}
         amount={bigWin?.amount ?? 0}
@@ -1005,6 +1118,8 @@ export function RouletteGame() {
         gameTitle="Roulette"
         onClose={() => setBigWin(null)}
       />
+
+      <AnimeCutInOverlay payload={cutIn} onComplete={() => setCutIn(null)} />
     </GameWorkspace>
   )
 }

@@ -48,6 +48,11 @@ import {
   type OddsMode,
 } from '../core/oddsModeStore'
 import { audioEngine, playSound } from '../core/audio'
+import {
+  dailyVaultStore,
+  hasAnyDailyRewardReady,
+  useDailyVaultStore,
+} from '../core/dailyVaultStore'
 import { triggerHaptic, useHapticsStore } from '../core/haptics'
 import { useStreamHypeStore } from '../core/streamHypeStore'
 import { MOBILE_BROWSE_OPEN_EVENT } from './MobileBrowseSheet'
@@ -138,6 +143,13 @@ export function Header({
   const streamMode = useStreamHypeStore((s) => s.streamMode)
   const hypeLevel = useStreamHypeStore((s) => s.hypeLevel)
   const toggleStreamMode = useStreamHypeStore((s) => s.toggleStreamMode)
+
+  const dailyLastClaimDate = useDailyVaultStore((s) => s.lastClaimDate)
+  const dailyLastWheelDate = useDailyVaultStore((s) => s.lastWheelDate)
+  const dailyVaultReady = hasAnyDailyRewardReady({
+    lastClaimDate: dailyLastClaimDate,
+    lastWheelDate: dailyLastWheelDate,
+  })
 
   const [rainClockMs, setRainClockMs] = useState(() => Date.now())
   const rainRemainingMs = getPracticeRainRemainingMs(lastPracticeRainAt, rainClockMs)
@@ -982,6 +994,43 @@ export function Header({
               </div>
             )}
           </div>
+
+          {/* Compact Daily Practice Vault Gift Trigger (Calendar + Lucky Wheel) */}
+          <button
+            type="button"
+            data-testid="daily-vault-btn"
+            onClick={() => {
+              playSound('click')
+              triggerHaptic('tap')
+              dailyVaultStore.getState().openModal()
+            }}
+            aria-label={
+              dailyVaultReady
+                ? 'Open Daily Practice Vault (daily reward ready)'
+                : 'Open Daily Practice Vault'
+            }
+            title={
+              dailyVaultReady
+                ? 'Daily Practice Vault — Streak & Lucky Wheel Ready!'
+                : 'Daily Practice Vault'
+            }
+            className={`relative inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-lg border px-1.5 text-xs font-extrabold transition sm:h-9 sm:px-2.5 ${
+              dailyVaultReady
+                ? 'border-emerald-400/55 bg-gradient-to-r from-emerald-500/16 to-amber-400/16 text-amber-200 shadow-[0_0_14px_rgba(0,231,1,0.18)] hover:border-amber-300'
+                : 'border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-white/25 hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <Gift className={`h-3.5 w-3.5 shrink-0 ${dailyVaultReady ? 'text-amber-300' : ''}`} />
+            <span className="hidden whitespace-nowrap lg:inline">Daily</span>
+            {dailyVaultReady && (
+              <span className="absolute -right-0.5 -top-0.5 flex h-2.5 w-2.5">
+                {!reducedMotion && (
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#00e701] opacity-75" />
+                )}
+                <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-gradient-to-br from-[#00e701] to-amber-300 ring-1 ring-[var(--bg-panel)]" />
+              </span>
+            )}
+          </button>
 
           {/* Sleek Compact VIP Vault Pill (replaces bulky Claim banner + redundant rain/VIP pills) */}
           <div ref={vaultContainerRef} className="relative">

@@ -5,7 +5,7 @@ import { playSound } from '../core/audio'
 import { useWalletStore } from '../core/walletStore'
 import { PixiLive2DMascot, type PixiLive2DMascotProps } from '../engines/slot/PixiLive2DMascot'
 
-export type TableHostId = 'blackjack' | 'roulette' | 'baccarat' | 'poker'
+export type TableHostId = 'blackjack' | 'roulette' | 'baccarat' | 'poker' | 'gameshow' | 'vault'
 export type TableHostMood = 'idle' | 'deal' | 'tension' | 'win' | 'bigwin' | 'bust'
 
 export interface Live2DTableHostProps {
@@ -20,6 +20,7 @@ interface HostProfile {
   name: string
   title: string
   mascotSrc: string
+  winPoseSrc: string
   accentHex: string
   secondaryHex: string
   surfaceBg: string
@@ -33,6 +34,7 @@ const HOST_PROFILES: Record<TableHostId, HostProfile> = {
     name: 'Vance',
     title: 'VIP Dealer',
     mascotSrc: '/assets/games/slots/mascots/vault-rush.webp?v=293',
+    winPoseSrc: '/assets/games/hosts/host-blackjack-win.webp',
     accentHex: '#f5cf6b',
     secondaryHex: '#10d978',
     surfaceBg: 'linear-gradient(145deg, rgba(7, 34, 24, 0.94) 0%, rgba(4, 20, 14, 0.96) 100%)',
@@ -44,6 +46,7 @@ const HOST_PROFILES: Record<TableHostId, HostProfile> = {
     name: 'Sienna',
     title: 'Neon Croupier',
     mascotSrc: '/assets/games/slots/mascots/bars.webp?v=293',
+    winPoseSrc: '/assets/games/hosts/host-roulette-win.webp',
     accentHex: '#fb7185',
     secondaryHex: '#f5cf6b',
     surfaceBg: 'linear-gradient(145deg, rgba(36, 15, 22, 0.94) 0%, rgba(18, 9, 13, 0.96) 100%)',
@@ -55,6 +58,7 @@ const HOST_PROFILES: Record<TableHostId, HostProfile> = {
     name: 'Hana',
     title: 'Salon Host',
     mascotSrc: '/assets/games/slots/mascots/miko-spirit.webp?v=293',
+    winPoseSrc: '/assets/games/hosts/host-baccarat-win.webp',
     accentHex: '#fde68a',
     secondaryHex: '#f43f5e',
     surfaceBg: 'linear-gradient(145deg, rgba(60, 13, 26, 0.94) 0%, rgba(26, 5, 12, 0.96) 100%)',
@@ -66,12 +70,37 @@ const HOST_PROFILES: Record<TableHostId, HostProfile> = {
     name: 'Cole',
     title: 'Poker Shark',
     mascotSrc: '/assets/games/slots/mascots/wanted-revelation.webp?v=293',
+    winPoseSrc: '/assets/games/hosts/host-poker-win.webp',
     accentHex: '#00e701',
     secondaryHex: '#ffce00',
     surfaceBg: 'linear-gradient(145deg, rgba(9, 27, 36, 0.94) 0%, rgba(6, 18, 25, 0.96) 100%)',
     emblem: 'A♠',
     idleHint: 'Tap to hype',
     quips: ['GTO SNAP CALL!', 'BALANCED RANGE!', 'PROTECT THE POT!', 'PURE VALUE LINE!', 'ICE COLD READ!'],
+  },
+  gameshow: {
+    name: 'Nova',
+    title: 'Show Host',
+    mascotSrc: '/assets/games/slots/mascots/celestial-princess.webp?v=293',
+    winPoseSrc: '/assets/games/hosts/host-gameshow-win.webp',
+    accentHex: '#c084fc',
+    secondaryHex: '#f5c451',
+    surfaceBg: 'linear-gradient(145deg, rgba(35, 16, 56, 0.94) 0%, rgba(15, 8, 28, 0.96) 100%)',
+    emblem: '★TV',
+    idleHint: 'Tap to hype',
+    quips: ['SHOWTIME ENERGY!', 'BONUS ROUND READY!', 'SPIN THE SPOTLIGHT!', 'CROWD GOES WILD!', 'LIVE STUDIO MAGIC!'],
+  },
+  vault: {
+    name: 'Aurelia',
+    title: 'Vault Keeper',
+    mascotSrc: '/assets/games/slots/mascots/mansion-megaways.webp?v=293',
+    winPoseSrc: '/assets/games/hosts/host-vault-win.webp',
+    accentHex: '#f5c451',
+    secondaryHex: '#00e701',
+    surfaceBg: 'linear-gradient(145deg, rgba(38, 28, 10, 0.94) 0%, rgba(18, 13, 6, 0.96) 100%)',
+    emblem: '◆GC',
+    idleHint: 'Tap to hype',
+    quips: ['VAULT UNLOCKED!', 'PURE 24K PRACTICE!', 'GOLDEN STREAK!', 'TREASURY OPEN!', 'HIGH-ROLLER ENERGY!'],
   },
 }
 
@@ -197,6 +226,7 @@ export function Live2DTableHost({
           <div className="pointer-events-none absolute top-0 left-1/2 h-[152%] w-[122%] -translate-x-1/2">
             <PixiLive2DMascot
               src={profile.mascotSrc}
+              winPoseAsset={profile.winPoseSrc}
               alt={`${profile.name} — ${profile.title}`}
               mood={mascotMood}
               accentHex={profile.accentHex}

@@ -5,9 +5,14 @@ import {
   Archive,
   Clock,
   Crown,
+  Download,
   Flame,
+  Gift,
   Layers3,
+  Lock,
+  Music,
   Package,
+  Palette,
   Radio,
   Search,
   Settings,
@@ -24,7 +29,20 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { GAME_CATALOG, catalogBySlug, type CatalogEntry } from '../core/catalog'
-import { audioEngine, playSound } from '../core/audio'
+import {
+  JUKEBOX_MOODS,
+  audioEngine,
+  getJukeboxMood,
+  playSound,
+  setJukeboxMood,
+  setMusicEnabled,
+  type JukeboxMoodId,
+} from '../core/audio'
+import {
+  dailyVaultStore,
+  hasAnyDailyRewardReady,
+  useDailyVaultStore,
+} from '../core/dailyVaultStore'
 import { formatMultiplier, round2 } from '../core/format'
 import { triggerHaptic, useHapticsStore } from '../core/haptics'
 import { getOddsModeConfig, oddsModeStore } from '../core/oddsModeStore'
@@ -38,7 +56,35 @@ import {
   progressionStore,
 } from '../core/progressionStore'
 import { useStreamHypeStore } from '../core/streamHypeStore'
-import { walletStore } from '../core/walletStore'
+import {
+  CASINO_SKIN_CATALOG,
+  isCasinoSkinUnlocked,
+  walletStore,
+  type AppSkin,
+} from '../core/walletStore'
+import { SprintRaceCompactCard } from './SprintRaceHud'
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>
+}
+
+const JUKEBOX_SHORT_LABELS: Record<JukeboxMoodId, string> = {
+  auto: 'Auto',
+  lounge: 'Lounge',
+  arcade: 'Arcade',
+  anime: 'Anime',
+  jazz: 'Jazz',
+  silent: 'SFX Only',
+}
+
+const SKIN_SHORT_LABELS: Record<AppSkin, string> = {
+  gampo: 'GamPo',
+  'obsidian-gold': 'Obsidian Gold',
+  'sakura-neon': 'Sakura Neon',
+  'emerald-monte': 'Emerald Monte',
+  'cyber-violet': 'Cyber Violet',
+}
 
 export const MOBILE_BROWSE_OPEN_EVENT = 'gampo:open-mobile-browse'
 
@@ -161,8 +207,24 @@ export function MobileBrowseSheet({ open: controlledOpen, onClose }: MobileBrows
   const history = walletStore((s) => s.history)
   const flexVaultCount = walletStore((s) => s.flexVaultHits.length)
   const soundMuted = walletStore((s) => s.soundMuted)
+  const bgmEnabled = walletStore((s) => s.bgmEnabled)
   const reducedMotion = walletStore((s) => s.reducedMotion)
+  const activeSkin = walletStore((s) => s.skin)
+  const level = walletStore((s) => s.level)
+  const setSkin = walletStore((s) => s.setSkin)
   const setAudioPrefs = walletStore((s) => s.setAudioPrefs)
+
+  const dailyLastClaimDate = useDailyVaultStore((s) => s.lastClaimDate)
+  const dailyLastWheelDate = useDailyVaultStore((s) => s.lastWheelDate)
+  const dailyVaultReady = hasAnyDailyRewardReady({
+    lastClaimDate: dailyLastClaimDate,
+    lastWheelDate: dailyLastWheelDate,
+  })
+
+  const [jukeboxMood, setLocalJukeboxMood] = useState<JukeboxMoodId>(() => getJukeboxMood())
+  const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null)
+  const [installTipVisible, setInstallTipVisible] = useState(false)
+  const [installDone, setInstallDone] = useState(false)
 
   const bonusVipXp = progressionStore((s) => s.bonusVipXp)
   const lastPracticeRainAt = progressionStore((s) => s.lastPracticeRainAt)
@@ -208,6 +270,32 @@ export function MobileBrowseSheet({ open: controlledOpen, onClose }: MobileBrows
       window.removeEventListener(MOBILE_BROWSE_OPEN_EVENT, handleOpenEvent)
     }
   }, [isControlled])
+
+  // Sync jukebox mood when sheet opens
+  useEffect(() => {
+    if (isOpen) {
+      setLocalJukeboxMood(getJukeboxMood())
+    }
+  }, [isOpen])
+
+  // Listen cleanly for PWA beforeinstallprompt without ever auto-popping
+  useEffect(() => {
+    const handleBeforeInstallPrompt = (event: Event) => {
+      event.preventDefault()
+      setDeferredInstallPrompt(event as BeforeInstallPromptEvent)
+    }
+    const handleAppInstalled = () => {
+      setDeferredInstallPrompt(null)
+      setInstallDone(true)
+      setInstallTipVisible(false)
+    }
+    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt)
+    window.addEventListener('appinstalled', handleAppInstalled)
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt)
+      window.removeEventListener('appinstalled', handleAppInstalled)
+    }
+  }, [])
 
   // Auto-close on route navigation
   useEffect(() => {
@@ -377,6 +465,46 @@ export function MobileBrowseSheet({ open: controlledOpen, onClose }: MobileBrows
     cycleOddsMode()
     playSound('click')
     triggerHaptic('tap')
+  }
+
+  const handleSelectJukeboxMood = (mood: JukeboxMoodId) => {
+    playSound('click')
+    triggerHaptic('tap')
+    if (mood !== 'silent' && !bgmEnabled) {
+      setMusicEnabled(true)
+    }
+    setJukeboxMood(mood)
+    setLocalJukeboxMood(mood)
+  }
+
+  const handleSelectSkin = (skinId: AppSkin, unlocked: boolean) => {
+    if (!unlocked) {
+      playSound('click')
+      return
+    }
+    setSkin(skinId)
+    playSound('chip')
+    triggerHaptic('tap')
+  }
+
+  const handleInstallPwa = async () => {
+    playSound('click')
+    triggerHaptic('tap')
+    if (deferredInstallPrompt) {
+      try {
+        await deferredInstallPrompt.prompt()
+        const choice = await deferredInstallPrompt.userChoice
+        if (choice.outcome === 'accepted') {
+          setInstallDone(true)
+        }
+      } catch {
+        setInstallTipVisible(true)
+      } finally {
+        setDeferredInstallPrompt(null)
+      }
+      return
+    }
+    setInstallTipVisible((prev) => !prev)
   }
 
   const categoryTiles = useMemo(
@@ -660,8 +788,61 @@ export function MobileBrowseSheet({ open: controlledOpen, onClose }: MobileBrows
                   )}
                 </div>
               ) : (
-                /* Default Browse Layout: Continue Playing + 2-Column Visual Category Grid */
+                /* Default Browse Layout: Daily Vault & Race + Continue Playing + Categories + Jukebox + Skins + PWA */
                 <div className="space-y-4">
+                  {/* Daily Vault & Live 10m AI Sprint Race Quick-Launch */}
+                  <section aria-label="Daily Vault and Live Sprint Race" className="space-y-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playSound('click')
+                        triggerHaptic('tap')
+                        closeSheet()
+                        dailyVaultStore.getState().openModal()
+                      }}
+                      className={`relative flex min-h-[50px] w-full items-center justify-between gap-2.5 rounded-xl border px-3 py-2.5 text-left transition active:scale-[0.98] ${
+                        dailyVaultReady
+                          ? 'border-emerald-400/55 bg-gradient-to-r from-emerald-500/14 via-amber-400/12 to-transparent'
+                          : 'border-[var(--border)] bg-[var(--bg-surface)] hover:border-white/25'
+                      }`}
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <span className="relative grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-amber-400/40 bg-amber-400/15 text-amber-300">
+                          <Gift className="h-4 w-4" />
+                          {dailyVaultReady && (
+                            <span className="absolute -right-1 -top-1 flex h-2.5 w-2.5">
+                              {!reducedMotion && (
+                                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#00e701] opacity-75" />
+                              )}
+                              <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-[#00e701]" />
+                            </span>
+                          )}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-black text-white">
+                            Daily Practice Vault
+                          </p>
+                          <p className="truncate text-[10px] font-semibold text-[var(--text-muted)]">
+                            {dailyVaultReady
+                              ? '7-Day Streak & Free Lucky Wheel Ready!'
+                              : '7-Day Streak Calendar & Lucky Wheel'}
+                          </p>
+                        </div>
+                      </div>
+                      <span
+                        className={`shrink-0 rounded-lg px-2.5 py-1 text-[10px] font-black ${
+                          dailyVaultReady
+                            ? 'bg-[#00e701] text-[#04180b]'
+                            : 'border border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
+                        }`}
+                      >
+                        {dailyVaultReady ? 'Claim' : 'Open'}
+                      </span>
+                    </button>
+
+                    <SprintRaceCompactCard onNavigate={closeSheet} />
+                  </section>
+
                   {/* Horizontal Continue Playing Strip */}
                   <section aria-label="Continue playing">
                     <div className="mb-2 flex items-center justify-between">
@@ -796,6 +977,136 @@ export function MobileBrowseSheet({ open: controlledOpen, onClose }: MobileBrows
                           </button>
                         )
                       })}
+                    </div>
+                  </section>
+
+                  {/* Studio BGM Jukebox Horizontal Pill Selector */}
+                  <section aria-label="Studio BGM Jukebox">
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <h3 className="inline-flex items-center gap-1.5 text-[10px] font-black tracking-[0.15em] text-[var(--text-muted)] uppercase">
+                        <Music className="h-3 w-3 text-sky-300" />
+                        Studio BGM Jukebox
+                      </h3>
+                      <span className="text-[10px] font-bold text-sky-300">
+                        {JUKEBOX_SHORT_LABELS[jukeboxMood]}
+                      </span>
+                    </div>
+                    <div className="no-scrollbar -mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1">
+                      {JUKEBOX_MOODS.map((mood) => {
+                        const active = jukeboxMood === mood.id
+                        return (
+                          <button
+                            key={mood.id}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => handleSelectJukeboxMood(mood.id)}
+                            className={`shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-extrabold transition active:scale-[0.97] ${
+                              active
+                                ? 'border-sky-400/70 bg-sky-500/20 text-sky-200 shadow-[0_0_12px_rgba(56,189,248,0.2)]'
+                                : 'border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-white/25 hover:text-white'
+                            }`}
+                          >
+                            {JUKEBOX_SHORT_LABELS[mood.id]}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </section>
+
+                  {/* Casino Skin Quick Swatches */}
+                  <section aria-label="Casino Skins">
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <h3 className="inline-flex items-center gap-1.5 text-[10px] font-black tracking-[0.15em] text-[var(--text-muted)] uppercase">
+                        <Palette className="h-3 w-3 text-amber-300" />
+                        Casino Skins
+                      </h3>
+                      <span className="text-[10px] font-bold text-[var(--text-muted)] tabular-nums">
+                        LV {level}
+                      </span>
+                    </div>
+                    <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
+                      {CASINO_SKIN_CATALOG.map((skin) => {
+                        const unlocked = isCasinoSkinUnlocked(skin.id, level, totalWagered)
+                        const selected = activeSkin === skin.id
+                        return (
+                          <button
+                            key={skin.id}
+                            type="button"
+                            aria-pressed={selected}
+                            disabled={!unlocked}
+                            onClick={() => handleSelectSkin(skin.id, unlocked)}
+                            className={`flex shrink-0 items-center gap-2 rounded-xl border px-2.5 py-2 text-left transition active:scale-[0.98] ${
+                              selected
+                                ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/14 text-white'
+                                : unlocked
+                                  ? 'border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-white/25'
+                                  : 'cursor-not-allowed border-[var(--border)]/70 bg-[var(--bg-canvas)]/70 text-[var(--text-muted)] opacity-75'
+                            }`}
+                          >
+                            <span
+                              aria-hidden="true"
+                              className="grid h-6 w-6 shrink-0 place-items-center rounded-full border-2"
+                              style={{
+                                backgroundColor: skin.swatchHex,
+                                borderColor: skin.accentHex,
+                              }}
+                            >
+                              {!unlocked && <Lock className="h-2.5 w-2.5 text-white/80" />}
+                            </span>
+                            <div className="min-w-0">
+                              <span className="block whitespace-nowrap text-[11px] font-extrabold leading-tight">
+                                {SKIN_SHORT_LABELS[skin.id]}
+                              </span>
+                              <span className="block text-[9px] font-bold text-[var(--text-muted)]">
+                                {selected
+                                  ? 'Active'
+                                  : unlocked
+                                    ? 'Tap to apply'
+                                    : `LV ${skin.unlockLevel}`}
+                              </span>
+                            </div>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </section>
+
+                  {/* Install GamPo App Lightweight PWA Card */}
+                  <section aria-label="Install GamPo App">
+                    <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-3">
+                      <div className="flex items-center justify-between gap-2.5">
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-emerald-400/35 bg-emerald-500/12 text-[#00e701]">
+                            <Download className="h-4 w-4" />
+                          </span>
+                          <div className="min-w-0">
+                            <p className="truncate text-xs font-black text-white">
+                              Install GamPo App
+                            </p>
+                            <p className="truncate text-[10px] font-semibold text-[var(--text-muted)]">
+                              {installDone
+                                ? 'Installed on home screen'
+                                : 'Full-screen PWA shortcut · Zero store needed'}
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleInstallPwa}
+                          className="shrink-0 rounded-lg border border-emerald-400/45 bg-emerald-500/15 px-2.5 py-1.5 text-[10px] font-black text-[#00e701] transition hover:bg-emerald-500/25"
+                        >
+                          {installDone
+                            ? 'Installed'
+                            : deferredInstallPrompt
+                              ? 'Install'
+                              : 'How to Add'}
+                        </button>
+                      </div>
+                      {installTipVisible && (
+                        <p className="mt-2 rounded-lg border border-white/10 bg-[var(--bg-canvas)] px-2.5 py-1.5 text-[10px] font-medium text-[var(--text-secondary)]">
+                          iOS Safari: tap Share → Add to Home Screen. Android Chrome: open menu (⋮) → Install App.
+                        </p>
+                      )}
                     </div>
                   </section>
                 </div>

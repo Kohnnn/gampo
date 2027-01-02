@@ -3,8 +3,10 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { GraduationCap, RefreshCw, Shield, Sparkles, Wand2 } from 'lucide-react'
 import confetti from 'canvas-confetti'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { AnimeCutInOverlay, type AnimeCutInPayload } from '../../ui/AnimeCutInOverlay'
 import { shuffle } from '../../core/rng'
 import { playSound } from '../../core/audio'
+import { triggerHaptic } from '../../core/haptics'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { oddsModeStore, oddsPayoutMultiplier, type OddsMode } from '../../core/oddsModeStore'
 import { formatCredits, round2 } from '../../core/format'
@@ -165,6 +167,8 @@ export function VideoPokerGame() {
   const [status, setStatus] = useState('Place a practice bet to deal 5 cards')
   const [jackpotBanner, setJackpotBanner] = useState<string | null>(null)
   const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
+  const [cutIn, setCutIn] = useState<AnimeCutInPayload | null>(null)
+  const [dockStake, setDockStake] = useState(10)
   const [results, setResults] = useState<BetResult[]>([])
 
   const turboMode = useWalletStore((s) => s.turboMode)
@@ -222,18 +226,28 @@ export function VideoPokerGame() {
     setRoundId((current) => current + 1)
     setSlotFlipKeys((prev) => prev.map((k) => k + 1))
     setStatus('Select cards to HOLD or apply the 9/6 Coach, then Draw')
+    triggerHaptic('spinKick')
     playSound('deal')
   }
 
   const toggleHold = (index: number) => {
     if (phase !== 'holding') return
     setHeld((prev) => prev.map((value, idx) => (idx === index ? !value : value)))
+    triggerHaptic('tap')
+    playSound('click')
+  }
+
+  const clearHolds = () => {
+    if (phase !== 'holding') return
+    setHeld([false, false, false, false, false])
+    triggerHaptic('tap')
     playSound('click')
   }
 
   const applyOptimalHold = () => {
     if (phase !== 'holding') return
     setHeld(Array.from({ length: 5 }, (_, idx) => optimalSet.has(idx)))
+    triggerHaptic('tap')
     playSound('flip')
   }
 
@@ -265,6 +279,29 @@ export function VideoPokerGame() {
         ? `${evaluation.tier} · ${evaluation.multiplier}× (${formatCredits(payout)})`
         : 'No qualifying pair · Deal again',
     )
+
+    if (
+      evaluation.tier === 'Full House' ||
+      evaluation.tier === 'Four of a Kind' ||
+      evaluation.tier === 'Straight Flush' ||
+      evaluation.tier === 'Royal Flush'
+    ) {
+      setCutIn({
+        id: `vp-win-${Date.now()}-${roundId}`,
+        title: `${evaluation.tier.toUpperCase()}!`,
+        subtitle: `${evaluation.multiplier}× · ${formatCredits(payout)}`,
+        badge: '9/6 JACKPOT HAND',
+        mascotSrc: '/assets/games/hosts/host-poker-win.webp',
+        accentHex: '#f5cf6b',
+        secondaryHex: '#0b1933',
+        durationMs: 1150,
+      })
+      triggerHaptic('bigWin')
+    } else if (evaluation.multiplier > 0) {
+      triggerHaptic('win')
+    } else {
+      triggerHaptic('tap')
+    }
 
     if (
       evaluation.tier === 'Royal Flush' ||
@@ -328,6 +365,8 @@ export function VideoPokerGame() {
       supportsAuto={false}
       expectedMultiplier={expectedMult}
       turboMode={turboMode}
+      stake={dockStake}
+      onStakeChange={setDockStake}
       betDockChildren={
         <div className="space-y-2.5">
           <div className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] px-3 py-2 text-xs">
@@ -767,6 +806,40 @@ export function VideoPokerGame() {
         </div>
       </div>
 
+      {/* Sticky Mobile Thumb Action Bar (< md) */}
+      <div
+        data-mobile-thumb-bar="videopoker-actions"
+        className="sticky bottom-0 z-30 mt-2.5 flex items-center gap-2 rounded-2xl border-t border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.65)] backdrop-blur-md md:hidden"
+      >
+        <button
+          type="button"
+          disabled={phase !== 'holding' || heldCount === 0}
+          onClick={clearHolds}
+          className="min-h-[44px] shrink-0 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] px-3 py-2 text-xs font-extrabold text-[var(--text-secondary)] active:scale-[0.98] disabled:opacity-40"
+        >
+          Clear Holds
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            if (phase === 'holding') {
+              drawCards()
+            } else {
+              dealNewHand(dockStake)
+            }
+          }}
+          className="gampo-cta-primary flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-black uppercase tracking-wider active:scale-[0.98]"
+        >
+          <RefreshCw className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">
+            {phase === 'holding'
+              ? `Draw (${5 - heldCount} ${5 - heldCount === 1 ? 'Card' : 'Cards'})`
+              : `Deal · ${formatCredits(dockStake)}`}
+          </span>
+        </button>
+      </div>
+
       <BigWinOverlay
         open={Boolean(bigWin)}
         amount={bigWin?.amount ?? 0}
@@ -775,6 +848,8 @@ export function VideoPokerGame() {
         gameTitle="Video Poker"
         onClose={() => setBigWin(null)}
       />
+
+      <AnimeCutInOverlay payload={cutIn} onComplete={() => setCutIn(null)} />
     </GameWorkspace>
   )
 }

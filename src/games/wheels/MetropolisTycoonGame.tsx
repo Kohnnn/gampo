@@ -34,6 +34,7 @@ import { useWalletStore, walletStore } from '../../core/walletStore'
 import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { PixiLive2DMascot, type PixiLive2DMascotProps } from '../../engines/slot/PixiLive2DMascot'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { AnimeCutInOverlay, type AnimeCutInPayload } from '../../ui/AnimeCutInOverlay'
 
 type MetropolisHostMood = PixiLive2DMascotProps['mood']
 
@@ -1119,6 +1120,7 @@ export function MetropolisTycoonGame() {
     hitContext?: string
     hitSubdetail?: string
   } | null>(null)
+  const [cutIn, setCutIn] = useState<AnimeCutInPayload | null>(null)
 
   const rollingPayout = useRollingOdometer(lastPayout ?? 0, turboMode ? 420 : 780, reducedMotion)
   const rollingBoardPayout = useRollingOdometer(
@@ -1239,6 +1241,7 @@ export function MetropolisTycoonGame() {
         return
       }
       playSound('chip')
+      triggerHaptic('tap')
       setBets((prev) => ({
         ...prev,
         [spotId]: round2((prev[spotId] ?? 0) + selectedChip),
@@ -1269,6 +1272,7 @@ export function MetropolisTycoonGame() {
       return
     }
     playSound('chip')
+    triggerHaptic('tap')
     setBets((prev) => ({
       ...prev,
       '2-rolls': round2((prev['2-rolls'] ?? 0) + selectedChip),
@@ -1328,6 +1332,18 @@ export function MetropolisTycoonGame() {
       clearTimers()
       playSound('slotBonusIntro')
       triggerHaptic('teasePulse')
+      setCutIn({
+        id: `mt-bonus-${Date.now()}-${params.rolls}`,
+        badge: 'BOARD BONUS',
+        title: `${params.rolls} ROLLS METROPOLIS!`,
+        subtitle:
+          params.carryBoost > 1
+            ? `${params.carryBoost}× CHANCE CARRY ACTIVE!`
+            : '3D PROPERTY BOARD LIVE!',
+        mascotSrc: '/assets/games/hosts/host-gameshow-win.webp',
+        accentHex: '#f5cf6b',
+        secondaryHex: '#10b981',
+      })
       const { tiles, upgradeSummary } = buildInitialBoardTiles(params.carryBoost)
 
       setPhase('bonus-board')
@@ -1464,6 +1480,17 @@ export function MetropolisTycoonGame() {
       }))
 
       if (payout > 0) {
+        if (effectiveMult >= 15 || finalMult >= 15) {
+          setCutIn({
+            id: `mt-win-${Date.now()}-${receipt.nonce}`,
+            badge: 'TYCOON BIG HIT',
+            title: `${finalMult.toLocaleString('en-US')}× PAYOUT!`,
+            subtitle: `${isBonusRound ? '3D METROPOLIS BOARD' : SEGMENT_META[segment].label} · +${formatCompactGc(payout)}`,
+            mascotSrc: '/assets/games/hosts/host-gameshow-win.webp',
+            accentHex: '#fde047',
+            secondaryHex: '#059669',
+          })
+        }
         if (effectiveMult >= 8 || finalMult >= 40) {
           playSound('bigwin')
           triggerHaptic('bigWin')
@@ -2186,9 +2213,9 @@ export function MetropolisTycoonGame() {
 
   return (
     <GameWorkspace game={GAME_SLUG} hideBetDock activeRound={!canSpin} results={results}>
-      <div className="mx-auto flex w-full min-w-0 max-w-[1380px] flex-col gap-2.5 overflow-x-hidden">
+      <div className="mx-auto flex w-full min-w-0 max-w-[1380px] flex-col gap-2 overflow-x-clip md:gap-2.5">
         {/* Studio Header: WebGL Live2D Host + Rolling Odometer + 20-Result History Ribbon */}
-        <div className="flex min-w-0 flex-col gap-2 rounded-2xl border border-amber-400/25 bg-[radial-gradient(circle_at_top_left,rgba(16,185,129,0.2),transparent_48%),linear-gradient(180deg,#081d17_0%,#050d0c_100%)] p-2.5 shadow-xl sm:p-3">
+        <div className="flex min-w-0 flex-col gap-1.5 rounded-2xl border border-amber-400/25 bg-[radial-gradient(circle_at_top_left,rgba(16,185,129,0.2),transparent_48%),linear-gradient(180deg,#081d17_0%,#050d0c_100%)] p-2 shadow-xl sm:p-3 md:gap-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             {/* Compact WebGL <PixiLive2DMascot compactCameo /> Metropolis Studio Host */}
             {(() => {
@@ -2644,7 +2671,7 @@ export function MetropolisTycoonGame() {
                 </div>
 
                 {/* Canvas 2D Wheel */}
-                <div className="relative flex w-full max-w-[294px] items-center justify-center xl:max-w-[326px]">
+                <div className="relative flex w-full max-w-[232px] items-center justify-center sm:max-w-[264px] md:max-w-[294px] xl:max-w-[326px]">
                   <canvas
                     ref={wheelCanvasRef}
                     aria-label="54-segment Emerald and Gold Metropolis Tycoon wheel"
@@ -2829,6 +2856,7 @@ export function MetropolisTycoonGame() {
                             disabled={!canEditBets}
                             onClick={() => {
                               playSound('chip')
+                              triggerHaptic('tap')
                               setSelectedChip(chip.amount)
                             }}
                             aria-pressed={active}
@@ -2969,7 +2997,120 @@ export function MetropolisTycoonGame() {
             </motion.div>
           )}
         </AnimatePresence>
+
+        {/* Sticky Mobile Thumb-First Dock (< md) */}
+        <div
+          data-mobile-show-dock="true"
+          className="sticky bottom-0 z-30 mt-auto w-full rounded-t-2xl border-t border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.48)] backdrop-blur-md md:hidden"
+        >
+          {phase === 'bonus-board' && bonusBoard ? (
+            <>
+              <div className="mb-2 flex items-center justify-between gap-2 text-[11px] font-black tabular-nums">
+                <span className="rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2 py-1 text-emerald-200">
+                  Total: {bonusBoard.totalMult}×
+                </span>
+                <span className="rounded-lg border border-amber-400/40 bg-black/50 px-2 py-1 text-amber-300">
+                  {formatCompactGc(round2(bonusBoard.baseStake * bonusBoard.totalMult))}
+                </span>
+              </div>
+              {bonusBoard.stage !== 'finished' ? (
+                <button
+                  type="button"
+                  disabled={bonusBoard.stage !== 'ready'}
+                  onClick={handleRollDice}
+                  className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-300 via-amber-400 to-emerald-400 px-4 py-2.5 text-sm font-black text-slate-950 shadow-lg active:scale-[0.98] disabled:opacity-45"
+                >
+                  <Dices className="h-4 w-4" />
+                  <span>
+                    {bonusBoard.stage === 'upgrades'
+                      ? 'Dropping Estates...'
+                      : bonusBoard.stage === 'rolling'
+                        ? 'Moving...'
+                        : `Roll Dice (${bonusBoard.rollsLeft} Left)`}
+                  </span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleExitBonusBoard}
+                  className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-400 px-4 py-2.5 text-sm font-black text-slate-950 active:scale-[0.98]"
+                >
+                  <Play className="h-4 w-4" />
+                  <span>Return to Wheel</span>
+                </button>
+              )}
+            </>
+          ) : (
+            <>
+              <div className="mb-2 flex items-center justify-between gap-1.5">
+                <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+                  {adaptiveChips.map((chip) => {
+                    const active = selectedChip === chip.amount
+                    return (
+                      <button
+                        key={`mob-mt-${chip.label}`}
+                        type="button"
+                        disabled={!canEditBets}
+                        onClick={() => {
+                          playSound('chip')
+                          triggerHaptic('tap')
+                          setSelectedChip(chip.amount)
+                        }}
+                        className={`shrink-0 rounded-lg border px-2.5 py-1 text-[11px] font-black tabular-nums transition disabled:opacity-40 ${
+                          active
+                            ? 'border-amber-300 bg-amber-400/25 text-amber-200'
+                            : 'border-[var(--border)] bg-[var(--bg-canvas)] text-slate-300'
+                        }`}
+                      >
+                        {chip.label}
+                      </button>
+                    )
+                  })}
+                  <button
+                    type="button"
+                    disabled={!canEditBets}
+                    onClick={handleCoverBonus}
+                    className="shrink-0 rounded-lg border border-amber-400/55 bg-amber-500/20 px-2 py-1 text-[10px] font-black text-amber-200 disabled:opacity-40"
+                  >
+                    2R+4R
+                  </button>
+                </div>
+                <span className="shrink-0 rounded-lg border border-emerald-400/40 bg-black/50 px-2 py-1 text-[10.5px] font-black text-emerald-300 tabular-nums">
+                  {formatCompactGc(totalStake)}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                disabled={
+                  !canSpin ||
+                  totalStake <= 0 ||
+                  (!isCarrySpinPending && totalStake > balance)
+                }
+                onClick={handleSpinWheel}
+                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#00e701] via-[#10b981] to-[#f5cf6b] px-4 py-2.5 text-sm font-black text-slate-950 shadow-[0_0_22px_rgba(16,185,129,0.35)] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <Trophy className="h-4 w-4" />
+                <span>
+                  {phase === 'spinning'
+                    ? 'Spinning Wheel...'
+                    : isCarrySpinPending
+                      ? `Spin Free ${carryMultiplier}× Wheel`
+                      : totalStake > 0
+                        ? `Spin Wheel · Roll Dice (${formatCompactGc(totalStake)})`
+                        : 'Tap Spots to Spin'}
+                </span>
+              </button>
+            </>
+          )}
+        </div>
       </div>
+
+      <AnimeCutInOverlay
+        payload={cutIn}
+        onComplete={() => setCutIn(null)}
+        reducedMotion={reducedMotion}
+      />
 
       <BigWinOverlay
         open={Boolean(bigWin)}

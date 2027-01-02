@@ -2,10 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Eye, Sparkles } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { AnimeCutInOverlay, type AnimeCutInPayload } from '../../ui/AnimeCutInOverlay'
 import { Live2DTableHost, type TableHostMood } from '../../ui/Live2DTableHost'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { shuffle } from '../../core/rng'
 import { playSound } from '../../core/audio'
+import { triggerHaptic } from '../../core/haptics'
 import { formatCredits, round2 } from '../../core/format'
 import {
   getOddsModeConfig,
@@ -259,6 +261,7 @@ export function BaccaratGame() {
   const oddsCfg = getOddsModeConfig(oddsMode)
   const effectiveRtpPct = oddsBoostedRtp(98.5, oddsMode)
   const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
+  const [cutIn, setCutIn] = useState<AnimeCutInPayload | null>(null)
 
   const activeSpec = BET_SPECS.find((spec) => spec.type === selection) ?? BET_SPECS[1]
   const effectiveSpecMult = oddsPayoutMultiplier(activeSpec.multiplier, 0.985, oddsMode)
@@ -374,8 +377,25 @@ export function BaccaratGame() {
                 ? `Player Natural ${playerTotal}`
                 : `Banker Natural ${bankerTotal}`
           setNaturalBanner(winnerSide)
+          if (payout > safeStake) {
+            const natScore = Math.max(playerTotal, bankerTotal)
+            setCutIn({
+              id: `bac-natural-${Date.now()}-${coupNumber}`,
+              title: `NATURAL ${natScore}!`,
+              subtitle: `${outcome} Wins · ${formatCredits(payout)}`,
+              badge: 'VIP NATURAL WIN',
+              mascotSrc: '/assets/games/hosts/host-baccarat-win.webp',
+              accentHex: '#f5cf6b',
+              secondaryHex: '#4c0e20',
+              durationMs: 1150,
+            })
+            triggerHaptic('bigWin')
+          }
         } else {
           setNaturalBanner(null)
+          if (payout > safeStake) {
+            triggerHaptic('win')
+          }
         }
 
         const result: BetResult = {
@@ -624,6 +644,8 @@ export function BaccaratGame() {
       onAutoTick={handleAutoTick}
       expectedMultiplier={effectiveSpecMult}
       turboMode={turboMode}
+      stake={stake}
+      onStakeChange={setStake}
     >
       {/* Luxury Macau Crimson-Gold VIP Baccarat Table */}
       <div className="relative w-full rounded-[28px] border-[3px] border-[#c8a14d]/80 bg-gradient-to-b from-[#2f1419] via-[#1c0a0e] to-[#110508] p-2.5 shadow-[0_24px_60px_rgba(0,0,0,0.68),inset_0_1px_0_rgba(255,232,163,0.42)] sm:p-3.5">
@@ -1070,6 +1092,68 @@ export function BaccaratGame() {
         </div>
       </div>
 
+      {/* Sticky Mobile Thumb Action Bar (< md) */}
+      <div
+        data-mobile-thumb-bar="baccarat-actions"
+        className="sticky bottom-0 z-30 mt-2.5 flex flex-col gap-1.5 rounded-2xl border-t border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.65)] backdrop-blur-md md:hidden"
+      >
+        <div className="grid grid-cols-3 gap-1.5">
+          {(
+            [
+              {
+                type: 'Player' as const,
+                label: 'Player 2×',
+                activeCls: 'border-[#5aa9ff] bg-[#163d70] text-[#dbeafe]',
+              },
+              {
+                type: 'Tie' as const,
+                label: 'Tie 9×',
+                activeCls: 'border-[#34d399] bg-[#0b4d38] text-[#d1fae5]',
+              },
+              {
+                type: 'Banker' as const,
+                label: 'Banker 1.95×',
+                activeCls: 'border-[#f4647f] bg-[#74162d] text-[#ffe4e6]',
+              },
+            ] as const
+          ).map((opt) => (
+            <button
+              key={opt.type}
+              type="button"
+              disabled={squeezing}
+              onClick={() => {
+                triggerHaptic('tap')
+                playSound('chip')
+                setSelection(opt.type)
+              }}
+              className={`min-h-[38px] rounded-xl border px-1.5 py-1.5 text-[11px] font-black transition active:scale-[0.97] disabled:opacity-45 ${
+                selection === opt.type
+                  ? `${opt.activeCls} ring-1 ring-[#f5cf6b]`
+                  : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic('spinKick')
+            if (squeezing) snapRevealSqueeze()
+            else play(stake, true)
+          }}
+          className="gampo-cta-primary flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-black uppercase tracking-wider active:scale-[0.98]"
+        >
+          <span>
+            {squeezing
+              ? 'Reveal Cards Now'
+              : `Deal ${selection} · ${formatCredits(stake)}`}
+          </span>
+        </button>
+      </div>
+
       <BigWinOverlay
         open={Boolean(bigWin)}
         amount={bigWin?.amount ?? 0}
@@ -1078,6 +1162,8 @@ export function BaccaratGame() {
         gameTitle="Baccarat"
         onClose={() => setBigWin(null)}
       />
+
+      <AnimeCutInOverlay payload={cutIn} onComplete={() => setCutIn(null)} />
     </GameWorkspace>
   )
 }

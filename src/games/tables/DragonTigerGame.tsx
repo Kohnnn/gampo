@@ -11,8 +11,10 @@ import {
   Zap,
 } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { AnimeCutInOverlay, type AnimeCutInPayload } from '../../ui/AnimeCutInOverlay'
 import { Live2DTableHost, type TableHostMood } from '../../ui/Live2DTableHost'
 import { playSound } from '../../core/audio'
+import { triggerHaptic } from '../../core/haptics'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { formatCredits, round2 } from '../../core/format'
 import {
@@ -617,6 +619,8 @@ export function DragonTigerGame() {
     hitContext?: string
     hitSubdetail?: string
   } | null>(null)
+  const [cutIn, setCutIn] = useState<AnimeCutInPayload | null>(null)
+  const winStreakRef = useRef(0)
 
   const timersRef = useRef<number[]>([])
   const dealingRef = useRef(false)
@@ -664,6 +668,7 @@ export function DragonTigerGame() {
         return
       }
       const addAmount = round2(Math.min(selectedChip, available))
+      triggerHaptic('tap')
       playSound('chip')
       setBets((prev) => ({
         ...prev,
@@ -821,6 +826,7 @@ export function DragonTigerGame() {
       setTigerRevealed(false)
       setDragonPeeling(false)
       setTigerPeeling(false)
+      triggerHaptic('spinKick')
       playSound('deal')
 
       const finalize = () => {
@@ -839,6 +845,33 @@ export function DragonTigerGame() {
             tiger: `${nextTiger.rank}${SUIT_GLYPH[nextTiger.suit]}`,
             multiplier: effectiveMultiplier,
           })
+        }
+
+        const wonRound = totalReturn > totalStake
+        const nextStreak = wonRound ? winStreakRef.current + 1 : 0
+        winStreakRef.current = nextStreak
+        const isTieWin = (outcome === 'tie' || outcome === 'suitedTie') && wonRound
+        if (isTieWin || (wonRound && (nextStreak >= 5 || effectiveMultiplier >= 5))) {
+          setCutIn({
+            id: `dt-win-${Date.now()}-${coupSeqRef.current + 1}`,
+            title:
+              outcome === 'suitedTie'
+                ? 'SUITED TIE 50:1!'
+                : outcome === 'tie'
+                  ? 'TIE 11:1 HIT!'
+                  : nextStreak >= 5
+                    ? `${nextStreak}× WIN STREAK!`
+                    : `${effectiveMultiplier.toFixed(1)}× VICTORY!`,
+            subtitle: `Dragon ${nextDragon.rank}${SUIT_GLYPH[nextDragon.suit]} vs Tiger ${nextTiger.rank}${SUIT_GLYPH[nextTiger.suit]} · ${formatCompactGc(totalReturn)}`,
+            badge: isTieWin ? 'IMPERIAL TIE HIT' : 'VIP STREAK WIN',
+            mascotSrc: '/assets/games/hosts/host-baccarat-win.webp',
+            accentHex: '#fde047',
+            secondaryHex: '#3b0714',
+            durationMs: 1150,
+          })
+          triggerHaptic('bigWin')
+        } else if (wonRound) {
+          triggerHaptic('win')
         }
 
         if (totalReturn > totalStake && effectiveMultiplier >= getBigWinThreshold('dragon-tiger')) {
@@ -2085,6 +2118,70 @@ export function DragonTigerGame() {
         </div>
       </div>
 
+      {/* Sticky Mobile Thumb Action Bar (< md): Dragon | Tie | Tiger + Deal CTA */}
+      <div
+        data-mobile-thumb-bar="dragon-tiger-actions"
+        className="sticky bottom-0 z-30 mt-2.5 flex flex-col gap-1.5 rounded-2xl border-t border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.65)] backdrop-blur-md md:hidden"
+      >
+        <div className="grid grid-cols-3 gap-1.5">
+          {(
+            [
+              {
+                id: 'dragon' as const,
+                label: 'Dragon',
+                amt: displayedBets.dragon,
+                cls: 'border-[#fb7185]/70 bg-[#641026]/90 text-[#ffe4e6]',
+              },
+              {
+                id: 'tie' as const,
+                label: 'Tie 11×',
+                amt: displayedBets.tie,
+                cls: 'border-[#f59e0b]/70 bg-[#5c2b08]/90 text-[#fef3c7]',
+              },
+              {
+                id: 'tiger' as const,
+                label: 'Tiger',
+                amt: displayedBets.tiger,
+                cls: 'border-[#34d399]/70 bg-[#09513b]/90 text-[#d1fae5]',
+              },
+            ] as const
+          ).map((spot) => (
+            <button
+              key={spot.id}
+              type="button"
+              disabled={dealing}
+              onClick={() => addChipToSpot(spot.id)}
+              className={`flex min-h-[40px] flex-col items-center justify-center rounded-xl border px-1.5 py-1 text-center transition active:scale-[0.97] disabled:opacity-45 ${spot.cls} ${
+                spot.amt > 0 ? 'ring-1 ring-[#fde047]' : ''
+              }`}
+            >
+              <span className="text-[11px] font-black leading-tight">{spot.label}</span>
+              <span className="text-[9px] font-bold text-[#fde047] tabular-nums">
+                {spot.amt > 0 ? formatCompactGc(spot.amt) : `+${formatCompactGc(selectedChip, false)}`}
+              </span>
+            </button>
+          ))}
+        </div>
+
+        <button
+          type="button"
+          disabled={dealing || (totalStaged < 1 && !canRebetAndDeal)}
+          onClick={handleDeal}
+          className="gampo-cta-primary flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-black uppercase tracking-wider active:scale-[0.98] disabled:opacity-45"
+        >
+          <Flame className="h-4 w-4 shrink-0 fill-current" />
+          <span className="truncate">
+            {dealing
+              ? 'Dealing…'
+              : totalStaged >= 1
+                ? `Deal · ${formatCompactGc(totalStaged)}`
+                : canRebetAndDeal
+                  ? `Rebet & Deal · ${formatCompactGc(Math.min(balance, lastBetsTotal))}`
+                  : 'Tap Dragon, Tie, or Tiger'}
+          </span>
+        </button>
+      </div>
+
       <BigWinOverlay
         open={Boolean(bigWin)}
         amount={bigWin?.amount ?? 0}
@@ -2096,6 +2193,8 @@ export function DragonTigerGame() {
         hitSubdetail={bigWin?.hitSubdetail}
         onClose={() => setBigWin(null)}
       />
+
+      <AnimeCutInOverlay payload={cutIn} onComplete={() => setCutIn(null)} />
     </GameWorkspace>
   )
 }

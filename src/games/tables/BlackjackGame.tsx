@@ -12,10 +12,12 @@ import {
   Split,
 } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { AnimeCutInOverlay, type AnimeCutInPayload } from '../../ui/AnimeCutInOverlay'
 import { Live2DTableHost, type TableHostMood } from '../../ui/Live2DTableHost'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { shuffle } from '../../core/rng'
 import { playSound } from '../../core/audio'
+import { triggerHaptic } from '../../core/haptics'
 import { formatCredits, round2 } from '../../core/format'
 import {
   getOddsModeConfig,
@@ -447,6 +449,8 @@ export function BlackjackGame() {
   const [dealPulse, setDealPulse] = useState(false)
   const [message, setMessage] = useState('Place a practice stake to deal')
   const [results, setResults] = useState<BetResult[]>([])
+  const [dockStake, setDockStake] = useState<number>(10)
+  const [cutIn, setCutIn] = useState<AnimeCutInPayload | null>(null)
 
   const bjTimerRef = useRef<number | null>(null)
   const dealPulseTimerRef = useRef<number | null>(null)
@@ -556,9 +560,21 @@ export function BlackjackGame() {
       if (hasBJ) {
         setBjCelebrationKey((k) => k + 1)
         setMessage(`Blackjack 3:2 · Returned ${formatCredits(combinedPayout)}`)
+        setCutIn({
+          id: `bj-natural-${Date.now()}`,
+          title: 'NATURAL BLACKJACK!',
+          subtitle: `3:2 Payout · ${formatCredits(combinedPayout)}`,
+          badge: '21 · BLACKJACK',
+          mascotSrc: '/assets/games/hosts/host-blackjack-win.webp',
+          accentHex: '#f5cf6b',
+          secondaryHex: '#0a3d2a',
+          durationMs: 1150,
+        })
+        triggerHaptic('bigWin')
         playSound('bigwin')
       } else if (combinedPayout > totalWager) {
         setMessage(`Table Win · Returned ${formatCredits(combinedPayout)}`)
+        triggerHaptic('win')
         playSound('win')
       } else if (combinedPayout === totalWager && totalWager > 0) {
         setMessage('Push · Practice stake returned')
@@ -719,6 +735,7 @@ export function BlackjackGame() {
     setInsuranceStake(0)
     setRound(true)
     triggerDealPulse()
+    triggerHaptic('spinKick')
     playSound('deal')
 
     const dealerShowsAce = dealerUp.rank === 'A'
@@ -814,6 +831,7 @@ export function BlackjackGame() {
     }
     const nextHands = hands.map((h, i) => (i === activeHandIndex ? updatedHand : h))
     triggerDealPulse()
+    triggerHaptic('tap')
     playSound(evalRes.isBust ? 'lose' : 'flip')
 
     if (evalRes.total >= 21) {
@@ -828,6 +846,7 @@ export function BlackjackGame() {
   const stand = () => {
     if (!round || insurancePrompt) return
     const nextHands = hands.map((h, i) => (i === activeHandIndex ? { ...h, stood: true } : h))
+    triggerHaptic('tap')
     playSound('click')
     advanceOrSettle(nextHands, shoeCards, activeHandIndex)
   }
@@ -853,6 +872,7 @@ export function BlackjackGame() {
     }
     const nextHands = hands.map((h, i) => (i === activeHandIndex ? updatedHand : h))
     triggerDealPulse()
+    triggerHaptic('allIn')
     playSound('chip')
     advanceOrSettle(nextHands, deck, activeHandIndex)
   }
@@ -901,6 +921,7 @@ export function BlackjackGame() {
     setHands(nextHands)
     setMessage(`Pair split — play Hand ${activeHandIndex + 1}, then Hand ${activeHandIndex + 2}`)
     triggerDealPulse()
+    triggerHaptic('tap')
     playSound('deal')
   }
 
@@ -1242,6 +1263,8 @@ export function BlackjackGame() {
       supportsAuto={false}
       expectedMultiplier={2}
       turboMode={turboMode}
+      stake={dockStake}
+      onStakeChange={setDockStake}
     >
       {/* Luxury Emerald-Velvet Oval Casino Table with Brushed Antique Brass Rail */}
       <div className="relative w-full rounded-[28px] border-[3px] border-[#b78f44]/75 bg-gradient-to-b from-[#2f1a10] via-[#1c0f09] to-[#120a06] p-2.5 shadow-[0_24px_60px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,232,163,0.4)] sm:p-3.5">
@@ -1647,6 +1670,131 @@ export function BlackjackGame() {
         </div>
       </div>
 
+      {/* Sticky Mobile Thumb Action Bar (< md) */}
+      <div
+        data-mobile-thumb-bar="blackjack-actions"
+        className="sticky bottom-0 z-30 mt-2.5 flex flex-col gap-2 rounded-2xl border-t border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.65)] backdrop-blur-md md:hidden"
+      >
+        {insurancePrompt && hands[0] ? (
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              disabled={balance < insuranceCost}
+              onClick={() => {
+                triggerHaptic('tap')
+                handleInsuranceDecision(true)
+              }}
+              className="min-h-[44px] rounded-xl bg-[#f5cf6b] px-3 py-2 text-xs font-black text-[#171204] active:scale-[0.98] disabled:opacity-40"
+            >
+              Insure · {formatCredits(insuranceCost)}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('tap')
+                handleInsuranceDecision(false)
+              }}
+              className="min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-bold text-[var(--text-primary)] active:scale-[0.98]"
+            >
+              No Insurance
+            </button>
+          </div>
+        ) : canAct ? (
+          <div className="grid grid-cols-4 gap-1.5">
+            <button
+              type="button"
+              onClick={hit}
+              className={`flex min-h-[44px] flex-col items-center justify-center rounded-xl border px-1.5 py-1.5 text-xs font-black active:scale-[0.97] ${
+                strategyHint?.action === 'HIT'
+                  ? 'border-[#10d978] bg-[#10d978]/20 text-[#6ee7b7] ring-1 ring-[#10d978]'
+                  : 'border-[var(--border)] bg-[var(--bg-surface)] text-white'
+              }`}
+            >
+              <span>Hit</span>
+            </button>
+            <button
+              type="button"
+              onClick={stand}
+              className={`flex min-h-[44px] flex-col items-center justify-center rounded-xl border px-1.5 py-1.5 text-xs font-black active:scale-[0.97] ${
+                strategyHint?.action === 'STAND'
+                  ? 'border-[#ef4466] bg-[#ef4466]/20 text-[#fda4af] ring-1 ring-[#ef4466]'
+                  : 'border-[var(--border)] bg-[var(--bg-surface)] text-white'
+              }`}
+            >
+              <span>Stand</span>
+            </button>
+            <button
+              type="button"
+              disabled={!canDouble}
+              onClick={doubleDown}
+              className={`flex min-h-[44px] flex-col items-center justify-center rounded-xl border px-1.5 py-1.5 text-xs font-black active:scale-[0.97] disabled:opacity-35 ${
+                strategyHint?.action === 'DOUBLE'
+                  ? 'border-[#f5cf6b] bg-[#f5cf6b]/20 text-[#fde68a] ring-1 ring-[#f5cf6b]'
+                  : 'border-[var(--border)] bg-[var(--bg-surface)] text-[#fde68a]'
+              }`}
+            >
+              <span>Double</span>
+            </button>
+            <button
+              type="button"
+              disabled={!canSplit}
+              onClick={splitPair}
+              className={`flex min-h-[44px] flex-col items-center justify-center rounded-xl border px-1.5 py-1.5 text-xs font-black active:scale-[0.97] disabled:opacity-35 ${
+                strategyHint?.action === 'SPLIT'
+                  ? 'border-[#38bdf8] bg-[#38bdf8]/20 text-[#7dd3fc] ring-1 ring-[#38bdf8]'
+                  : 'border-[var(--border)] bg-[var(--bg-surface)] text-[#7dd3fc]'
+              }`}
+            >
+              <span>Split</span>
+            </button>
+          </div>
+        ) : (
+          <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] p-1">
+              <button
+                type="button"
+                aria-label="Decrease stake"
+                onClick={() => {
+                  triggerHaptic('tap')
+                  playSound('click')
+                  setDockStake((prev) => Math.max(1, round2(prev >= 10 ? prev / 2 : prev - 1)))
+                }}
+                className="grid h-9 w-8 place-items-center rounded-lg bg-[var(--bg-panel)] text-sm font-black text-white active:scale-95"
+              >
+                −
+              </button>
+              <span className="min-w-[54px] px-1 text-center font-mono text-xs font-black text-[#f5cf6b] tabular-nums">
+                {dockStake} GC
+              </span>
+              <button
+                type="button"
+                aria-label="Increase stake"
+                onClick={() => {
+                  triggerHaptic('tap')
+                  playSound('click')
+                  setDockStake((prev) =>
+                    Math.min(Math.max(1, balance), round2(prev < 5 ? prev + 1 : prev * 2)),
+                  )
+                }}
+                className="grid h-9 w-8 place-items-center rounded-lg bg-[var(--bg-panel)] text-sm font-black text-white active:scale-95"
+              >
+                +
+              </button>
+            </div>
+            <button
+              type="button"
+              disabled={round || dockStake <= 0 || dockStake * handCount > balance}
+              onClick={() => deal(dockStake)}
+              className="gampo-cta-primary flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-black uppercase tracking-wider active:scale-[0.98] disabled:opacity-45"
+            >
+              <span className="truncate">
+                {round ? 'Dealing…' : `Deal ${handCount > 1 ? `${handCount}H · ` : ''}${formatCredits(round2(dockStake * handCount))}`}
+              </span>
+            </button>
+          </div>
+        )}
+      </div>
+
       <BigWinOverlay
         open={Boolean(bigWin)}
         amount={bigWin?.amount ?? 0}
@@ -1655,6 +1803,8 @@ export function BlackjackGame() {
         gameTitle="Blackjack"
         onClose={() => setBigWin(null)}
       />
+
+      <AnimeCutInOverlay payload={cutIn} onComplete={() => setCutIn(null)} />
     </GameWorkspace>
   )
 }

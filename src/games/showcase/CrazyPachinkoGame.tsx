@@ -25,6 +25,7 @@ import { useWalletStore, walletStore } from '../../core/walletStore'
 import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { PixiLive2DMascot, type PixiLive2DMascotProps } from '../../engines/slot/PixiLive2DMascot'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { AnimeCutInOverlay, type AnimeCutInPayload } from '../../ui/AnimeCutInOverlay'
 
 type PachinkoHostMood = PixiLive2DMascotProps['mood']
 
@@ -862,6 +863,7 @@ export function CrazyPachinkoGame() {
     hitContext?: string
     hitSubdetail?: string
   } | null>(null)
+  const [cutIn, setCutIn] = useState<AnimeCutInPayload | null>(null)
 
   const rollingReturnGc = useRollingOdometer(lastReturnGc ?? 0, turboMode ? 420 : 780, reducedMotion)
 
@@ -1123,6 +1125,18 @@ export function CrazyPachinkoGame() {
       const bucketEdge = Math.abs(bucketIdx - 7.5)
       playSound('wheelLand')
       playSound('plinkoBucket', { step: Math.min(8, Math.round(8 - bucketEdge)) })
+
+      if (returnGc > 0 && (effectiveMult >= 15 || rawMult >= 15)) {
+        setCutIn({
+          id: `cp-win-${Date.now()}-${ctx.receipt.nonce}`,
+          badge: 'PACHINKO BIG HIT',
+          title: `${rawMult.toLocaleString('en-US')}× WALL WIN!`,
+          subtitle: `Bucket #${bucketIdx + 1} · +${formatCompactGc(returnGc)}`,
+          mascotSrc: '/assets/games/hosts/host-gameshow-win.webp',
+          accentHex: '#fde047',
+          secondaryHex: '#d946ef',
+        })
+      }
 
       if (effectiveMult >= 5 || rawMult >= 35 || ctx.doublesHit > 0) {
         playSound('bigwin')
@@ -1483,6 +1497,7 @@ export function CrazyPachinkoGame() {
       if (phase === 'dropping' || phase === 'top-up' || slotSpinning) return
       const clean = round2(Math.max(1, nextVal))
       playSound('chip')
+      triggerHaptic('tap')
       setBaseStake(clean)
       if (stickyScatterCount > 0) {
         setSlotGrid((prev) =>
@@ -1532,6 +1547,15 @@ export function CrazyPachinkoGame() {
       setHostMood('overdrive')
       playSound('slotBonusIntro')
       triggerHaptic('teasePulse')
+      setCutIn({
+        id: `cp-bonus-${Date.now()}-${receipt.nonce}`,
+        badge: 'PACHINKO BONUS',
+        title: 'PACHINKO DROP!',
+        subtitle: boostMult > 1 ? `${boostMult}× WALL BOOST UNLOCKED!` : '16-BUCKET NEON WALL LIVE!',
+        mascotSrc: '/assets/games/hosts/host-gameshow-win.webp',
+        accentHex: '#facc15',
+        secondaryHex: '#e879f9',
+      })
       const modeTitle =
         mode === 'super-40x'
           ? `SUPER DROP ${boostMult}× WALL BOOST!`
@@ -1961,9 +1985,9 @@ export function CrazyPachinkoGame() {
       activeRound={phase === 'dropping' || phase === 'top-up' || slotSpinning}
       results={results}
     >
-      <div className="mx-auto flex w-full min-w-0 max-w-[1360px] flex-col gap-2.5 overflow-x-hidden">
+      <div className="mx-auto flex w-full min-w-0 max-w-[1360px] flex-col gap-2 overflow-x-clip md:gap-2.5">
         {/* Studio Header: WebGL Live2D Host + Phase Stepper + Rolling Odometer + 20-Drop History Ribbon */}
-        <div className="flex min-w-0 flex-col gap-2 rounded-2xl border border-amber-400/30 bg-[radial-gradient(circle_at_top_left,rgba(250,204,21,0.18),transparent_48%),radial-gradient(circle_at_top_right,rgba(232,121,249,0.16),transparent_45%),linear-gradient(180deg,#1a0f29_0%,#090a14_100%)] p-2.5 shadow-2xl sm:p-3">
+        <div className="flex min-w-0 flex-col gap-1.5 rounded-2xl border border-amber-400/30 bg-[radial-gradient(circle_at_top_left,rgba(250,204,21,0.18),transparent_48%),radial-gradient(circle_at_top_right,rgba(232,121,249,0.16),transparent_45%),linear-gradient(180deg,#1a0f29_0%,#090a14_100%)] p-2 shadow-2xl sm:p-3 md:gap-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             {/* Compact WebGL <PixiLive2DMascot compactCameo /> Pachinko Studio Host */}
             {(() => {
@@ -2241,7 +2265,7 @@ export function CrazyPachinkoGame() {
                   : { x: 0, y: 0 }
               }
               transition={{ duration: 0.42, ease: 'easeOut' }}
-              className="relative mx-auto w-full max-w-[536px] overflow-hidden rounded-xl border border-amber-400/30 bg-[#080712] xl:max-w-[576px]"
+              className="relative mx-auto w-full max-w-[360px] overflow-hidden rounded-xl border border-amber-400/30 bg-[#080712] md:max-w-[536px] xl:max-w-[576px]"
             >
               <canvas
                 ref={canvasRef}
@@ -2740,7 +2764,84 @@ export function CrazyPachinkoGame() {
             </AnimatePresence>
           </div>
         </div>
+
+        {/* Sticky Mobile Thumb-First Dock (< md) */}
+        <div
+          data-mobile-show-dock="true"
+          className="sticky bottom-0 z-30 mt-auto w-full rounded-t-2xl border-t border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.48)] backdrop-blur-md md:hidden"
+        >
+          <div className="mb-2 flex items-center justify-between gap-1.5">
+            <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+              {quickStakes.map((opt) => {
+                const active = baseStake === opt.value
+                return (
+                  <button
+                    key={`mob-cp-${opt.label}`}
+                    type="button"
+                    disabled={slotSpinning || phase === 'dropping' || phase === 'top-up' || opt.value > balance}
+                    onClick={() => handleSelectBaseStake(opt.value)}
+                    className={`shrink-0 rounded-lg border px-2.5 py-1 text-[11px] font-black tabular-nums transition disabled:opacity-35 ${
+                      active
+                        ? 'border-amber-300 bg-amber-400/25 text-amber-200'
+                        : 'border-[var(--border)] bg-[var(--bg-canvas)] text-slate-300'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                )
+              })}
+              {phase !== 'top-up' && phase !== 'dropping' && (
+                <button
+                  type="button"
+                  disabled={slotSpinning || direct15Cost > balance}
+                  onClick={() => {
+                    triggerHaptic('spinKick')
+                    handleDirectDrop('direct-15x')
+                  }}
+                  className="shrink-0 rounded-lg border border-amber-400/60 bg-amber-500/20 px-2 py-1 text-[10px] font-black text-amber-200 disabled:opacity-35"
+                >
+                  15× Drop
+                </button>
+              )}
+            </div>
+            <span className="shrink-0 rounded-lg border border-amber-400/40 bg-black/50 px-2 py-1 text-[10.5px] font-black text-amber-300 tabular-nums">
+              {formatCompactGc(baseStake)}
+            </span>
+          </div>
+
+          {phase === 'top-up' || phase === 'dropping' ? (
+            <button
+              type="button"
+              disabled={phase !== 'top-up' || topUpSpinning}
+              onClick={handleLaunchWallDrop}
+              className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-400 via-fuchsia-400 to-cyan-400 px-4 py-2.5 text-sm font-black text-slate-950 shadow-[0_0_24px_rgba(250,204,21,0.4)] active:scale-[0.98] disabled:opacity-50"
+            >
+              <Flame className="h-4 w-4" />
+              <span>{phase === 'dropping' ? 'Puck Dropping...' : 'Drop Puck'}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={slotSpinning || baseStake <= 0 || baseStake > balance}
+              onClick={handleSpinQualifierSlot}
+              className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#00e701] via-[#22d3ee] to-[#a855f7] px-4 py-2.5 text-sm font-black text-slate-950 shadow-[0_0_22px_rgba(34,211,238,0.35)] active:scale-[0.98] disabled:opacity-45"
+            >
+              <Trophy className="h-4 w-4" />
+              <span>
+                {slotSpinning
+                  ? 'Spinning Qualifier...'
+                  : `Drop Puck · Spin (${formatCompactGc(baseStake)})`}
+              </span>
+            </button>
+          )}
+        </div>
       </div>
+
+      <AnimeCutInOverlay
+        payload={cutIn}
+        onComplete={() => setCutIn(null)}
+        reducedMotion={reducedMotion}
+      />
 
       <BigWinOverlay
         open={Boolean(bigWin)}

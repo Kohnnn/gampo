@@ -14,6 +14,7 @@ import {
 import { playSound } from '../../core/audio'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
+import { triggerHaptic } from '../../core/haptics'
 import { getOddsModeConfig, oddsBoostedRtp, oddsModeStore } from '../../core/oddsModeStore'
 import { formatCompactGc } from '../../core/progressionStore'
 import { nextFloat, nextRoll } from '../../core/rng'
@@ -21,6 +22,7 @@ import type { BetResult, FairnessReceipt, GameSlug } from '../../core/types'
 import { useWalletStore, walletStore } from '../../core/walletStore'
 import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { AnimeCutInOverlay, type AnimeCutInPayload } from '../../ui/AnimeCutInOverlay'
 import { Live2DTableHost, type TableHostMood } from '../../ui/Live2DTableHost'
 
 type CockpitId = 'A' | 'B'
@@ -446,6 +448,7 @@ export function AviatorJetXGame() {
     hitSubdetail?: string
     isMidGame?: boolean
   } | null>(null)
+  const [cutIn, setCutIn] = useState<AnimeCutInPayload | null>(null)
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const rafRef = useRef<number | null>(null)
@@ -626,6 +629,18 @@ export function AviatorJetXGame() {
       })
 
       playSound(exitMult >= 5 ? 'bigwin' : 'crashCashout')
+      triggerHaptic(exitMult >= 5 ? 'bigWin' : 'win')
+      if (exitMult >= 10) {
+        setCutIn({
+          id: `ajx-eject-${Date.now()}-${cockpitId}`,
+          badge: 'SKY-HIGH CASHOUT',
+          title: `${exitMult.toFixed(2)}× ORBITAL!`,
+          subtitle: `Cockpit ${cockpitId} · +${formatCompactGc(returnGc)}`,
+          mascotSrc: '/assets/games/hosts/host-gameshow-win.webp',
+          accentHex: '#facc15',
+          secondaryHex: '#06b6d4',
+        })
+      }
       spawnParachute(
         `YOU-${cockpitId}`,
         exitMult,
@@ -937,6 +952,7 @@ export function AviatorJetXGame() {
           : `COCKPIT ${wantA ? 'A' : 'B'} AIRBORNE — WATCH THE MACH CURVE!`,
       )
       playSound('jetTakeoff')
+      triggerHaptic('spinKick')
     },
     [clearScheduled, effectiveRtpPct],
   )
@@ -1018,6 +1034,7 @@ export function AviatorJetXGame() {
               })
               showMachBanner(m.label, m.color)
               playSound('slotSpotDouble', { step: sim.passedMachCount })
+              if (m.mult >= 5) triggerHaptic('teasePulse')
               setHostMood('tension')
               setHostCallout(`${m.label} BREAKTHROUGH!`)
             }
@@ -1429,6 +1446,7 @@ export function AviatorJetXGame() {
       }
 
       playSound('chip')
+      triggerHaptic('tap')
       updateCockpit(cid, (p) => ({
         ...p,
         status: 'armed',
@@ -1624,6 +1642,7 @@ export function AviatorJetXGame() {
                   disabled={disabled}
                   onClick={() => {
                     playSound('chip')
+                    triggerHaptic('tap')
                     updateCockpit(cockpit.id, (p) => ({ ...p, stake: opt.value }))
                   }}
                   className={`min-w-0 truncate rounded-md border px-1 py-1 text-[10px] font-black tabular-nums transition disabled:opacity-35 ${
@@ -1763,9 +1782,9 @@ export function AviatorJetXGame() {
       activeRound={flightPhase === 'flying'}
       results={results}
     >
-      <div className="mx-auto flex w-full max-w-[1360px] flex-col gap-3.5 overflow-x-hidden">
+      <div className="mx-auto flex w-full min-w-0 max-w-[1360px] flex-col gap-2.5 overflow-x-clip md:gap-3.5">
         {/* Top Flight Control Header + 24-Round Color-Coded Multiplier Strip */}
-        <div className="flex flex-col gap-2.5 rounded-2xl border border-cyan-400/25 bg-[radial-gradient(circle_at_top_left,rgba(56,189,248,0.18),transparent_48%),linear-gradient(180deg,#0b1730_0%,#060c1a_100%)] p-3 shadow-2xl sm:p-3.5">
+        <div className="flex flex-col gap-2 rounded-2xl border border-cyan-400/25 bg-[radial-gradient(circle_at_top_left,rgba(56,189,248,0.18),transparent_48%),linear-gradient(180deg,#0b1730_0%,#060c1a_100%)] p-2 shadow-2xl sm:p-3.5 md:gap-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="min-w-0 flex-1">
               <Live2DTableHost
@@ -1842,7 +1861,7 @@ export function AviatorJetXGame() {
               <canvas
                 ref={canvasRef}
                 aria-label="Aviator JetX supersonic flight curve canvas"
-                className="block h-[270px] w-full select-none sm:h-[340px]"
+                className="block h-[210px] w-full select-none sm:h-[270px] md:h-[340px]"
               />
 
               {/* Central Multiplier HUD Overlay */}
@@ -2123,7 +2142,88 @@ export function AviatorJetXGame() {
             </div>
           </div>
         </div>
+
+        {/* Sticky Mobile Thumb-First Dock (< md) */}
+        <div
+          data-mobile-show-dock="true"
+          className="sticky bottom-0 z-30 mt-auto w-full rounded-t-2xl border-t border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.48)] backdrop-blur-md md:hidden"
+        >
+          <div className="mb-2 flex items-center justify-between gap-1.5">
+            <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+              {quickStakes.map((opt) => {
+                const selected = Math.abs(cockpitA.stake - opt.value) < 0.01
+                const disabled = flightPhase === 'flying' || cockpitA.status === 'armed' || opt.value > balance
+                return (
+                  <button
+                    key={`mob-ajx-${opt.label}`}
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => {
+                      playSound('chip')
+                      triggerHaptic('tap')
+                      updateCockpit('A', (p) => ({ ...p, stake: opt.value }))
+                    }}
+                    className={`shrink-0 rounded-lg border px-2.5 py-1 text-[11px] font-black tabular-nums transition disabled:opacity-35 ${
+                      selected
+                        ? 'border-cyan-400 bg-cyan-500/25 text-cyan-100'
+                        : 'border-[var(--border)] bg-[var(--bg-canvas)] text-slate-300'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                )
+              })}
+            </div>
+            <span className="shrink-0 rounded-lg border border-cyan-400/40 bg-black/50 px-2 py-1 text-[10.5px] font-black text-amber-300 tabular-nums">
+              {flightPhase === 'flying'
+                ? `${liveMultiplier.toFixed(2)}×`
+                : formatCompactGc(armedCount > 0 ? totalArmedStake : cockpitA.stake)}
+            </span>
+          </div>
+
+          {flightPhase === 'flying' && cockpitA.status === 'flying' ? (
+            <button
+              type="button"
+              onClick={() => ejectCockpit('A')}
+              className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border-2 border-amber-300 bg-gradient-to-r from-[#00e701] via-[#10b981] to-[#facc15] px-4 py-2.5 text-sm font-black text-slate-950 shadow-[0_0_24px_rgba(0,231,1,0.45)] active:scale-[0.98]"
+            >
+              <span>
+                Cash Out {liveMultiplier.toFixed(2)}× (+{formatCompactGc(round2(cockpitA.lockedStake * liveMultiplier))})
+              </span>
+            </button>
+          ) : flightPhase === 'flying' && cockpitB.status === 'flying' ? (
+            <button
+              type="button"
+              onClick={() => ejectCockpit('B')}
+              className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border-2 border-amber-300 bg-gradient-to-r from-[#00e701] via-[#10b981] to-[#facc15] px-4 py-2.5 text-sm font-black text-slate-950 shadow-[0_0_24px_rgba(0,231,1,0.45)] active:scale-[0.98]"
+            >
+              <span>
+                Cash Out B {liveMultiplier.toFixed(2)}× (+{formatCompactGc(round2(cockpitB.lockedStake * liveMultiplier))})
+              </span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={flightPhase === 'flying'}
+              onClick={() => launchFlight(false)}
+              className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#00e701] via-[#22d3ee] to-[#38bdf8] px-4 py-2.5 text-sm font-black text-slate-950 shadow-[0_0_22px_rgba(34,211,238,0.35)] active:scale-[0.98] disabled:opacity-45"
+            >
+              <Zap className="h-4 w-4 fill-current" />
+              <span>
+                {flightPhase === 'flying'
+                  ? `In Flight · ${liveMultiplier.toFixed(2)}×`
+                  : `Launch (${formatCompactGc(armedCount > 0 ? totalArmedStake : cockpitA.stake)})`}
+              </span>
+            </button>
+          )}
+        </div>
       </div>
+
+      <AnimeCutInOverlay
+        payload={cutIn}
+        onComplete={() => setCutIn(null)}
+        reducedMotion={reducedMotion}
+      />
 
       <BigWinOverlay
         open={Boolean(bigWin)}

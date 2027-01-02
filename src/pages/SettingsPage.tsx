@@ -10,10 +10,13 @@ import {
   Copy,
   Crown,
   Disc3,
+  Download,
   Gauge,
   KeyRound,
+  Lock,
   MessageCircle,
   Music,
+  Palette,
   Play,
   Radio,
   RefreshCw,
@@ -32,13 +35,17 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import {
+  JUKEBOX_MOODS,
   audioEngine,
+  getJukeboxMood,
   playSound,
   setBgmVolume as setAudioBgmVolume,
+  setJukeboxMood,
   setMasterVolume as setAudioMasterVolume,
   setMusicEnabled as setAudioMusicEnabled,
   setSfxVolume as setAudioSfxVolume,
   type AudioEvent,
+  type JukeboxMoodId,
 } from '../core/audio'
 import {
   isHapticsSupported,
@@ -78,15 +85,22 @@ import type {
   VipRank,
 } from '../core/types'
 import {
+  CASINO_SKIN_CATALOG,
   DEFAULT_BGM_VOLUME,
   DEFAULT_PINNED_GAMES,
   DEFAULT_SFX_VOLUME,
   STARTING_BALANCE,
   applySkinToDocument,
+  isCasinoSkinUnlocked,
   walletStore,
   type AppSkin,
   type SessionPnlPoint,
 } from '../core/walletStore'
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>
+}
 
 const panel = 'rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-5 shadow-[var(--shadow-sm)]'
 
@@ -623,7 +637,10 @@ function parseAndValidateSyncCode(rawInput: string): SyncParseResult {
     sfxVolume: safeUnitClamp(rw.sfxVolume, DEFAULT_SFX_VOLUME),
     bgmVolume: safeUnitClamp(rw.bgmVolume, DEFAULT_BGM_VOLUME),
     reducedMotion: typeof rw.reducedMotion === 'boolean' ? rw.reducedMotion : false,
-    skin: 'gampo',
+    skin:
+      typeof rw.skin === 'string' && CASINO_SKIN_CATALOG.some((item) => item.id === rw.skin)
+        ? (rw.skin as AppSkin)
+        : 'gampo',
     turboMode: typeof rw.turboMode === 'boolean' ? rw.turboMode : false,
     favorites: safeStringArray(rw.favorites, 64) as GameSlug[],
     pinnedGames:
@@ -836,11 +853,14 @@ export default function SettingsPage() {
   const sfxVolume = walletStore((s) => s.sfxVolume)
   const bgmVolume = walletStore((s) => s.bgmVolume)
   const reducedMotion = walletStore((s) => s.reducedMotion)
+  const activeSkin = walletStore((s) => s.skin)
+  const level = walletStore((s) => s.level)
   const turboMode = walletStore((s) => s.turboMode)
   const balance = walletStore((s) => s.balance)
   const totalWagered = walletStore((s) => s.totalWagered)
   const historyCount = walletStore((s) => s.history.length)
   const setAudioPrefs = walletStore((s) => s.setAudioPrefs)
+  const setSkin = walletStore((s) => s.setSkin)
   const setTurboMode = walletStore((s) => s.setTurboMode)
   const resetBalance = walletStore((s) => s.resetBalance)
   const oddsMode = oddsModeStore((s) => s.mode)
@@ -871,6 +891,10 @@ export default function SettingsPage() {
   const [resetOpen, setResetOpen] = useState(false)
   const [activePadId, setActivePadId] = useState<string | null>(null)
   const [buzzPulse, setBuzzPulse] = useState(false)
+  const [jukeboxMood, setLocalJukeboxMood] = useState<JukeboxMoodId>(() => getJukeboxMood())
+  const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null)
+  const [pwaTipVisible, setPwaTipVisible] = useState(false)
+  const [pwaInstalled, setPwaInstalled] = useState(false)
   const padTimerRef = useRef<number | null>(null)
   const buzzTimerRef = useRef<number | null>(null)
 
@@ -884,7 +908,20 @@ export default function SettingsPage() {
   const copyTimerRef = useRef<number | null>(null)
 
   useEffect(() => {
+    const handleBeforeInstallPrompt = (event: Event) => {
+      event.preventDefault()
+      setDeferredInstallPrompt(event as BeforeInstallPromptEvent)
+    }
+    const handleAppInstalled = () => {
+      setDeferredInstallPrompt(null)
+      setPwaInstalled(true)
+      setPwaTipVisible(false)
+    }
+    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt)
+    window.addEventListener('appinstalled', handleAppInstalled)
     return () => {
+      window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt)
+      window.removeEventListener('appinstalled', handleAppInstalled)
       if (padTimerRef.current !== null) window.clearTimeout(padTimerRef.current)
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current)
       if (buzzTimerRef.current !== null) window.clearTimeout(buzzTimerRef.current)
@@ -1015,6 +1052,36 @@ export default function SettingsPage() {
 
   const updateBgmVolume = (value: number) => {
     setAudioBgmVolume(value)
+  }
+
+  const handleSelectJukeboxMood = (mood: JukeboxMoodId) => {
+    playSound('click')
+    triggerHaptic('tap')
+    if (mood !== 'silent' && !bgmEnabled) {
+      setAudioMusicEnabled(true)
+    }
+    setJukeboxMood(mood)
+    setLocalJukeboxMood(mood)
+  }
+
+  const handleInstallPwa = async () => {
+    playSound('click')
+    triggerHaptic('tap')
+    if (deferredInstallPrompt) {
+      try {
+        await deferredInstallPrompt.prompt()
+        const choice = await deferredInstallPrompt.userChoice
+        if (choice.outcome === 'accepted') {
+          setPwaInstalled(true)
+        }
+      } catch {
+        setPwaTipVisible(true)
+      } finally {
+        setDeferredInstallPrompt(null)
+      }
+      return
+    }
+    setPwaTipVisible((prev) => !prev)
   }
 
   const handleTestBuzz = () => {
@@ -1332,6 +1399,63 @@ export default function SettingsPage() {
           </div>
         </div>
 
+        {/* Studio BGM Jukebox Selector */}
+        <div className="mt-5">
+          <div className="mb-2.5 flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-black uppercase tracking-[0.16em] text-[var(--text-secondary)]">
+                Studio BGM Jukebox
+              </h3>
+              <p className="text-[11px] text-[var(--text-muted)]">
+                Choose a global lounge mood or let each game room drive its own soundtrack.
+              </p>
+            </div>
+            <span className="rounded-md border border-sky-400/35 bg-sky-500/12 px-2 py-0.5 text-[10px] font-black uppercase text-sky-300">
+              {jukeboxMood}
+            </span>
+          </div>
+
+          <div
+            role="radiogroup"
+            aria-label="Studio BGM Jukebox mood"
+            className="grid grid-cols-1 gap-2 sm:grid-cols-2"
+          >
+            {JUKEBOX_MOODS.map((mood) => {
+              const selected = jukeboxMood === mood.id
+              return (
+                <button
+                  key={mood.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  onClick={() => handleSelectJukeboxMood(mood.id)}
+                  className={`flex items-start justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition ${
+                    selected
+                      ? 'border-sky-400/70 bg-sky-500/15 text-white shadow-[0_0_16px_rgba(56,189,248,0.16)]'
+                      : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-white/25 hover:text-white'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-black text-white">{mood.label}</p>
+                    <p className="mt-0.5 truncate text-[10px] text-[var(--text-muted)]">
+                      {mood.subtitle}
+                    </p>
+                  </div>
+                  <span
+                    className={`mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded-full border ${
+                      selected
+                        ? 'border-sky-300 bg-sky-400 text-slate-950'
+                        : 'border-[var(--border)]'
+                    }`}
+                  >
+                    {selected && <Check className="h-2.5 w-2.5 stroke-[3]" />}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
         {/* Interactive 6-Pad Studio SFX Test Pad */}
         <div className="mt-5">
           <div className="mb-2.5 flex items-center justify-between gap-2">
@@ -1380,6 +1504,162 @@ export default function SettingsPage() {
             })}
           </div>
         </div>
+      </section>
+
+      {/* Unlockable Casino Skin Gallery */}
+      <section className={`${panel} relative overflow-hidden`}>
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-[1.5px] bg-gradient-to-r from-transparent via-amber-400/75 to-transparent"
+        />
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-amber-400/40 bg-amber-400/12 text-amber-300">
+              <Palette className="h-4 w-4" />
+            </span>
+            <div>
+              <h2 className="text-lg font-extrabold leading-tight">
+                Unlockable Casino Skin Gallery
+              </h2>
+              <p className="text-[11px] font-semibold text-[var(--text-muted)]">
+                Switch your simulator floor palette live · Unlock prestige skins via VIP Level or Practice Volume
+              </p>
+            </div>
+          </div>
+          <span className="rounded-full border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 py-1 font-mono text-[10px] font-black text-[var(--text-secondary)] tabular-nums">
+            LV {level} · {formatCompactGc(totalWagered)} Vol
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {CASINO_SKIN_CATALOG.map((skin) => {
+            const unlocked = isCasinoSkinUnlocked(skin.id, level, totalWagered)
+            const selected = activeSkin === skin.id
+            const unlockText =
+              skin.unlockLevel <= 0
+                ? 'Unlocked by default'
+                : skin.unlockWageredGc > 0
+                  ? `LV ${skin.unlockLevel} or ${skin.unlockWageredGc.toLocaleString('en-US')} GC volume`
+                  : `Unlocks at LV ${skin.unlockLevel}`
+
+            return (
+              <button
+                key={skin.id}
+                type="button"
+                disabled={!unlocked}
+                aria-pressed={selected}
+                onClick={() => {
+                  if (!unlocked) return
+                  setSkin(skin.id)
+                  playSound('chip')
+                  triggerHaptic('tap')
+                }}
+                className={`flex flex-col justify-between rounded-2xl border p-3.5 text-left transition ${
+                  selected
+                    ? 'bg-[var(--bg-canvas)] shadow-[0_0_24px_rgba(0,0,0,0.35)]'
+                    : unlocked
+                      ? 'border-[var(--border)] bg-[var(--bg-canvas)]/75 hover:border-white/25 hover:bg-[var(--bg-canvas)]'
+                      : 'cursor-not-allowed border-[var(--border)]/70 bg-[var(--bg-canvas)]/45 opacity-75'
+                }`}
+                style={
+                  selected
+                    ? {
+                        borderColor: skin.accentHex,
+                        boxShadow: `0 0 22px ${skin.accentHex}28`,
+                      }
+                    : undefined
+                }
+              >
+                <div>
+                  {/* Live Skin Swatch Preview Strip */}
+                  <div
+                    className="relative mb-3 flex h-12 items-center justify-between overflow-hidden rounded-xl border px-3"
+                    style={{
+                      backgroundColor: skin.swatchHex,
+                      borderColor: `${skin.accentHex}55`,
+                    }}
+                  >
+                    <div className="flex items-center gap-2">
+                      <span
+                        className="h-5 w-5 rounded-full border-2 border-white/25 shadow-sm"
+                        style={{ backgroundColor: skin.accentHex }}
+                      />
+                      <span className="text-[11px] font-black tracking-tight text-white">
+                        {skin.name}
+                      </span>
+                    </div>
+                    {selected ? (
+                      <span
+                        className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9px] font-black uppercase text-slate-950"
+                        style={{ backgroundColor: skin.accentHex }}
+                      >
+                        <Check className="h-2.5 w-2.5 stroke-[3]" />
+                        Active
+                      </span>
+                    ) : !unlocked ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-black/65 px-2 py-0.5 text-[9px] font-black uppercase text-slate-200">
+                        <Lock className="h-2.5 w-2.5" />
+                        Locked
+                      </span>
+                    ) : null}
+                  </div>
+
+                  <p className="text-[11px] leading-snug text-[var(--text-secondary)]">
+                    {skin.tagline}
+                  </p>
+                </div>
+
+                <div className="mt-3 flex items-center justify-between border-t border-white/8 pt-2 text-[10px] font-bold">
+                  <span className="text-[var(--text-muted)]">{unlockText}</span>
+                  <span
+                    className="font-black uppercase"
+                    style={{ color: unlocked ? skin.accentHex : 'var(--text-muted)' }}
+                  >
+                    {selected ? 'Applied' : unlocked ? 'Apply' : 'Locked'}
+                  </span>
+                </div>
+              </button>
+            )
+          })}
+        </div>
+      </section>
+
+      {/* Install GamPo PWA Card */}
+      <section className={`${panel} relative overflow-hidden border-emerald-400/25`}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-emerald-400/40 bg-emerald-500/12 text-[#00e701]">
+              <Download className="h-4 w-4" />
+            </span>
+            <div>
+              <h2 className="text-lg font-extrabold leading-tight">Install GamPo App (PWA)</h2>
+              <p className="text-[11px] font-semibold text-[var(--text-muted)]">
+                Add GamPo to your home screen or desktop dock for full-screen instant launch
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleInstallPwa}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#00e701] px-4 py-2 text-xs font-black text-[#04180b] transition hover:brightness-110"
+          >
+            <Download className="h-3.5 w-3.5" />
+            {pwaInstalled
+              ? 'Installed'
+              : deferredInstallPrompt
+                ? 'Install GamPo App'
+                : 'Install Instructions'}
+          </button>
+        </div>
+
+        {pwaTipVisible && (
+          <p className="mt-3 rounded-xl border border-white/10 bg-[var(--bg-canvas)] px-3.5 py-2.5 text-xs text-[var(--text-secondary)]">
+            <strong>iOS Safari:</strong> tap Share → <em>Add to Home Screen</em>.{' '}
+            <strong>Android Chrome / Desktop:</strong> open the browser menu and choose{' '}
+            <em>Install GamPo</em>.
+          </p>
+        )}
       </section>
 
       {/* Tactile Haptics / Phone Vibration */}

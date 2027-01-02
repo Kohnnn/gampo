@@ -85,6 +85,76 @@ const PRACTICE_BOT_NAMES = [
 ] as const
 
 const TICKET_B_AUTO_PRESETS = [3, 5, 10, 25] as const
+const MOBILE_AUTO_PRESETS = [1.5, 2, 5, 10] as const
+
+type AltitudeTelemetry = {
+  stageLabel: string
+  altitudeKm: number
+  mach: number
+  badgeTone: string
+  dotTone: string
+}
+
+function getAltitudeTelemetry(multiplier: number, active: boolean, crashed: boolean): AltitudeTelemetry {
+  if (crashed) {
+    const peakLog = Math.log(Math.max(1, multiplier))
+    return {
+      stageLabel: 'SIGNAL LOST',
+      altitudeKm: round2(Math.max(0, peakLog * 42 + Math.pow(peakLog, 2) * 34)),
+      mach: round2(0.8 + peakLog * 4.2),
+      badgeTone: 'border-rose-500/65 bg-rose-950/82 text-rose-200 shadow-[0_0_16px_rgba(244,63,94,0.3)]',
+      dotTone: 'bg-rose-400',
+    }
+  }
+  if (!active) {
+    return {
+      stageLabel: 'SUBSONIC',
+      altitudeKm: 0,
+      mach: 0.0,
+      badgeTone: 'border-white/15 bg-[#08121d]/82 text-slate-200',
+      dotTone: 'bg-emerald-400',
+    }
+  }
+  const safeMult = Math.max(1, multiplier)
+  const logM = Math.log(safeMult)
+  const altitudeKm = round2(logM * 42 + Math.pow(logM, 2) * 34)
+  const mach = round2(0.8 + logM * 4.2)
+
+  if (safeMult >= 10) {
+    return {
+      stageLabel: 'DEEP SPACE',
+      altitudeKm,
+      mach,
+      badgeTone: 'border-fuchsia-400/75 bg-[#220a2e]/88 text-fuchsia-100 shadow-[0_0_20px_rgba(232,121,249,0.42)]',
+      dotTone: 'bg-fuchsia-400',
+    }
+  }
+  if (safeMult >= 3) {
+    return {
+      stageLabel: 'ORBITAL',
+      altitudeKm,
+      mach,
+      badgeTone: 'border-amber-400/75 bg-[#211505]/88 text-amber-100 shadow-[0_0_18px_rgba(251,191,36,0.34)]',
+      dotTone: 'bg-amber-400',
+    }
+  }
+  if (safeMult >= 1.5) {
+    return {
+      stageLabel: `MACH ${mach.toFixed(1)}`,
+      altitudeKm,
+      mach,
+      badgeTone: 'border-cyan-400/70 bg-[#061d28]/88 text-cyan-100 shadow-[0_0_16px_rgba(34,211,238,0.32)]',
+      dotTone: 'bg-cyan-400',
+    }
+  }
+  return {
+    stageLabel: 'SUBSONIC',
+    altitudeKm,
+    mach,
+    badgeTone: 'border-[#00e701]/55 bg-[#061d12]/86 text-[#bbf7d0] shadow-[0_0_14px_rgba(0,231,1,0.22)]',
+    dotTone: 'bg-[#00e701]',
+  }
+}
 
 export const CRASH_RTP_BY_MODE: Record<OddsMode, number> = {
   strict: 0.97,
@@ -460,11 +530,12 @@ export function CrashGame() {
   }, [active, crashed, multiplier, crashAt, finalizeFlight])
 
   const startRound = useCallback(
-    (stake: number) => {
+    (stake: number, dualOverride?: boolean) => {
       if (activeRef.current) return false
       const liveBal = useWalletStore.getState().balance
       const safeStakeA = round2(Math.max(1, stake))
-      const armedSecond = dual ? round2(Math.max(1, secondStake)) : 0
+      const useDual = typeof dualOverride === 'boolean' ? dualOverride : dual
+      const armedSecond = useDual ? round2(Math.max(1, secondStake)) : 0
       const totalRequired = round2(safeStakeA + armedSecond)
 
       if (totalRequired > liveBal) {
@@ -625,6 +696,12 @@ export function CrashGame() {
   const totalFlyingReturn = useMemo(
     () => round2(flyingTickets.reduce((sum, t) => sum + t.stake * multiplier, 0)),
     [flyingTickets, multiplier],
+  )
+  const ticketA = useMemo(() => tickets.find((t) => t.id === 'A') ?? null, [tickets])
+  const ticketB = useMemo(() => tickets.find((t) => t.id === 'B') ?? null, [tickets])
+  const altitudeHud = useMemo(
+    () => getAltitudeTelemetry(multiplier, active, crashed),
+    [multiplier, active, crashed],
   )
 
   // Subtle GPU-composited thruster camera shake above 5x
@@ -1036,6 +1113,26 @@ export function CrashGame() {
             />
           </motion.div>
 
+          {/* Live Altitude Cockpit HUD Chip (pointer-events-none, top-left of canvas, 0px layout shift) */}
+          <div
+            data-crash-altitude-cockpit="true"
+            aria-label={`Altitude cockpit ${altitudeHud.stageLabel}`}
+            className={`pointer-events-none absolute left-2.5 top-2.5 z-20 flex max-w-[162px] flex-col gap-0.5 rounded-xl border px-2.5 py-1.5 backdrop-blur-md transition-colors duration-200 sm:left-3 sm:top-3 sm:max-w-[184px] ${altitudeHud.badgeTone}`}
+          >
+            <div className="flex items-center gap-1.5 text-[9.5px] font-black uppercase tracking-[0.14em]">
+              <span
+                className={`h-1.5 w-1.5 shrink-0 rounded-full ${altitudeHud.dotTone} ${
+                  active && !crashed && !reducedMotion ? 'animate-pulse' : ''
+                }`}
+              />
+              <span className="truncate">{altitudeHud.stageLabel}</span>
+            </div>
+            <div className="flex items-baseline justify-between gap-2 text-[10px] font-extrabold tabular-nums text-white/90">
+              <span>ALT {altitudeHud.altitudeKm >= 100 ? Math.round(altitudeHud.altitudeKm) : altitudeHud.altitudeKm.toFixed(1)} km</span>
+              <span className="text-[9.5px] text-white/70">M {altitudeHud.mach.toFixed(1)}</span>
+            </div>
+          </div>
+
           {/* High-G Thruster Telemetry Pill when climbing past 5x */}
           {active && !crashed && multiplier >= 5 && (
             <div className="pointer-events-none absolute bottom-3 left-3 z-20 inline-flex items-center gap-1.5 rounded-full border border-amber-400/55 bg-[#1a1305]/85 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-amber-200 backdrop-blur-sm">
@@ -1081,6 +1178,140 @@ export function CrashGame() {
               </motion.div>
             )}
           </AnimatePresence>
+        </div>
+
+        {/* Mobile (< md) Dual A/B Quick Ticket & Auto-Cashout Thumb Bar */}
+        <div
+          data-crash-mobile-thumb-bar="true"
+          className="overflow-x-clip rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)]/92 p-2.5 space-y-2 md:hidden"
+        >
+          <div className="flex items-center justify-between gap-1.5">
+            <div className="flex min-w-0 flex-1 items-center gap-1" role="group" aria-label="Quick auto cashout presets">
+              <span className="shrink-0 text-[9.5px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+                Auto
+              </span>
+              {MOBILE_AUTO_PRESETS.map((preset) => (
+                <button
+                  key={`mobile-auto-${preset}`}
+                  type="button"
+                  disabled={active}
+                  onClick={() => {
+                    playSound('click')
+                    triggerHaptic('tap')
+                    setAutoTarget(preset)
+                  }}
+                  className={`flex-1 rounded-md border py-1 text-[10.5px] font-black tabular-nums transition active:scale-95 disabled:opacity-50 ${
+                    Math.abs(autoTarget - preset) < 0.01
+                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/18 text-[#86efac]'
+                      : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  {preset}×
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              disabled={active}
+              onClick={() => {
+                playSound('click')
+                triggerHaptic('tap')
+                setDual((prev) => !prev)
+              }}
+              aria-pressed={dual}
+              className={`shrink-0 rounded-md border px-2 py-1 text-[10px] font-black uppercase tracking-wider transition active:scale-95 disabled:opacity-50 ${
+                dual
+                  ? 'border-amber-400/75 bg-amber-400/18 text-amber-200'
+                  : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-muted)]'
+              }`}
+            >
+              B: {dual ? 'ON' : 'OFF'}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            {/* 1-Tap Ticket A Launch / Cashout */}
+            <button
+              type="button"
+              disabled={active && ticketA?.status !== 'flying'}
+              onClick={() => {
+                if (active && ticketA?.status === 'flying') {
+                  collectTicket('A')
+                } else if (!active) {
+                  startRound(readDockStake(strategyStake))
+                }
+              }}
+              className={`flex min-h-[44px] flex-col items-center justify-center rounded-xl border px-2 py-1.5 text-center transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 ${
+                active && ticketA?.status === 'flying'
+                  ? 'border-[#00e701] bg-[#00e701] text-[#051a0a] shadow-[0_0_18px_rgba(0,231,1,0.35)]'
+                  : !active
+                    ? 'border-[#00e701]/65 bg-[#00e701]/16 text-[#bbf7d0]'
+                    : ticketA?.status === 'collected'
+                      ? 'border-[#00e701]/40 bg-[#072013]/80 text-[#86efac]'
+                      : 'border-rose-500/40 bg-rose-950/40 text-rose-200'
+              }`}
+            >
+              <span className="text-[10px] font-black uppercase tracking-wider">
+                {active && ticketA?.status === 'flying'
+                  ? `Cashout A · ${formatMultiplier(multiplier)}`
+                  : !active
+                    ? dual
+                      ? 'Launch A+B'
+                      : 'Launch A'
+                    : ticketA?.status === 'collected'
+                      ? `A Safe · ${formatMultiplier(ticketA.exitMultiplier ?? 1)}`
+                      : 'A Busted'}
+              </span>
+              <span className="text-[10px] font-bold tabular-nums opacity-85">
+                {active && ticketA?.status === 'flying'
+                  ? `${round2(ticketA.stake * multiplier).toFixed(2)} GC`
+                  : `${strategyStake.toFixed(0)} GC · Auto ${autoTarget}×`}
+              </span>
+            </button>
+
+            {/* 1-Tap Ticket B Dual Launch / Cashout */}
+            <button
+              type="button"
+              disabled={active && ticketB?.status !== 'flying'}
+              onClick={() => {
+                if (active && ticketB?.status === 'flying') {
+                  collectTicket('B')
+                } else if (!active) {
+                  if (!dual) setDual(true)
+                  startRound(readDockStake(strategyStake), true)
+                }
+              }}
+              className={`flex min-h-[44px] flex-col items-center justify-center rounded-xl border px-2 py-1.5 text-center transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 ${
+                active && ticketB?.status === 'flying'
+                  ? 'border-amber-300 bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 shadow-[0_0_18px_rgba(251,191,36,0.38)]'
+                  : !active
+                    ? 'border-amber-400/60 bg-amber-400/14 text-amber-100'
+                    : ticketB?.status === 'collected'
+                      ? 'border-[#00e701]/40 bg-[#072013]/80 text-[#86efac]'
+                      : ticketB?.status === 'busted'
+                        ? 'border-rose-500/40 bg-rose-950/40 text-rose-200'
+                        : 'border-white/10 bg-[var(--bg-canvas)]/70 text-[var(--text-muted)]'
+              }`}
+            >
+              <span className="text-[10px] font-black uppercase tracking-wider">
+                {active && ticketB?.status === 'flying'
+                  ? `Cashout B · ${formatMultiplier(multiplier)}`
+                  : !active
+                    ? 'Dual Fire A+B'
+                    : ticketB?.status === 'collected'
+                      ? `B Safe · ${formatMultiplier(ticketB.exitMultiplier ?? 1)}`
+                      : ticketB?.status === 'busted'
+                        ? 'B Busted'
+                        : 'Ticket B Idle'}
+              </span>
+              <span className="text-[10px] font-bold tabular-nums opacity-85">
+                {active && ticketB?.status === 'flying'
+                  ? `${round2(ticketB.stake * multiplier).toFixed(2)} GC`
+                  : `${secondStake.toFixed(0)} GC · ${ticketBAutoEnabled ? `Auto ${ticketBAutoTarget}×` : 'Manual'}`}
+              </span>
+            </button>
+          </div>
         </div>
 
         {/* Dual-Bet Cockpit Strip (always height-reserved so takeoff/eject causes 0px shift) */}

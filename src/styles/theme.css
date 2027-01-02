@@ -110,6 +110,222 @@
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* ==========================================================================
+   Unlockable Casino Skin: Obsidian Gold
+   ========================================================================== */
+:root[data-skin="obsidian-gold"] {
+  color-scheme: dark;
+
+  --bg-canvas: #0e0c09;
+  --bg-panel: #17130d;
+  --bg-panel-glass: rgba(23, 19, 13, 0.93);
+  --bg-surface: #211c13;
+  --bg-surface-hover: #2d261a;
+  --bg-input: #0a0806;
+  --border: #332a1c;
+  --border-subtle: rgba(245, 196, 81, 0.22);
+
+  --accent-primary: #f5c451;
+  --accent-primary-hover: #ffd66e;
+  --accent-primary-ink: #171104;
+  --accent-secondary: #d49b27;
+  --accent-secondary-hover: #f5c451;
+  --accent-highlight: #fde047;
+  --accent-gradient: linear-gradient(135deg, #d49b27 0%, #f5c451 100%);
+  --accent-danger: #e5534b;
+  --accent-gold: #ffd66e;
+
+  --text-primary: #faf6ee;
+  --text-secondary: #d4c9b4;
+  --text-muted: #968973;
+
+  --bg-glow: rgba(245, 196, 81, 0.12);
+  --bg-glow-secondary: rgba(212, 155, 39, 0.08);
+  --bg-stage-glow: rgba(245, 196, 81, 0.16);
+  --card-hover-ring: rgba(245, 196, 81, 0.72);
+  --card-hover-glow: rgba(212, 155, 39, 0.28);
+  --flash-gain: rgba(245, 196, 81, 0.65);
+  --flash-loss: rgba(229, 83, 75, 0.6);
+
+  --shadow-sm: 0 3px 10px rgba(0, 0, 0, 0.42);
+  --shadow-md: 0 10px 26px rgba(0, 0, 0, 0.54);
+  --shadow-lg: 0 18px 46px rgba(0, 0, 0, 0.7);
+  --shadow-cta: 0 4px 18px rgba(245, 196, 81, 0.28), 0 0 14px rgba(212, 155, 39, 0.2);
+  --shadow-cta-hover: 0 6px 26px rgba(245, 196, 81, 0.44), 0 0 22px rgba(212, 155, 39, 0.28);
+
+  --sb-canvas: #16120b;
+  --sb-card: #1f1910;
+  --sb-card-elevated: #292116;
+  --sb-header: #9a6e17;
+  --sb-header-strong: #78540f;
+  --sb-odds: #ffe072;
+  --sb-odds-ink: #171104;
+  --sb-border: rgba(245, 196, 81, 0.22);
+  --sb-muted: #b8aa90;
+}
+
+/* ==========================================================================
+   Unlockable Casino Skin: Sakura Neon
+   ========================================================================== */
+:root[data-skin="sakura-neon"] {
+  color-scheme: dark;
+
+  --bg-canvas: #120b16;
+  --bg-panel: #1b1222;
+  --bg-panel-glass: rgba(27, 18, 34, 0.93);
+  --bg-surface: #251930;
+  --bg-surface-hover: #322241;
+  --bg-input: #0d0710;
+  --border: #3a264b;
+  --border-subtle: rgba(255, 92, 168, 0.24);
+
+  --accent-primary: #ff5ca8;
+  --accent-primary-hover: #ff82bd;
+  --accent-primary-ink: #1c0512;
+  --accent-secondary: #e11d82;
+  --accent-secondary-hover: #ff5ca8;
+  --accent-highlight: #38bdf8;
+  --accent-gradient: linear-gradient(135deg, #e11d82 0%, #ff5ca8 100%);
+  --accent-danger: #f43f5e;
+  --accent-gold: #fbbf24;
+
+  --text-primary: #fbf4fa;
+  --text-secondary: #d5bdd1;
+  --text-muted: #987e96;
+
+  --bg-glow: rgba(255, 92, 168, 0.14);
+  --bg-glow-secondary: rgba(56, 189, 248, 0.08);
+  --bg-stage-glow: rgba(255, 92, 168, 0.18);
+  --card-hover-ring: rgba(255, 92, 168, 0.72);
+  --card-hover-glow: rgba(225, 29, 130, 0.28);
+  --flash-gain: rgba(255, 92, 168, 0.65);
+  --flash-loss: rgba(244, 63, 94, 0.6);
+
+  --shadow-sm: 0 3px 10px rgba(8, 2, 14, 0.42);
+  --shadow-md: 0 10px 26px rgba(8, 2, 14, 0.54);
+  --shadow-lg: 0 18px 46px rgba(8, 2, 14, 0.7);
+  --shadow-cta: 0 4px 18px rgba(255, 92, 168, 0.3), 0 0 14px rgba(225, 29, 130, 0.22);
+  --shadow-cta-hover: 0 6px 26px rgba(255, 92, 168, 0.46), 0 0 22px rgba(225, 29, 130, 0.32);
+
+  --sb-canvas: #180e1f;
+  --sb-card: #22152b;
+  --sb-card-elevated: #2c1b38;
+  --sb-header: #a31861;
+  --sb-header-strong: #7e114b;
+  --sb-odds: #ffd166;
+  --sb-odds-ink: #1c0512;
+  --sb-border: rgba(255, 92, 168, 0.22);
+  --sb-muted: #bda0b9;
+}
+
+/* ==========================================================================
+   Unlockable Casino Skin: Emerald Riviera
+   ========================================================================== */
+:root[data-skin="emerald-monte"] {
+  color-scheme: dark;
+
+  --bg-canvas: #071410;
+  --bg-panel: #0d1f19;
+  --bg-panel-glass: rgba(13, 31, 25, 0.93);
+  --bg-surface: #142b23;
+  --bg-surface-hover: #1c3a30;
+  --bg-input: #040d0a;
+  --border: #204237;
+  --border-subtle: rgba(24, 226, 153, 0.22);
+
+  --accent-primary: #18e299;
+  --accent-primary-hover: #42f5b3;
+  --accent-primary-ink: #031a11;
+  --accent-secondary: #0fb679;
+  --accent-secondary-hover: #18e299;
+  --accent-highlight: #eab308;
+  --accent-gradient: linear-gradient(135deg, #0fb679 0%, #18e299 100%);
+  --accent-danger: #e5534b;
+  --accent-gold: #f0c44d;
+
+  --text-primary: #f2fbf7;
+  --text-secondary: #b4d4c7;
+  --text-muted: #75998b;
+
+  --bg-glow: rgba(24, 226, 153, 0.13);
+  --bg-glow-secondary: rgba(240, 196, 77, 0.08);
+  --bg-stage-glow: rgba(15, 182, 121, 0.18);
+  --card-hover-ring: rgba(24, 226, 153, 0.72);
+  --card-hover-glow: rgba(15, 182, 121, 0.28);
+  --flash-gain: rgba(24, 226, 153, 0.65);
+  --flash-loss: rgba(229, 83, 75, 0.6);
+
+  --shadow-sm: 0 3px 10px rgba(0, 10, 7, 0.42);
+  --shadow-md: 0 10px 26px rgba(0, 10, 7, 0.54);
+  --shadow-lg: 0 18px 46px rgba(0, 10, 7, 0.7);
+  --shadow-cta: 0 4px 18px rgba(24, 226, 153, 0.28), 0 0 14px rgba(15, 182, 121, 0.2);
+  --shadow-cta-hover: 0 6px 26px rgba(24, 226, 153, 0.44), 0 0 22px rgba(15, 182, 121, 0.3);
+
+  --sb-canvas: #081c15;
+  --sb-card: #0e2a20;
+  --sb-card-elevated: #14382b;
+  --sb-header: #0d7a55;
+  --sb-header-strong: #085c40;
+  --sb-odds: #ffe055;
+  --sb-odds-ink: #031a11;
+  --sb-border: rgba(24, 226, 153, 0.2);
+  --sb-muted: #93bba9;
+}
+
+/* ==========================================================================
+   Unlockable Casino Skin: Cyber Violet
+   ========================================================================== */
+:root[data-skin="cyber-violet"] {
+  color-scheme: dark;
+
+  --bg-canvas: #0d0a1a;
+  --bg-panel: #151029;
+  --bg-panel-glass: rgba(21, 16, 41, 0.93);
+  --bg-surface: #1f183b;
+  --bg-surface-hover: #2b2250;
+  --bg-input: #080612;
+  --border: #33275e;
+  --border-subtle: rgba(183, 121, 255, 0.24);
+
+  --accent-primary: #b779ff;
+  --accent-primary-hover: #cea1ff;
+  --accent-primary-ink: #110621;
+  --accent-secondary: #8b5cf6;
+  --accent-secondary-hover: #b779ff;
+  --accent-highlight: #22d3ee;
+  --accent-gradient: linear-gradient(135deg, #8b5cf6 0%, #b779ff 100%);
+  --accent-danger: #f43f5e;
+  --accent-gold: #facc15;
+
+  --text-primary: #f5f2ff;
+  --text-secondary: #c5bce0;
+  --text-muted: #887ead;
+
+  --bg-glow: rgba(183, 121, 255, 0.14);
+  --bg-glow-secondary: rgba(34, 211, 238, 0.08);
+  --bg-stage-glow: rgba(139, 92, 246, 0.18);
+  --card-hover-ring: rgba(183, 121, 255, 0.72);
+  --card-hover-glow: rgba(139, 92, 246, 0.28);
+  --flash-gain: rgba(183, 121, 255, 0.65);
+  --flash-loss: rgba(244, 63, 94, 0.6);
+
+  --shadow-sm: 0 3px 10px rgba(4, 2, 16, 0.44);
+  --shadow-md: 0 10px 26px rgba(4, 2, 16, 0.56);
+  --shadow-lg: 0 18px 46px rgba(4, 2, 16, 0.72);
+  --shadow-cta: 0 4px 18px rgba(183, 121, 255, 0.3), 0 0 14px rgba(139, 92, 246, 0.22);
+  --shadow-cta-hover: 0 6px 26px rgba(183, 121, 255, 0.46), 0 0 22px rgba(139, 92, 246, 0.32);
+
+  --sb-canvas: #120d26;
+  --sb-card: #1a1336;
+  --sb-card-elevated: #231a47;
+  --sb-header: #6d28d9;
+  --sb-header-strong: #531eb0;
+  --sb-odds: #fde047;
+  --sb-odds-ink: #110621;
+  --sb-border: rgba(183, 121, 255, 0.22);
+  --sb-muted: #a69ac9;
+}
+
 @layer components {
   .gampo-wordmark {
     font-family: 'Dancing Script', cursive;
@@ -144,8 +360,8 @@ body {
   min-width: 320px;
   overflow-x: hidden;
   background:
-    radial-gradient(ellipse 64% 40% at 22% -12%, rgba(0, 231, 1, 0.11), transparent 58%),
-    radial-gradient(ellipse 56% 36% at 84% -14%, rgba(245, 166, 35, 0.06), transparent 60%),
+    radial-gradient(ellipse 64% 40% at 22% -12%, var(--bg-glow), transparent 58%),
+    radial-gradient(ellipse 56% 36% at 84% -14%, var(--bg-glow-secondary), transparent 60%),
     var(--bg-canvas);
 }
 
@@ -170,36 +386,36 @@ a,
 
 /* GamPo surface framing & structural elevation */
 .gampo-glass {
-  background: linear-gradient(180deg, #171e28 0%, #151b23 100%);
+  background: linear-gradient(180deg, var(--bg-surface) 0%, var(--bg-panel) 100%);
   border-color: var(--border);
   border-radius: var(--dock-radius);
   box-shadow:
-    inset 0 1px 0 rgba(0, 231, 1, 0.08),
+    inset 0 1px 0 var(--border-subtle),
     0 10px 28px rgba(0, 0, 0, 0.44);
 }
 
 header {
-  background: rgba(13, 17, 23, 0.94);
+  background: var(--bg-panel-glass);
   border-bottom-color: var(--border);
   box-shadow:
-    inset 0 -1px 0 rgba(0, 231, 1, 0.12),
+    inset 0 -1px 0 var(--border-subtle),
     0 6px 24px rgba(0, 0, 0, 0.48);
 }
 
 aside {
-  background: #12171f;
+  background: var(--bg-panel);
   border-right-color: var(--border);
 }
 
 .gampo-gradient-btn {
   background: var(--accent-gradient);
   color: var(--accent-primary-ink);
-  box-shadow: 0 4px 16px rgba(0, 231, 1, 0.24);
+  box-shadow: var(--shadow-cta);
 }
 
 .gampo-gradient-btn:hover:not(:disabled) {
   filter: brightness(1.08);
-  box-shadow: 0 6px 22px rgba(0, 231, 1, 0.36);
+  box-shadow: var(--shadow-cta-hover);
 }
 
 /* Smooth hover lift & portrait card elevation */
@@ -219,10 +435,10 @@ aside {
   box-shadow: 0 16px 32px rgba(0, 0, 0, 0.48), 0 0 0 1px var(--card-hover-ring), 0 0 22px var(--card-hover-glow);
 }
 
-/* Primary emerald CTA button (.stake-cta-primary aliased for compatibility) */
+/* Primary CTA button (.stake-cta-primary aliased for compatibility) */
 .gampo-cta-primary,
 .stake-cta-primary {
-  background: linear-gradient(180deg, #00e701 0%, #00c74d 100%);
+  background: var(--accent-gradient);
   color: var(--accent-primary-ink);
   font-weight: 800;
   box-shadow: var(--shadow-cta);
@@ -231,7 +447,7 @@ aside {
 
 .gampo-cta-primary:hover:not(:disabled),
 .stake-cta-primary:hover:not(:disabled) {
-  background: linear-gradient(180deg, #2aff2b 0%, #00dc55 100%);
+  filter: brightness(1.08);
   box-shadow: var(--shadow-cta-hover);
 }
 

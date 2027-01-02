@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import { playSound } from '../../core/audio'
 import { formatCredits, round2 } from '../../core/format'
+import { triggerHaptic } from '../../core/haptics'
 import {
   getOddsModeConfig,
   oddsBoostedRtp,
@@ -28,6 +29,7 @@ import type { BetResult, GameSlug } from '../../core/types'
 import { useWalletStore, walletStore } from '../../core/walletStore'
 import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { AnimeCutInOverlay, type AnimeCutInPayload } from '../../ui/AnimeCutInOverlay'
 import { Live2DTableHost, type TableHostMood } from '../../ui/Live2DTableHost'
 
 type BetSpotId =
@@ -756,6 +758,7 @@ export function FunkyDiscoGame() {
     hitSubdetail?: string
   } | null>(null)
   const [activeBonus, setActiveBonus] = useState<ActiveBonusState | null>(null)
+  const [cutIn, setCutIn] = useState<AnimeCutInPayload | null>(null)
   const [dropStrobeSeq, setDropStrobeSeq] = useState(0)
   const [dropStrobeColor, setDropStrobeColor] = useState<string>('#e879f9')
 
@@ -868,6 +871,7 @@ export function FunkyDiscoGame() {
         return
       }
       playSound('chip')
+      triggerHaptic('tap')
       setBets((prev) => ({
         ...prev,
         [spotId]: round2((prev[spotId] ?? 0) + selectedChip),
@@ -899,6 +903,7 @@ export function FunkyDiscoGame() {
       return
     }
     playSound('chip')
+    triggerHaptic('tap')
     setBets((prev) => {
       const next = { ...prev }
       for (const b of BONUS_SPOTS) {
@@ -975,8 +980,20 @@ export function FunkyDiscoGame() {
       }
 
       if (returnGc > 0) {
+        if (effectiveMult >= 15 || finalSpotReturnMult >= 15) {
+          setCutIn({
+            id: `fd-win-${Date.now()}-${ctx.receipt.nonce}`,
+            badge: 'DISCO BIG HIT',
+            title: `${finalSpotReturnMult.toLocaleString('en-US')}× GROOVE!`,
+            subtitle: `${spec.label} · +${formatCompactGc(returnGc)}`,
+            mascotSrc: '/assets/games/hosts/host-gameshow-win.webp',
+            accentHex: '#facc15',
+            secondaryHex: '#e879f9',
+          })
+        }
         if (effectiveMult >= 5 || finalSpotReturnMult >= 25) {
           playSound('bigwin')
+          triggerHaptic('bigWin')
           setBigWin({
             amount: returnGc,
             multiplier: Math.max(effectiveMult, finalSpotReturnMult),
@@ -991,6 +1008,7 @@ export function FunkyDiscoGame() {
           confetti({ particleCount: 110, spread: 82, origin: { y: 0.54 } })
         } else {
           playSound('win')
+          triggerHaptic('win')
           setHostMood('win')
           setHostCallout(`GROOVY HIT! ${formatCompactGc(returnGc)} RETURN!`)
           confetti({ particleCount: 48, spread: 60, origin: { y: 0.58 } })
@@ -1042,8 +1060,21 @@ export function FunkyDiscoGame() {
   const launchBonusRound = useCallback(
     (bonusSpot: BonusSpotId, dropMult: number) => {
       playSound('slotBonusIntro')
+      triggerHaptic('teasePulse')
       setPhase('bonus')
       setHostMood('bigwin')
+      if (bonusSpot === 'vip-disco' || bonusSpot === 'disco') {
+        const bSpec = SPOT_BY_ID[bonusSpot]
+        setCutIn({
+          id: `fd-bonus-${Date.now()}-${bonusSpot}`,
+          badge: bonusSpot === 'vip-disco' ? 'VIP DISCO BONUS' : 'DISCO BONUS',
+          title: `${bSpec.label}!`,
+          subtitle: dropMult > 1 ? `${dropMult}× DIGIWHEEL DROP ACTIVE!` : bSpec.subtitle,
+          mascotSrc: '/assets/games/hosts/host-gameshow-win.webp',
+          accentHex: bonusSpot === 'vip-disco' ? '#facc15' : '#e879f9',
+          secondaryHex: '#06b6d4',
+        })
+      }
 
       if (bonusSpot === 'bar') {
         const drinkMeta = [
@@ -1152,6 +1183,7 @@ export function FunkyDiscoGame() {
     setHostCallout('DROPPING 3–6 NEON DIGIWHEEL MULTIPLIERS...')
     setStatusMessage('DigiWheel LED matrix charging random segment multipliers...')
     playSound('spin')
+    triggerHaptic('spinKick')
 
     // 1. Deterministic Pre-Spin Drop: 3 to 6 distinct segments get 2×–50×
     const dropCount = 3 + drawInt('funky-disco:drop-count', 4) // 3..6
@@ -1580,9 +1612,9 @@ export function FunkyDiscoGame() {
       activeRound={!canBet}
       results={results}
     >
-      <div className="mx-auto flex w-full max-w-[1360px] flex-col gap-3.5 overflow-x-hidden">
+      <div className="mx-auto flex w-full min-w-0 max-w-[1360px] flex-col gap-2.5 overflow-x-clip md:gap-3.5">
         {/* Neon Studio Header + Live2D DJ Host + 20-Spin Neon History Bar */}
-        <div className="flex flex-col gap-2.5 rounded-2xl border border-fuchsia-400/30 bg-[radial-gradient(circle_at_top_left,rgba(232,121,249,0.2),transparent_48%),radial-gradient(circle_at_top_right,rgba(34,211,238,0.14),transparent_45%),linear-gradient(180deg,#150c2b_0%,#090d1c_100%)] p-3 shadow-2xl sm:p-3.5">
+        <div className="flex flex-col gap-2 rounded-2xl border border-fuchsia-400/30 bg-[radial-gradient(circle_at_top_left,rgba(232,121,249,0.2),transparent_48%),radial-gradient(circle_at_top_right,rgba(34,211,238,0.14),transparent_45%),linear-gradient(180deg,#150c2b_0%,#090d1c_100%)] p-2 shadow-2xl sm:p-3.5 md:gap-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="min-w-0 flex-1">
               <Live2DTableHost
@@ -1706,7 +1738,7 @@ export function FunkyDiscoGame() {
             </div>
 
             {/* 64-Segment High-DPI Canvas 2D Neon DigiWheel */}
-            <div className="relative flex w-full max-w-[368px] items-center justify-center">
+            <div className="relative flex w-full max-w-[236px] items-center justify-center sm:max-w-[288px] md:max-w-[368px]">
               <AnimatePresence>
                 {phase === 'dropping' && dropStrobeSeq > 0 && (
                   <motion.div
@@ -2260,6 +2292,7 @@ export function FunkyDiscoGame() {
                                 disabled={!canBet || unaffordable}
                                 onClick={() => {
                                   playSound('chip')
+                                  triggerHaptic('tap')
                                   setSelectedChip(opt.value)
                                 }}
                                 aria-pressed={active}
@@ -2354,7 +2387,108 @@ export function FunkyDiscoGame() {
             </AnimatePresence>
           </div>
         </div>
+
+        {/* Sticky Mobile Thumb-First Dock (< md) */}
+        <div
+          data-mobile-show-dock="true"
+          className="sticky bottom-0 z-30 mt-auto w-full rounded-t-2xl border-t border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.48)] backdrop-blur-md md:hidden"
+        >
+          <div className="mb-2 flex items-center justify-between gap-1.5">
+            <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+              {quickStakes.map((opt) => {
+                const active = selectedChip === opt.value
+                return (
+                  <button
+                    key={`mob-fd-${opt.label}`}
+                    type="button"
+                    disabled={!canBet || opt.value > balance}
+                    onClick={() => {
+                      playSound('chip')
+                      triggerHaptic('tap')
+                      setSelectedChip(opt.value)
+                    }}
+                    className={`shrink-0 rounded-lg border px-2.5 py-1 text-[11px] font-black tabular-nums transition disabled:opacity-35 ${
+                      active
+                        ? 'border-fuchsia-400 bg-fuchsia-500/25 text-white'
+                        : 'border-[var(--border)] bg-[var(--bg-canvas)] text-slate-300'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                )
+              })}
+              <button
+                type="button"
+                disabled={!canBet}
+                onClick={handleCoverAllBonuses}
+                className="shrink-0 rounded-lg border border-fuchsia-400/55 bg-fuchsia-500/20 px-2 py-1 text-[10px] font-black text-fuchsia-200 disabled:opacity-40"
+              >
+                All 4
+              </button>
+            </div>
+            <span className="shrink-0 rounded-lg border border-fuchsia-400/40 bg-black/50 px-2 py-1 text-[10.5px] font-black text-amber-300 tabular-nums">
+              {formatCompactGc(totalStake)}
+            </span>
+          </div>
+
+          {phase === 'bonus' && activeBonus ? (
+            <button
+              type="button"
+              disabled={
+                activeBonus.kind === 'bar' ||
+                (activeBonus.kind === 'stayin-alive' && activeBonus.stage !== 'pick-team') ||
+                ((activeBonus.kind === 'disco' || activeBonus.kind === 'vip-disco') &&
+                  activeBonus.stage !== 'ready')
+              }
+              onClick={() => {
+                triggerHaptic('spinKick')
+                if (activeBonus.kind === 'stayin-alive') {
+                  runStayinAliveLoop(activeBonus.chosenTeam, activeBonus.dropMult)
+                } else if (activeBonus.kind === 'disco' || activeBonus.kind === 'vip-disco') {
+                  runDanceFloorLoop(activeBonus)
+                }
+              }}
+              className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-300 via-fuchsia-400 to-cyan-400 px-4 py-2.5 text-sm font-black text-slate-950 shadow-lg active:scale-[0.98] disabled:opacity-50"
+            >
+              <Disc3 className="h-4 w-4" />
+              <span>
+                {activeBonus.kind === 'bar'
+                  ? 'Tap a Neon Cocktail Above'
+                  : activeBonus.kind === 'stayin-alive'
+                    ? activeBonus.stage === 'pick-team'
+                      ? 'Start Ball Draw'
+                      : 'Drawing Ladder...'
+                    : activeBonus.stage === 'ready'
+                      ? 'Spin Vinyl DJ'
+                      : 'Dancing...'}
+              </span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={!canBet || totalStake <= 0 || totalStake > balance}
+              onClick={handleSpinWheel}
+              className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#00e701] via-[#22d3ee] to-[#e879f9] px-4 py-2.5 text-sm font-black text-slate-950 shadow-[0_0_24px_rgba(232,121,249,0.35)] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              <Trophy className="h-4 w-4" />
+              <span>
+                {!canBet
+                  ? phase === 'dropping'
+                    ? 'Dropping Multipliers...'
+                    : 'Spinning Disco...'
+                  : totalStake > 0
+                    ? `Spin Disco (${formatCompactGc(totalStake)})`
+                    : 'Tap Spots to Spin Disco'}
+              </span>
+            </button>
+          )}
+        </div>
       </div>
+
+      <AnimeCutInOverlay
+        payload={cutIn}
+        onComplete={() => setCutIn(null)}
+      />
 
       <BigWinOverlay
         open={Boolean(bigWin)}

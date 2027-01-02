@@ -27,6 +27,7 @@ import {
   Zap,
 } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { AnimeCutInOverlay, type AnimeCutInPayload } from '../../ui/AnimeCutInOverlay'
 import { Live2DTableHost, type TableHostMood } from '../../ui/Live2DTableHost'
 import { nextFloat, shuffle } from '../../core/rng'
 import { playSound } from '../../core/audio'
@@ -581,6 +582,7 @@ export function PokerGame() {
   const [dealPulse, setDealPulse] = useState(false)
   const [heroWonShowdown, setHeroWonShowdown] = useState(false)
   const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
+  const [cutIn, setCutIn] = useState<AnimeCutInPayload | null>(null)
   const [message, setMessage] = useState('Choose a blind stake and press Deal Hand for 6-Max Hold’em')
   const [results, setResults] = useState<BetResult[]>([])
 
@@ -992,6 +994,21 @@ export function PokerGame() {
     }
 
     const mult = committed > 0 ? round2(heroPayout / committed) : 0
+    if (
+      heroWinFlag &&
+      /full house|four of a kind|straight flush|royal flush/i.test(heroHandName)
+    ) {
+      setCutIn({
+        id: `poker-hand-${Date.now()}`,
+        title: `${heroHandName.toUpperCase()}!`,
+        subtitle: `Showdown Pot · ${formatCredits(heroPayout)}`,
+        badge: 'MONSTER POKER HAND',
+        mascotSrc: '/assets/games/hosts/host-poker-win.webp',
+        accentHex: '#f5cf6b',
+        secondaryHex: '#0a2b20',
+        durationMs: 1150,
+      })
+    }
     if (heroWinFlag && mult >= getBigWinThreshold('poker')) {
       setSngBigWinMeta(null)
       setBigWin({ amount: heroPayout, multiplier: mult })
@@ -1323,11 +1340,25 @@ export function PokerGame() {
     const key = `${tournament.tournamentId}:${tournament.handNumber}`
     if (lastCelebratedSngHandRef.current === key) return
     lastCelebratedSngHandRef.current = key
-    const heroWonPot = Boolean(
-      tournament.lastShowdownSummary?.winners.some((w) => w.seatIndex === HERO_SEAT_INDEX),
+    const heroWinner = tournament.lastShowdownSummary?.winners.find(
+      (w) => w.seatIndex === HERO_SEAT_INDEX,
     )
-    if (heroWonPot) {
-      triggerHaptic('win')
+    if (heroWinner) {
+      if (/full house|four of a kind|straight flush|royal flush/i.test(heroWinner.handName)) {
+        setCutIn({
+          id: `poker-sng-hand-${tournament.tournamentId}-${tournament.handNumber}`,
+          title: `${heroWinner.handName.toUpperCase()}!`,
+          subtitle: `SNG Pot Won · ${formatCredits(heroWinner.amount)}`,
+          badge: 'CHAMPIONSHIP MONSTER',
+          mascotSrc: '/assets/games/hosts/host-poker-win.webp',
+          accentHex: '#f5cf6b',
+          secondaryHex: '#0a2b20',
+          durationMs: 1150,
+        })
+        triggerHaptic('bigWin')
+      } else {
+        triggerHaptic('win')
+      }
       playSound('win')
     }
   }, [tournament])
@@ -1383,6 +1414,16 @@ export function PokerGame() {
     if (finishRank === 1 && prizeGc > 0) {
       triggerHaptic('bigWin')
       playSound('bigwin')
+      setCutIn({
+        id: `poker-sng-champ-${tournament.tournamentId}`,
+        title: '1ST PLACE CHAMPION!',
+        subtitle: `${tournament.tier.name} · ${formatCredits(prizeGc)}`,
+        badge: '🏆 SNG CHAMPIONSHIP',
+        mascotSrc: '/assets/games/hosts/host-poker-win.webp',
+        accentHex: '#ffd54f',
+        secondaryHex: '#1b1130',
+        durationMs: 1300,
+      })
       setSngBigWinMeta({
         hitContext: '🏆 1ST PLACE SNG CHAMPION',
         hitSubdetail: `${tournament.tier.name} · ${formatCredits(tournament.tier.prizePoolGc)} Pool`,
@@ -5157,6 +5198,8 @@ export function PokerGame() {
           setSngBigWinMeta(null)
         }}
       />
+
+      <AnimeCutInOverlay payload={cutIn} onComplete={() => setCutIn(null)} />
     </GameWorkspace>
   )
 }

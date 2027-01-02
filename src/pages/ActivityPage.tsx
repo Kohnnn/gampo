@@ -8,8 +8,10 @@ import {
   Download,
   Eye,
   EyeOff,
+  Film,
   Flame,
   Play,
+  RotateCcw,
   Search,
   ShieldCheck,
   SlidersHorizontal,
@@ -22,10 +24,61 @@ import { playSound } from '../core/audio'
 import { classifyWinTier } from '../core/bigWinThresholds'
 import { catalogBySlug } from '../core/catalog'
 import { formatCredits, formatMultiplier, round2 } from '../core/format'
+import { triggerHaptic } from '../core/haptics'
 import { getFairnessState } from '../core/rng'
 import { useWalletStore, type FlexVaultHit } from '../core/walletStore'
 import type { GameSlug, LedgerEntry } from '../core/types'
 import { BigWinOverlay } from '../ui/BigWinOverlay'
+
+type ReplaySpeed = 0.5 | 1 | 2
+
+const CINEMA_SPARKLES: ReadonlyArray<{ left: number; top: number; delay: number; size: number; color: string }> = [
+  { left: 10, top: 18, delay: 0.0, size: 7, color: '#f5c451' },
+  { left: 22, top: 12, delay: 0.2, size: 5, color: '#00e701' },
+  { left: 36, top: 20, delay: 0.4, size: 6, color: '#fde68a' },
+  { left: 52, top: 10, delay: 0.15, size: 8, color: '#f5c451' },
+  { left: 68, top: 16, delay: 0.35, size: 6, color: '#c084fc' },
+  { left: 82, top: 12, delay: 0.1, size: 7, color: '#00e701' },
+  { left: 90, top: 24, delay: 0.45, size: 5, color: '#fde68a' },
+  { left: 15, top: 44, delay: 0.3, size: 6, color: '#38bdf8' },
+  { left: 85, top: 46, delay: 0.25, size: 6, color: '#f5c451' },
+  { left: 28, top: 68, delay: 0.5, size: 5, color: '#00e701' },
+  { left: 74, top: 66, delay: 0.18, size: 7, color: '#fde68a' },
+  { left: 48, top: 74, delay: 0.4, size: 6, color: '#f5c451' },
+]
+
+function resolveReplayWinPose(gameSlug: string, fallbackMascotUrl?: string): string {
+  if (fallbackMascotUrl) return fallbackMascotUrl
+  const slug = gameSlug.toLowerCase()
+  if (slug.includes('blackjack')) return '/assets/games/hosts/host-blackjack-win.webp'
+  if (slug.includes('roulette')) return '/assets/games/hosts/host-roulette-win.webp'
+  if (slug.includes('baccarat') || slug.includes('dragon')) return '/assets/games/hosts/host-baccarat-win.webp'
+  if (slug.includes('poker')) return '/assets/games/hosts/host-poker-win.webp'
+  if (slug.includes('wheel') || slug.includes('pachinko') || slug.includes('mega') || slug.includes('disco')) {
+    return '/assets/games/hosts/host-gameshow-win.webp'
+  }
+  return '/assets/games/hosts/host-vault-win.webp'
+}
+
+function deterministicSeedHash(clientSeed: string, hitId: string): string {
+  const raw = `${clientSeed || 'local-session'}:${hitId}`
+  let h1 = 0x811c9dc5
+  let h2 = 0x9e3779b9
+  for (let i = 0; i < raw.length; i += 1) {
+    const c = raw.charCodeAt(i)
+    h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0
+    h2 = Math.imul(h2 ^ (c + i), 0x85ebca6b) >>> 0
+  }
+  return `${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}`
+}
+
+function stageLabelForMultiplier(mult: number): string {
+  if (mult >= 100) return 'EPIC MAX FLEX'
+  if (mult >= 50) return 'SUPER WIN'
+  if (mult >= 25) return 'MEGA WIN'
+  if (mult >= 15) return 'BIG WIN'
+  return 'TROPHY HIT'
+}
 
 type RoundFilter = 'all' | 'wins' | 'high-mult' | 'grants'
 
@@ -165,6 +218,7 @@ const MASKED_GC = '•••• GC'
 export default function ActivityPage() {
   const history = useWalletStore((s) => s.history)
   const flexVaultHits = useWalletStore((s) => s.flexVaultHits)
+  const reducedMotion = useWalletStore((s) => s.reducedMotion)
   const saveHitToFlexVault = useWalletStore((s) => s.saveHitToFlexVault)
   const removeFlexVaultHit = useWalletStore((s) => s.removeFlexVaultHit)
 
@@ -177,6 +231,11 @@ export default function ActivityPage() {
   const [copiedCardId, setCopiedCardId] = useState<string | null>(null)
   const [replayHit, setReplayHit] = useState<DisplayFlexCard | null>(null)
   const [replaySeq, setReplaySeq] = useState(0)
+  const [cinemaHit, setCinemaHit] = useState<DisplayFlexCard | null>(null)
+  const [cinemaSpeed, setCinemaSpeed] = useState<ReplaySpeed>(1)
+  const [cinemaRunKey, setCinemaRunKey] = useState(0)
+  const [cinemaProgress, setCinemaProgress] = useState(0)
+  const [cinemaMascotFallback, setCinemaMascotFallback] = useState(false)
   const copyResetRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
@@ -184,6 +243,53 @@ export default function ActivityPage() {
       if (copyResetRef.current) clearTimeout(copyResetRef.current)
     }
   }, [])
+
+  // Bonus Replay Cinema slow-mo count-up animation loop
+  useEffect(() => {
+    if (!cinemaHit) return undefined
+    setCinemaMascotFallback(false)
+
+    if (reducedMotion) {
+      setCinemaProgress(1)
+      return undefined
+    }
+
+    setCinemaProgress(0)
+    const baseDurationMs = cinemaHit.multiplier >= 50 ? 3400 : cinemaHit.multiplier >= 15 ? 2700 : 2100
+    const durationMs = Math.max(700, Math.round(baseDurationMs / cinemaSpeed))
+    const startTs = performance.now()
+    let rafId = 0
+    let finishedAudio = false
+
+    const tick = (now: number) => {
+      const raw = Math.min(1, (now - startTs) / durationMs)
+      // Dramatic ease-out curve so final multiplier ticks slow-mo into lock
+      const eased = 1 - Math.pow(1 - raw, 3)
+      setCinemaProgress(eased)
+      if (raw < 1) {
+        rafId = window.requestAnimationFrame(tick)
+      } else if (!finishedAudio) {
+        finishedAudio = true
+        playSound(cinemaHit.multiplier >= 15 ? 'bigwin' : 'win')
+        triggerHaptic('bigWin')
+      }
+    }
+
+    rafId = window.requestAnimationFrame(tick)
+    return () => window.cancelAnimationFrame(rafId)
+  }, [cinemaHit, cinemaSpeed, cinemaRunKey, reducedMotion])
+
+  useEffect(() => {
+    if (!cinemaHit) return undefined
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        setCinemaHit(null)
+      }
+    }
+    window.addEventListener('keydown', handleKey)
+    return () => window.removeEventListener('keydown', handleKey)
+  }, [cinemaHit])
 
   const fairness = useMemo(() => getFairnessState(), [])
   const allRows = useMemo(() => buildRoundLedger(history), [history])
@@ -272,6 +378,34 @@ export default function ActivityPage() {
       setCopiedCardId(null)
       copyResetRef.current = null
     }, 1800)
+  }
+
+  const handleOpenBonusReplayCinema = (card: DisplayFlexCard) => {
+    playSound('slotBonusIntro')
+    triggerHaptic('win')
+    setCinemaHit(card)
+    setCinemaRunKey((n) => n + 1)
+  }
+
+  const handleOpenLedgerRowReplay = (row: LedgerRoundRow) => {
+    const slug = row.gameSlug ?? 'arena'
+    const catalogEntry = row.gameSlug ? catalogBySlug[row.gameSlug] : undefined
+    const card: DisplayFlexCard = {
+      id: `ledger-replay-${row.id}`,
+      game: slug,
+      gameTitle: row.gameTitle,
+      multiplier: row.multiplier,
+      payoutGc: row.returnGc,
+      stakeGc: row.stakeGc,
+      hitContext: row.multiplier >= 25 ? 'MEGA LEDGER HIT' : 'HIGH-MULTIPLIER HIT',
+      hitSubdetail: row.nonce !== null ? `Provably-Fair Nonce #${row.nonce}` : undefined,
+      savedAt: row.createdAt,
+      source: 'ledger',
+      gameRoute: catalogEntry?.route ?? row.gameRoute,
+      coverUrl: catalogEntry?.cover,
+      accentHex: catalogEntry?.accent ?? '#f5c451',
+    }
+    handleOpenBonusReplayCinema(card)
   }
 
   const handleReplayCelebration = (card: DisplayFlexCard) => {
@@ -602,15 +736,25 @@ export default function ActivityPage() {
                     </div>
                   </div>
 
-                  {/* Card Actions: Replay Celebration + Copy Flex Card + Pin/Remove */}
+                  {/* Card Actions: Bonus Replay Cinema + Copy Flex Card + Pin/Remove */}
                   <div className="flex flex-wrap items-center gap-1.5 border-t border-white/10 bg-black/25 px-3.5 py-2.5">
                     <button
                       type="button"
-                      onClick={() => handleReplayCelebration(card)}
+                      onClick={() => handleOpenBonusReplayCinema(card)}
                       className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-amber-300 px-3 py-1.5 text-[11px] font-black text-slate-950 shadow-[0_0_16px_rgba(251,191,36,0.28)] transition hover:brightness-110 active:scale-[0.98]"
                     >
                       <Play className="h-3.5 w-3.5 fill-current" />
-                      <span>Replay Celebration</span>
+                      <span>▶ Replay</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleReplayCelebration(card)}
+                      title="Full-screen Big Win banner"
+                      aria-label={`Full-screen banner replay for ${card.gameTitle}`}
+                      className="grid h-7 w-7 shrink-0 place-items-center rounded-xl border border-amber-300/35 bg-amber-400/12 text-amber-200 transition hover:bg-amber-400/25"
+                    >
+                      <Film className="h-3.5 w-3.5" />
                     </button>
 
                     <button
@@ -690,6 +834,180 @@ export default function ActivityPage() {
           </div>
         )}
       </section>
+
+      {/* Flex Vault Bonus Replay Cinema Modal */}
+      {cinemaHit && (() => {
+        const displayMult = cinemaHit.multiplier * cinemaProgress
+        const displayPayout = cinemaHit.payoutGc * cinemaProgress
+        const stageLabel = stageLabelForMultiplier(displayMult)
+        const poseUrl = resolveReplayWinPose(String(cinemaHit.game), cinemaHit.mascotUrl)
+        const seedHash = deterministicSeedHash(fairness.clientSeed, cinemaHit.id)
+        const isSettled = cinemaProgress >= 0.999
+
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Bonus Replay Cinema — ${cinemaHit.gameTitle}`}
+            onClick={(event) => {
+              if (event.target === event.currentTarget) setCinemaHit(null)
+            }}
+            className="fixed inset-0 z-[75] flex items-center justify-center bg-black/82 p-3 backdrop-blur-md sm:p-4"
+          >
+            <div className="relative max-h-[90dvh] w-full max-w-lg overflow-x-hidden overflow-y-auto rounded-3xl border border-amber-400/55 bg-[radial-gradient(ellipse_at_top,rgba(245,196,81,0.24),transparent_58%),radial-gradient(ellipse_at_bottom,rgba(0,231,1,0.14),transparent_55%),#090d16] shadow-[0_32px_90px_rgba(0,0,0,0.85)]">
+              {/* Deterministic Sparkle Burst Layer */}
+              {!reducedMotion && (
+                <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+                  {CINEMA_SPARKLES.map((sp, idx) => (
+                    <span
+                      key={idx}
+                      className="absolute animate-ping rounded-full"
+                      style={{
+                        left: `${sp.left}%`,
+                        top: `${sp.top}%`,
+                        width: `${sp.size}px`,
+                        height: `${sp.size}px`,
+                        backgroundColor: sp.color,
+                        animationDelay: `${sp.delay}s`,
+                        animationDuration: `${(1.8 / cinemaSpeed).toFixed(2)}s`,
+                        opacity: isSettled ? 0.85 : 0.45,
+                      }}
+                    />
+                  ))}
+                </div>
+              )}
+
+              {/* Cinema Top Header */}
+              <div className="relative z-10 flex items-center justify-between gap-2 border-b border-white/10 px-4 py-3.5 sm:px-5">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/50 bg-amber-400/15 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-widest text-amber-200">
+                    <Film className="h-3 w-3" />
+                    Bonus Replay Cinema
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    playSound('click')
+                    setCinemaHit(null)
+                  }}
+                  aria-label="Close Bonus Replay Cinema"
+                  className="grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-white/15 bg-black/40 text-slate-300 transition hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {/* Cinema Stage */}
+              <div className="relative z-10 space-y-4 px-4 py-5 text-center sm:px-6">
+                <div>
+                  <h2 className="text-xl font-black tracking-tight text-white sm:text-2xl">
+                    {cinemaHit.gameTitle}
+                  </h2>
+                  {cinemaHit.hitContext && (
+                    <p className="mt-0.5 text-xs font-extrabold uppercase tracking-wider text-amber-300">
+                      {cinemaHit.hitContext}
+                    </p>
+                  )}
+                </div>
+
+                {/* Celebratory Mascot Win Pose Spotlight */}
+                <div className="relative mx-auto flex h-40 w-40 items-center justify-center overflow-hidden rounded-full border-2 border-amber-400/65 bg-[radial-gradient(circle,rgba(245,196,81,0.32)_0%,rgba(9,13,22,0.92)_74%)] shadow-[0_0_44px_rgba(245,196,81,0.32)]">
+                  {!cinemaMascotFallback ? (
+                    <img
+                      src={poseUrl}
+                      alt={`${cinemaHit.gameTitle} win celebration pose`}
+                      onError={() => setCinemaMascotFallback(true)}
+                      className={`h-full w-full object-contain object-bottom p-1 transition-transform duration-500 ${
+                        isSettled ? 'scale-105' : 'scale-95'
+                      }`}
+                    />
+                  ) : (
+                    <Trophy className="h-14 w-14 text-amber-300" />
+                  )}
+                </div>
+
+                {/* Staged Slow-Mo Multiplier Count-Up */}
+                <div className="rounded-2xl border border-amber-400/35 bg-black/50 px-4 py-4">
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full px-3 py-0.5 text-[10px] font-black uppercase tracking-[0.2em] ${
+                      isSettled
+                        ? 'bg-amber-400 text-slate-950'
+                        : 'border border-amber-400/40 bg-amber-400/15 text-amber-200'
+                    }`}
+                  >
+                    <Sparkles className="h-3 w-3" />
+                    {stageLabel}
+                  </span>
+                  <p className="mt-2 font-mono text-4xl font-black tracking-tight text-amber-300 drop-shadow-[0_0_22px_rgba(245,196,81,0.45)] tabular-nums sm:text-5xl">
+                    {displayMult.toFixed(2)}×
+                  </p>
+                  <p className="mt-1.5 font-mono text-xl font-black text-[#00e701] tabular-nums">
+                    {hideAmounts ? MASKED_GC : `+${formatCredits(round2(displayPayout))}`}
+                  </p>
+                  <div className="mx-auto mt-3 h-1.5 max-w-xs overflow-hidden rounded-full bg-white/10">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-[#00e701] via-amber-300 to-amber-500"
+                      style={{ width: `${Math.round(cinemaProgress * 100)}%` }}
+                    />
+                  </div>
+                </div>
+
+                {/* Seed Hash & Round Metadata */}
+                <div className="flex flex-wrap items-center justify-center gap-2 text-[10px] font-mono text-slate-300">
+                  <span className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-black/45 px-2.5 py-1">
+                    <ShieldCheck className="h-3 w-3 text-[#00e701]" />
+                    Seed Hash: {seedHash}
+                  </span>
+                  {cinemaHit.hitSubdetail && (
+                    <span className="rounded-lg border border-white/10 bg-black/45 px-2.5 py-1">
+                      {cinemaHit.hitSubdetail}
+                    </span>
+                  )}
+                </div>
+
+                {/* Playback Speed Toggle (0.5× / 1× / 2×) + Replay Again */}
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3.5">
+                  <div className="inline-flex items-center gap-1 rounded-xl border border-white/12 bg-black/45 p-1">
+                    {([0.5, 1, 2] as const).map((spd) => (
+                      <button
+                        key={spd}
+                        type="button"
+                        aria-pressed={cinemaSpeed === spd}
+                        onClick={() => {
+                          playSound('click')
+                          setCinemaSpeed(spd)
+                          setCinemaRunKey((n) => n + 1)
+                        }}
+                        className={`rounded-lg px-2.5 py-1 font-mono text-xs font-black transition ${
+                          cinemaSpeed === spd
+                            ? 'bg-amber-400 text-slate-950'
+                            : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        {spd}×
+                      </button>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playSound('slotBonusIntro')
+                      triggerHaptic('win')
+                      setCinemaRunKey((n) => n + 1)
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#00e701] to-emerald-400 px-4 py-2 text-xs font-black text-[#04180b] shadow-[0_0_18px_rgba(0,231,1,0.28)] transition hover:brightness-110"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    Replay Again
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )
+      })()}
 
       {/* Live BigWinOverlay Replay Modal */}
       {replayHit && (
@@ -916,17 +1234,29 @@ export default function ActivityPage() {
                       {formatMaybeMaskedGc(row.balanceAfter)}
                     </td>
                     <td className="px-3 py-3 text-right">
-                      {row.nonce !== null ? (
-                        <button
-                          type="button"
-                          onClick={() => setInspectedRow(row)}
-                          className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--bg-canvas)] px-2 py-1 font-mono text-[10px] font-bold text-slate-200 transition hover:border-[#00e701] hover:text-[#00e701]"
-                        >
-                          <ShieldCheck className="h-3 w-3" />#{row.nonce}
-                        </button>
-                      ) : (
-                        <span className="text-[10px] text-[var(--text-muted)]">Grant</span>
-                      )}
+                      <div className="inline-flex items-center justify-end gap-1.5">
+                        {row.kind === 'round' && row.multiplier >= 15 && row.returnGc > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenLedgerRowReplay(row)}
+                            className="inline-flex items-center gap-1 rounded-md border border-amber-400/50 bg-amber-400/15 px-2 py-1 text-[10px] font-black text-amber-200 transition hover:bg-amber-400/25"
+                          >
+                            <Play className="h-2.5 w-2.5 fill-current" />
+                            Replay
+                          </button>
+                        )}
+                        {row.nonce !== null ? (
+                          <button
+                            type="button"
+                            onClick={() => setInspectedRow(row)}
+                            className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--bg-canvas)] px-2 py-1 font-mono text-[10px] font-bold text-slate-200 transition hover:border-[#00e701] hover:text-[#00e701]"
+                          >
+                            <ShieldCheck className="h-3 w-3" />#{row.nonce}
+                          </button>
+                        ) : (
+                          <span className="text-[10px] text-[var(--text-muted)]">Grant</span>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 )

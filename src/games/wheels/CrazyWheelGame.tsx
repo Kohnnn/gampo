@@ -28,6 +28,7 @@ import { useWalletStore, walletStore } from '../../core/walletStore'
 import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { PixiLive2DMascot, type PixiLive2DMascotProps } from '../../engines/slot/PixiLive2DMascot'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { AnimeCutInOverlay, type AnimeCutInPayload } from '../../ui/AnimeCutInOverlay'
 
 type ShowHostMood = PixiLive2DMascotProps['mood']
 
@@ -786,6 +787,7 @@ export function CrazyWheelGame() {
     hitSubdetail?: string
   } | null>(null)
   const [activeBonus, setActiveBonus] = useState<ActiveBonusState | null>(null)
+  const [cutIn, setCutIn] = useState<AnimeCutInPayload | null>(null)
 
   const rollingPayout = useRollingOdometer(lastPayout ?? 0, turboMode ? 420 : 780, reducedMotion)
 
@@ -922,6 +924,7 @@ export function CrazyWheelGame() {
         return
       }
       playSound('chip')
+      triggerHaptic('tap')
       setBets((prev) => ({
         ...prev,
         [spotId]: round2((prev[spotId] ?? 0) + selectedChip),
@@ -953,6 +956,7 @@ export function CrazyWheelGame() {
       return
     }
     playSound('chip')
+    triggerHaptic('tap')
     setBets((prev) => {
       const next = { ...prev }
       for (const b of BONUS_SPOTS) {
@@ -1032,6 +1036,17 @@ export function CrazyWheelGame() {
       })
 
       if (payout > 0) {
+        if (effectiveMult >= 15 || finalMultiplierOnSpot >= 15) {
+          setCutIn({
+            id: `cw-win-${Date.now()}-${ctx.receipt.nonce}`,
+            badge: 'SHOWDOWN HIT',
+            title: `${finalMultiplierOnSpot.toLocaleString('en-US')}× WIN!`,
+            subtitle: `${spec.label.toUpperCase()} · +${formatCredits(payout)}`,
+            mascotSrc: '/assets/games/hosts/host-gameshow-win.webp',
+            accentHex: '#facc15',
+            secondaryHex: '#f43f5e',
+          })
+        }
         if (effectiveMult >= 8 || finalMultiplierOnSpot >= 25) {
           playSound('bigwin')
           triggerHaptic('bigWin')
@@ -1104,6 +1119,16 @@ export function CrazyWheelGame() {
       triggerHaptic('teasePulse')
       setPhase('bonus')
       setHostMood('attack')
+      const bonusSpec = SPOT_BY_ID[bonusSpot]
+      setCutIn({
+        id: `cw-bonus-${Date.now()}-${bonusSpot}`,
+        badge: 'BONUS ROUND',
+        title: `${bonusSpec.label.toUpperCase()}!`,
+        subtitle: topBoost > 1 ? `TOP SLOT ${topBoost}× BOOST LOCKED!` : bonusSpec.payoutText,
+        mascotSrc: '/assets/games/hosts/host-gameshow-win.webp',
+        accentHex: '#facc15',
+        secondaryHex: bonusSpec.color,
+      })
 
       if (bonusSpot === 'coin-flip') {
         const redBase = COIN_FLIP_POOL[nextInt('crazy-wheel:cf:red', COIN_FLIP_POOL.length)]
@@ -1653,9 +1678,9 @@ export function CrazyWheelGame() {
       activeRound={!canBet}
       results={results}
     >
-      <div className="mx-auto flex w-full min-w-0 max-w-[1360px] flex-col gap-2.5 overflow-x-hidden">
+      <div className="mx-auto flex w-full min-w-0 max-w-[1360px] flex-col gap-2 overflow-x-clip md:gap-2.5">
         {/* Studio Stage Header with WebGL Live2D Show Host + Rolling Odometer + History Ribbon */}
-        <div className="flex min-w-0 flex-col gap-2 rounded-2xl border border-amber-400/25 bg-[radial-gradient(circle_at_top_left,rgba(244,63,94,0.16),transparent_48%),linear-gradient(180deg,#181226_0%,#0c111e_100%)] p-2.5 shadow-xl sm:p-3">
+        <div className="flex min-w-0 flex-col gap-1.5 rounded-2xl border border-amber-400/25 bg-[radial-gradient(circle_at_top_left,rgba(244,63,94,0.16),transparent_48%),linear-gradient(180deg,#181226_0%,#0c111e_100%)] p-2 shadow-xl sm:p-3 md:gap-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             {/* Compact WebGL <PixiLive2DMascot compactCameo /> Showdown Studio Host */}
             {(() => {
@@ -1903,7 +1928,7 @@ export function CrazyWheelGame() {
             </div>
 
             {/* 54-Segment Canvas Studio Wheel */}
-            <div className="relative flex w-full max-w-[292px] items-center justify-center xl:max-w-[324px]">
+            <div className="relative flex w-full max-w-[232px] items-center justify-center sm:max-w-[264px] md:max-w-[292px] xl:max-w-[324px]">
               <canvas
                 ref={mainCanvasRef}
                 aria-label="54-segment Crazy Showdown studio wheel"
@@ -2466,6 +2491,7 @@ export function CrazyWheelGame() {
                               disabled={!canBet}
                               onClick={() => {
                                 playSound('chip')
+                                triggerHaptic('tap')
                                 setSelectedChip(chip.value)
                               }}
                               aria-pressed={active}
@@ -2557,7 +2583,118 @@ export function CrazyWheelGame() {
             </AnimatePresence>
           </div>
         </div>
+
+        {/* Sticky Mobile Thumb-First Dock (< md) */}
+        <div
+          data-mobile-show-dock="true"
+          className="sticky bottom-0 z-30 mt-auto w-full rounded-t-2xl border-t border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.48)] backdrop-blur-md md:hidden"
+        >
+          <div className="mb-2 flex items-center justify-between gap-1.5">
+            <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+              {adaptiveChips.map((chip) => {
+                const active = selectedChip === chip.value
+                return (
+                  <button
+                    key={`mob-cw-${chip.value}`}
+                    type="button"
+                    disabled={!canBet}
+                    onClick={() => {
+                      playSound('chip')
+                      triggerHaptic('tap')
+                      setSelectedChip(chip.value)
+                    }}
+                    className={`shrink-0 rounded-lg border px-2.5 py-1 text-[11px] font-black tabular-nums transition disabled:opacity-40 ${
+                      active
+                        ? 'border-amber-300 bg-amber-400/25 text-amber-200 shadow'
+                        : 'border-[var(--border)] bg-[var(--bg-canvas)] text-slate-300'
+                    }`}
+                  >
+                    {chip.label}
+                  </button>
+                )
+              })}
+              <button
+                type="button"
+                disabled={!canBet}
+                onClick={handleAllBonuses}
+                className="shrink-0 rounded-lg border border-fuchsia-400/55 bg-fuchsia-500/20 px-2 py-1 text-[10px] font-black text-fuchsia-200 disabled:opacity-40"
+              >
+                4 Bonus
+              </button>
+            </div>
+            <span className="shrink-0 rounded-lg border border-amber-400/40 bg-black/50 px-2 py-1 text-[10.5px] font-black text-amber-300 tabular-nums">
+              {formatCredits(totalStake)}
+            </span>
+          </div>
+
+          {phase === 'bonus' && activeBonus ? (
+            <button
+              type="button"
+              disabled={
+                (activeBonus.kind === 'coin-flip' && activeBonus.stage !== 'ready') ||
+                (activeBonus.kind === 'pachinko' && activeBonus.stage !== 'ready') ||
+                (activeBonus.kind === 'crazy-wheel' && activeBonus.stage !== 'pick-flapper') ||
+                activeBonus.kind === 'cash-hunt'
+              }
+              onClick={() => {
+                if (activeBonus.kind === 'coin-flip') handleTriggerCoinFlip()
+                else if (activeBonus.kind === 'pachinko') handleStartPachinko()
+                else if (activeBonus.kind === 'crazy-wheel') {
+                  runMegaWheelSpin(
+                    activeBonus.wedges,
+                    activeBonus.chosenFlapper,
+                    activeBonus.scaleFactor,
+                    activeBonus.spinCount,
+                    activeBonus.topBoost,
+                  )
+                }
+              }}
+              className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-300 via-amber-400 to-rose-500 px-4 py-2.5 text-sm font-black text-slate-950 shadow-lg active:scale-[0.98] disabled:opacity-50"
+            >
+              <Sparkles className="h-4 w-4" />
+              <span>
+                {activeBonus.kind === 'coin-flip'
+                  ? activeBonus.stage === 'ready'
+                    ? 'Flip Coin'
+                    : 'Flipping...'
+                  : activeBonus.kind === 'pachinko'
+                    ? activeBonus.stage === 'ready'
+                      ? 'Drop Puck'
+                      : 'Puck Dropping...'
+                    : activeBonus.kind === 'crazy-wheel'
+                      ? activeBonus.stage === 'pick-flapper'
+                        ? 'Spin Mega Wheel'
+                        : 'Mega Spinning...'
+                      : 'Tap a Cash Hunt Target Above'}
+              </span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={!canBet || totalStake <= 0 || totalStake > balance}
+              onClick={handleSpinWheel}
+              className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#00e701] to-[#00b84c] px-4 py-2.5 text-sm font-black text-slate-950 shadow-[0_0_22px_rgba(0,231,1,0.35)] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              <Trophy className="h-4 w-4" />
+              <span>
+                {!canBet
+                  ? phase === 'top-slot'
+                    ? 'Top Slot Rolling...'
+                    : 'Spinning Wheel...'
+                  : totalStake > 0
+                    ? `Spin Wheel (${formatCredits(totalStake)})`
+                    : 'Tap Spots to Spin Wheel'}
+              </span>
+            </button>
+          )}
+        </div>
       </div>
+
+      <AnimeCutInOverlay
+        payload={cutIn}
+        onComplete={() => setCutIn(null)}
+        reducedMotion={reducedMotion}
+      />
 
       <BigWinOverlay
         open={Boolean(bigWin)}

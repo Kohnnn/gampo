@@ -23,6 +23,7 @@ import {
 } from 'lucide-react'
 import { playSound } from '../../core/audio'
 import { formatCredits, round2 } from '../../core/format'
+import { triggerHaptic } from '../../core/haptics'
 import { getOddsModeConfig, oddsBoostedRtp, oddsModeStore } from '../../core/oddsModeStore'
 import { nextInt, nextRoll } from '../../core/rng'
 import type { BetResult, GameSlug } from '../../core/types'
@@ -42,6 +43,7 @@ import {
   type SlotTemplateId,
 } from '../../engines/slot/slotTemplates'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { AnimeCutInOverlay, type AnimeCutInPayload } from '../../ui/AnimeCutInOverlay'
 
 type BattleFormat = '1v1' | '1v1v1' | '2v2'
 type BattleSpeed = 'normal' | 'turbo' | 'instant'
@@ -365,6 +367,7 @@ export function BonusBattlesGame() {
   const [historyFeed, setHistoryFeed] = useState<BattleHistoryEntry[]>([])
   const [results, setResults] = useState<BetResult[]>([])
   const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
+  const [cutIn, setCutIn] = useState<AnimeCutInPayload | null>(null)
 
   const timerRef = useRef<number | null>(null)
   const runningRef = useRef(false)
@@ -442,6 +445,7 @@ export function BonusBattlesGame() {
   const handleSelectFormat = useCallback((nextFormat: BattleFormat) => {
     if (runningRef.current) return
     playSound('click')
+    triggerHaptic('tap')
     setFormat(nextFormat)
     setSeats(buildInitialSeats(nextFormat))
     setBattleResultSummary(null)
@@ -453,6 +457,7 @@ export function BonusBattlesGame() {
     (nextSlotId: SlotTemplateId) => {
       if (runningRef.current) return
       playSound('click')
+      triggerHaptic('tap')
       setSelectedSlotId(nextSlotId)
       setSlotPickerOpen(false)
       setSeats(buildInitialSeats(format))
@@ -466,6 +471,7 @@ export function BonusBattlesGame() {
   const handleRandomSlot = useCallback(() => {
     if (runningRef.current) return
     playSound('click')
+    triggerHaptic('tap')
     const idx = nextInt('bonus-battles:random-slot', SLOT_TEMPLATE_LIST.length)
     const nextId = SLOT_TEMPLATE_LIST[idx].id
     setSelectedSlotId(nextId)
@@ -490,6 +496,7 @@ export function BonusBattlesGame() {
     }
 
     playSound('slotBonusIntro')
+    triggerHaptic('spinKick')
     runningRef.current = true
     skipRequestedRef.current = false
     setSlotPickerOpen(false)
@@ -684,11 +691,24 @@ export function BonusBattlesGame() {
       })
 
       if (playerWon && playerPayout > 0) {
+        if (multOnBuyIn >= 5 || format === '2v2') {
+          setCutIn({
+            id: `bb-win-${Date.now()}-${battleReceipt.nonce}`,
+            badge: format === '2v2' ? '4-WAY BATTLE VICTORY' : 'BATTLE VICTORY',
+            title: `${multOnBuyIn.toFixed(1)}× SWEEP!`,
+            subtitle: `${template.title} · +${compactGc(playerPayout)}`,
+            mascotSrc: '/assets/games/hosts/host-gameshow-win.webp',
+            accentHex: '#facc15',
+            secondaryHex: '#10b981',
+          })
+        }
         if (multOnBuyIn >= 3) {
           playSound('bigwin')
+          triggerHaptic('bigWin')
           setBigWin({ amount: playerPayout, multiplier: multOnBuyIn })
         } else {
           playSound('win')
+          triggerHaptic('win')
         }
         confetti({
           particleCount: multOnBuyIn >= 3 ? 120 : 75,
@@ -783,6 +803,7 @@ export function BonusBattlesGame() {
 
       if (snap.bigHitThisSpin) {
         playSound('slotCoinShower')
+        triggerHaptic('teasePulse')
       } else {
         playSound('slotStop')
       }
@@ -841,10 +862,10 @@ export function BonusBattlesGame() {
       activeRound={phase === 'running'}
       results={results}
     >
-      <div className="mx-auto flex w-full max-w-[1360px] flex-col gap-3.5 overflow-x-hidden">
+      <div className="mx-auto flex w-full min-w-0 max-w-[1360px] flex-col gap-2.5 overflow-x-clip md:gap-3.5">
         {/* Top Showdown Header & Live Pot HUD */}
         <div
-          className="relative overflow-hidden rounded-2xl border p-3.5 sm:p-4"
+          className="relative overflow-hidden rounded-2xl border p-2.5 sm:p-4"
           style={{
             borderColor: crazyMode ? 'rgba(192,132,252,0.55)' : `${template.atmosphere.accentHex}44`,
             background: crazyMode
@@ -1191,6 +1212,7 @@ export function BonusBattlesGame() {
                     disabled={phase === 'running'}
                     onClick={() => {
                       playSound('chip')
+                      triggerHaptic('tap')
                       setBaseStake(chip)
                     }}
                     className={`rounded-md border px-2 py-0.5 text-[10px] font-extrabold tabular-nums transition disabled:opacity-40 ${
@@ -1693,7 +1715,81 @@ export function BonusBattlesGame() {
             </div>
           </div>
         )}
+
+        {/* Sticky Mobile Thumb-First Dock (< md) */}
+        <div
+          data-mobile-show-dock="true"
+          className="sticky bottom-0 z-30 mt-auto w-full rounded-t-2xl border-t border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.48)] backdrop-blur-md md:hidden"
+        >
+          <div className="mb-2 flex items-center justify-between gap-1.5">
+            <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+              {quickBaseStakes.map((chip) => {
+                const active = Math.abs(baseStake - chip) < 0.001
+                return (
+                  <button
+                    key={`mob-bb-${chip}`}
+                    type="button"
+                    disabled={phase === 'running'}
+                    onClick={() => {
+                      playSound('chip')
+                      triggerHaptic('tap')
+                      setBaseStake(chip)
+                    }}
+                    className={`shrink-0 rounded-lg border px-2.5 py-1 text-[11px] font-black tabular-nums transition disabled:opacity-40 ${
+                      active
+                        ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/20 text-[var(--accent-primary)]'
+                        : 'border-[var(--border)] bg-[var(--bg-canvas)] text-slate-300'
+                    }`}
+                  >
+                    {chip}
+                  </button>
+                )
+              })}
+              <span className="shrink-0 rounded-lg border border-white/15 bg-slate-900/80 px-2 py-1 text-[10px] font-black text-slate-300">
+                {formatSpec.label}
+              </span>
+            </div>
+            <span className="shrink-0 rounded-lg border border-amber-400/40 bg-black/50 px-2 py-1 text-[10.5px] font-black text-amber-300 tabular-nums">
+              {compactGc(buyInCost)}
+            </span>
+          </div>
+
+          {phase === 'running' ? (
+            <button
+              type="button"
+              onClick={handleSkipBattle}
+              className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-amber-400/60 bg-amber-500/25 px-4 py-2.5 text-sm font-black text-amber-200 active:scale-[0.98]"
+            >
+              <Zap className="h-4 w-4" />
+              <span>Skip to Result ({currentSpin}/{TOTAL_BONUS_SPINS})</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={!canAfford}
+              onClick={launchBattle}
+              className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#00e701] to-[#00b84c] px-4 py-2.5 text-sm font-black text-slate-950 shadow-[0_0_22px_rgba(0,231,1,0.35)] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              {phase === 'settled' ? (
+                <>
+                  <RotateCcw className="h-4 w-4" />
+                  <span>Start Battle · Rematch ({compactGc(buyInCost)})</span>
+                </>
+              ) : (
+                <>
+                  <Play className="h-4 w-4 fill-current" />
+                  <span>Start Battle ({compactGc(buyInCost)})</span>
+                </>
+              )}
+            </button>
+          )}
+        </div>
       </div>
+
+      <AnimeCutInOverlay
+        payload={cutIn}
+        onComplete={() => setCutIn(null)}
+      />
 
       <BigWinOverlay
         open={Boolean(bigWin)}

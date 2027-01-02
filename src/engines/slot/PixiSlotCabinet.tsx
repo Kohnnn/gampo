@@ -3547,10 +3547,15 @@ function drawArchitecturalCabinetFrame(
   g.roundRect(frameX - 3, frameY - 2, frameW + 6, frameH + 4, 13)
   g.stroke({ color: inner, width: 1.1, alpha: isBonusMode ? 0.72 : 0.45 })
 
-  // Pulsing radiant bonus aura border around the reel frame
+  // Pulsing radiant golden-crimson bonus aura border around the reel frame
   if (isBonusMode) {
-    g.roundRect(frameX - 12, frameY - 11, frameW + 24, frameH + 22, 20)
-    g.stroke({ color: trim, width: 4.5 + pulse * 2.5, alpha: 0.24 + pulse * 0.28 })
+    const crimsonPulse = 0.5 + 0.5 * Math.sin(clock * 6.8 + 1.1)
+    g.roundRect(frameX - 18, frameY - 17, frameW + 36, frameH + 34, 24)
+    g.stroke({ color: 0xf43f5e, width: 7.5 + crimsonPulse * 4.5, alpha: 0.16 + crimsonPulse * 0.22 })
+    g.roundRect(frameX - 13, frameY - 12, frameW + 26, frameH + 24, 21)
+    g.stroke({ color: 0xffd43b, width: 4.5 + pulse * 3.0, alpha: 0.30 + pulse * 0.34 })
+    g.roundRect(frameX - 9, frameY - 8, frameW + 18, frameH + 16, 18)
+    g.stroke({ color: 0xfff3bf, width: 1.8 + pulse * 0.9, alpha: 0.45 + pulse * 0.32 })
   }
 
   // Per-game architectural crown & flanking structure
@@ -5500,6 +5505,8 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
 
     const stage = new Container()
     const ambientLayer = new Container()
+    const bonusWashGfx = new Graphics()
+    bonusWashGfx.eventMode = 'none'
     const cabinet = new Container()
     const reelClipMask = new Graphics()
     const reelLayer = new Container()
@@ -5515,7 +5522,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     attackLayer.zIndex = 60
     particles.zIndex = 70
     fxLayer.zIndex = 90
-    stage.addChild(ambientLayer, cabinet, reelClipMask, reelLayer, barrelDepthOverlay, overlayLayer, signatureLayer, attackLayer, particles, fxLayer)
+    stage.addChild(ambientLayer, bonusWashGfx, cabinet, reelClipMask, reelLayer, barrelDepthOverlay, overlayLayer, signatureLayer, attackLayer, particles, fxLayer)
 
     const columnViews: CellView[][] = []
     const columnBufferCells: CellView[] = []
@@ -5629,11 +5636,13 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     const spotlight = new Graphics()
     const streaks = new Graphics()
     const ambientPool: AmbientParticle[] = []
+    const bonusEmberPool: AmbientParticle[] = []
     const burstPool: BurstParticle[] = []
     const flyingOrbs: FlyingMultiplierOrb[] = []
     const floatingPopups: FloatingWinPopup[] = []
 
     const atm = template.atmosphere
+    const templateAccentNum = parseHexToNum(template.atmosphere.accentHex, atm.glow)
     const spec = CABINET_THEME_STYLES[template.cabinetTheme] ?? CABINET_THEME_STYLES['vault-steel']
     const isJellySlot = template.id === 'gummy-drops' || template.id === 'coop-cluck'
     const isStepperSlot = template.id === 'bars'
@@ -6120,9 +6129,69 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         })
     }
 
+    const drawBonusAtmosphereWash = (clock: number) => {
+      bonusWashGfx.clear()
+      const cx = frameX + frameW / 2
+      const cy = frameY + frameH / 2
+      const pulse = 0.5 + 0.5 * Math.sin(clock * 3.4)
+      const stormPulse = 0.5 + 0.5 * Math.sin(clock * 5.6 + 1.3)
+      const baseRx = Math.max(frameW * 0.62, 160)
+      const baseRy = Math.max(frameH * 0.62, 130)
+
+      // Outer crimson-accent storm halo wash behind the reel bay
+      bonusWashGfx.ellipse(cx, cy, baseRx * (1.14 + pulse * 0.08), baseRy * (1.16 + pulse * 0.08))
+      bonusWashGfx.fill({ color: 0xf43f5e, alpha: 0.11 + stormPulse * 0.08 })
+
+      // Mid template-accent radiant eclipse cloud
+      bonusWashGfx.ellipse(cx, cy, baseRx * (0.94 + stormPulse * 0.06), baseRy * (0.96 + stormPulse * 0.06))
+      bonusWashGfx.fill({ color: templateAccentNum, alpha: 0.15 + pulse * 0.1 })
+
+      // Core electric gold energy wash tightly illuminating the reels
+      bonusWashGfx.ellipse(cx, cy, baseRx * 0.72, baseRy * 0.72)
+      bonusWashGfx.fill({ color: 0xffd43b, alpha: 0.12 + pulse * 0.09 })
+
+      // Animated rotating eclipse rays (skipped in reducedMotion)
+      if (!reducedMotionRef.current) {
+        const rayCount = 8
+        const rot = clock * 0.36
+        const rayR = Math.max(baseRx, baseRy) * 1.18
+        for (let r = 0; r < rayCount; r += 1) {
+          const a0 = rot + (r * Math.PI * 2) / rayCount
+          const a1 = a0 + 0.16
+          bonusWashGfx.poly([
+            cx,
+            cy,
+            cx + Math.cos(a0) * rayR,
+            cy + Math.sin(a0) * rayR,
+            cx + Math.cos(a1) * rayR,
+            cy + Math.sin(a1) * rayR,
+          ])
+          bonusWashGfx.fill({
+            color: r % 2 === 0 ? 0xffd43b : r % 4 === 1 ? templateAccentNum : 0xf43f5e,
+            alpha: 0.055 + (r % 2 === 0 ? pulse : stormPulse) * 0.055,
+          })
+        }
+      }
+
+      // Pulsing eclipse ring halo framing the reel cabinet
+      bonusWashGfx.roundRect(frameX - 24, frameY - 22, frameW + 48, frameH + 44, 28)
+      bonusWashGfx.stroke({
+        color: 0xffd43b,
+        width: 3 + pulse * 2.5,
+        alpha: 0.18 + pulse * 0.18,
+      })
+      bonusWashGfx.roundRect(frameX - 32, frameY - 30, frameW + 64, frameH + 60, 32)
+      bonusWashGfx.stroke({
+        color: 0xf43f5e,
+        width: 2.2 + stormPulse * 2.2,
+        alpha: 0.12 + stormPulse * 0.16,
+      })
+    }
+
     const buildAmbientParticles = () => {
       ambientLayer.removeChildren().forEach((child) => child.destroy({ children: true }))
       ambientPool.length = 0
+      bonusEmberPool.length = 0
       const mode = template.ambientParticle
 
       for (let i = 0; i < AMBIENT_COUNT; i += 1) {
@@ -6232,22 +6301,63 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           baseAlpha,
         })
       }
+
+      // Dedicated accelerated upward rising embers & 4-point starbursts active during Bonus / Free-Spins Mode
+      const bonusEmberCount = 18
+      for (let b = 0; b < bonusEmberCount; b += 1) {
+        const g = new Graphics()
+        const u1 = deterministicUnit(b * 29 + 7)
+        const u2 = deterministicUnit(b * 53 + 19)
+        const u3 = deterministicUnit(b * 71 + 41)
+        const isStarburst = b % 3 === 0
+        const emberColor = b % 3 === 0 ? 0xfff3bf : b % 3 === 1 ? 0xffd43b : b % 2 === 0 ? 0xf43f5e : templateAccentNum
+        const size = isStarburst ? 4.2 + u3 * 3.4 : 2.1 + u3 * 2.8
+
+        if (isStarburst) {
+          g.poly([0, -size, size * 0.28, -size * 0.28, size, 0, size * 0.28, size * 0.28, 0, size, -size * 0.28, size * 0.28, -size, 0, -size * 0.28, -size * 0.28])
+          g.fill({ color: emberColor, alpha: 0.95 })
+          g.circle(0, 0, size * 0.34)
+          g.fill({ color: 0xffffff, alpha: 0.85 })
+        } else {
+          g.circle(0, 0, size * 1.45)
+          g.fill({ color: 0xf43f5e, alpha: 0.28 })
+          g.circle(0, 0, size)
+          g.fill({ color: emberColor, alpha: 0.96 })
+        }
+
+        const x = u1 * width
+        const y = u2 * height
+        g.position.set(x, y)
+        g.visible = false
+        ambientLayer.addChild(g)
+        bonusEmberPool.push({
+          gfx: g,
+          x,
+          y,
+          vx: (u3 - 0.5) * 28,
+          vy: -(68 + u2 * 76),
+          size,
+          phase: u1 * Math.PI * 2,
+          speed: 2.2 + u3 * 3.2,
+          baseAlpha: 0.55 + u3 * 0.4,
+        })
+      }
     }
 
-    const updateAmbientParticles = (dt: number, clock: number, boosted: boolean) => {
+    const updateAmbientParticles = (dt: number, clock: number, boosted: boolean, isBonus = false) => {
       const mode = template.ambientParticle
-      const boostMul = boosted ? 1.55 : 1.0
+      const boostMul = isBonus ? 1.85 : boosted ? 1.55 : 1.0
       for (let i = 0; i < ambientPool.length; i += 1) {
         const p = ambientPool[i]
         if (mode === 'equalizer-bars' && i < 16) {
           const wave = 0.25 + 0.75 * Math.abs(Math.sin(clock * (2.6 + p.speed) + p.phase))
-          p.gfx.scale.y = (0.3 + wave * 1.15) * (boosted ? 1.25 : 1)
+          p.gfx.scale.y = (0.3 + wave * 1.15) * (isBonus ? 1.42 : boosted ? 1.25 : 1)
           p.gfx.alpha = p.baseAlpha * (0.65 + wave * 0.5)
           continue
         }
 
         p.x += (p.vx + Math.sin(clock * p.speed + p.phase) * 8) * dt * boostMul
-        p.y += p.vy * dt * boostMul
+        p.y += (isBonus && p.vy > 0 ? -Math.abs(p.vy) * 0.85 : p.vy) * dt * boostMul
 
         if (p.x < -16) p.x = width + 14
         if (p.x > width + 16) p.x = -14
@@ -6259,7 +6369,27 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           p.gfx.rotation = Math.sin(clock * p.speed + p.phase) * 0.9
         }
         const twinkle = 0.55 + 0.45 * Math.sin(clock * (p.speed * 1.7) + p.phase)
-        p.gfx.alpha = Math.min(0.95, p.baseAlpha * twinkle * (boosted ? 1.35 : 1))
+        p.gfx.alpha = Math.min(0.95, p.baseAlpha * twinkle * (isBonus ? 1.45 : boosted ? 1.35 : 1))
+      }
+
+      const showEmbers = isBonus && !reducedMotionRef.current
+      for (let b = 0; b < bonusEmberPool.length; b += 1) {
+        const ember = bonusEmberPool[b]
+        ember.gfx.visible = showEmbers
+        if (!showEmbers) continue
+        ember.x += (ember.vx + Math.sin(clock * ember.speed + ember.phase) * 18) * dt
+        ember.y += ember.vy * dt
+        if (ember.y < -18) {
+          ember.y = height + 14
+          ember.x = ((b * 97 + Math.floor(clock * 31)) % Math.max(1, Math.floor(width)))
+        }
+        if (ember.x < -18) ember.x = width + 14
+        if (ember.x > width + 18) ember.x = -14
+        ember.gfx.position.set(ember.x, ember.y)
+        const flicker = 0.55 + 0.45 * Math.sin(clock * (ember.speed * 2.4) + ember.phase)
+        ember.gfx.scale.set(0.75 + flicker * 0.45)
+        ember.gfx.rotation = clock * (b % 2 === 0 ? 2.2 : -1.8) + ember.phase
+        ember.gfx.alpha = Math.min(0.98, ember.baseAlpha * flicker)
       }
     }
 
@@ -7493,6 +7623,28 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         const intensity = isPrimary ? 1 : 0.62
         const ax = frameX + pad + col * (cellW + gap)
 
+        // Dramatic vertical luminous spotlight beam tightly locked to the primary teasing reel column
+        if (isPrimary) {
+          const beamTopW = cellW * 0.52
+          const beamTopX = ax + (cellW - beamTopW) / 2
+          // Theatrical top-down funnel spotlight cone illuminating the teasing reel from above
+          anticipationOverlay.poly([
+            beamTopX,
+            0,
+            beamTopX + beamTopW,
+            0,
+            ax + cellW + 10,
+            ay + colH + 18,
+            ax - 10,
+            ay + colH + 18,
+          ])
+          anticipationOverlay.fill({ color: 0xffe57f, alpha: 0.11 + pulse * 0.11 })
+
+          // High-contrast core spotlight column shaft locked tightly to the teasing reel
+          anticipationOverlay.rect(ax + cellW * 0.1, 0, cellW * 0.8, ay + colH + 12)
+          anticipationOverlay.fill({ color: 0xffffff, alpha: 0.08 + pulse * 0.09 })
+        }
+
         // Bright pulsing golden/accent vertical plasma spotlight wash around the teasing reel
         anticipationOverlay.rect(ax - 5, frameY - 28, cellW + 10, frameH + 56)
         anticipationOverlay.fill({ color: atm.glow, alpha: (0.06 + pulse * 0.08) * intensity })
@@ -7542,15 +7694,22 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           }
         }
 
-        // Layered pulsing cyan + molten gold vertical energy frame
-        anticipationOverlay.roundRect(ax - 8, ay - 8, cellW + 16, colH + 16, 17)
-        anticipationOverlay.stroke({ color: 0x38bdf8, width: 5.5 + pulse * 2.5, alpha: (0.24 + pulse * 0.34) * intensity })
+        // Layered pulsing high-contrast crimson/cyan + molten gold + white spotlight rim locked to teasing reel
+        anticipationOverlay.roundRect(ax - 10, ay - 10, cellW + 20, colH + 20, 19)
+        anticipationOverlay.stroke({
+          color: isPrimary ? 0xf43f5e : 0x38bdf8,
+          width: (isPrimary ? 6.5 : 4.5) + pulse * 3.0,
+          alpha: (0.22 + pulse * 0.34) * intensity,
+        })
 
-        anticipationOverlay.roundRect(ax - 5, ay - 5, cellW + 10, colH + 10, 15)
-        anticipationOverlay.stroke({ color: 0xffb700, width: 5.2, alpha: (0.34 + pulse * 0.36) * intensity })
+        anticipationOverlay.roundRect(ax - 7, ay - 7, cellW + 14, colH + 14, 16)
+        anticipationOverlay.stroke({ color: 0x38bdf8, width: 4.8 + pulse * 2.2, alpha: (0.28 + pulse * 0.36) * intensity })
 
-        anticipationOverlay.roundRect(ax - 2, ay - 2, cellW + 4, colH + 4, 13)
-        anticipationOverlay.stroke({ color: 0xfff3bf, width: 2.6, alpha: (0.82 + pulse * 0.18) * intensity })
+        anticipationOverlay.roundRect(ax - 4, ay - 4, cellW + 8, colH + 8, 14)
+        anticipationOverlay.stroke({ color: 0xffc800, width: 4.6 + pulse * 1.4, alpha: (0.48 + pulse * 0.42) * intensity })
+
+        anticipationOverlay.roundRect(ax - 1.5, ay - 1.5, cellW + 3, colH + 3, 12)
+        anticipationOverlay.stroke({ color: 0xffffff, width: 2.4 + pulse * 0.8, alpha: (0.85 + pulse * 0.15) * intensity })
 
         // Dual-tone electric edge lightning arcs (gold on left, cyan on right, shimmering)
         drawLightningBolt(
@@ -9457,6 +9616,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
 
       let bezelAnimTick = 0
       let settledWinClock = 0
+      let wasBonusWashDrawn = false
 
       const ticker = (tickerArg: { deltaTime: number }) => {
         if (!initialized) return
@@ -9546,8 +9706,18 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           return
         }
 
-        // Redraw architectural bezel periodically for Vegas marquee bulbs & bonus pulse aura
-        if (bezelAnimTick >= 0.14 && (spec.cornerStyle === 'marquee' || liveBonus || spec.cornerStyle === 'torii' || spec.cornerStyle === 'cyber')) {
+        // Dynamic Bonus Storm/Eclipse radiant energy wash behind the reels
+        if (liveBonus) {
+          drawBonusAtmosphereWash(idleClock)
+          wasBonusWashDrawn = true
+        } else if (wasBonusWashDrawn) {
+          bonusWashGfx.clear()
+          wasBonusWashDrawn = false
+        }
+
+        // Redraw architectural bezel periodically for Vegas marquee bulbs & golden-crimson bonus pulse aura
+        const bezelStep = liveBonus ? 0.08 : 0.14
+        if (bezelAnimTick >= bezelStep && (spec.cornerStyle === 'marquee' || liveBonus || spec.cornerStyle === 'torii' || spec.cornerStyle === 'cyber')) {
           bezelAnimTick = 0
           drawArchitecturalCabinetFrame(
             bezelGfx,
@@ -9612,7 +9782,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           winLockRimTimer = Math.max(0, winLockRimTimer - dt)
         }
 
-        updateAmbientParticles(dt, idleClock, Boolean(active || showSettledWinPulse || liveBonus))
+        updateAmbientParticles(dt, idleClock, Boolean(active || showSettledWinPulse || liveBonus), liveBonus)
 
         // Update radial sparks, shatter pop rings/shards, column stop puffs & coin fountain particles
         for (let i = burstPool.length - 1; i >= 0; i -= 1) {
@@ -11348,6 +11518,8 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       })
       burstPool.length = 0
       ambientPool.length = 0
+      bonusEmberPool.length = 0
+      bonusWashGfx.clear()
       proceduralTextures.forEach((tex) => {
         try { tex.destroy(true) } catch { /* ignore */ }
       })
@@ -11928,23 +12100,27 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         />
       )}
 
-      {/* Live Glowing Bonus Marquee Pill + Optional Free Spins Level-Up Progress Bar */}
+      {/* Live Glowing BONUS MODE Energy Aura Badge + Optional Free Spins Level-Up Progress Bar (0px layout shift) */}
       {isBonusMode && (
         <div
-          className={`pointer-events-none absolute inset-x-0 top-1.5 z-20 flex flex-col items-center gap-1 px-2 transition-opacity duration-150 ${
+          data-bonus-mode-badge="true"
+          className={`pointer-events-none absolute inset-x-0 top-12 z-20 flex flex-col items-center gap-1 px-2 transition-opacity duration-150 md:top-1.5 ${
             calloutStamp && !celebration ? 'opacity-0' : 'opacity-100'
           }`}
         >
           <div
-            className="flex items-center gap-2 rounded-full border px-4 py-1 text-[11px] font-black uppercase tracking-[0.16em] text-amber-100 shadow-2xl backdrop-blur-md"
+            className="flex items-center gap-2 rounded-full border px-3.5 py-1 text-[10.5px] font-black uppercase tracking-[0.15em] text-amber-100 shadow-2xl backdrop-blur-md sm:px-4 sm:text-[11px]"
             style={{
-              borderColor: accentHex,
-              background: 'rgba(10, 12, 22, 0.86)',
-              boxShadow: `0 0 24px ${accentHex}88`,
+              borderColor: '#ffd43b',
+              background: `linear-gradient(135deg, rgba(24,8,16,0.92) 0%, ${accentHex}38 52%, rgba(244,63,94,0.34) 100%)`,
+              boxShadow: `0 0 26px ${accentHex}88, 0 0 14px rgba(244,63,94,0.55), inset 0 1px 0 rgba(255,243,191,0.35)`,
             }}
           >
-            <Sparkles className="h-3.5 w-3.5" style={{ color: accentHex }} />
-            <span>
+            <span className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-amber-400 to-rose-500 px-2 py-0.5 text-[9px] font-black tracking-[0.14em] text-slate-950 shadow-[0_0_10px_rgba(255,212,59,0.7)]">
+              <Sparkles className="h-2.5 w-2.5" />
+              <span>BONUS MODE</span>
+            </span>
+            <span className="tabular-nums">
               {isHoldAndWinActive
                 ? `HOLD & WIN · ${liveHwRespins}/3 RESPINS`
                 : `FREE SPINS · ${freeSpins} LEFT · ${Math.max(1, globalMultiplier)}×`}

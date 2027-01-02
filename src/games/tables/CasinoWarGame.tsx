@@ -4,6 +4,7 @@ import { Flag, Flame, Shield, Swords } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { shuffle } from '../../core/rng'
 import { playSound } from '../../core/audio'
+import { triggerHaptic } from '../../core/haptics'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { oddsModeStore, oddsPayoutMultiplier } from '../../core/oddsModeStore'
 import { formatCredits, round2 } from '../../core/format'
@@ -119,6 +120,7 @@ export function CasinoWarGame() {
   const [tone, setTone] = useState<OutcomeTone>('idle')
   const [banner, setBanner] = useState('Place a practice bet to deal Player vs Dealer')
   const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
+  const [dockStake, setDockStake] = useState(10)
   const [results, setResults] = useState<BetResult[]>([])
 
   useEffect(() => {
@@ -182,6 +184,7 @@ export function CasinoWarGame() {
     setCards([playerCard, dealerCard])
     setShoe(deck.slice(2))
     setRoundId((current) => current + 1)
+    triggerHaptic('spinKick')
     playSound('deal')
 
     if (playerCard.value > dealerCard.value) {
@@ -192,6 +195,7 @@ export function CasinoWarGame() {
       bumpStreak(true)
       setBanner(`Player wins (${playerCard.rank} > ${dealerCard.rank}) · +${formatCredits(payout)}`)
       recordResult(totalStake, payout, 'player-win', payout >= totalStake)
+      triggerHaptic('win')
       playSound('win')
       return
     }
@@ -224,6 +228,7 @@ export function CasinoWarGame() {
         ? `Tie on ${playerCard.rank}s! Tie Side paid ${formatCredits(sideWin)} — Go to War or Surrender`
         : `Tie on ${playerCard.rank}s — GO TO WAR (2×) or Surrender (½ back)`,
     )
+    triggerHaptic('scatter')
     playSound('flip')
   }
 
@@ -237,6 +242,7 @@ export function CasinoWarGame() {
     const dealerWarCard = remaining[4]
     setCards([playerWarCard, dealerWarCard])
     setRoundId((current) => current + 1)
+    triggerHaptic('allIn')
     playSound('flip')
 
     if (playerWarCard.value >= dealerWarCard.value) {
@@ -253,6 +259,7 @@ export function CasinoWarGame() {
       if (totalStake > 0 && round2(totalPayout / totalStake) >= getBigWinThreshold('war')) {
         setBigWin({ amount: totalPayout, multiplier: round2(totalPayout / totalStake) })
       }
+      triggerHaptic('bigWin')
       playSound('bigwin')
     } else {
       const totalPayout = tieSidePayout
@@ -263,6 +270,7 @@ export function CasinoWarGame() {
       bumpStreak(false)
       setBanner(`Dealer wins War (${dealerWarCard.rank} > ${playerWarCard.rank})`)
       recordResult(totalStake, totalPayout, 'war-loss', totalPayout > totalStake)
+      triggerHaptic('mineBoom')
       playSound('lose')
     }
   }
@@ -280,6 +288,7 @@ export function CasinoWarGame() {
     bumpStreak(false)
     setBanner(`Surrendered · ${formatCredits(refund)} returned`)
     recordResult(initialTotalStake, totalPayout, 'surrender', totalPayout >= initialTotalStake)
+    triggerHaptic('cashout')
     playSound('cashout')
   }
 
@@ -316,6 +325,8 @@ export function CasinoWarGame() {
       supportsAuto={false}
       expectedMultiplier={winMult}
       turboMode={turboMode}
+      stake={dockStake}
+      onStakeChange={setDockStake}
       betDockChildren={
         <div className="space-y-2.5">
           <label className="flex cursor-pointer items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-input)] px-3 py-2.5 text-xs text-[var(--text-primary)] transition hover:border-amber-400/50">
@@ -507,6 +518,63 @@ export function CasinoWarGame() {
             </span>
           )}
         </div>
+      </div>
+
+      {/* Sticky Mobile Thumb Action Bar (< md): Go to War | Surrender when tied, or Deal when idle */}
+      <div
+        data-mobile-thumb-bar="war-actions"
+        className="sticky bottom-0 z-30 mt-2.5 flex items-center gap-2 rounded-2xl border-t border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.65)] backdrop-blur-md md:hidden"
+      >
+        {phase === 'tie' ? (
+          <>
+            <button
+              type="button"
+              disabled={!canAffordWar}
+              onClick={goToWar}
+              className="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-orange-500 via-amber-400 to-rose-500 px-3 py-2 text-xs font-black uppercase tracking-wider text-[#1a0d02] active:scale-[0.98] disabled:opacity-45"
+            >
+              <Swords className="h-4 w-4 shrink-0" />
+              <span className="truncate">Go to War (+{formatCredits(pendingStake)})</span>
+            </button>
+            <button
+              type="button"
+              onClick={surrenderTie}
+              className="flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] px-3.5 py-2 text-xs font-bold text-white active:scale-[0.98]"
+            >
+              <Flag className="h-3.5 w-3.5 text-rose-400" />
+              <span>Surrender</span>
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('tap')
+                playSound('click')
+                setTieSideBet((prev) => !prev)
+              }}
+              aria-pressed={tieSideBet}
+              className={`min-h-[44px] shrink-0 rounded-xl border px-3 py-2 text-[11px] font-black transition active:scale-[0.97] ${
+                tieSideBet
+                  ? 'border-amber-400 bg-amber-400/20 text-amber-300'
+                  : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
+              }`}
+            >
+              Tie {tieSideMult}×
+            </button>
+            <button
+              type="button"
+              onClick={() => dealShowdown(dockStake)}
+              className="gampo-cta-primary flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-black uppercase tracking-wider active:scale-[0.98]"
+            >
+              <Swords className="h-4 w-4 shrink-0" />
+              <span className="truncate">
+                Deal · {formatCredits(round2(dockStake * (tieSideBet ? 2 : 1)))}
+              </span>
+            </button>
+          </>
+        )}
       </div>
 
       <BigWinOverlay

@@ -37,6 +37,55 @@ type RecentPill = {
   totalBuckets: number
 }
 
+type PinRippleEffect = {
+  row: number
+  col: number
+  ageMs: number
+  durationMs: number
+}
+
+type BallTrailEffect = {
+  id: string
+  directions: Array<0 | 1>
+  bucket: number
+  step: number
+  t: number
+  points: Array<{ x: number; y: number }>
+  sampleAccumMs: number
+}
+
+const PLINKO_RISK_COLORS: Record<PlinkoRisk, { main: string; glow: string; ripple: string }> = {
+  low: { main: '#00e701', glow: 'rgba(0, 231, 1, 0.55)', ripple: '#34d399' },
+  medium: { main: '#ffce00', glow: 'rgba(255, 206, 0, 0.58)', ripple: '#38bdf8' },
+  high: { main: '#ff335c', glow: 'rgba(255, 51, 92, 0.62)', ripple: '#fb7185' },
+}
+
+function clampNum(v: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, v))
+}
+
+function computePlinkoGeometry(w: number, h: number, rows: number) {
+  const safeRows = clampNum(Math.round(rows), 8, 16)
+  const bottomCols = safeRows + 2
+  const horizontalPad = Math.max(16, w * 0.04)
+  const maxBoardW = Math.min(w - horizontalPad * 2, 720)
+  const dxByW = maxBoardW / Math.max(1, bottomCols - 1)
+  const topMargin = Math.max(24, h * 0.065)
+  const bucketAreaH = Math.max(46, Math.min(54, h * 0.12))
+  const availablePegH = Math.max(160, h - topMargin - bucketAreaH - 18)
+  const dyByH = availablePegH / Math.max(1, safeRows)
+  const dx = clampNum(Math.min(dxByW, dyByH * 1.18), 20, 56)
+  const dy = clampNum(Math.min(dyByH, dx * 0.9), 18, 46)
+  const totalPyramidH = (safeRows - 1) * dy
+  const totalVisualH = totalPyramidH + dy * 0.85 + 36
+  const topY = Math.max(22, (h - totalVisualH) / 2 + 8)
+  const pegRadius = clampNum(dx * 0.115, 2.8, 5.2)
+  const ballRadius = clampNum(dx * 0.21, 4.5, 8.2)
+  const bucketY = topY + safeRows * dy + 2
+  const bucketH = clampNum(dx * 0.78, 25, 34)
+  return { cx: w / 2, topY, dx, dy, pegRadius, ballRadius, bucketY, bucketH, safeRows }
+}
+
 function readDockStake(game: string, fallback: number): number {
   if (typeof document === 'undefined') return fallback
   const el = document.getElementById(`stake-${game}`) as HTMLInputElement | null
@@ -52,6 +101,8 @@ function formatPillMultiplier(mult: number): string {
 
 export function PlinkoGame() {
   const boardRef = useRef<PixiPlinkoBoardHandle>(null)
+  const stageContainerRef = useRef<HTMLDivElement>(null)
+  const fxCanvasRef = useRef<HTMLCanvasElement>(null)
   const [risk, setRisk] = useState<PlinkoRisk>('medium')
   const [rows, setRows] = useState<PlinkoRows>(12)
   const [balls, setBalls] = useState<(typeof BALL_BURSTS)[number]>(1)
@@ -77,6 +128,14 @@ export function PlinkoGame() {
     Map<string, { remaining: number; stake: number; payout: number }>
   >(new Map())
   const burstTimersRef = useRef<number[]>([])
+  const pinRipplesRef = useRef<PinRippleEffect[]>([])
+  const ballTrailsRef = useRef<BallTrailEffect[]>([])
+  const fxRafRef = useRef<number | null>(null)
+  const fxLastTsRef = useRef<number>(0)
+  const rowsRef = useRef<PlinkoRows>(rows)
+  const riskRef = useRef<PlinkoRisk>(risk)
+  const turboRef = useRef<boolean>(false)
+  const reducedMotionRef = useRef<boolean>(false)
 
   const handleApplyStrategyStake = useCallback((nextStake: number) => {
     const safe = round2(Math.max(1, nextStake))
@@ -101,6 +160,182 @@ export function PlinkoGame() {
   const effectiveRtpPct = oddsBoostedRtp(97, oddsMode)
   const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
 
+  rowsRef.current = rows
+  riskRef.current = risk
+  turboRef.current = turboMode
+  reducedMotionRef.current = reducedMotion
+
+  const startFxLoop = useCallback(() => {
+    if (fxRafRef.current !== null || typeof window === 'undefined') return
+    fxLastTsRef.current = performance.now()
+
+    const stepFrame = (now: number) => {
+      const canvas = fxCanvasRef.current
+      const container = stageContainerRef.current
+      if (!canvas || !container) {
+        fxRafRef.current = null
+        return
+      }
+      const ctx = canvas.getContext('2d')
+      if (!ctx) {
+        fxRafRef.current = null
+        return
+      }
+
+      const dtMs = Math.min(48, Math.max(4, now - fxLastTsRef.current))
+      fxLastTsRef.current = now
+
+      const w = Math.max(1, Math.round(container.clientWidth))
+      const h = Math.max(1, Math.round(container.clientHeight))
+      const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1))
+      const targetW = Math.round(w * dpr)
+      const targetH = Math.round(h * dpr)
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW
+        canvas.height = targetH
+      }
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      ctx.clearRect(0, 0, w, h)
+
+      const geom = computePlinkoGeometry(w, h, rowsRef.current)
+      const palette = PLINKO_RISK_COLORS[riskRef.current]
+      const isReduced = reducedMotionRef.current
+      const stepDurationMs = turboRef.current ? 58 : 118
+
+      // 1) Expanding luminous pin impact ripple rings + brief bright pin glow
+      const ripples = pinRipplesRef.current
+      for (let i = ripples.length - 1; i >= 0; i -= 1) {
+        const rip = ripples[i]
+        rip.ageMs += dtMs
+        if (rip.ageMs >= rip.durationMs) {
+          ripples.splice(i, 1)
+          continue
+        }
+        const prog = rip.ageMs / rip.durationMs
+        const inv = 1 - prog
+        const pegCount = rip.row + 3
+        const px = geom.cx + (rip.col - (pegCount - 1) / 2) * geom.dx
+        const py = geom.topY + rip.row * geom.dy
+
+        // Brief bright incandescent pin glow core
+        if (prog < 0.55) {
+          const coreAlpha = (1 - prog / 0.55) * 0.92
+          ctx.save()
+          ctx.globalAlpha = coreAlpha
+          ctx.fillStyle = '#ffffff'
+          ctx.shadowColor = palette.main
+          ctx.shadowBlur = isReduced ? 6 : 14
+          ctx.beginPath()
+          ctx.arc(px, py, geom.pegRadius * (1.25 + (1 - prog / 0.55) * 0.65), 0, Math.PI * 2)
+          ctx.fill()
+          ctx.restore()
+        }
+
+        // Expanding luminous ripple ring
+        const ringR = geom.pegRadius * (1.3 + prog * (isReduced ? 2.6 : 5.4))
+        ctx.save()
+        ctx.globalAlpha = inv * 0.85
+        ctx.strokeStyle = prog < 0.35 ? '#ffffff' : palette.ripple
+        ctx.lineWidth = Math.max(1, (2.4 - prog * 1.4))
+        ctx.shadowColor = palette.main
+        ctx.shadowBlur = isReduced ? 4 : 10
+        ctx.beginPath()
+        ctx.arc(px, py, ringR, 0, Math.PI * 2)
+        ctx.stroke()
+        ctx.restore()
+      }
+
+      // 2) Silky fading 6-point velocity trails behind every active falling ball
+      const trails = ballTrailsRef.current
+      for (let i = trails.length - 1; i >= 0; i -= 1) {
+        const b = trails[i]
+        b.t += dtMs / stepDurationMs
+        const totalSegments = b.directions.length + 1
+        while (b.t >= 1 && b.step < totalSegments) {
+          b.t -= 1
+          b.step += 1
+        }
+        if (b.step >= totalSegments) {
+          trails.splice(i, 1)
+          continue
+        }
+
+        // Compute current & next waypoint matching PixiPlinkoBoard kinematics
+        const waypointAt = (stepIdx: number): { x: number; y: number } => {
+          if (stepIdx <= 0) {
+            return { x: geom.cx, y: Math.max(8, geom.topY - geom.dy * 0.85) }
+          }
+          if (stepIdx > b.directions.length) {
+            return {
+              x: geom.cx + (b.bucket - geom.safeRows / 2) * geom.dx,
+              y: geom.bucketY + geom.bucketH * 0.36,
+            }
+          }
+          let pos = 0
+          for (let r = 0; r < stepIdx - 1; r += 1) {
+            pos += (b.directions[r] ?? 0) === 1 ? 0.5 : -0.5
+          }
+          return {
+            x: geom.cx + pos * geom.dx,
+            y: geom.topY + (stepIdx - 1) * geom.dy,
+          }
+        }
+
+        const from = waypointAt(b.step)
+        const to = waypointAt(b.step + 1)
+        const t = clampNum(b.t, 0, 1)
+        const easeX = t * (2 - t)
+        const gravityY = t * t
+        const hop = b.step === 0 ? 0 : Math.sin(t * Math.PI) * -(geom.dy * 0.24)
+        const curX = from.x + (to.x - from.x) * easeX
+        const curY = from.y + (to.y - from.y) * gravityY + hop
+
+        b.sampleAccumMs += dtMs
+        const sampleGap = turboRef.current ? 10 : 16
+        if (b.sampleAccumMs >= sampleGap || b.points.length === 0) {
+          b.sampleAccumMs %= sampleGap
+          b.points.push({ x: curX, y: curY })
+          if (b.points.length > 6) b.points.shift()
+        }
+
+        if (!isReduced && b.points.length >= 2) {
+          // Tapered silky velocity ribbon through the 6-point trail
+          for (let p = 0; p < b.points.length; p += 1) {
+            const pt0 = b.points[p]
+            const pt1 = p + 1 < b.points.length ? b.points[p + 1] : { x: curX, y: curY }
+            const frac = (p + 1) / (b.points.length + 1)
+            ctx.save()
+            ctx.globalAlpha = frac * frac * 0.56
+            ctx.strokeStyle = palette.main
+            ctx.lineCap = 'round'
+            ctx.lineWidth = geom.ballRadius * (0.28 + frac * 1.05)
+            ctx.beginPath()
+            ctx.moveTo(pt0.x, pt0.y)
+            ctx.lineTo(pt1.x, pt1.y)
+            ctx.stroke()
+
+            // Crisp fading comet trail node
+            ctx.globalAlpha = frac * frac * 0.72
+            ctx.fillStyle = p >= b.points.length - 2 ? '#ffffff' : palette.main
+            ctx.beginPath()
+            ctx.arc(pt0.x, pt0.y, geom.ballRadius * (0.22 + frac * 0.46), 0, Math.PI * 2)
+            ctx.fill()
+            ctx.restore()
+          }
+        }
+      }
+
+      if (ripples.length > 0 || trails.length > 0) {
+        fxRafRef.current = window.requestAnimationFrame(stepFrame)
+      } else {
+        fxRafRef.current = null
+      }
+    }
+
+    fxRafRef.current = window.requestAnimationFrame(stepFrame)
+  }, [])
+
   const multipliers = useMemo(
     () => getPlinkoMultipliers(rows, risk).map((m) => oddsPayoutMultiplier(m, 0.97, oddsMode)),
     [rows, risk, oddsMode],
@@ -111,12 +346,18 @@ export function PlinkoGame() {
   useEffect(() => {
     setBucketHits({})
     setLastLanded(null)
+    pinRipplesRef.current = []
+    ballTrailsRef.current = []
   }, [rows, risk])
 
   useEffect(() => {
     return () => {
       burstTimersRef.current.forEach((id) => window.clearTimeout(id))
       burstTimersRef.current = []
+      if (fxRafRef.current !== null) {
+        window.cancelAnimationFrame(fxRafRef.current)
+        fxRafRef.current = null
+      }
       if (pegRowResetTimerRef.current !== null) {
         window.clearTimeout(pegRowResetTimerRef.current)
       }
@@ -155,6 +396,17 @@ export function PlinkoGame() {
         })
       }
 
+      // Spawn expanding luminous pin impact ripple ring + bright pin glow
+      if (pinRipplesRef.current.length < 48) {
+        pinRipplesRef.current.push({
+          row,
+          col,
+          ageMs: 0,
+          durationMs: turboMode ? 240 : 380,
+        })
+        startFxLoop()
+      }
+
       setActivePegRow(row)
       if (pegRowResetTimerRef.current !== null) {
         window.clearTimeout(pegRowResetTimerRef.current)
@@ -164,7 +416,7 @@ export function PlinkoGame() {
         pegRowResetTimerRef.current = null
       }, 280)
     },
-    [rows, turboMode],
+    [rows, startFxLoop, turboMode],
   )
 
   const launchDrop = useCallback(
@@ -191,7 +443,7 @@ export function PlinkoGame() {
 
       setInFlight((c) => c + count)
       playSound('chip', { rate: count >= 10 ? 1.18 : count >= 5 ? 1.08 : 1 })
-      triggerHaptic('spinKick')
+      triggerHaptic(count > 1 ? 'spinKick' : 'tap')
 
       for (let b = 0; b < count; b += 1) {
         const seq = ++dropSeqRef.current
@@ -214,12 +466,24 @@ export function PlinkoGame() {
           stake: amount,
         }
 
-        if (b === 0) {
+        const fireBall = () => {
           boardRef.current?.dropBall(payload)
+          ballTrailsRef.current.push({
+            id: payload.id,
+            directions: payload.directions,
+            bucket: payload.bucket,
+            step: 0,
+            t: 0,
+            points: [],
+            sampleAccumMs: 0,
+          })
+          startFxLoop()
+        }
+
+        if (b === 0) {
+          fireBall()
         } else {
-          const timerId = window.setTimeout(() => {
-            boardRef.current?.dropBall(payload)
-          }, b * staggerMs)
+          const timerId = window.setTimeout(fireBall, b * staggerMs)
           burstTimersRef.current.push(timerId)
         }
       }
@@ -229,7 +493,7 @@ export function PlinkoGame() {
       }
       return droppedIds
     },
-    [balls, oddsMode, placeStake, risk, rows, showAlert, turboMode],
+    [balls, oddsMode, placeStake, risk, rows, showAlert, startFxLoop, turboMode],
   )
 
   const onPlay = useCallback(
@@ -268,6 +532,8 @@ export function PlinkoGame() {
   const onBallLanded = useCallback(
     (payload: PlinkoDropPayload) => {
       setInFlight((count) => Math.max(0, count - 1))
+      const tIdx = ballTrailsRef.current.findIndex((item) => item.id === payload.id)
+      if (tIdx >= 0) ballTrailsRef.current.splice(tIdx, 1)
 
       const payout = round2(payload.stake * payload.multiplier)
       creditReturn(payout, 'plinko', {
@@ -444,12 +710,12 @@ export function PlinkoGame() {
         />
       </div>
 
-      {/* Multi-Ball Rapid Barrage Selector (1 | 5 | 10 Balls) */}
+      {/* Multi-Ball Turbo Rain Selector (1× | 5× | 10×) */}
       <div className="relative space-y-2 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/70 p-2.5">
         <div className="flex items-center justify-between text-[11px]">
           <span className="inline-flex items-center gap-1 font-bold text-[var(--text-secondary)]">
             <Zap className="h-3.5 w-3.5 text-amber-300" />
-            <span>Rapid Barrage</span>
+            <span>Turbo Rain</span>
           </span>
           <span
             className={`font-extrabold tabular-nums ${
@@ -460,7 +726,7 @@ export function PlinkoGame() {
           </span>
         </div>
 
-        <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Plinko ball barrage count">
+        <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Plinko Turbo Rain burst selector">
           {BALL_BURSTS.map((count) => {
             const cost = round2(strategyStake * count)
             const affordable = cost <= balance
@@ -471,6 +737,7 @@ export function PlinkoGame() {
                 aria-pressed={balls === count}
                 onClick={() => {
                   playSound('click')
+                  triggerHaptic('tap')
                   setBalls(count)
                 }}
                 className={`flex flex-col items-center justify-center rounded-lg border py-1.5 text-xs font-extrabold tabular-nums transition ${
@@ -481,13 +748,13 @@ export function PlinkoGame() {
                       : 'border-rose-500/25 bg-[var(--bg-input)]/60 text-slate-500'
                 }`}
               >
-                <span>{count} {count === 1 ? 'Ball' : 'Balls'}</span>
+                <span>{count}×</span>
               </button>
             )
           })}
         </div>
 
-        {/* 1-Click Instant Barrage Fire Buttons */}
+        {/* 1-Click Instant Turbo Rain Fire Buttons */}
         <div className="grid grid-cols-2 gap-1.5">
           {([5, 10] as const).map((burst) => {
             const stakeNow = readDockStake('plinko', strategyStake)
@@ -504,7 +771,7 @@ export function PlinkoGame() {
                 }}
                 className="rounded-lg border border-amber-400/35 bg-amber-400/10 py-1.5 text-[10.5px] font-black uppercase tracking-wide text-amber-200 transition hover:border-amber-300/70 hover:bg-amber-400/20 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                Fire {burst}× Cascade
+                Drop {burst}× Rain
               </button>
             )
           })}
@@ -587,7 +854,49 @@ export function PlinkoGame() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 text-[11px] font-black tabular-nums">
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-black tabular-nums">
+            {/* Compact Multi-Ball Turbo Rain Pill (1× | 5× | 10×) */}
+            <div
+              data-plinko-turbo-rain="true"
+              role="group"
+              aria-label="Turbo Rain ball burst"
+              className="inline-flex items-center gap-0.5 rounded-full border border-amber-400/35 bg-[var(--bg-canvas)]/85 p-0.5"
+            >
+              <span className="hidden items-center gap-1 pl-2 pr-1 text-[9.5px] font-black uppercase tracking-wider text-amber-300 sm:inline-flex">
+                <Zap className="h-3 w-3" />
+                Rain
+              </span>
+              {BALL_BURSTS.map((burst) => {
+                const stakeNow = readDockStake('plinko', strategyStake)
+                const affordable = round2(stakeNow * burst) <= balance
+                const selected = balls === burst
+                return (
+                  <button
+                    key={`top-rain-${burst}`}
+                    type="button"
+                    aria-pressed={selected}
+                    disabled={!affordable}
+                    onClick={() => {
+                      playSound('click')
+                      triggerHaptic('tap')
+                      setBalls(burst)
+                      if (selected) {
+                        launchDrop(stakeNow, false, burst)
+                      }
+                    }}
+                    title={selected ? `Tap again to drop ${burst}× Turbo Rain` : `Select ${burst}× Turbo Rain`}
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-black transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 ${
+                      selected
+                        ? 'bg-amber-400 text-slate-950 shadow-[0_0_10px_rgba(251,191,36,0.45)]'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    {burst}×
+                  </button>
+                )
+              })}
+            </div>
+
             {inFlight > 0 && (
               <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/50 bg-amber-400/15 px-2.5 py-0.5 text-amber-200">
                 <Zap className={`h-3 w-3 ${reducedMotion ? '' : 'animate-pulse'}`} />
@@ -595,13 +904,16 @@ export function PlinkoGame() {
               </span>
             )}
             <span className="rounded-full border border-white/10 bg-[var(--bg-canvas)]/70 px-2.5 py-0.5 text-[var(--text-muted)]">
-              {totalBucketDrops} Drops Tracked
+              {totalBucketDrops} Drops
             </span>
           </div>
         </div>
 
-        {/* Main Full-Bleed Translucent Plinko Pyramid */}
-        <div className="relative flex min-h-[450px] w-full items-center justify-center sm:min-h-[485px]">
+        {/* Main Full-Bleed Translucent Plinko Pyramid + Pin Impact Glow & 6-Point Velocity Trail FX Canvas */}
+        <div
+          ref={stageContainerRef}
+          className="relative flex min-h-[450px] w-full items-center justify-center overflow-x-clip sm:min-h-[485px]"
+        >
           <div className="h-[450px] w-full sm:h-[485px]">
             <PixiPlinkoBoard
               ref={boardRef}
@@ -612,6 +924,13 @@ export function PlinkoGame() {
               onPegHit={handlePegHit}
             />
           </div>
+
+          <canvas
+            ref={fxCanvasRef}
+            aria-hidden="true"
+            data-plinko-trail-fx="true"
+            className="pointer-events-none absolute inset-0 z-10 h-full w-full"
+          />
 
           {/* Sleek Right-Side Vertical Recent Multiplier Pill Strip */}
           {recentPills.length > 0 && (

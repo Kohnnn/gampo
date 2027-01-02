@@ -12,6 +12,8 @@ import { FairnessModal } from './FairnessModal'
 import { MissionAchievementToast } from './MissionAchievementToast'
 import { RewardChestModal } from './RewardChestModal'
 import { StreamHypeOverlay } from './StreamHypeOverlay'
+import { DailyVaultModal } from './DailyVaultModal'
+import { SprintRaceHud } from './SprintRaceHud'
 import { getGame } from '../core/catalog'
 
 const UI_PREFS_KEY = 'gampo_v2_shell_prefs'
@@ -56,6 +58,9 @@ export function CasinoShell({ children, skin: skinProp }: CasinoShellProps) {
 
   useEffect(() => {
     applySkinToDocument(activeSkin)
+    if (typeof document !== 'undefined' && document.documentElement) {
+      document.documentElement.dataset.skin = activeSkin
+    }
   }, [activeSkin])
 
   // Always snap viewport cleanly to top of the game stage when switching routes
@@ -185,9 +190,11 @@ export function CasinoShell({ children, skin: skinProp }: CasinoShellProps) {
       <MobileNav />
       <MobileBrowseSheet />
       <StreamHypeOverlay liveDrawerOpen={prefs.chatOpen} />
+      <SprintRaceHud />
       <ToastRail />
       <MissionAchievementToast />
       <RewardChestModal />
+      <DailyVaultModal />
       <FairnessModal open={fairnessOpen} onClose={() => setFairnessOpen(false)} />
     </div>
   )

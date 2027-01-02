@@ -88,6 +88,77 @@ export type AmbientThemeId =
     | 'spirit'
     | 'shrine'
 
+export type JukeboxMoodId = 'auto' | 'lounge' | 'arcade' | 'anime' | 'jazz' | 'silent'
+
+export interface JukeboxMoodDef {
+    id: JukeboxMoodId
+    label: string
+    subtitle: string
+    ambientTheme: AmbientThemeId | null
+    bgmFolder: string | null
+}
+
+export const JUKEBOX_MOODS: readonly JukeboxMoodDef[] = [
+    {
+        id: 'auto',
+        label: 'Auto (Per-Game Soundtrack)',
+        subtitle: 'Matches the active game room soundtrack',
+        ambientTheme: null,
+        bgmFolder: null,
+    },
+    {
+        id: 'lounge',
+        label: 'Midnight Lounge',
+        subtitle: 'Velvet late-night VIP club atmosphere',
+        ambientTheme: 'lounge',
+        bgmFolder: 'menu',
+    },
+    {
+        id: 'arcade',
+        label: 'Neon Arcade',
+        subtitle: 'Upbeat retro-cyber synth groove',
+        ambientTheme: 'disco',
+        bgmFolder: 'cyber',
+    },
+    {
+        id: 'anime',
+        label: 'Anime Synth',
+        subtitle: 'Celestial moonlight anime soundtrack',
+        ambientTheme: 'spirit',
+        bgmFolder: 'spirit',
+    },
+    {
+        id: 'jazz',
+        label: 'High-Roller Jazz',
+        subtitle: 'Smooth velvet floor & warm jazz chords',
+        ambientTheme: 'casino',
+        bgmFolder: 'mansion',
+    },
+    {
+        id: 'silent',
+        label: 'SFX Only (Mute BGM)',
+        subtitle: 'Silences background music while keeping SFX enabled',
+        ambientTheme: null,
+        bgmFolder: null,
+    },
+] as const
+
+const VALID_JUKEBOX_MOODS: ReadonlySet<JukeboxMoodId> = new Set<JukeboxMoodId>(
+    JUKEBOX_MOODS.map((item) => item.id),
+)
+
+function normalizeJukeboxMood(value: unknown): JukeboxMoodId {
+    if (typeof value === 'string') {
+        const trimmed = value.trim() as JukeboxMoodId
+        if (VALID_JUKEBOX_MOODS.has(trimmed)) return trimmed
+    }
+    return 'auto'
+}
+
+function getJukeboxMoodDef(mood: JukeboxMoodId): JukeboxMoodDef {
+    return JUKEBOX_MOODS.find((item) => item.id === mood) ?? JUKEBOX_MOODS[0]
+}
+
 export type AudioMixState = {
     muted: boolean
     masterVolume: number
@@ -96,6 +167,7 @@ export type AudioMixState = {
     musicVolume: number
     musicEnabled: boolean
     activeTheme: string | null
+    jukeboxMood: JukeboxMoodId
 }
 
 export const AUDIO_MIX_STORAGE_KEY = 'gampo_v2_audio_mix'
@@ -301,6 +373,7 @@ type PersistedAudioMix = {
     bgmVolume?: number
     musicVolume?: number
     musicEnabled?: boolean
+    jukeboxMood?: JukeboxMoodId
 }
 
 function loadInitialMixState(): {
@@ -309,6 +382,7 @@ function loadInitialMixState(): {
     sfxVolume: number
     musicVolume: number
     musicEnabled: boolean
+    jukeboxMood: JukeboxMoodId
     hasStoredMix: boolean
 } {
     const wallet = walletStore.getState()
@@ -337,12 +411,14 @@ function loadInitialMixState(): {
     const musicEnabled = stored && typeof stored.musicEnabled === 'boolean'
         ? stored.musicEnabled
         : Boolean(wallet.bgmEnabled)
+    const jukeboxMood = stored ? normalizeJukeboxMood(stored.jukeboxMood) : 'auto'
     return {
         muted: Boolean(wallet.soundMuted),
         masterVolume,
         sfxVolume,
         musicVolume,
         musicEnabled,
+        jukeboxMood,
         hasStoredMix,
     }
 }
@@ -353,6 +429,7 @@ let mixMasterVolume = initialMix.masterVolume
 let mixSfxVolume = initialMix.sfxVolume
 let mixMusicVolume = initialMix.musicVolume
 let mixMusicEnabled = initialMix.musicEnabled
+let mixJukeboxMood: JukeboxMoodId = initialMix.jukeboxMood
 let activeAmbientTheme: AmbientThemeId | null = null
 let ambientDuckFactor = 1
 let ambientTensionFactor = 1
@@ -360,13 +437,17 @@ let tensionDuckActive = false
 let isSyncingStoreFromAudio = false
 
 function persistAudioMix(): void {
-    writeStorage(AUDIO_MIX_STORAGE_KEY, {
+    const payload: PersistedAudioMix = {
         masterVolume: mixMasterVolume,
         sfxVolume: mixSfxVolume,
         bgmVolume: mixMusicVolume,
         musicVolume: mixMusicVolume,
         musicEnabled: mixMusicEnabled,
-    })
+    }
+    if (mixJukeboxMood !== 'auto') {
+        payload.jukeboxMood = mixJukeboxMood
+    }
+    writeStorage(AUDIO_MIX_STORAGE_KEY, payload)
 }
 
 function resolveMasterVolume(): number {
@@ -539,7 +620,7 @@ function syncWebAudioBuses(rampSeconds = 0.015): void {
     const masterLevel = mixMuted ? 0 : resolveMasterVolume()
     const sfxLevel = clamp01(mixSfxVolume)
     const combinedDuck = Math.min(ambientDuckFactor, ambientTensionFactor)
-    const musicLevel = mixMuted || !mixMusicEnabled || isDocumentHidden()
+    const musicLevel = mixMuted || !mixMusicEnabled || mixJukeboxMood === 'silent' || isDocumentHidden()
         ? 0
         : clamp01(mixMusicVolume * combinedDuck)
 
@@ -2055,7 +2136,8 @@ function ensureVisibilityListener(): void {
 
 export function startAmbientTheme(themeId: string): void {
     ensureVisibilityListener()
-    const resolved = resolveAmbientTheme(themeId)
+    const moodDef = getJukeboxMoodDef(mixJukeboxMood)
+    const resolved = moodDef.ambientTheme ?? resolveAmbientTheme(themeId)
     if (mixMuted) {
         teardownAmbientRig()
         activeAmbientTheme = null
@@ -2064,7 +2146,7 @@ export function startAmbientTheme(themeId: string): void {
     }
 
     activeAmbientTheme = resolved
-    if (!mixMusicEnabled || isDocumentHidden()) {
+    if (!mixMusicEnabled || mixJukeboxMood === 'silent' || isDocumentHidden()) {
         teardownAmbientRig()
         syncWebAudioBuses()
         return
@@ -2165,20 +2247,61 @@ export function setMusicEnabled(enabled: boolean): void {
             isSyncingStoreFromAudio = false
         }
     }
-    if (!next || mixMuted) {
+    if (!next || mixMuted || mixJukeboxMood === 'silent') {
         teardownAmbientRig()
         bgmEngine.stopBgm()
     } else {
-        if (activeAmbientTheme && !isDocumentHidden()) {
-            spawnAmbientRig(activeAmbientTheme)
+        const moodDef = getJukeboxMoodDef(mixJukeboxMood)
+        const targetAmbient = moodDef.ambientTheme ?? activeAmbientTheme
+        if (targetAmbient && !isDocumentHidden()) {
+            activeAmbientTheme = targetAmbient
+            spawnAmbientRig(targetAmbient)
         }
-        bgmEngine.playSlotBgm(lastRequestedBgm.folder, lastRequestedBgm.mode)
+        bgmEngine.playSlotBgm(moodDef.bgmFolder ?? lastRequestedBgm.folder, lastRequestedBgm.mode)
     }
     syncWebAudioBuses()
 }
 
+export function getJukeboxMood(): JukeboxMoodId {
+    return mixJukeboxMood
+}
+
+export function setJukeboxMood(mood: JukeboxMoodId): void {
+    const normalized = normalizeJukeboxMood(mood)
+    mixJukeboxMood = normalized
+    persistAudioMix()
+
+    if (normalized === 'silent') {
+        teardownAmbientRig()
+        bgmEngine.stopBgm()
+        syncWebAudioBuses()
+        return
+    }
+
+    const moodDef = getJukeboxMoodDef(normalized)
+    if (!mixMusicEnabled || mixMuted) {
+        if (moodDef.ambientTheme) {
+            activeAmbientTheme = moodDef.ambientTheme
+        }
+        syncWebAudioBuses()
+        return
+    }
+
+    if (moodDef.ambientTheme) {
+        activeAmbientTheme = moodDef.ambientTheme
+        if (!isDocumentHidden()) {
+            spawnAmbientRig(moodDef.ambientTheme)
+        }
+    } else if (activeAmbientTheme && !isDocumentHidden()) {
+        spawnAmbientRig(activeAmbientTheme)
+    }
+
+    bgmEngine.playSlotBgm(moodDef.bgmFolder ?? lastRequestedBgm.folder, lastRequestedBgm.mode)
+    syncWebAudioBuses()
+}
+
 export function getAudioMixState(): AudioMixState {
-    return {
+    const snapshot = {
         muted: mixMuted,
         masterVolume: resolveMasterVolume(),
         sfxVolume: mixSfxVolume,
@@ -2186,7 +2309,14 @@ export function getAudioMixState(): AudioMixState {
         musicVolume: mixMusicVolume,
         musicEnabled: mixMusicEnabled,
         activeTheme: activeAmbientTheme,
-    }
+    } as AudioMixState
+    Object.defineProperty(snapshot, 'jukeboxMood', {
+        value: mixJukeboxMood,
+        enumerable: mixJukeboxMood !== 'auto',
+        configurable: true,
+        writable: true,
+    })
+    return snapshot
 }
 
 // ---------------------------------------------------------------------------
@@ -2317,6 +2447,14 @@ export const audioEngine = {
 
     setBgmVolume(volume: number) {
         setBgmVolume(volume)
+    },
+
+    getJukeboxMood(): JukeboxMoodId {
+        return getJukeboxMood()
+    },
+
+    setJukeboxMood(mood: JukeboxMoodId) {
+        setJukeboxMood(mood)
     },
 
     setVolume(volume: number) {
@@ -2627,14 +2765,17 @@ export const bgmEngine = {
     },
 
     playSlotBgm(skinFolder: string, mode: BgmMode = 'idle'): void {
-        const folder = sanitizeBgmFolder(skinFolder)
+        const requestedFolder = sanitizeBgmFolder(skinFolder)
         const resolvedMode: BgmMode = mode === 'bonus' ? 'bonus' : 'idle'
-        lastRequestedBgm = { folder, mode: resolvedMode }
+        lastRequestedBgm = { folder: requestedFolder, mode: resolvedMode }
 
-        if (!mixMusicEnabled || mixMuted || walletStore.getState().soundMuted) {
+        if (!mixMusicEnabled || mixMuted || mixJukeboxMood === 'silent' || walletStore.getState().soundMuted) {
             this.stopBgm()
             return
         }
+
+        const moodDef = getJukeboxMoodDef(mixJukeboxMood)
+        const folder = moodDef.bgmFolder ?? requestedFolder
 
         const key = `${folder}:${resolvedMode}`
         const targetVol = resolveBgmTargetVolume()

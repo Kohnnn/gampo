@@ -28,6 +28,7 @@ import { useWalletStore, walletStore } from '../../core/walletStore'
 import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { PixiLive2DMascot, type PixiLive2DMascotProps } from '../../engines/slot/PixiLive2DMascot'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { AnimeCutInOverlay, type AnimeCutInPayload } from '../../ui/AnimeCutInOverlay'
 
 type MegaBallHostMood = PixiLive2DMascotProps['mood']
 
@@ -672,6 +673,7 @@ export function MegaBallGame() {
     hitContext?: string
     hitSubdetail?: string
   } | null>(null)
+  const [cutIn, setCutIn] = useState<AnimeCutInPayload | null>(null)
 
   const rollingReturnGc = useRollingOdometer(
     lastReturnGc ?? 0,
@@ -921,6 +923,7 @@ export function MegaBallGame() {
     (nextCount: CardCountOption) => {
       if (!canConfigure) return
       playSound('click')
+      triggerHaptic('tap')
       setCardCount(nextCount)
       const seq = ++shuffleSeqRef.current
       setCards(generateCardSet(nextCount, `mega-ball:count:${nextCount}:${seq}`))
@@ -936,6 +939,7 @@ export function MegaBallGame() {
   const handleShuffleCards = useCallback(() => {
     if (!canConfigure) return
     playSound('card')
+    triggerHaptic('tap')
     const seq = ++shuffleSeqRef.current
     setCards(generateCardSet(cardCount, `mega-ball:shuffle:${seq}`))
     setDrawnBalls([])
@@ -951,6 +955,7 @@ export function MegaBallGame() {
       if (!canConfigure) return
       const clean = round2(Math.max(1, nextVal))
       playSound('chip')
+      triggerHaptic('tap')
       setCardValue(clean)
     },
     [canConfigure],
@@ -1169,6 +1174,15 @@ export function MegaBallGame() {
         setLastWinMult(Math.max(effectiveMult, highestCardMult))
 
         if (megaHitCards.length > 0) {
+          setCutIn({
+            id: `mb-mega-${Date.now()}-${proof.nonce}`,
+            badge: 'MEGA BALL MULTIPLIER',
+            title: `${rolledMegaMult}× MEGA HIT!`,
+            subtitle: `Ball #${ball21} · +${formatCompactGc(totalReturnGc)}`,
+            mascotSrc: '/assets/games/hosts/host-gameshow-win.webp',
+            accentHex: '#facc15',
+            secondaryHex: '#06b6d4',
+          })
           playSound('bigwin')
           triggerHaptic('bigWin')
           setBigWin({
@@ -1192,6 +1206,17 @@ export function MegaBallGame() {
           )
           confetti({ particleCount: 130, spread: 90, origin: { y: 0.5 } })
         } else if (totalReturnGc > 0) {
+          if (effectiveMult >= 15 || highestCardMult >= 15) {
+            setCutIn({
+              id: `mb-win-${Date.now()}-${proof.nonce}`,
+              badge: 'MEGA BALL HIT',
+              title: `${Math.max(effectiveMult, highestCardMult).toFixed(1)}× WIN!`,
+              subtitle: `${totalLinesWon} Line${totalLinesWon === 1 ? '' : 's'} · +${formatCompactGc(totalReturnGc)}`,
+              mascotSrc: '/assets/games/hosts/host-gameshow-win.webp',
+              accentHex: '#fde047',
+              secondaryHex: '#0284c7',
+            })
+          }
           if (effectiveMult >= 5 || highestCardMult >= 50) {
             playSound('bigwin')
             triggerHaptic('bigWin')
@@ -1297,7 +1322,7 @@ export function MegaBallGame() {
       results={results}
     >
       <div
-        className={`mx-auto flex w-full min-w-0 max-w-[1360px] flex-col gap-2.5 overflow-x-hidden transition-all duration-300 ${
+        className={`mx-auto flex w-full min-w-0 max-w-[1360px] flex-col gap-2 overflow-x-clip transition-all duration-300 md:gap-2.5 ${
           isMegaStorm
             ? 'rounded-2xl ring-2 ring-amber-300/75 shadow-[0_0_50px_rgba(250,204,21,0.22)]'
             : ''
@@ -1305,7 +1330,7 @@ export function MegaBallGame() {
       >
         {/* Studio Header: WebGL Live2D Host + RTP + Rolling Odometer + Draw History Ribbon */}
         <div
-          className={`flex min-w-0 flex-col gap-2 rounded-2xl border p-2.5 shadow-2xl transition-colors duration-300 sm:p-3 ${
+          className={`flex min-w-0 flex-col gap-1.5 rounded-2xl border p-2 shadow-2xl transition-colors duration-300 sm:p-3 md:gap-2 ${
             isMegaStorm
               ? 'border-amber-300/75 bg-[radial-gradient(circle_at_top_left,rgba(250,204,21,0.28),transparent_50%),radial-gradient(circle_at_top_right,rgba(34,211,238,0.24),transparent_48%),linear-gradient(180deg,#1a142e_0%,#070b18_100%)]'
               : 'border-cyan-400/30 bg-[radial-gradient(circle_at_top_left,rgba(34,211,238,0.18),transparent_48%),radial-gradient(circle_at_top_right,rgba(250,204,21,0.14),transparent_45%),linear-gradient(180deg,#101531_0%,#080b18_100%)]'
@@ -1535,7 +1560,7 @@ export function MegaBallGame() {
             </div>
 
             {/* Crystal Blower Canvas + Dramatic 21st Mega Ball Multiplier Wheel Overlay */}
-            <div className="relative flex w-full max-w-[236px] items-center justify-center xl:max-w-[252px]">
+            <div className="relative flex w-full max-w-[184px] items-center justify-center sm:max-w-[212px] md:max-w-[236px] xl:max-w-[252px]">
               <canvas
                 ref={canvasRef}
                 aria-label="51-ball animated crystal lottery studio blower chamber"
@@ -2202,7 +2227,79 @@ export function MegaBallGame() {
             })}
           </div>
         </div>
+
+        {/* Sticky Mobile Thumb-First Dock (< md) */}
+        <div
+          data-mobile-show-dock="true"
+          className="sticky bottom-0 z-30 mt-auto w-full rounded-t-2xl border-t border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.48)] backdrop-blur-md md:hidden"
+        >
+          <div className="mb-2 flex items-center justify-between gap-1.5">
+            <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+              {quickStakes.map((opt) => {
+                const active = cardValue === opt.value
+                const unaffordable = round2(opt.value * cardCount) > balance
+                return (
+                  <button
+                    key={`mob-mb-${opt.label}`}
+                    type="button"
+                    disabled={!canConfigure || unaffordable}
+                    onClick={() => handleSelectCardValue(opt.value)}
+                    className={`shrink-0 rounded-lg border px-2.5 py-1 text-[11px] font-black tabular-nums transition disabled:opacity-35 ${
+                      active
+                        ? 'border-amber-300 bg-amber-400/25 text-amber-200'
+                        : 'border-[var(--border)] bg-[var(--bg-canvas)] text-slate-300'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                )
+              })}
+              <button
+                type="button"
+                disabled={!canConfigure}
+                onClick={handleShuffleCards}
+                className="shrink-0 rounded-lg border border-cyan-400/45 bg-cyan-500/15 px-2 py-1 text-[10px] font-black text-cyan-200 disabled:opacity-35"
+              >
+                {cardCount} Cards
+              </button>
+            </div>
+            <span className="shrink-0 rounded-lg border border-cyan-400/40 bg-black/50 px-2 py-1 text-[10.5px] font-black text-amber-300 tabular-nums">
+              {formatCompactGc(totalStake)}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            disabled={!canConfigure || totalStake <= 0 || totalStake > balance}
+            onClick={handleLaunchDraw}
+            className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#00e701] via-[#22d3ee] to-[#facc15] px-4 py-2.5 text-sm font-black text-slate-950 shadow-[0_0_24px_rgba(34,211,238,0.35)] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            {!canConfigure ? (
+              <>
+                <Flame className="h-4 w-4 animate-pulse" />
+                <span>
+                  {phase === 'drawing'
+                    ? `Drawing ${drawnBalls.length}/20...`
+                    : phase === 'mega-wheel'
+                      ? 'Mega Wheel...'
+                      : 'Mega Ball!'}
+                </span>
+              </>
+            ) : (
+              <>
+                <Trophy className="h-4 w-4" />
+                <span>Draw Balls ({formatCompactGc(totalStake)})</span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
+
+      <AnimeCutInOverlay
+        payload={cutIn}
+        onComplete={() => setCutIn(null)}
+        reducedMotion={reducedMotion}
+      />
 
       <BigWinOverlay
         open={Boolean(bigWin)}

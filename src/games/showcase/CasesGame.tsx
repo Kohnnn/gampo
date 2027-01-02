@@ -39,6 +39,7 @@ import {
 } from 'lucide-react'
 import confetti from 'canvas-confetti'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { AnimeCutInOverlay, type AnimeCutInPayload } from '../../ui/AnimeCutInOverlay'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { SkinInspectModal } from '../../ui/SkinInspectModal'
@@ -1633,6 +1634,7 @@ export function CasesGame() {
   const [keptRevealIds, setKeptRevealIds] = useState<Set<string>>(new Set())
   const [nearMissTension, setNearMissTension] = useState<'none' | 'covert' | 'gold'>('none')
   const [bigWinBanner, setBigWinBanner] = useState<{ amount: number; multiplier: number } | null>(null)
+  const [cutIn, setCutIn] = useState<AnimeCutInPayload | null>(null)
 
   // Modals: Odds & Float Inspector + SkinInspectModal
   const [inspectorCase, setInspectorCase] = useState<CsCaseDef | null>(null)
@@ -1797,8 +1799,6 @@ export function CasesGame() {
     const targetId = selectedByCat[unboxCategory]
     return list.find((c) => c.id === targetId) ?? list[0] ?? containersBundle.all[0]
   }, [activeCategoryContainers, containersBundle.all, selectedByCat, unboxCategory])
-
-  const activeUnboxTotalCost = round2((activeUnboxCase?.openPriceGc ?? 0) * unboxLanes)
 
   const activeUnboxIdleReelItems = useMemo(
     () => (activeUnboxCase ? buildReelItemsForCase(activeUnboxCase) : []),
@@ -1985,7 +1985,11 @@ export function CasesGame() {
 
       const totalReturn = round2(picks.reduce((sum, p) => sum + p.rolled.valueGc, 0))
       const hasKnife = picks.some((p) => p.rolled.isRare || /★/.test(p.rolled.name))
-      const hasCovert = picks.some((p) => rarityTier(p.rolled.rarity) >= 6)
+      const hasCovert = picks.some(
+        (p) =>
+          rarityTier(p.rolled.rarity) >= 6 ||
+          /covert|gold/i.test(String(p.rolled.rarity ?? '')),
+      )
       const hasHighRarity = picks.some((p) => rarityTier(p.rolled.rarity) >= 5)
       const mult = totalCost > 0 ? round2(totalReturn / totalCost) : 0
 
@@ -1997,6 +2001,29 @@ export function CasesGame() {
       }
       if (hasKnife || hasHighRarity || mult >= 1.8) {
         confetti({ particleCount: hasKnife ? 130 : 80, spread: 75, origin: { y: 0.55 } })
+      }
+      if (hasKnife || hasCovert || mult >= 5) {
+        const topPick = [...picks].sort((a, b) => b.rolled.valueGc - a.rolled.valueGc)[0]
+        setCutIn({
+          id: `cases-vault-${Date.now()}`,
+          title: hasKnife
+            ? 'GOLD UNBOX!'
+            : hasCovert
+              ? 'COVERT HIT!'
+              : `${mult.toFixed(1)}× VAULT HIT!`,
+          subtitle: topPick
+            ? `${topPick.rolled.name} · ${formatCredits(totalReturn)}`
+            : `${formatCredits(totalReturn)} Unboxed`,
+          badge: hasKnife
+            ? '★ RARE SPECIAL'
+            : hasCovert
+              ? 'COVERT DROP'
+              : `${mult.toFixed(1)}× CASE VALUE`,
+          mascotSrc: '/assets/games/hosts/host-vault-win.webp',
+          accentHex: hasKnife ? '#f59e0b' : '#eb4b4b',
+          secondaryHex: '#0f172a',
+          durationMs: 1150,
+        })
       }
       if (hasKnife || mult >= getBigWinThreshold('cases')) {
         setBigWinBanner({ amount: totalReturn, multiplier: mult })
@@ -6219,125 +6246,6 @@ export function CasesGame() {
   )
 
   // -------------------------------------------------------------------------
-  // Render: BetDock Sidebar Controls
-  // -------------------------------------------------------------------------
-
-  const betDockChildren = (
-    <div className="space-y-3 text-xs">
-      <div className="space-y-2 rounded-xl border border-[#2f4553] bg-[#0b1822] p-3">
-        <div className="flex items-center justify-between">
-          <span className="font-bold uppercase tracking-wider text-slate-400">Active Tab</span>
-          <span className="font-black uppercase text-[#00e701]">{tab}</span>
-        </div>
-        <div className="flex items-center justify-between">
-          <span className="text-slate-400">CS2 Inventory</span>
-          <span className="font-mono font-bold text-white">{inventory.length} items</span>
-        </div>
-        <div className="flex items-center justify-between">
-          <span className="text-slate-400">Stash Value</span>
-          <span className="font-mono font-black text-[#00e701]">
-            {formatCredits(armoryTotalValue)}
-          </span>
-        </div>
-        <div className="flex items-center justify-between">
-          <span className="text-slate-400">Containers Opened</span>
-          <span className="font-mono font-bold text-slate-200">{casesOpenedCount}</span>
-        </div>
-        <div className="flex items-center justify-between">
-          <span className="text-slate-400">Codex Progress</span>
-          <span className="font-mono font-bold text-sky-300">
-            {codexSummary.discoveredUniqueItems}/{codexSummary.totalUniqueItems}
-          </span>
-        </div>
-        {bestPullDrop && (
-          <div className="border-t border-white/10 pt-2">
-            <p className="text-[10px] uppercase tracking-wider text-slate-500">Best Pull</p>
-            <button
-              type="button"
-              onClick={() => setInspectedDrop(bestPullDrop)}
-              className="mt-0.5 flex w-full items-center justify-between gap-2 text-left hover:text-[#00e701]"
-            >
-              <span className="truncate font-bold text-white">
-                {extractDropName(bestPullDrop)}
-              </span>
-              <span className="shrink-0 font-mono font-black text-[#00e701]">
-                {formatCredits(Number(bestPullDrop.value ?? 0))}
-              </span>
-            </button>
-          </div>
-        )}
-      </div>
-
-      {tab === 'unbox' && activeUnboxCase && (
-        <div className="space-y-2 rounded-xl border border-[#2f4553] bg-[#0b1822] p-3">
-          <p className="truncate font-extrabold text-white">{activeUnboxCase.name}</p>
-          <div className="flex items-center justify-between text-[11px]">
-            <span className="text-slate-400">Open Cost ({unboxLanes}×)</span>
-            <span className="font-mono font-black text-[#00e701]">
-              {formatCredits(activeUnboxTotalCost)}
-            </span>
-          </div>
-          <div className="grid grid-cols-4 gap-1">
-            {([1, 2, 3, 4] as const).map((n) => (
-              <button
-                key={n}
-                type="button"
-                disabled={spinning}
-                onClick={() => setUnboxLanes(n)}
-                className={`rounded-md py-1 text-[11px] font-black ${
-                  unboxLanes === n
-                    ? 'bg-[#00e701] text-[#05180c]'
-                    : 'bg-[#132534] text-slate-300'
-                }`}
-              >
-                {n}×
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      <button
-        type="button"
-        onClick={() => {
-          setQuickLocal((q) => !q)
-          playSound('click')
-        }}
-        className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 font-bold transition ${
-          quick
-            ? 'border-amber-400/50 bg-amber-500/15 text-amber-200'
-            : 'border-[#2f4553] bg-[#0b1822] text-slate-300 hover:border-slate-500'
-        }`}
-      >
-        <span className="inline-flex items-center gap-1.5">
-          <Zap className="h-3.5 w-3.5" />
-          Fast Reels
-        </span>
-        <span className="text-[10px] uppercase">{quick ? 'ON' : 'OFF'}</span>
-      </button>
-
-      <Link
-        to="/inventory"
-        className="flex w-full items-center justify-between rounded-xl border border-sky-400/45 bg-sky-500/15 px-3 py-2 font-bold text-sky-200 transition hover:bg-sky-500/25"
-      >
-        <span className="inline-flex items-center gap-1.5">
-          <Briefcase className="h-3.5 w-3.5" />
-          CS2 Inventory ({inventory.length})
-        </span>
-        <ArrowUpRight className="h-4 w-4" />
-      </Link>
-
-      <Link
-        to="/upgrader"
-        className="flex w-full items-center justify-between rounded-xl border border-fuchsia-400/45 bg-fuchsia-500/15 px-3 py-2 font-bold text-fuchsia-200 transition hover:bg-fuchsia-500/25"
-      >
-        <span>CS2 Skin Upgrader</span>
-        <ArrowUpRight className="h-4 w-4" />
-      </Link>
-    </div>
-  )
-
-  // -------------------------------------------------------------------------
   // Main Render
   // -------------------------------------------------------------------------
 
@@ -6368,10 +6276,9 @@ export function CasesGame() {
   return (
     <GameWorkspace
       game={game}
-      onPlay={handleWorkspacePlay}
+      hideBetDock
       results={results}
       activeRound={spinning || battleActive || tradeForging}
-      betDockChildren={betDockChildren}
     >
       <div className="min-w-0 space-y-2.5 overflow-x-clip md:space-y-4">
         {/* Top Utility Strip + Crisp Open CS2 Inventory CTA */}
@@ -6386,22 +6293,74 @@ export function CasesGame() {
             </span>
             <span className="hidden text-slate-500 md:inline">·</span>
             <span className="hidden text-slate-400 md:inline">
+              Stash{' '}
+              <strong className="font-mono text-[#00e701] tabular-nums">
+                {formatCredits(armoryTotalValue)}
+              </strong>
+            </span>
+            <span className="hidden text-slate-500 lg:inline">·</span>
+            <span className="hidden text-slate-400 lg:inline">
               Codex{' '}
-              <strong className="font-mono text-[#00e701]">
+              <strong className="font-mono text-sky-300">
                 {codexSummary.discoveredUniqueItems}/{codexSummary.totalUniqueItems}
               </strong>
             </span>
+            {bestPullDrop && (
+              <button
+                type="button"
+                onClick={() => setInspectedDrop(bestPullDrop)}
+                className="hidden items-center gap-1 rounded-lg border border-amber-400/35 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-200 transition hover:bg-amber-500/20 xl:inline-flex"
+                title={`Best pull: ${extractDropName(bestPullDrop)}`}
+              >
+                <span>Best:</span>
+                <span className="max-w-[140px] truncate text-white">
+                  {extractDropName(bestPullDrop)}
+                </span>
+                <span className="font-mono font-black text-[#00e701]">
+                  {formatCredits(Number(bestPullDrop.value ?? 0))}
+                </span>
+              </button>
+            )}
           </div>
 
-          <Link
-            to="/inventory"
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-sky-400/55 bg-sky-500/15 px-2.5 py-1 text-[11px] font-black text-sky-200 transition hover:bg-sky-500/25 hover:text-white md:px-3 md:py-1.5 md:text-xs"
-          >
-            <Briefcase className="h-3.5 w-3.5" />
-            <span className="sm:hidden">Vault ({inventory.length})</span>
-            <span className="hidden sm:inline">Open CS2 Inventory ({inventory.length})</span>
-            <ArrowUpRight className="h-3.5 w-3.5" />
-          </Link>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setQuickLocal((q) => !q)
+                playSound('click')
+                triggerHaptic('tap')
+              }}
+              aria-pressed={quick}
+              className={`inline-flex items-center gap-1 rounded-xl border px-2 py-1 text-[11px] font-black transition md:px-2.5 md:py-1.5 md:text-xs ${
+                quick
+                  ? 'border-amber-400/55 bg-amber-500/15 text-amber-200'
+                  : 'border-[#2f4553] bg-[#0e1d29] text-slate-300 hover:text-white'
+              }`}
+            >
+              <Zap className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Fast</span>
+              <span className="text-[10px] uppercase">{quick ? 'ON' : 'OFF'}</span>
+            </button>
+
+            <Link
+              to="/upgrader"
+              className="hidden items-center gap-1 rounded-xl border border-fuchsia-400/45 bg-fuchsia-500/15 px-2.5 py-1.5 text-xs font-black text-fuchsia-200 transition hover:bg-fuchsia-500/25 hover:text-white md:inline-flex"
+            >
+              <span>Upgrader</span>
+              <ArrowUpRight className="h-3.5 w-3.5" />
+            </Link>
+
+            <Link
+              to="/inventory"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-sky-400/55 bg-sky-500/15 px-2.5 py-1 text-[11px] font-black text-sky-200 transition hover:bg-sky-500/25 hover:text-white md:px-3 md:py-1.5 md:text-xs"
+            >
+              <Briefcase className="h-3.5 w-3.5" />
+              <span className="sm:hidden">Vault ({inventory.length})</span>
+              <span className="hidden sm:inline">Open CS2 Inventory ({inventory.length})</span>
+              <ArrowUpRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
         </div>
 
         {/* Clean 6-Tab Workspace Bar (compact 3×2 on phones, 6-across at lg+) */}
@@ -6636,6 +6595,8 @@ export function CasesGame() {
           onClose={() => setBigWinBanner(null)}
         />
       )}
+
+      <AnimeCutInOverlay payload={cutIn} onComplete={() => setCutIn(null)} />
     </GameWorkspace>
   )
 }

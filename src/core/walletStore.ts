@@ -36,9 +36,95 @@ export interface FlexVaultHit {
     mascotUrl?: string
 }
 
-export type AppSkin = 'gampo'
+export type AppSkin =
+    | 'gampo'
+    | 'obsidian-gold'
+    | 'sakura-neon'
+    | 'emerald-monte'
+    | 'cyber-violet'
 
-function normalizeSkin(_value: unknown): AppSkin {
+export interface CasinoSkinDef {
+    id: AppSkin
+    name: string
+    tagline: string
+    swatchHex: string
+    accentHex: string
+    unlockLevel: number
+    unlockWageredGc: number
+}
+
+export const CASINO_SKIN_CATALOG: readonly CasinoSkinDef[] = [
+    {
+        id: 'gampo',
+        name: 'Obsidian Emerald',
+        tagline: 'Signature GamPo dark obsidian floor with vibrant emerald felt.',
+        swatchHex: '#0d1117',
+        accentHex: '#00e701',
+        unlockLevel: 0,
+        unlockWageredGc: 0,
+    },
+    {
+        id: 'obsidian-gold',
+        name: 'Obsidian Gold',
+        tagline: 'High-roller noir velvet finished in brushed 24k champagne gold.',
+        swatchHex: '#0e0c09',
+        accentHex: '#f5c451',
+        unlockLevel: 0,
+        unlockWageredGc: 0,
+    },
+    {
+        id: 'sakura-neon',
+        name: 'Sakura Neon',
+        tagline: 'Midnight Tokyo plum chrome lit by electric sakura blossom glow.',
+        swatchHex: '#120b16',
+        accentHex: '#ff5ca8',
+        unlockLevel: 1,
+        unlockWageredGc: 0,
+    },
+    {
+        id: 'emerald-monte',
+        name: 'Emerald Riviera',
+        tagline: 'Grand salon deep forest felt trimmed in luminous jade and brass.',
+        swatchHex: '#071410',
+        accentHex: '#18e299',
+        unlockLevel: 3,
+        unlockWageredGc: 2_500,
+    },
+    {
+        id: 'cyber-violet',
+        name: 'Cyber Violet',
+        tagline: 'Ultraviolet synth-grid vault pulsed with electric amethyst neon.',
+        swatchHex: '#0d0a1a',
+        accentHex: '#b779ff',
+        unlockLevel: 5,
+        unlockWageredGc: 10_000,
+    },
+] as const
+
+const VALID_APP_SKINS: ReadonlySet<AppSkin> = new Set<AppSkin>(
+    CASINO_SKIN_CATALOG.map((item) => item.id),
+)
+
+export function isCasinoSkinUnlocked(
+    skinId: AppSkin,
+    level: number,
+    totalWagered = 0,
+): boolean {
+    const entry = CASINO_SKIN_CATALOG.find((item) => item.id === skinId)
+    if (!entry) return false
+    if (entry.unlockLevel <= 0) return true
+    if (Number.isFinite(level) && level >= entry.unlockLevel) return true
+    if (entry.unlockWageredGc > 0 && Number.isFinite(totalWagered) && totalWagered >= entry.unlockWageredGc) {
+        return true
+    }
+    return false
+}
+
+function normalizeSkin(value: unknown): AppSkin {
+    if (typeof value === 'string') {
+        const trimmed = value.trim() as AppSkin
+        if (VALID_APP_SKINS.has(trimmed)) return trimmed
+    }
     return 'gampo'
 }
 
@@ -101,6 +187,7 @@ export interface WalletState {
     placeStake: (amount: number, game: GameSlug) => boolean
     creditReturn: (amount: number, game: GameSlug, meta?: Record<string, unknown>) => boolean
     claimPracticeCredits: (amount?: number) => boolean
+    addXp: (amount: number) => boolean
     resetBalance: () => void
     pushToast: (toast: ToastItem) => void
     dismissToast: (id: string) => void
@@ -120,6 +207,7 @@ export interface WalletState {
     toggleBgm: () => void
     setSkin: (skin?: AppSkin) => void
     toggleSkin: () => void
+    cycleSkin: () => void
     setTurboMode: (enabled: boolean) => void
     toggleTurboMode: () => void
     addCaseDrop: (drop: CaseDrop) => void
@@ -138,6 +226,7 @@ type PersistedWallet = Omit<WalletState,
     | 'placeStake'
     | 'creditReturn'
     | 'claimPracticeCredits'
+    | 'addXp'
     | 'resetBalance'
     | 'pushToast'
     | 'dismissToast'
@@ -157,6 +246,7 @@ type PersistedWallet = Omit<WalletState,
     | 'toggleBgm'
     | 'setSkin'
     | 'toggleSkin'
+    | 'cycleSkin'
     | 'setTurboMode'
     | 'toggleTurboMode'
     | 'addCaseDrop'
@@ -625,6 +715,19 @@ export const walletStore = create<WalletState>((set, get) => ({
         return true
     },
 
+    addXp(amount) {
+        if (!finitePositive(amount)) return false
+        const gain = Math.max(1, Math.round(amount))
+        const state = get()
+        const nextXp = state.xp + gain
+        set({
+            xp: nextXp,
+            level: deriveLevel(nextXp),
+            vipRank: deriveVipRank(nextXp),
+        })
+        return true
+    },
+
     resetBalance() {
         pendingSessionStake = null
         notifiedChallengeUnlockIds.clear()
@@ -859,8 +962,8 @@ export const walletStore = create<WalletState>((set, get) => ({
         })
     },
 
-    setSkin(_skin) {
-        const nextSkin: AppSkin = normalizeSkin(_skin)
+    setSkin(skin) {
+        const nextSkin: AppSkin = normalizeSkin(skin)
         applySkinToDocument(nextSkin)
         set({ skin: nextSkin })
     },
@@ -868,6 +971,14 @@ export const walletStore = create<WalletState>((set, get) => ({
     toggleSkin() {
         applySkinToDocument('gampo')
         set({ skin: 'gampo' })
+    },
+
+    cycleSkin() {
+        const current = get().skin
+        const idx = CASINO_SKIN_CATALOG.findIndex((item) => item.id === current)
+        const next = CASINO_SKIN_CATALOG[(idx + 1) % CASINO_SKIN_CATALOG.length]?.id ?? 'gampo'
+        applySkinToDocument(next)
+        set({ skin: next })
     },
 
     setTurboMode(enabled) {
@@ -1073,6 +1184,7 @@ walletStore.subscribe((state) => {
         placeStake: _placeStake,
         creditReturn: _creditReturn,
         claimPracticeCredits: _claimPracticeCredits,
+        addXp: _addXp,
         resetBalance: _resetBalance,
         pushToast: _pushToast,
         dismissToast: _dismissToast,
@@ -1092,6 +1204,7 @@ walletStore.subscribe((state) => {
         toggleBgm: _toggleBgm,
         setSkin: _setSkin,
         toggleSkin: _toggleSkin,
+        cycleSkin: _cycleSkin,
         setTurboMode: _setTurboMode,
         toggleTurboMode: _toggleTurboMode,
         addCaseDrop: _addCaseDrop,
@@ -1107,6 +1220,7 @@ walletStore.subscribe((state) => {
     void _placeStake
     void _creditReturn
     void _claimPracticeCredits
+    void _addXp
     void _resetBalance
     void _pushToast
     void _dismissToast
@@ -1126,6 +1240,7 @@ walletStore.subscribe((state) => {
     void _toggleBgm
     void _setSkin
     void _toggleSkin
+    void _cycleSkin
     void _setTurboMode
     void _toggleTurboMode
     void _addCaseDrop

@@ -4,9 +4,11 @@ import {
   Award,
   CheckCircle2,
   Crown,
+  Flag,
   Flame,
   Gift,
   Medal,
+  RotateCcw,
   Sparkles,
   Target,
   Timer,
@@ -16,12 +18,19 @@ import {
 import { playSound } from '../core/audio'
 import { GAME_CATALOG, catalogBySlug } from '../core/catalog'
 import { formatCredits, formatMultiplier, round2 } from '../core/format'
+import { triggerHaptic } from '../core/haptics'
 import {
   formatCompactGc,
   getUtcDayKey,
   progressionStore,
   useProgressionStore,
 } from '../core/progressionStore'
+import {
+  RACE_DURATION_MS,
+  SPRINT_PODIUM_REWARDS,
+  getLeaderboard as getSprintLeaderboard,
+  useSprintRaceStore,
+} from '../core/sprintRaceStore'
 import type { GameSlug, LedgerEntry } from '../core/types'
 import { useWalletStore, walletStore } from '../core/walletStore'
 
@@ -436,6 +445,60 @@ export default function RacePage() {
   const [mode, setMode] = useState<RaceWindowMode>('turbo')
   const [nowMs, setNowMs] = useState(() => Date.now())
   const [lastClaimBanner, setLastClaimBanner] = useState<string | null>(null)
+  const [sprintClaimNotice, setSprintClaimNotice] = useState<string | null>(null)
+
+  const sprintRaceId = useSprintRaceStore((s) => s.raceId)
+  const sprintStartedAt = useSprintRaceStore((s) => s.startedAt)
+  const sprintEndsAt = useSprintRaceStore((s) => s.endsAt)
+  const sprintPlayerScore = useSprintRaceStore((s) => s.playerScore)
+  const sprintPlayerWagered = useSprintRaceStore((s) => s.playerWagered)
+  const sprintPlayerWins = useSprintRaceStore((s) => s.playerWins)
+  const sprintFinishedPodium = useSprintRaceStore((s) => s.recentFinishedPodium)
+  const claimSprintPodium = useSprintRaceStore((s) => s.claimPodiumReward)
+  const startNextSprintRace = useSprintRaceStore((s) => s.startNextRace)
+
+  const sprintLeaderboard = useMemo(
+    () =>
+      getSprintLeaderboard(
+        {
+          raceId: sprintRaceId,
+          startedAt: sprintStartedAt,
+          endsAt: sprintEndsAt,
+          playerScore: sprintPlayerScore,
+        },
+        nowMs,
+      ),
+    [sprintRaceId, sprintStartedAt, sprintEndsAt, sprintPlayerScore, nowMs],
+  )
+
+  const sprintPlayerRow = sprintLeaderboard.find((entry) => entry.isPlayer)
+  const sprintRemainingMs = Math.max(0, sprintEndsAt - nowMs)
+  const sprintEnded = sprintRemainingMs <= 0
+  const sprintElapsedPct = Math.min(
+    100,
+    Math.max(2, Math.round(((nowMs - sprintStartedAt) / Math.max(1, RACE_DURATION_MS)) * 100)),
+  )
+  const hasClaimableSprintPodium = Boolean(sprintFinishedPodium && !sprintFinishedPodium.claimed)
+
+  const handleClaimSprintPodium = () => {
+    const res = claimSprintPodium()
+    if (!res.ok) {
+      playSound('click')
+      return
+    }
+    playSound('bigwin')
+    triggerHaptic('bigWin')
+    setSprintClaimNotice(
+      `Sprint Race #${res.rank} Podium Claimed! +${formatCredits(res.prizeGc)} & +${res.xp} VIP XP credited.`,
+    )
+  }
+
+  const handleStartNewSprintRace = () => {
+    playSound('click')
+    triggerHaptic('tap')
+    startNextSprintRace(Date.now())
+    setSprintClaimNotice(null)
+  }
 
   useEffect(() => {
     const timer = window.setInterval(() => setNowMs(Date.now()), 1000)
@@ -756,6 +819,205 @@ export default function RacePage() {
 
   return (
     <main className="mx-auto w-full max-w-6xl space-y-6 overflow-x-hidden px-4 py-6 text-[var(--text-primary)] sm:px-6 lg:px-8">
+      {/* Live 10-Minute AI Sprint Race (Synced with useSprintRaceStore) */}
+      <section
+        aria-label="Live 10-Minute AI Sprint Race"
+        className="relative overflow-hidden rounded-3xl border border-[#00e701]/40 bg-[radial-gradient(ellipse_at_top_right,rgba(0,231,1,0.14),transparent_55%),radial-gradient(ellipse_at_top_left,rgba(245,196,81,0.15),transparent_52%),var(--bg-panel)] p-5 shadow-[0_24px_60px_rgba(0,0,0,0.48)] sm:p-6"
+      >
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="min-w-0">
+            <div className="inline-flex items-center gap-2 rounded-full border border-[#00e701]/50 bg-[#00e701]/15 px-3 py-1 text-[10px] font-black uppercase tracking-[0.2em] text-[#00e701]">
+              <Flag className="h-3.5 w-3.5" />
+              Live 10-Minute AI Sprint Race
+            </div>
+            <h2 className="mt-2.5 text-2xl font-black tracking-tight text-white sm:text-3xl">
+              13-Player Live AI Sprint Leaderboard
+            </h2>
+            <p className="mt-1 max-w-2xl text-xs leading-5 text-[var(--text-secondary)] sm:text-sm">
+              Every virtual practice wager and net win across GamPo scores live points against 12
+              AI rivals. Finish in the Top 3 before the 10-minute clock expires to claim podium
+              Practice GC &amp; VIP XP!
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="rounded-2xl border border-amber-400/40 bg-[var(--bg-canvas)]/90 px-4 py-2.5 text-center">
+              <span className="flex items-center justify-center gap-1 text-[10px] font-black uppercase tracking-wider text-amber-300">
+                <Timer className="h-3 w-3" />
+                {sprintEnded ? 'Sprint Complete' : 'Sprint Clock'}
+              </span>
+              <p className="mt-0.5 font-mono text-2xl font-black text-white tabular-nums">
+                {formatMmSs(sprintRemainingMs)}
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-[#00e701]/40 bg-[#00e701]/10 px-4 py-2.5 text-center">
+              <span className="block text-[10px] font-black uppercase tracking-wider text-[#00e701]">
+                Your Sprint Rank
+              </span>
+              <p className="mt-0.5 font-mono text-2xl font-black text-white tabular-nums">
+                #{sprintPlayerRow?.rank ?? 13}{' '}
+                <span className="text-xs font-bold text-[var(--text-muted)]">/ 13</span>
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleStartNewSprintRace}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-[var(--bg-canvas)] px-3.5 py-2.5 text-xs font-black text-white transition hover:border-[#00e701]/60 hover:text-[#00e701]"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Start New 10m Race
+            </button>
+          </div>
+        </div>
+
+        {/* Sprint Clock Progress */}
+        <div className="mt-4">
+          <div className="mb-1 flex items-center justify-between text-[10px] font-bold text-[var(--text-muted)] tabular-nums">
+            <span>
+              Your Sprint Score: <strong className="text-[#00e701]">{sprintPlayerScore.toLocaleString('en-US')} pts</strong> ·{' '}
+              Wagered {formatCredits(sprintPlayerWagered)} · {sprintPlayerWins} wins
+            </span>
+            <span className="font-mono">{sprintElapsedPct}% elapsed</span>
+          </div>
+          <div className="h-1.5 overflow-hidden rounded-full bg-[var(--bg-canvas)]">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-[#00e701] to-amber-400 transition-all duration-500"
+              style={{ width: `${sprintElapsedPct}%` }}
+            />
+          </div>
+        </div>
+
+        {/* Claimable Finished Podium Banner */}
+        {hasClaimableSprintPodium && sprintFinishedPodium && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#00e701]/60 bg-[#00e701]/14 px-4 py-3">
+            <div className="min-w-0">
+              <p className="text-xs font-black uppercase tracking-wider text-[#00e701]">
+                🏆 Top 3 Podium Finish Unlocked! (#{sprintFinishedPodium.rank} Place)
+              </p>
+              <p className="mt-0.5 text-xs text-white">
+                Claim +{formatCredits(sprintFinishedPodium.prizeGc)} &amp; +{sprintFinishedPodium.xp} VIP XP from your finished sprint.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleClaimSprintPodium}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#00e701] px-4 py-2 text-xs font-black text-[#04180b] shadow-[0_0_20px_rgba(0,231,1,0.3)] transition hover:brightness-110"
+            >
+              <Gift className="h-4 w-4" />
+              Claim Podium Reward
+            </button>
+          </div>
+        )}
+
+        {sprintClaimNotice && (
+          <div className="mt-3 flex items-center gap-2 rounded-xl border border-[#00e701]/45 bg-[#00e701]/12 px-3.5 py-2 text-xs font-bold text-[#00e701]">
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            <span>{sprintClaimNotice}</span>
+          </div>
+        )}
+
+        {/* Top-3 Podium Prize Cards */}
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          {SPRINT_PODIUM_REWARDS.map((reward) => {
+            const holder = sprintLeaderboard[reward.rank - 1]
+            const medalColor =
+              reward.rank === 1 ? '#f5c451' : reward.rank === 2 ? '#cbd5e1' : '#d98a4e'
+            return (
+              <div
+                key={reward.rank}
+                className={`rounded-2xl border bg-[var(--bg-canvas)]/90 p-3.5 ${
+                  holder?.isPlayer ? 'border-[#00e701] ring-1 ring-[#00e701]/50' : 'border-white/12'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-black uppercase"
+                    style={{ backgroundColor: `${medalColor}22`, color: medalColor }}
+                  >
+                    {reward.rank === 1 ? <Crown className="h-3 w-3" /> : <Medal className="h-3 w-3" />}
+                    #{reward.rank} Podium
+                  </span>
+                  <span className="font-mono text-[10px] font-bold text-sky-300 tabular-nums">
+                    +{reward.xp} VIP XP
+                  </span>
+                </div>
+                <p
+                  className="mt-2 font-mono text-lg font-black tabular-nums"
+                  style={{ color: medalColor }}
+                >
+                  {formatCredits(reward.prizeGc)}
+                </p>
+                {holder && (
+                  <p className="mt-1 truncate text-xs text-[var(--text-secondary)]">
+                    Leader:{' '}
+                    <strong className={holder.isPlayer ? 'text-[#00e701]' : 'text-white'}>
+                      {holder.name}
+                    </strong>{' '}
+                    <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+                      ({holder.score.toLocaleString('en-US')} pts)
+                    </span>
+                  </p>
+                )}
+              </div>
+            )
+          })}
+        </div>
+
+        {/* Full 13-Player Live AI Sprint Leaderboard */}
+        <div className="mt-4 overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--bg-canvas)]/85">
+          <div className="flex items-center justify-between border-b border-[var(--border)] px-4 py-2.5 text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+            <span>Full 13-Player Live Standings</span>
+            <span>Top 3 Win Podium Practice GC</span>
+          </div>
+          <div className="divide-y divide-[var(--border)]/50">
+            {sprintLeaderboard.map((entry) => (
+              <div
+                key={entry.id}
+                className={`flex items-center justify-between gap-3 px-4 py-2 text-xs transition ${
+                  entry.isPlayer
+                    ? 'bg-[#00e701]/14 font-black text-white'
+                    : 'text-[var(--text-secondary)] hover:bg-white/5'
+                }`}
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <span
+                    className={`w-7 shrink-0 font-mono text-xs font-black tabular-nums ${
+                      entry.rank === 1
+                        ? 'text-amber-300'
+                        : entry.rank === 2
+                          ? 'text-slate-200'
+                          : entry.rank === 3
+                            ? 'text-amber-500'
+                            : 'text-[var(--text-muted)]'
+                    }`}
+                  >
+                    #{entry.rank}
+                  </span>
+                  <span className={`truncate ${entry.isPlayer ? 'text-[#00e701]' : 'text-white font-bold'}`}>
+                    {entry.name}
+                  </span>
+                  {entry.isPlayer && (
+                    <span className="rounded bg-[#00e701] px-1.5 py-0.5 text-[9px] font-black uppercase text-[#04180b]">
+                      YOU
+                    </span>
+                  )}
+                </div>
+                <div className="flex shrink-0 items-center gap-4 tabular-nums">
+                  <span className="font-mono font-black text-white">
+                    {entry.score.toLocaleString('en-US')} pts
+                  </span>
+                  <span className="w-24 text-right font-mono text-[11px] font-bold text-amber-300">
+                    {entry.prizeGc > 0 ? `+${formatCredits(entry.prizeGc)}` : '—'}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
       {/* Live Arena Window Selector & Hero Banner */}
       <header className="relative overflow-hidden rounded-3xl border border-[#f5c451]/35 bg-[radial-gradient(ellipse_at_top,rgba(245,196,81,0.16),transparent_58%),var(--bg-panel)] p-5 shadow-[0_24px_60px_rgba(0,0,0,0.45)] sm:p-8">
         {/* Selectable Countdown Windows */}

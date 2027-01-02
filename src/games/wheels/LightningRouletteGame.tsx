@@ -18,6 +18,7 @@ import { useWalletStore } from '../../core/walletStore'
 import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { playSound } from '../../core/audio'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
+import { triggerHaptic } from '../../core/haptics'
 import {
   getOddsModeConfig,
   oddsBoostedRtp,
@@ -27,6 +28,7 @@ import {
 } from '../../core/oddsModeStore'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { AnimeCutInOverlay, type AnimeCutInPayload } from '../../ui/AnimeCutInOverlay'
 import { Live2DTableHost, type TableHostMood } from '../../ui/Live2DTableHost'
 import {
   EUROPEAN_ROULETTE_NUMBERS,
@@ -654,6 +656,7 @@ export function LightningRouletteGame() {
     hitContext?: string
     hitSubdetail?: string
   } | null>(null)
+  const [cutIn, setCutIn] = useState<AnimeCutInPayload | null>(null)
 
   // Lightning Roulette state
   const [chipValue, setChipValue] = useState<ChipValue>(25)
@@ -741,6 +744,7 @@ export function LightningRouletteGame() {
     (key: string) => {
       if (isBusy) return
       playSound('chip')
+      triggerHaptic('tap')
       setBets((current) => ({ ...current, [key]: (current[key] ?? 0) + chipValue }))
       setBetHistoryStack((stack) => [...stack, { key, delta: chipValue }])
       setTableMessage(`Placed ${chipValue} GC on ${labelForKey(key)}`)
@@ -751,6 +755,7 @@ export function LightningRouletteGame() {
   const clearBets = useCallback(() => {
     if (isBusy) return
     playSound('click')
+    triggerHaptic('tap')
     setBets({})
     setBetHistoryStack([])
     setTableMessage('Lightning felt cleared')
@@ -761,6 +766,7 @@ export function LightningRouletteGame() {
     const last = betHistoryStack[betHistoryStack.length - 1]
     if (!last) return
     playSound('click')
+    triggerHaptic('tap')
     setBetHistoryStack((stack) => stack.slice(0, -1))
     setBets((current) => {
       const next = { ...current }
@@ -775,6 +781,7 @@ export function LightningRouletteGame() {
   const repeatBets = useCallback(() => {
     if (isBusy || Object.keys(lastBets).length === 0) return
     playSound('click')
+    triggerHaptic('tap')
     setBets({ ...lastBets })
     setBetHistoryStack(Object.entries(lastBets).map(([key, delta]) => ({ key, delta: delta ?? 0 })))
     setTableMessage('Previous positions rebet')
@@ -783,6 +790,7 @@ export function LightningRouletteGame() {
   const doubleBets = useCallback(() => {
     if (isBusy || Object.keys(bets).length === 0) return
     playSound('click')
+    triggerHaptic('tap')
     setBets((current) =>
       Object.entries(current).reduce<BetMap>(
         (next, [key, value]) => ({ ...next, [key]: (value ?? 0) * 2 }),
@@ -844,6 +852,8 @@ export function LightningRouletteGame() {
       `⚡ LIGHTNING STRIKE! ${strikes.map((s) => `#${s.number} (${s.multiplier}×)`).join(' · ')}`,
     )
     playSound('thunder')
+    triggerHaptic('spinKick')
+    triggerHaptic('teasePulse')
 
     // Phase 2: Launch wheel spin right after dramatic lightning flash
     const strikeDurationMs = turboMode ? 280 : reducedMotion ? 320 : 920
@@ -897,6 +907,17 @@ export function LightningRouletteGame() {
 
       const roundMultiplier = stake > 0 ? round2(payout / stake) : 0
       if (payout > 0) {
+        if ((hitLightningStraight && (landedStrikeMult ?? 0) >= 50) || roundMultiplier >= 15) {
+          setCutIn({
+            id: `lr-win-${Date.now()}-${number}`,
+            badge: hitLightningStraight ? 'LIGHTNING STRIKE' : 'ROULETTE BIG HIT',
+            title: hitLightningStraight ? `⚡ ${landedStrikeMult}× STRIKE!` : `${roundMultiplier.toFixed(1)}× WIN!`,
+            subtitle: `Pocket #${number} · +${formatCredits(payout)}`,
+            mascotSrc: '/assets/games/hosts/host-roulette-win.webp',
+            accentHex: '#38bdf8',
+            secondaryHex: '#facc15',
+          })
+        }
         if (hitLightningStraight || roundMultiplier >= getBigWinThreshold('roulette')) {
           setBigWin({
             amount: payout,
@@ -910,8 +931,10 @@ export function LightningRouletteGame() {
               : `Stake ${formatCredits(stake)} → Returned ${formatCredits(payout)}`,
           })
           playSound('bigwin')
+          triggerHaptic('bigWin')
         } else {
           playSound('win')
+          triggerHaptic('win')
         }
         setTableMessage(
           hitLightningStraight
@@ -969,6 +992,17 @@ export function LightningRouletteGame() {
 
       if (payout > 0) {
         setScratchBurstKey(Date.now())
+        if (effMult >= 15) {
+          setCutIn({
+            id: `lr-scratch-${card.id}`,
+            badge: 'VAULT SCRATCH HIT',
+            title: `${effMult.toFixed(0)}× MATCH 3!`,
+            subtitle: `${tier.name} · +${formatCredits(payout)}`,
+            mascotSrc: '/assets/games/hosts/host-roulette-win.webp',
+            accentHex: '#fde047',
+            secondaryHex: '#00e701',
+          })
+        }
         if (effMult >= 5) {
           setBigWin({
             amount: payout,
@@ -978,8 +1012,10 @@ export function LightningRouletteGame() {
             hitSubdetail: `Card Cost ${formatCredits(card.cost)} → Returned ${formatCredits(payout)}`,
           })
           playSound('bigwin')
+          triggerHaptic('bigWin')
         } else {
           playSound('win')
+          triggerHaptic('win')
         }
       } else {
         playSound('lose')
@@ -1035,6 +1071,7 @@ export function LightningRouletteGame() {
         return
       }
       playSound('card')
+      triggerHaptic('spinKick')
       const nextCard = generateDeterministicScratchCard(tier, oddsMode)
       setSelectedTierId(tier.id)
       setScratchCard(nextCard)
@@ -1121,9 +1158,9 @@ export function LightningRouletteGame() {
       results={results}
       turboMode={turboMode}
     >
-      <div className="mx-auto flex w-full max-w-[1380px] flex-col gap-3.5">
+      <div className="mx-auto flex w-full min-w-0 max-w-[1380px] flex-col gap-2.5 overflow-x-clip md:gap-3.5">
         {/* TOP MODE SWITCHER BAR: ⚡ Lightning Roulette (500×) | 🎫 Instant Scratch Vault (1,000×) */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-2 shadow-lg">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-1.5 shadow-lg md:p-2">
           <div
             role="tablist"
             aria-label="Lightning Roulette and Instant Scratch Vault modes"
@@ -1207,6 +1244,7 @@ export function LightningRouletteGame() {
                         onClick={() => {
                           setChipValue(val)
                           playSound('click')
+                          triggerHaptic('tap')
                         }}
                         className={`relative grid aspect-square place-items-center rounded-full transition tabular-nums disabled:opacity-45 ${
                           active
@@ -2019,7 +2057,130 @@ export function LightningRouletteGame() {
             </div>
           </div>
         )}
+
+        {/* Sticky Mobile Thumb-First Dock (< md) */}
+        <div
+          data-mobile-show-dock="true"
+          className="sticky bottom-0 z-30 mt-auto w-full rounded-t-2xl border-t border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.48)] backdrop-blur-md md:hidden"
+        >
+          {arenaMode === 'lightning' ? (
+            <>
+              <div className="mb-2 flex items-center justify-between gap-1.5">
+                <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+                  {CHIP_VALUES.map((val) => {
+                    const active = chipValue === val
+                    return (
+                      <button
+                        key={`mob-lr-${val}`}
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => {
+                          setChipValue(val)
+                          playSound('chip')
+                          triggerHaptic('tap')
+                        }}
+                        className={`shrink-0 rounded-lg border px-2.5 py-1 text-[11px] font-black tabular-nums transition disabled:opacity-40 ${
+                          active
+                            ? 'border-amber-300 bg-amber-400/25 text-amber-200'
+                            : 'border-[var(--border)] bg-[var(--bg-canvas)] text-slate-300'
+                        }`}
+                      >
+                        {val}
+                      </button>
+                    )
+                  })}
+                  <button
+                    type="button"
+                    disabled={isBusy || Object.keys(lastBets).length === 0}
+                    onClick={repeatBets}
+                    className="shrink-0 rounded-lg border border-cyan-400/45 bg-cyan-500/15 px-2 py-1 text-[10px] font-black text-cyan-200 disabled:opacity-35"
+                  >
+                    Rebet
+                  </button>
+                </div>
+                <span className="shrink-0 rounded-lg border border-cyan-400/40 bg-black/50 px-2 py-1 text-[10.5px] font-black text-cyan-300 tabular-nums">
+                  {formatCredits(totalStake)}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={spinLightningWheel}
+                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#00e701] via-[#34d399] to-[#22d3ee] px-4 py-2.5 text-sm font-black uppercase tracking-wide text-[#041812] shadow-[0_6px_24px_rgba(34,211,238,0.34)] active:scale-[0.98] disabled:opacity-45"
+              >
+                <Zap className="h-4 w-4 fill-current" />
+                <span>
+                  {spinPhase === 'striking'
+                    ? '⚡ Striking...'
+                    : spinPhase === 'spinning'
+                      ? 'Wheel Spinning...'
+                      : 'Spin Lightning'}
+                </span>
+              </button>
+            </>
+          ) : (
+            <>
+              <div className="mb-2 flex items-center justify-between gap-1.5">
+                <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+                  {SCRATCH_TIERS.map((tier) => {
+                    const active = tier.id === selectedTierId
+                    return (
+                      <button
+                        key={`mob-sc-${tier.id}`}
+                        type="button"
+                        disabled={Boolean(scratchCard && !scratchCard.settled)}
+                        onClick={() => {
+                          playSound('click')
+                          triggerHaptic('tap')
+                          setSelectedTierId(tier.id)
+                        }}
+                        className={`shrink-0 rounded-lg border px-2.5 py-1 text-[11px] font-black tabular-nums transition disabled:opacity-40 ${
+                          active
+                            ? 'border-amber-300 bg-amber-400/25 text-amber-200'
+                            : 'border-[var(--border)] bg-[var(--bg-canvas)] text-slate-300'
+                        }`}
+                      >
+                        {tier.cost >= 1000 ? `${tier.cost / 1000}K` : tier.cost}
+                      </button>
+                    )
+                  })}
+                </div>
+                <span className="shrink-0 rounded-lg border border-amber-400/40 bg-black/50 px-2 py-1 text-[10.5px] font-black text-amber-300 tabular-nums">
+                  {selectedTier.cost.toLocaleString('en-US')} GC
+                </span>
+              </div>
+
+              {scratchCard && !scratchCard.settled ? (
+                <button
+                  type="button"
+                  onClick={revealAllScratchCells}
+                  className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#fde047] to-[#f59e0b] px-4 py-2.5 text-sm font-black uppercase text-[#1a1002] active:scale-[0.98]"
+                >
+                  <Eye className="h-4 w-4" />
+                  <span>Reveal All ({9 - revealedCount} Left)</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={balance < selectedTier.cost}
+                  onClick={() => buyScratchCard(selectedTier)}
+                  className="stake-cta-primary flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-black uppercase active:scale-[0.98] disabled:opacity-45"
+                >
+                  <Ticket className="h-4 w-4" />
+                  <span>Buy Scratcher ({selectedTier.cost.toLocaleString('en-US')} GC)</span>
+                </button>
+              )}
+            </>
+          )}
+        </div>
       </div>
+
+      <AnimeCutInOverlay
+        payload={cutIn}
+        onComplete={() => setCutIn(null)}
+        reducedMotion={reducedMotion}
+      />
 
       <BigWinOverlay
         open={Boolean(bigWin)}

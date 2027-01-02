@@ -16,13 +16,6 @@ import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 
-function readDockStake(fallback: number): number {
-  if (typeof document === 'undefined') return fallback
-  const el = document.getElementById('stake-roll') as HTMLInputElement | null
-  const val = Number(el?.value)
-  return Number.isFinite(val) && val > 0 ? val : fallback
-}
-
 // 15-tile horizontal roulette order
 const ROLL_ORDER = [0, 11, 5, 10, 6, 9, 7, 8, 1, 14, 2, 13, 3, 12, 4] as const
 type RollPocket = (typeof ROLL_ORDER)[number]
@@ -467,135 +460,20 @@ export function RollGame() {
     [applyTransform, defaultLane, laneStakes, placeStake, selectedChip, settleSpin, turboMode],
   )
 
-  const handleWorkspacePlay = useCallback(
-    (dockStake: number) => {
-      spinReel(dockStake)
-    },
-    [spinReel],
-  )
-
   useGameSpacebar(() => {
     if (bigWin) {
       setBigWin(null)
       return
     }
-    handleWorkspacePlay(readDockStake(selectedChip))
+    spinReel(selectedChip)
   }, Boolean(bigWin) || !spinning)
 
   return (
     <GameWorkspace
       game="roll"
-      onPlay={handleWorkspacePlay}
+      hideBetDock
       activeRound={spinning}
-      supportsAuto={false}
-      expectedMultiplier={oddsPayoutMultiplier(
-        defaultLane === 'green' ? 14 : defaultLane === 'bait' ? 7 : 2,
-        0.9333,
-        oddsMode,
-      )}
       results={results}
-      betDockChildren={
-        <div className="space-y-3">
-          {/* Quick Chip Selector */}
-          <div>
-            <div className="mb-1.5 flex items-center justify-between text-[11px]">
-              <span className="font-semibold text-[var(--text-secondary)]">Lane Chip Size</span>
-              <span className="font-bold text-[var(--accent-gold)] tabular-nums">
-                +{selectedChip} GC
-              </span>
-            </div>
-            <div className="grid grid-cols-4 gap-1">
-              {QUICK_CHIPS.map((chip) => (
-                <button
-                  key={chip}
-                  type="button"
-                  disabled={spinning}
-                  onClick={() => {
-                    playSound('click')
-                    setSelectedChip(chip)
-                  }}
-                  className={`rounded-md border py-1.5 text-[11px] font-extrabold tabular-nums transition ${
-                    selectedChip === chip
-                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
-                      : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                  } disabled:opacity-45`}
-                >
-                  +{chip}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Default Spacebar Lane */}
-          <div>
-            <span className="mb-1.5 block text-[11px] font-semibold text-[var(--text-secondary)]">
-              Quick Spacebar Lane
-            </span>
-            <div className="grid grid-cols-2 gap-1">
-              {LANES.map((lane) => (
-                <button
-                  key={lane.id}
-                  type="button"
-                  disabled={spinning}
-                  onClick={() => {
-                    playSound('click')
-                    setDefaultLane(lane.id)
-                  }}
-                  className={`flex items-center justify-between rounded-md border px-2 py-1.5 text-[10px] font-extrabold transition ${
-                    defaultLane === lane.id
-                      ? 'border-[var(--accent-primary)] bg-[var(--bg-surface-hover)] text-[var(--text-primary)]'
-                      : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                  }`}
-                >
-                  <span>{lane.id.toUpperCase()}</span>
-                  <span style={{ color: lane.accent }}>
-                    {oddsPayoutMultiplier(lane.multiplier, 0.9333, oddsMode)}×
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Active Multi-Lane Stake Summary */}
-          <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/90 p-2.5 text-xs">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] text-[var(--text-muted)]">Active Board Stake</span>
-              <strong className="font-black text-[var(--text-primary)] tabular-nums">
-                {formatCredits(totalBoardStake)}
-              </strong>
-            </div>
-            <div className="mt-2 grid grid-cols-2 gap-1.5">
-              <button
-                type="button"
-                disabled={spinning || totalBoardStake <= 0}
-                onClick={doubleLanes}
-                className="rounded-md border border-[var(--border)] bg-[var(--bg-surface)] py-1.5 text-[11px] font-bold text-[var(--text-secondary)] transition hover:text-[var(--text-primary)] disabled:opacity-40"
-              >
-                2× Board
-              </button>
-              <button
-                type="button"
-                disabled={spinning || totalBoardStake <= 0}
-                onClick={clearLanes}
-                className="inline-flex items-center justify-center gap-1 rounded-md border border-[var(--border)] bg-[var(--bg-surface)] py-1.5 text-[11px] font-bold text-[var(--text-secondary)] transition hover:text-[var(--accent-danger)] disabled:opacity-40"
-              >
-                <Trash2 className="h-3 w-3" />
-                Clear
-              </button>
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)]/75 px-2.5 py-1.5 text-[10px] font-bold">
-            <span className="inline-flex items-center gap-1.5 text-[var(--text-muted)]">
-              <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: oddsCfg.accentHex }} />
-              {oddsCfg.shortLabel} Odds
-            </span>
-            <span className="tabular-nums" style={{ color: oddsCfg.accentHex }}>
-              {effectiveRtpPct.toFixed(1)}% RTP
-            </span>
-          </div>
-        </div>
-      }
     >
       <div className="mx-auto flex w-full min-w-0 max-w-4xl flex-col gap-2.5 overflow-x-clip sm:gap-4">
         {/* Top Telemetry Bar: Last 100 Rolls + Distribution + Triple-Green Streak */}
@@ -964,14 +842,15 @@ export function RollGame() {
             )}
           </div>
 
-          <div className="flex items-center gap-1.5">
-            {QUICK_CHIPS.slice(0, 3).map((chip) => (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {QUICK_CHIPS.map((chip) => (
               <button
                 key={chip}
                 type="button"
                 disabled={spinning}
                 onClick={() => {
                   playSound('click')
+                  triggerHaptic('tap')
                   setSelectedChip(chip)
                 }}
                 className={`rounded-md border px-2 py-1 text-[11px] font-extrabold tabular-nums transition ${
@@ -986,11 +865,40 @@ export function RollGame() {
             <button
               type="button"
               disabled={spinning || totalBoardStake <= 0}
+              onClick={doubleLanes}
+              className="rounded-md border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 py-1 text-[11px] font-extrabold text-[var(--text-secondary)] transition hover:text-[var(--text-primary)] disabled:opacity-40"
+            >
+              2×
+            </button>
+            <button
+              type="button"
+              disabled={spinning || totalBoardStake <= 0}
               onClick={clearLanes}
               className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 py-1 text-[11px] font-bold text-[var(--text-secondary)] transition hover:text-[#de4c41] disabled:opacity-40"
             >
               <RotateCcw className="h-3 w-3" />
               Clear
+            </button>
+            <span
+              className="hidden items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--bg-canvas)] px-2 py-1 text-[10px] font-bold tabular-nums lg:inline-flex"
+              style={{ color: oddsCfg.accentHex }}
+            >
+              <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: oddsCfg.accentHex }} />
+              {oddsCfg.shortLabel} · {effectiveRtpPct.toFixed(1)}%
+            </span>
+            <button
+              type="button"
+              disabled={spinning}
+              onClick={() => spinReel(selectedChip)}
+              className="gampo-cta-primary hidden items-center gap-1.5 rounded-lg px-4 py-1.5 text-xs font-black uppercase tracking-wider active:scale-[0.98] md:inline-flex"
+            >
+              <span>
+                {spinning
+                  ? 'Rolling…'
+                  : totalBoardStake > 0
+                    ? `Spin Roll · ${formatCredits(totalBoardStake)}`
+                    : `Spin ${defaultLane.toUpperCase()} · +${selectedChip}`}
+              </span>
             </button>
           </div>
         </div>

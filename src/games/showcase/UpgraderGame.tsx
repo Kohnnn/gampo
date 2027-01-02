@@ -33,15 +33,9 @@ import {
   type RolledSkinDrop,
 } from '../../core/csEconomy'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { AnimeCutInOverlay, type AnimeCutInPayload } from '../../ui/AnimeCutInOverlay'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { useGameSpacebar } from '../../core/useGameSpacebar'
-
-function readDockStake(fallback: number): number {
-  if (typeof document === 'undefined') return fallback
-  const el = document.getElementById('stake-upgrader') as HTMLInputElement | null
-  const val = Number(el?.value)
-  return Number.isFinite(val) && val > 0 ? val : fallback
-}
 
 type RadarMode = 'under' | 'over'
 type CatalogFilter = 'all' | '1.5x' | '2x' | '5x' | '10x' | 'knives' | 'covert' | 'gems'
@@ -150,6 +144,7 @@ export function UpgraderGame() {
   } | null>(null)
   const [results, setResults] = useState<BetResult[]>([])
   const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
+  const [cutIn, setCutIn] = useState<AnimeCutInPayload | null>(null)
 
   const rafRef = useRef<number | null>(null)
   const spinningRef = useRef(false)
@@ -465,6 +460,19 @@ export function UpgraderGame() {
             sold: false,
           })
 
+          if (computedMult >= 5) {
+            setCutIn({
+              id: `upgrader-vault-${receipt.nonce}-${Date.now()}`,
+              title: `${formatMultiplier(computedMult)} UPGRADE!`,
+              subtitle: `${targetSkin.name} · ${formatCredits(targetSkin.valueGc)}`,
+              badge: targetSkin.isRare ? '★ KNIFE VAULT HIT' : 'VAULT UPGRADE',
+              mascotSrc: '/assets/games/hosts/host-vault-win.webp',
+              accentHex: '#00e701',
+              secondaryHex: '#0f172a',
+              durationMs: 1150,
+            })
+          }
+
           if (computedMult >= getBigWinThreshold('upgrader') || targetSkin.isRare) {
             setBigWin({ amount: targetSkin.valueGc, multiplier: computedMult })
             triggerHaptic('bigWin')
@@ -537,84 +545,15 @@ export function UpgraderGame() {
       setBigWin(null)
       return
     }
-    runUpgrade(readDockStake(safeGcStake || 10))
+    runUpgrade(safeGcStake || 10)
   }, Boolean(bigWin) || !spinning)
 
   return (
     <GameWorkspace
       game="upgrader"
-      onPlay={(stake) => runUpgrade(stake)}
+      hideBetDock
       activeRound={spinning}
-      supportsAuto={false}
-      expectedMultiplier={upgradeMultiplier > 0 ? upgradeMultiplier : undefined}
       results={results}
-      betDockChildren={
-        <div className="space-y-3">
-          <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] p-2.5 text-xs">
-            <div className="flex items-center justify-between">
-              <span className="text-[var(--text-muted)]">Armory Skins</span>
-              <strong className="font-bold text-white tabular-nums">
-                {formatCredits(selectedSkinsTotal)}
-              </strong>
-            </div>
-            <div className="mt-1 flex items-center justify-between">
-              <span className="text-[var(--text-muted)]">GC Stake</span>
-              <strong className="font-bold text-[#00e701] tabular-nums">
-                {formatCredits(safeGcStake)}
-              </strong>
-            </div>
-            <div className="mt-1.5 flex items-center justify-between border-t border-[var(--border)] pt-1.5">
-              <span className="font-semibold text-[var(--text-secondary)]">Total Input</span>
-              <strong className="font-black text-[#f5a623] tabular-nums">
-                {formatCredits(totalInputValue)}
-              </strong>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-1.5">
-            <button
-              type="button"
-              disabled={spinning}
-              onClick={() => {
-                playSound('click')
-                setMode('under')
-              }}
-              className={`rounded-lg border py-1.5 text-[11px] font-extrabold transition ${
-                mode === 'under'
-                  ? 'border-[#00e701] bg-[#00e701]/15 text-[#00e701]'
-                  : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-muted)] hover:text-white'
-              }`}
-            >
-              Roll Under
-            </button>
-            <button
-              type="button"
-              disabled={spinning}
-              onClick={() => {
-                playSound('click')
-                setMode('over')
-              }}
-              className={`rounded-lg border py-1.5 text-[11px] font-extrabold transition ${
-                mode === 'over'
-                  ? 'border-[#00e701] bg-[#00e701]/15 text-[#00e701]'
-                  : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-muted)] hover:text-white'
-              }`}
-            >
-              Roll Over
-            </button>
-          </div>
-
-          <div className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)]/75 px-2.5 py-1.5 text-[10px] font-bold">
-            <span className="inline-flex items-center gap-1.5 text-[var(--text-muted)]">
-              <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: oddsCfg.accentHex }} />
-              {oddsCfg.shortLabel} Odds
-            </span>
-            <span className="tabular-nums" style={{ color: oddsCfg.accentHex }}>
-              {effectiveRtpPct.toFixed(1)}% RTP
-            </span>
-          </div>
-        </div>
-      }
     >
       {/* 3-Column Target-Skin Radar Layout (Wheel order-1 on < xl mobile + sticky Spin thumb bar + 2-col picker tabs) */}
       <div className="grid w-full min-w-0 grid-cols-1 gap-2.5 overflow-x-clip sm:gap-3 xl:grid-cols-[minmax(0,0.95fr)_minmax(240px,1.05fr)_minmax(0,1.2fr)]">
@@ -855,11 +794,20 @@ export function UpgraderGame() {
               </span>
             </button>
 
-            <div className="shrink-0 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-right sm:px-3">
-              <span className="text-[10px] font-bold text-[var(--text-muted)]">Mult </span>
-              <strong className="text-xs font-black text-[#f5a623] tabular-nums">
-                {upgradeMultiplier > 0 ? formatMultiplier(upgradeMultiplier) : '—'}
-              </strong>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span
+                className="hidden items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-2 py-1.5 text-[10px] font-bold tabular-nums sm:inline-flex"
+                style={{ color: oddsCfg.accentHex }}
+              >
+                <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: oddsCfg.accentHex }} />
+                {oddsCfg.shortLabel} · {effectiveRtpPct.toFixed(1)}%
+              </span>
+              <div className="shrink-0 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-right sm:px-3">
+                <span className="text-[10px] font-bold text-[var(--text-muted)]">Mult </span>
+                <strong className="text-xs font-black text-[#f5a623] tabular-nums">
+                  {upgradeMultiplier > 0 ? formatMultiplier(upgradeMultiplier) : '—'}
+                </strong>
+              </div>
             </div>
           </div>
 
@@ -1276,6 +1224,8 @@ export function UpgraderGame() {
         gameTitle="Upgrader"
         onClose={() => setBigWin(null)}
       />
+
+      <AnimeCutInOverlay payload={cutIn} onComplete={() => setCutIn(null)} />
     </GameWorkspace>
   )
 }

@@ -13,15 +13,38 @@ import { triggerHaptic } from '../../core/haptics'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
 import type { BetResult } from '../../core/types'
 
-const TOTAL_TILES = 25
-const MINE_COUNTS = Array.from({ length: 24 }, (_, idx) => idx + 1)
+export type MinesGridSize = 3 | 5 | 7
+
+const MINES_GRID_CONFIG: Record<MinesGridSize, { label: string; totalTiles: number; maxMines: number }> = {
+  3: { label: '3×3', totalTiles: 9, maxMines: 8 },
+  5: { label: '5×5', totalTiles: 25, maxMines: 24 },
+  7: { label: '7×7', totalTiles: 49, maxMines: 40 },
+}
+
+const MINES_GRID_OPTIONS: readonly MinesGridSize[] = [3, 5, 7]
 
 type MinesPatternId = 'corners' | 'cross' | 'perimeter'
 
-const MINES_PATTERN_TILES: Record<MinesPatternId, readonly number[]> = {
-  corners: [0, 4, 20, 24],
-  cross: [2, 7, 10, 11, 12, 13, 14, 17, 22],
-  perimeter: [0, 1, 2, 3, 4, 9, 14, 19, 24, 23, 22, 21, 20, 15, 10, 5],
+function getMinesPatternTiles(gridSize: MinesGridSize, patternId: MinesPatternId): number[] {
+  const n = gridSize
+  const total = n * n
+  if (patternId === 'corners') {
+    return [0, n - 1, total - n, total - 1]
+  }
+  if (patternId === 'cross') {
+    const mid = Math.floor(n / 2)
+    const set = new Set<number>()
+    for (let c = 0; c < n; c += 1) set.add(mid * n + c)
+    for (let r = 0; r < n; r += 1) set.add(r * n + mid)
+    return Array.from(set).sort((a, b) => a - b)
+  }
+  // perimeter clockwise
+  const out: number[] = []
+  for (let c = 0; c < n; c += 1) out.push(c)
+  for (let r = 1; r < n; r += 1) out.push(r * n + (n - 1))
+  for (let c = n - 2; c >= 0; c -= 1) out.push((n - 1) * n + c)
+  for (let r = n - 2; r >= 1; r -= 1) out.push(r * n)
+  return out
 }
 
 const MINES_PATTERN_META: ReadonlyArray<{
@@ -130,22 +153,31 @@ function readDockStake(fallback: number): number {
   return Number.isFinite(val) && val > 0 ? val : fallback
 }
 
-function makeInitialTiles(): TileState[] {
-  return Array.from({ length: TOTAL_TILES }, (_, index) => ({
+function makeInitialTiles(totalTiles: number): TileState[] {
+  return Array.from({ length: totalTiles }, (_, index) => ({
     id: index,
     kind: 'hidden',
     revealed: false,
   }))
 }
 
-function minesMultiplier(picks: number, mineCount: number, effectiveRtp = 0.97): number {
+export function minesMultiplier(
+  picks: number,
+  mineCount: number,
+  effectiveRtp = 0.97,
+  totalTiles = 25,
+): number {
   if (picks <= 0) return 1
+  const safeTiles = Math.max(0, totalTiles - mineCount)
+  if (picks > safeTiles || safeTiles <= 0) return 1
+  // Exact combinatorial survival probability: C(N - M, k) / C(N, k)
   let survivalProbability = 1
   for (let step = 0; step < picks; step += 1) {
-    survivalProbability *= (TOTAL_TILES - mineCount - step) / (TOTAL_TILES - step)
+    survivalProbability *= (totalTiles - mineCount - step) / (totalTiles - step)
   }
   if (survivalProbability <= 0) return 1
-  return round2(Math.min(500, effectiveRtp / survivalProbability))
+  const maxCap = totalTiles > 25 ? 5000 : 500
+  return round2(Math.min(maxCap, effectiveRtp / survivalProbability))
 }
 
 function formatCompactGc(amount: number): string {
@@ -305,10 +337,11 @@ export function MinesGame() {
   const effectiveRtp = oddsBoostedRtp(0.97, oddsMode)
   const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
 
+  const [gridSize, setGridSize] = useState<MinesGridSize>(5)
   const [bombCount, setBombCount] = useState<number>(3)
   const [inRound, setInRound] = useState(false)
   const [picks, setPicks] = useState(0)
-  const [cells, setCells] = useState<TileState[]>(makeInitialTiles)
+  const [cells, setCells] = useState<TileState[]>(() => makeInitialTiles(25))
   const [bombs, setBombs] = useState<Set<number>>(new Set())
   const [roundStake, setRoundStake] = useState(0)
   const [results, setResults] = useState<BetResult[]>([])
@@ -319,6 +352,14 @@ export function MinesGame() {
   const [patternSweeping, setPatternSweeping] = useState(false)
   const [strategyStake, setStrategyStake] = useState(10)
   const [lastOutcome, setLastOutcome] = useState<{ id: number; won: boolean; profit: number } | null>(null)
+
+  const gridConfig = MINES_GRID_CONFIG[gridSize]
+  const totalTiles = gridConfig.totalTiles
+  const maxMines = gridConfig.maxMines
+  const mineCountOptions = useMemo(
+    () => Array.from({ length: maxMines }, (_, idx) => idx + 1),
+    [maxMines],
+  )
 
   const strategyStakeRef = useRef(10)
   const outcomeSeqRef = useRef(0)
@@ -333,6 +374,7 @@ export function MinesGame() {
   const picksRef = useRef(picks)
   const roundStakeRef = useRef(roundStake)
   const bombCountRef = useRef(bombCount)
+  const gridSizeRef = useRef<MinesGridSize>(gridSize)
 
   inRoundRef.current = inRound
   cellsRef.current = cells
@@ -340,6 +382,7 @@ export function MinesGame() {
   picksRef.current = picks
   roundStakeRef.current = roundStake
   bombCountRef.current = bombCount
+  gridSizeRef.current = gridSize
 
   const clearPatternTimer = useCallback(() => {
     if (patternTimerRef.current !== null) {
@@ -348,6 +391,31 @@ export function MinesGame() {
     }
     setPatternSweeping(false)
   }, [])
+
+  const handleSelectGridSize = useCallback(
+    (nextSize: MinesGridSize) => {
+      if (inRoundRef.current || nextSize === gridSizeRef.current) return
+      clearPatternTimer()
+      playSound('click')
+      triggerHaptic('tap')
+      const nextCfg = MINES_GRID_CONFIG[nextSize]
+      const clampedMines = Math.max(1, Math.min(nextCfg.maxMines, bombCountRef.current))
+      const freshTiles = makeInitialTiles(nextCfg.totalTiles)
+      gridSizeRef.current = nextSize
+      bombCountRef.current = clampedMines
+      cellsRef.current = freshTiles
+      bombsRef.current = new Set()
+      picksRef.current = 0
+      setGridSize(nextSize)
+      setBombCount(clampedMines)
+      setCells(freshTiles)
+      setBombs(new Set())
+      setPicks(0)
+      setWinBanner(null)
+      setHoveredPattern(null)
+    },
+    [clearPatternTimer],
+  )
 
   const handleApplyStrategyStake = useCallback((nextStake: number) => {
     const safe = round2(Math.max(1, nextStake))
@@ -375,24 +443,51 @@ export function MinesGame() {
     }
   }, [])
 
-  const safeTotal = TOTAL_TILES - bombCount
-  const remainingTiles = TOTAL_TILES - picks
+  const safeTotal = totalTiles - bombCount
+  const remainingTiles = totalTiles - picks
   const remainingSafe = Math.max(0, safeTotal - picks)
   const nextSafePct = remainingTiles > 0 ? Math.round((remainingSafe / remainingTiles) * 100) : 0
-  const multiplier = useMemo(() => minesMultiplier(picks, bombCount, effectiveRtp), [picks, bombCount, effectiveRtp])
+  const multiplier = useMemo(
+    () => minesMultiplier(picks, bombCount, effectiveRtp, totalTiles),
+    [picks, bombCount, effectiveRtp, totalTiles],
+  )
   const nextTileMultiplier = useMemo(
-    () => (picks < safeTotal ? minesMultiplier(picks + 1, bombCount, effectiveRtp) : multiplier),
-    [picks, safeTotal, bombCount, effectiveRtp, multiplier],
+    () => (picks < safeTotal ? minesMultiplier(picks + 1, bombCount, effectiveRtp, totalTiles) : multiplier),
+    [picks, safeTotal, bombCount, effectiveRtp, totalTiles, multiplier],
+  )
+  const upcomingStreakSteps = useMemo(
+    () =>
+      ([1, 2, 3] as const).map((offset) => {
+        const targetPick = picks + offset
+        const available = targetPick <= safeTotal
+        const stepMult = available ? minesMultiplier(targetPick, bombCount, effectiveRtp, totalTiles) : null
+        return {
+          offset,
+          targetPick,
+          available,
+          multiplier: stepMult,
+        }
+      }),
+    [picks, safeTotal, bombCount, effectiveRtp, totalTiles],
   )
   const effectivePreviewStake = inRound && roundStake > 0 ? roundStake : readDockStake(10)
   const nextSafeProfit = round2(effectivePreviewStake * Math.max(0, nextTileMultiplier - 1))
   const profit = round2(roundStake * (multiplier - 1))
   const canCashOut = inRound && picks > 0
 
+  const patternTileMap = useMemo(
+    () => ({
+      corners: getMinesPatternTiles(gridSize, 'corners'),
+      cross: getMinesPatternTiles(gridSize, 'cross'),
+      perimeter: getMinesPatternTiles(gridSize, 'perimeter'),
+    }),
+    [gridSize],
+  )
+
   const previewTileSet = useMemo(() => {
     if (!hoveredPattern) return null
-    return new Set(MINES_PATTERN_TILES[hoveredPattern])
-  }, [hoveredPattern])
+    return new Set(patternTileMap[hoveredPattern])
+  }, [hoveredPattern, patternTileMap])
 
   // Escalating Combo Heat Aura tiers (3+ / 6+ / 10+ consecutive safe gems)
   const comboHeat = getComboHeatTier(picks, inRound)
@@ -432,12 +527,14 @@ export function MinesGame() {
     clearPatternTimer()
     strategyStakeRef.current = amount
     setStrategyStake(amount)
-    const positions = shuffle('mines:bombs', Array.from({ length: TOTAL_TILES }, (_, index) => index)).slice(
+    const activeTotalTiles = gridSizeRef.current * gridSizeRef.current
+    const activeMines = Math.max(1, Math.min(MINES_GRID_CONFIG[gridSizeRef.current].maxMines, bombCountRef.current))
+    const positions = shuffle('mines:bombs', Array.from({ length: activeTotalTiles }, (_, index) => index)).slice(
       0,
-      bombCount,
+      activeMines,
     )
     const nextBombs = new Set(positions)
-    const freshTiles = makeInitialTiles()
+    const freshTiles = makeInitialTiles(activeTotalTiles)
     bombsRef.current = nextBombs
     cellsRef.current = freshTiles
     roundStakeRef.current = amount
@@ -460,12 +557,14 @@ export function MinesGame() {
     const placedBombs = startRound(stake)
     if (!placedBombs) return false
 
-    const chosen = nextInt(`mines:strategy:${Date.now()}:${outcomeSeqRef.current}`, TOTAL_TILES)
+    const activeGridSize = gridSizeRef.current
+    const activeTotalTiles = activeGridSize * activeGridSize
+    const chosen = nextInt(`mines:strategy:${Date.now()}:${outcomeSeqRef.current}`, activeTotalTiles)
     strategyStepTimerRef.current = window.setTimeout(() => {
       strategyStepTimerRef.current = null
       const isBomb = placedBombs.has(chosen)
-      const nx = ((chosen % 5) + 0.5) / 5
-      const ny = (Math.floor(chosen / 5) + 0.5) / 5
+      const nx = ((chosen % activeGridSize) + 0.5) / activeGridSize
+      const ny = (Math.floor(chosen / activeGridSize) + 0.5) / activeGridSize
       backdropRef.current?.triggerBurst(
         nx,
         ny,
@@ -478,7 +577,7 @@ export function MinesGame() {
         triggerHaptic('mineBoom')
         setDetonatedOrigin({ xPct: nx * 100, yPct: ny * 100 })
         setDetonationSeq((seq) => seq + 1)
-        const revealedBoard = makeInitialTiles().map((tile, idx) =>
+        const revealedBoard = makeInitialTiles(activeTotalTiles).map((tile, idx) =>
           idx === chosen
             ? { ...tile, revealed: true, kind: 'bomb' as const, detonated: true }
             : {
@@ -493,7 +592,7 @@ export function MinesGame() {
         picksRef.current = 0
         bombsRef.current = new Set()
         setCells(revealedBoard)
-        finish(0, false, { picks: 0, bombs: bombCount, strategyAuto: true }, stake)
+        finish(0, false, { picks: 0, bombs: bombCount, gridSize: activeGridSize, strategyAuto: true }, stake)
         setWinBanner(null)
         setInRound(false)
         setPicks(0)
@@ -501,12 +600,13 @@ export function MinesGame() {
         return
       }
 
-      const sweepMultiplier = minesMultiplier(1, bombCount, effectiveRtp)
+      const sweepMultiplier = minesMultiplier(1, bombCount, effectiveRtp, activeTotalTiles)
       const payout = round2(stake * sweepMultiplier)
       const collectedProfit = round2(payout - stake)
       creditReturn(payout, 'mines', {
         picks: 1,
         mines: bombCount,
+        gridSize: activeGridSize,
         multiplier: sweepMultiplier,
         strategyAuto: true,
       })
@@ -518,7 +618,7 @@ export function MinesGame() {
         playSound('cashout')
         triggerHaptic('cashout')
       }
-      const revealedWin = makeInitialTiles().map((tile, idx) =>
+      const revealedWin = makeInitialTiles(activeTotalTiles).map((tile, idx) =>
         idx === chosen
           ? { ...tile, revealed: true, kind: 'gem' as const }
           : {
@@ -541,7 +641,7 @@ export function MinesGame() {
       finish(
         payout,
         true,
-        { picks: 1, mines: bombCount, multiplier: sweepMultiplier, strategyAuto: true },
+        { picks: 1, mines: bombCount, gridSize: activeGridSize, multiplier: sweepMultiplier, strategyAuto: true },
         stake,
       )
       setInRound(false)
@@ -557,12 +657,15 @@ export function MinesGame() {
       const currentStake = roundStakeRef.current
       const currentMines = bombCountRef.current
       const currentBombs = bombsRef.current
-      const effectiveMultiplier = minesMultiplier(effectivePicks, currentMines, effectiveRtp)
+      const activeGridSize = gridSizeRef.current
+      const activeTotalTiles = activeGridSize * activeGridSize
+      const effectiveMultiplier = minesMultiplier(effectivePicks, currentMines, effectiveRtp, activeTotalTiles)
       const payout = round2(currentStake * effectiveMultiplier)
       const collectedProfit = round2(payout - currentStake)
       creditReturn(payout, 'mines', {
         picks: effectivePicks,
         mines: currentMines,
+        gridSize: activeGridSize,
         multiplier: effectiveMultiplier,
       })
       if (effectiveMultiplier >= getBigWinThreshold('mines')) {
@@ -577,6 +680,7 @@ export function MinesGame() {
       finish(payout, true, {
         picks: effectivePicks,
         mines: currentMines,
+        gridSize: activeGridSize,
         multiplier: effectiveMultiplier,
       }, currentStake)
       setWinBanner({
@@ -608,9 +712,11 @@ export function MinesGame() {
     (index: number): 'gem' | 'bomb' | 'ignored' | 'cleared' => {
       if (!inRoundRef.current || cellsRef.current[index]?.revealed) return 'ignored'
       const currentBombs = bombsRef.current
+      const activeGridSize = gridSizeRef.current
+      const activeTotalTiles = activeGridSize * activeGridSize
       const isBomb = currentBombs.has(index)
-      const nx = ((index % 5) + 0.5) / 5
-      const ny = (Math.floor(index / 5) + 0.5) / 5
+      const nx = ((index % activeGridSize) + 0.5) / activeGridSize
+      const ny = (Math.floor(index / activeGridSize) + 0.5) / activeGridSize
       backdropRef.current?.triggerBurst(nx, ny, isBomb ? '#ff2e55' : '#00e701', isBomb ? 'bomb' : 'gem')
 
       if (isBomb) {
@@ -636,7 +742,7 @@ export function MinesGame() {
         inRoundRef.current = false
         picksRef.current = 0
         setCells(revealedLoss)
-        finish(0, false, { picks: clearedBeforeHit, bombs: bombCountRef.current })
+        finish(0, false, { picks: clearedBeforeHit, bombs: bombCountRef.current, gridSize: activeGridSize })
         setWinBanner(null)
         setInRound(false)
         setPicks(0)
@@ -661,7 +767,7 @@ export function MinesGame() {
       setCells(nextCells)
       setPicks(nextPicks)
 
-      const maxSafe = TOTAL_TILES - bombCountRef.current
+      const maxSafe = activeTotalTiles - bombCountRef.current
       if (nextPicks >= maxSafe) {
         cashOut(nextPicks)
         return 'cleared'
@@ -688,7 +794,7 @@ export function MinesGame() {
 
   const runPatternPreset = (patternId: MinesPatternId) => {
     if (!inRoundRef.current || patternSweeping) return
-    const queue = MINES_PATTERN_TILES[patternId].filter((idx) => !cellsRef.current[idx]?.revealed)
+    const queue = getMinesPatternTiles(gridSizeRef.current, patternId).filter((idx) => !cellsRef.current[idx]?.revealed)
     if (queue.length === 0) return
 
     clearPatternTimer()
@@ -750,12 +856,44 @@ export function MinesGame() {
       activeRound={inRound}
       onCashOut={canCashOut ? () => cashOut() : undefined}
       supportsAuto={false}
-      expectedMultiplier={inRound ? nextTileMultiplier : minesMultiplier(1, bombCount, effectiveRtp)}
+      expectedMultiplier={inRound ? nextTileMultiplier : minesMultiplier(1, bombCount, effectiveRtp, totalTiles)}
       results={results}
       stake={strategyStake}
       onStakeChange={handleApplyStrategyStake}
       betDockChildren={
         <div className="space-y-3">
+          {/* Selectable Grid Size (3×3 | 5×5 | 7×7) */}
+          <div>
+            <div className="mb-1 flex items-center justify-between text-[11px] font-semibold">
+              <span className="text-[var(--text-secondary)]">Grid Size</span>
+              <span className="tabular-nums text-[var(--text-muted)]">
+                {totalTiles} Tiles · 1–{maxMines} Mines
+              </span>
+            </div>
+            <div
+              role="group"
+              aria-label="Mines grid size"
+              className="grid grid-cols-3 gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] p-1"
+            >
+              {MINES_GRID_OPTIONS.map((size) => (
+                <button
+                  key={`dock-grid-${size}`}
+                  type="button"
+                  disabled={inRound}
+                  aria-pressed={gridSize === size}
+                  onClick={() => handleSelectGridSize(size)}
+                  className={`rounded-md py-1.5 text-xs font-black tabular-nums transition ${
+                    gridSize === size
+                      ? 'bg-[var(--bg-surface)] text-amber-200 shadow-sm ring-1 ring-amber-400/50'
+                      : 'text-[var(--text-secondary)] hover:text-white'
+                  } disabled:cursor-not-allowed disabled:opacity-45`}
+                >
+                  {MINES_GRID_CONFIG[size].label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           {/* Mines Dropdown + Read-Only Gems Counter */}
           <div className="grid grid-cols-2 gap-2">
             <div>
@@ -775,7 +913,7 @@ export function MinesGame() {
                 }}
                 className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg-input)] px-3 py-2 text-xs font-extrabold tabular-nums text-white outline-none transition focus:border-[var(--accent-primary)] disabled:cursor-not-allowed disabled:opacity-45"
               >
-                {MINE_COUNTS.map((count) => (
+                {mineCountOptions.map((count) => (
                   <option key={count} value={count}>
                     {count}
                   </option>
@@ -833,7 +971,7 @@ export function MinesGame() {
 
             <div className="grid grid-cols-2 gap-1.5">
               {MINES_PATTERN_META.map((pat) => {
-                const unrevealedCount = MINES_PATTERN_TILES[pat.id].filter((i) => !cells[i]?.revealed).length
+                const unrevealedCount = patternTileMap[pat.id].filter((i) => !cells[i]?.revealed).length
                 const disabled = !inRound || patternSweeping || unrevealedCount === 0
                 const Icon = pat.id === 'corners' ? Grid2x2 : pat.id === 'cross' ? Plus : Square
                 return (
@@ -881,15 +1019,15 @@ export function MinesGame() {
         </div>
       }
     >
-      <div className="relative mx-auto flex w-full min-w-0 max-w-[520px] flex-col items-center justify-center gap-3 py-1">
-        {/* High-Visibility NEXT Multiplier & Safe % HUD Pill directly above the 5x5 vault */}
+      <div className="relative mx-auto flex w-full min-w-0 max-w-[520px] flex-col items-center justify-center gap-2.5 overflow-x-clip py-1">
+        {/* High-Visibility NEXT Multiplier, Grid Selector & Safe % HUD Pill directly above the vault */}
         <div
           aria-live="polite"
-          className="relative z-20 flex w-full max-w-[476px] flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-400/35 bg-gradient-to-r from-[#121925]/95 via-[#182231]/95 to-[#121925]/95 px-3.5 py-2 shadow-[0_8px_24px_rgba(0,0,0,0.42),inset_0_1px_0_rgba(255,224,130,0.2)]"
+          className="relative z-20 flex w-full max-w-[476px] flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-400/35 bg-gradient-to-r from-[#121925]/95 via-[#182231]/95 to-[#121925]/95 px-3 py-2 shadow-[0_8px_24px_rgba(0,0,0,0.42),inset_0_1px_0_rgba(255,224,130,0.2)] sm:px-3.5"
         >
-          <div className="flex flex-wrap items-center gap-2 text-xs font-black tabular-nums">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs font-black tabular-nums">
             <span
-              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-black uppercase tracking-wide ${safePctToneClass}`}
+              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-black uppercase tracking-wide sm:px-2.5 sm:text-[11px] ${safePctToneClass}`}
             >
               <Sparkles className="h-3 w-3 shrink-0" />
               <span>
@@ -902,6 +1040,31 @@ export function MinesGame() {
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-black tabular-nums">
+            {/* Compact Stage Grid Selector (3×3 | 5×5 | 7×7, disabled mid-round) */}
+            <div
+              data-mines-grid-selector="true"
+              role="group"
+              aria-label="Select mines board size"
+              className="inline-flex items-center gap-0.5 rounded-full border border-white/12 bg-black/35 p-0.5"
+            >
+              {MINES_GRID_OPTIONS.map((size) => (
+                <button
+                  key={`stage-grid-${size}`}
+                  type="button"
+                  disabled={inRound}
+                  aria-pressed={gridSize === size}
+                  onClick={() => handleSelectGridSize(size)}
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-black transition disabled:cursor-not-allowed disabled:opacity-45 ${
+                    gridSize === size
+                      ? 'bg-amber-400 text-slate-950 shadow-[0_0_8px_rgba(251,191,36,0.45)]'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  {MINES_GRID_CONFIG[size].label}
+                </button>
+              ))}
+            </div>
+
             {inRound && comboHeat.label && (
               <span
                 className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 uppercase tracking-wider ${comboHeat.badgeClass} ${
@@ -922,7 +1085,7 @@ export function MinesGame() {
             )}
             {inRound && picks > 0 ? (
               <span
-                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 ${
+                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 ${
                   comboHeat.level >= 3
                     ? 'border-rose-400/55 bg-rose-500/20 text-rose-100'
                     : comboHeat.level >= 2
@@ -930,14 +1093,55 @@ export function MinesGame() {
                       : 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300'
                 }`}
               >
-                {picks}/{safeTotal} Cleared
+                {picks}/{safeTotal}
               </span>
             ) : (
-              <span className="rounded-full border border-amber-400/20 bg-amber-400/10 px-2.5 py-0.5 text-amber-200/90">
-                {bombCount} Mines · {safeTotal} Gems
+              <span className="rounded-full border border-amber-400/20 bg-amber-400/10 px-2 py-0.5 text-amber-200/90">
+                {bombCount}M · {safeTotal}G
               </span>
             )}
           </div>
+        </div>
+
+        {/* Live Gem Streak Multiplier Ribbon: Next +1, +2, +3 upcoming safe-tile multipliers (fixed height, 0px shift) */}
+        <div
+          data-mines-streak-ribbon="true"
+          aria-label="Upcoming gem streak multipliers"
+          className="grid w-full max-w-[476px] grid-cols-3 gap-1.5 rounded-xl border border-amber-400/25 bg-[#0c1320]/90 p-1.5"
+        >
+          {upcomingStreakSteps.map((step) => {
+            const isImmediateNext = step.offset === 1
+            const isHotStreak = inRound && picks > 0 && isImmediateNext
+            return (
+              <div
+                key={`streak-step-${step.offset}`}
+                className={`flex min-w-0 items-center justify-between gap-1 rounded-lg border px-2 py-1 text-[10.5px] font-black tabular-nums transition-all duration-200 ${
+                  !step.available
+                    ? 'border-white/5 bg-black/20 text-slate-500'
+                    : isHotStreak
+                      ? 'border-amber-300/85 bg-gradient-to-r from-amber-500/24 to-yellow-400/16 text-amber-100 shadow-[0_0_16px_rgba(251,191,36,0.34)]'
+                      : isImmediateNext
+                        ? 'border-amber-400/45 bg-amber-400/10 text-amber-200'
+                        : 'border-white/10 bg-[#121c2c]/85 text-slate-200'
+                }`}
+              >
+                <span className="shrink-0 text-[9.5px] font-extrabold uppercase tracking-wider opacity-80">
+                  {isImmediateNext ? 'Next +1' : `+${step.offset}`}
+                </span>
+                <span
+                  className={`truncate ${
+                    step.available
+                      ? isImmediateNext
+                        ? 'text-amber-300'
+                        : 'text-white'
+                      : 'text-slate-500'
+                  }`}
+                >
+                  {step.multiplier !== null ? formatMultiplier(step.multiplier) : 'MAX'}
+                </span>
+              </div>
+            )
+          })}
         </div>
 
         {/* Escalating Combo Heat Aura + Obsidian Vault Frame */}
@@ -976,7 +1180,9 @@ export function MinesGame() {
                 : { x: 0, y: 0, scale: 1 }
             }
             transition={{ duration: 0.38 }}
-            className={`relative flex w-full items-center justify-center overflow-hidden rounded-2xl border bg-gradient-to-b from-[#0d1420]/95 via-[#090e17]/95 to-[#060910]/95 p-3.5 transition-all duration-300 sm:p-4 ${boardAuraBorderClass}`}
+            className={`relative flex w-full items-center justify-center overflow-hidden rounded-2xl border bg-gradient-to-b from-[#0d1420]/95 via-[#090e17]/95 to-[#060910]/95 transition-all duration-300 ${
+              gridSize === 7 ? 'p-2 sm:p-3.5' : 'p-3.5 sm:p-4'
+            } ${boardAuraBorderClass}`}
           >
             <PixiGridBackdrop ref={backdropRef} className="pointer-events-none opacity-65" intensity={1.15} />
 
@@ -1046,21 +1252,28 @@ export function MinesGame() {
               )}
             </AnimatePresence>
 
-            {/* 5x5 3D Beveled Obsidian-and-Gold Tile Grid with 3D Flip Reveals */}
+            {/* Dynamic 3x3 / 5x5 / 7x7 3D Beveled Obsidian-and-Gold Tile Grid with 3D Flip Reveals */}
             <div
-              className="relative z-10 grid w-full grid-cols-5 gap-2.5 sm:gap-3 [perspective:900px]"
+              className={`relative z-10 grid w-full [perspective:900px] ${
+                gridSize === 3
+                  ? 'max-w-[340px] grid-cols-3 gap-3 sm:gap-3.5'
+                  : gridSize === 7
+                    ? 'grid-cols-7 gap-1 sm:gap-1.5'
+                    : 'grid-cols-5 gap-2.5 sm:gap-3'
+              }`}
               role="grid"
-              aria-label="5 by 5 mines vault board"
+              aria-label={`${gridSize} by ${gridSize} mines vault board`}
             >
               {cells.map((tile, index) => {
                 const isGem = tile.revealed && tile.kind === 'gem'
                 const isBomb = tile.revealed && tile.kind === 'bomb'
                 const clickable = inRound && !tile.revealed && !patternSweeping
                 const isPatternPreview = clickable && Boolean(previewTileSet?.has(index))
+                const isCompact7 = gridSize === 7
 
                 return (
                   <motion.button
-                    key={tile.id}
+                    key={`${gridSize}-${tile.id}`}
                     type="button"
                     disabled={!clickable}
                     onClick={() => onTileClick(index)}
@@ -1082,7 +1295,9 @@ export function MinesGame() {
                         : { rotateY: 0, scale: 1 }
                     }
                     transition={{ duration: turboMode ? 0.1 : 0.32, ease: 'easeOut' }}
-                    className={`group relative flex aspect-square items-center justify-center overflow-visible rounded-xl transition-all duration-150 ${
+                    className={`group relative flex aspect-square items-center justify-center overflow-visible transition-all duration-150 ${
+                      isCompact7 ? 'rounded-lg' : 'rounded-xl'
+                    } ${
                       isGem
                         ? tile.missed
                           ? 'border border-[#1e293b] bg-[#09111c]/85 opacity-55'
@@ -1094,8 +1309,12 @@ export function MinesGame() {
                           : isPatternPreview
                             ? 'cursor-pointer border-2 border-amber-300 bg-gradient-to-b from-amber-500/25 via-[#1c2536] to-[#0e1522] shadow-[0_0_20px_rgba(251,191,36,0.42),0_5px_0_#070a10]'
                             : clickable
-                              ? 'cursor-pointer border border-amber-400/30 bg-gradient-to-b from-[#232d3f] via-[#151c29] to-[#0d121c] shadow-[0_6px_0_#070a10,0_7px_0_rgba(245,196,81,0.22),inset_0_1px_0_rgba(255,225,140,0.28)] hover:-translate-y-0.5 hover:border-amber-300/65 hover:from-[#2b374d] hover:via-[#1b2434] hover:to-[#111826] hover:shadow-[0_7px_0_#070a10,0_8px_14px_rgba(245,196,81,0.22),inset_0_1px_0_rgba(255,235,165,0.4)] active:translate-y-[4px] active:shadow-[0_2px_0_#070a10,inset_0_2px_6px_rgba(0,0,0,0.65)]'
-                              : 'border border-amber-400/18 bg-gradient-to-b from-[#1e2636]/90 via-[#131925]/90 to-[#0c111a]/90 shadow-[0_5px_0_#070a10,inset_0_1px_0_rgba(255,225,140,0.16)] opacity-90'
+                              ? isCompact7
+                                ? 'cursor-pointer border border-amber-400/30 bg-gradient-to-b from-[#232d3f] via-[#151c29] to-[#0d121c] shadow-[0_3px_0_#070a10,inset_0_1px_0_rgba(255,225,140,0.24)] hover:-translate-y-0.5 hover:border-amber-300/65 active:translate-y-[2px]'
+                                : 'cursor-pointer border border-amber-400/30 bg-gradient-to-b from-[#232d3f] via-[#151c29] to-[#0d121c] shadow-[0_6px_0_#070a10,0_7px_0_rgba(245,196,81,0.22),inset_0_1px_0_rgba(255,225,140,0.28)] hover:-translate-y-0.5 hover:border-amber-300/65 hover:from-[#2b374d] hover:via-[#1b2434] hover:to-[#111826] hover:shadow-[0_7px_0_#070a10,0_8px_14px_rgba(245,196,81,0.22),inset_0_1px_0_rgba(255,235,165,0.4)] active:translate-y-[4px] active:shadow-[0_2px_0_#070a10,inset_0_2px_6px_rgba(0,0,0,0.65)]'
+                              : isCompact7
+                                ? 'border border-amber-400/18 bg-gradient-to-b from-[#1e2636]/90 via-[#131925]/90 to-[#0c111a]/90 shadow-[0_3px_0_#070a10,inset_0_1px_0_rgba(255,225,140,0.14)] opacity-90'
+                                : 'border border-amber-400/18 bg-gradient-to-b from-[#1e2636]/90 via-[#131925]/90 to-[#0c111a]/90 shadow-[0_5px_0_#070a10,inset_0_1px_0_rgba(255,225,140,0.16)] opacity-90'
                     }`}
                   >
                     {/* 3D Obsidian-and-Gold Bevel Sheen + Engraved Diamond Crest on Unrevealed Tiles */}
@@ -1103,15 +1322,21 @@ export function MinesGame() {
                       <>
                         <span
                           aria-hidden="true"
-                          className="pointer-events-none absolute inset-x-2 top-1 h-[2px] rounded-full bg-gradient-to-r from-transparent via-amber-200/40 to-transparent"
+                          className={`pointer-events-none absolute top-1 h-[2px] rounded-full bg-gradient-to-r from-transparent via-amber-200/40 to-transparent ${
+                            isCompact7 ? 'inset-x-1' : 'inset-x-2'
+                          }`}
                         />
+                        {!isCompact7 && (
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-[5px] rounded-lg border border-amber-400/10 transition-colors group-hover:border-amber-300/30"
+                          />
+                        )}
                         <span
                           aria-hidden="true"
-                          className="pointer-events-none absolute inset-[5px] rounded-lg border border-amber-400/10 transition-colors group-hover:border-amber-300/30"
-                        />
-                        <span
-                          aria-hidden="true"
-                          className={`pointer-events-none h-2.5 w-2.5 rotate-45 rounded-[2px] border transition-all ${
+                          className={`pointer-events-none rotate-45 rounded-[2px] border transition-all ${
+                            isCompact7 ? 'h-1.5 w-1.5' : 'h-2.5 w-2.5'
+                          } ${
                             isPatternPreview
                               ? 'scale-125 border-amber-200 bg-amber-300/45 shadow-[0_0_8px_#fde047]'
                               : 'border-amber-400/30 bg-amber-400/10 group-hover:scale-110 group-hover:border-amber-300/65 group-hover:bg-amber-300/20'
@@ -1183,7 +1408,7 @@ export function MinesGame() {
           }`}
         >
           {MINES_PATTERN_META.map((pat) => {
-            const remaining = MINES_PATTERN_TILES[pat.id].filter((i) => !cells[i]?.revealed).length
+            const remaining = patternTileMap[pat.id].filter((i) => !cells[i]?.revealed).length
             return (
               <button
                 key={`stage-${pat.id}`}

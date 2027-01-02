@@ -22,6 +22,7 @@ import {
 } from 'lucide-react'
 import { playSound } from '../../core/audio'
 import { formatCredits, round2 } from '../../core/format'
+import { triggerHaptic } from '../../core/haptics'
 import {
   getOddsModeConfig,
   oddsBoostedRtp,
@@ -34,6 +35,7 @@ import type { BetResult, FairnessReceipt, GameSlug } from '../../core/types'
 import { useWalletStore, walletStore } from '../../core/walletStore'
 import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { AnimeCutInOverlay, type AnimeCutInPayload } from '../../ui/AnimeCutInOverlay'
 import { Live2DTableHost, type TableHostMood } from '../../ui/Live2DTableHost'
 
 // ---------------------------------------------------------------------------
@@ -201,7 +203,7 @@ function TitaniumVaultLockSvg({
   ] as const
 
   return (
-    <div className="relative mx-auto flex w-full max-w-[310px] items-center justify-center">
+    <div className="relative mx-auto flex w-full max-w-[224px] items-center justify-center sm:max-w-[260px] md:max-w-[310px]">
       <svg
         viewBox="0 0 360 360"
         className="h-auto w-full select-none drop-shadow-[0_14px_34px_rgba(0,0,0,0.65)]"
@@ -473,6 +475,7 @@ export function BankersVaultGame() {
     hitContext?: string
     hitSubdetail?: string
   } | null>(null)
+  const [cutIn, setCutIn] = useState<AnimeCutInPayload | null>(null)
 
   const timerIdsRef = useRef<number[]>([])
   const mountedRef = useRef(true)
@@ -578,6 +581,7 @@ export function BankersVaultGame() {
         : 'SPINNING 3-RING TITANIUM VAULT LOCK...',
     )
     playSound('spin')
+    triggerHaptic('spinKick')
 
     const receipt = nextRoll('bankers-vault:qualifier')
     // Standard 1× spin = 50% unlock chance into 2×-powered Vault (96.35% EV);
@@ -617,6 +621,7 @@ export function BankersVaultGame() {
         setRingLocked([true, true, true])
         playSound('upgraderHit')
         playSound('slotBonusIntro')
+        triggerHaptic('teasePulse')
 
         const vaultPoolValue = round2(safeStake * 2)
         const unit = vaultPoolValue / VAULT_EV_DIVISOR
@@ -696,6 +701,7 @@ export function BankersVaultGame() {
     setTopUpSpinning(true)
     setTotalRoundStake((prev) => round2(prev + topUpSpinCost))
     playSound('spin')
+    triggerHaptic('spinKick')
     setHostMood('deal')
     setHostCallout(
       `BOOSTING BRIEFCASE #${String(selectedTopUpCase).padStart(2, '0')} ON THE TOP-UP WHEEL...`,
@@ -748,6 +754,7 @@ export function BankersVaultGame() {
   const handleEnterBriefcaseArena = useCallback(() => {
     if (phase !== 'top-up' || topUpSpinning) return
     playSound('briefcaseOpen')
+    triggerHaptic('spinKick')
     setPhase('arena')
     setArenaStage('opening')
     setCurrentRoundIdx(0)
@@ -773,6 +780,7 @@ export function BankersVaultGame() {
       const commentary = buildBankerCommentary(remaining, roundIdx)
 
       playSound('bankerRing')
+      triggerHaptic('teasePulse')
       scheduleTimeout(() => playSound('bankerRing', { rate: 1.06, volumeScale: 0.9 }), 240)
       setBankerOffer({
         roundIndex: roundIdx,
@@ -808,6 +816,7 @@ export function BankersVaultGame() {
 
       // Sound cue: always pop latches with studio briefcaseOpen, then layer emotional reaction
       playSound('briefcaseOpen')
+      triggerHaptic('tap')
       if (openedItem.baseMult <= 2.5) {
         setHostMood('win')
         setHostCallout(`BLUE KNOCKOUT! CASE #${String(caseNumber).padStart(2, '0')} HAD ${formatMultBadge(totalVal)}!`)
@@ -953,8 +962,24 @@ export function BankersVaultGame() {
       setBankerOffer(null)
       setLastPayout(payoutGc)
 
+      if (decision === 'KEEP' || decision === 'SWAP' || effectiveMult >= 10 || wonCaseMult >= 10) {
+        setCutIn({
+          id: `bv-win-${Date.now()}-${roundReceipt?.nonce ?? 0}`,
+          badge: decision === 'DEAL' ? 'BIG BANKER DEAL' : 'FINAL VAULT REVEAL',
+          title:
+            decision === 'DEAL'
+              ? `${effectiveMult.toFixed(1)}× DEAL!`
+              : `${formatMultBadge(wonCaseMult)} REVEALED!`,
+          subtitle: `+${formatCompactGc(payoutGc)} · ${beatBanker ? 'BEAT THE BANKER!' : 'VAULT SETTLED'}`,
+          mascotSrc: '/assets/games/hosts/host-gameshow-win.webp',
+          accentHex: '#facc15',
+          secondaryHex: '#e11d48',
+        })
+      }
+
       if (effectiveMult >= 4 || wonCaseMult >= 100) {
         playSound('bigwin')
+        triggerHaptic('bigWin')
         setBigWin({
           amount: payoutGc,
           multiplier: effectiveMult,
@@ -973,11 +998,13 @@ export function BankersVaultGame() {
         confetti({ particleCount: 120, spread: 80, origin: { y: 0.54 } })
       } else if (payoutGc >= totalRoundStake) {
         playSound('cashout')
+        triggerHaptic('win')
         setHostMood('win')
         setHostCallout(beatBanker ? 'YOU BEAT THE BANKER!' : `COLLECTED ${formatCompactGc(payoutGc)}!`)
         confetti({ particleCount: 50, spread: 60, origin: { y: 0.58 } })
       } else {
         playSound('win')
+        if (payoutGc > 0) triggerHaptic('win')
         setHostMood('idle')
         setHostCallout(`VAULT SETTLED · ${formatCompactGc(payoutGc)} CREDITED!`)
       }
@@ -1153,9 +1180,9 @@ export function BankersVaultGame() {
       activeRound={vaultSpinning || topUpSpinning || phase === 'top-up' || (phase === 'arena' && arenaStage !== 'settled')}
       results={results}
     >
-      <div className="mx-auto flex w-full min-w-0 max-w-[1380px] flex-col gap-3.5 overflow-x-hidden">
+      <div className="mx-auto flex w-full min-w-0 max-w-[1380px] flex-col gap-2.5 overflow-x-clip md:gap-3.5">
         {/* Top Broadcast Studio Header: Live2D Host + 3-Phase Stepper + Beat-Rate History */}
-        <div className="flex min-w-0 flex-col gap-2.5 rounded-2xl border border-amber-400/25 bg-[radial-gradient(circle_at_top_left,rgba(244,63,94,0.18),transparent_48%),linear-gradient(180deg,#1a0c16_0%,#090d16_100%)] p-3 shadow-xl sm:p-3.5">
+        <div className="flex min-w-0 flex-col gap-2 rounded-2xl border border-amber-400/25 bg-[radial-gradient(circle_at_top_left,rgba(244,63,94,0.18),transparent_48%),linear-gradient(180deg,#1a0c16_0%,#090d16_100%)] p-2 shadow-xl sm:p-3.5 md:gap-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="min-w-0 flex-1">
               <Live2DTableHost hostId="baccarat" mood={hostMood} callout={hostCallout} compact />
@@ -1384,6 +1411,7 @@ export function BankersVaultGame() {
                             disabled={vaultSpinning}
                             onClick={() => {
                               playSound('chip')
+                              triggerHaptic('tap')
                               setStake(preset.amount)
                             }}
                             className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-black transition tabular-nums ${
@@ -2180,7 +2208,154 @@ export function BankersVaultGame() {
             Active Bankroll: <strong className="text-white">{formatCredits(balance)}</strong>
           </span>
         </div>
+
+        {/* Sticky Mobile Thumb-First Dock (< md) */}
+        <div
+          data-mobile-show-dock="true"
+          className="sticky bottom-0 z-30 mt-auto w-full rounded-t-2xl border-t border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.48)] backdrop-blur-md md:hidden"
+        >
+          {phase === 'vault-lock' && (
+            <>
+              <div className="mb-2 flex items-center justify-between gap-1.5">
+                <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+                  {stakePresets.map((preset) => {
+                    const active = Math.abs(safeStake - preset.amount) < 0.01
+                    return (
+                      <button
+                        key={`mob-bv-${preset.label}`}
+                        type="button"
+                        disabled={vaultSpinning}
+                        onClick={() => {
+                          playSound('chip')
+                          triggerHaptic('tap')
+                          setStake(preset.amount)
+                        }}
+                        className={`shrink-0 rounded-lg border px-2.5 py-1 text-[11px] font-black tabular-nums transition disabled:opacity-40 ${
+                          active
+                            ? 'border-amber-300 bg-amber-400/25 text-amber-200'
+                            : 'border-[var(--border)] bg-[var(--bg-canvas)] text-slate-300'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    )
+                  })}
+                </div>
+                <span className="shrink-0 rounded-lg border border-amber-400/40 bg-black/50 px-2 py-1 text-[10.5px] font-black text-amber-300 tabular-nums">
+                  {formatCompactGc(entryCost)}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                disabled={vaultSpinning || entryCost <= 0 || entryCost > balance}
+                onClick={handleSpinVaultLock}
+                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-300 via-amber-400 to-rose-500 px-4 py-2.5 text-sm font-black text-slate-950 shadow-[0_0_24px_rgba(251,191,36,0.38)] active:scale-[0.98] disabled:opacity-45"
+              >
+                <Unlock className="h-4 w-4" />
+                <span>
+                  {vaultSpinning
+                    ? 'Unlocking Vault...'
+                    : `Open Vault (${formatCompactGc(entryCost)})`}
+                </span>
+              </button>
+            </>
+          )}
+
+          {phase === 'top-up' && (
+            <>
+              <div className="mb-2 flex items-center justify-between gap-2 text-[11px] font-black">
+                <span className="text-amber-200">
+                  Case #{String(selectedTopUpCase).padStart(2, '0')} Selected
+                </span>
+                <button
+                  type="button"
+                  disabled={topUpSpinning || topUpSpinCost > balance}
+                  onClick={handleSpinTopUpWheel}
+                  className="rounded-lg border border-amber-300/70 bg-amber-500/20 px-2.5 py-1 text-[10.5px] font-black text-amber-200 disabled:opacity-40"
+                >
+                  {topUpSpinning ? 'Boosting...' : `Boost (${formatCompactGc(topUpSpinCost)})`}
+                </button>
+              </div>
+              <button
+                type="button"
+                disabled={topUpSpinning}
+                onClick={handleEnterBriefcaseArena}
+                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#00e701] to-[#10b981] px-4 py-2.5 text-sm font-black text-slate-950 active:scale-[0.98] disabled:opacity-45"
+              >
+                <span>Open Vault Arena</span>
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            </>
+          )}
+
+          {phase === 'arena' && (
+            <>
+              {arenaStage === 'opening' && (
+                <button
+                  type="button"
+                  onClick={handleAutoPickRemainingInRound}
+                  className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-300 via-amber-400 to-rose-500 px-4 py-2.5 text-sm font-black text-slate-950 active:scale-[0.98]"
+                >
+                  <Briefcase className="h-4 w-4" />
+                  <span>Quick Open ({remainingToOpenInRound} Left)</span>
+                </button>
+              )}
+              {arenaStage === 'banker-offer' && bankerOffer && (
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={handleAcceptDeal}
+                    className="flex min-h-[44px] items-center justify-center rounded-xl bg-gradient-to-r from-amber-300 to-emerald-400 px-3 py-2 text-xs font-black text-slate-950 active:scale-[0.98]"
+                  >
+                    DEAL ({formatCompactGc(bankerOffer.offerGc)})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleNoDeal}
+                    className="flex min-h-[44px] items-center justify-center rounded-xl border-2 border-rose-400 bg-rose-600/30 px-3 py-2 text-xs font-black text-rose-100 active:scale-[0.98]"
+                  >
+                    NO DEAL
+                  </button>
+                </div>
+              )}
+              {arenaStage === 'final-two' && playerCase && finalOtherCase && (
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleFinalTwoDecision('KEEP')}
+                    className="flex min-h-[44px] items-center justify-center rounded-xl bg-gradient-to-r from-amber-300 to-amber-500 px-3 py-2 text-xs font-black text-slate-950 active:scale-[0.98]"
+                  >
+                    KEEP #{String(playerCase.caseNumber).padStart(2, '0')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleFinalTwoDecision('SWAP')}
+                    className="flex min-h-[44px] items-center justify-center rounded-xl bg-gradient-to-r from-sky-400 to-indigo-500 px-3 py-2 text-xs font-black text-slate-950 active:scale-[0.98]"
+                  >
+                    SWAP #{String(finalOtherCase.caseNumber).padStart(2, '0')}
+                  </button>
+                </div>
+              )}
+              {arenaStage === 'settled' && (
+                <button
+                  type="button"
+                  onClick={handleResetToVaultLock}
+                  className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#00e701] to-[#10b981] px-4 py-2.5 text-sm font-black text-slate-950 active:scale-[0.98]"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                  <span>Open Next Vault</span>
+                </button>
+              )}
+            </>
+          )}
+        </div>
       </div>
+
+      <AnimeCutInOverlay
+        payload={cutIn}
+        onComplete={() => setCutIn(null)}
+      />
 
       <BigWinOverlay
         open={Boolean(bigWin)}
