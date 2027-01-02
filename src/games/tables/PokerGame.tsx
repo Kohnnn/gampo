@@ -355,10 +355,11 @@ function PokerCardFace({
           ? { duration: 0.08 }
           : { type: 'spring', stiffness: 260, damping: 20, delay: index * 0.07 }
       }
+      style={{ animationDelay: turbo ? '0ms' : `${index * 65}ms` }}
       aria-label={`${displayRank} of ${card.suit}`}
-      className={`relative flex shrink-0 select-none flex-col justify-between overflow-hidden bg-gradient-to-b from-[#fffef9] via-[#fdfaf1] to-[#f1ebe0] ${
+      className={`card-3d-deal relative flex shrink-0 select-none flex-col justify-between overflow-hidden bg-gradient-to-b from-[#fffef9] via-[#fdfaf1] to-[#f1ebe0] ${
         activeGlow
-          ? 'border-[1.5px] border-[#e3be61] ring-1 ring-[#f5c451]/60 shadow-[0_12px_26px_rgba(0,0,0,0.52),0_0_20px_rgba(245,196,81,0.34),inset_0_1px_0_#ffffff]'
+          ? 'card-3d-win-glow border-[1.5px] border-[#e3be61] ring-1 ring-[#f5c451]/60 shadow-[0_12px_26px_rgba(0,0,0,0.52),0_0_20px_rgba(245,196,81,0.34),inset_0_1px_0_#ffffff]'
           : 'border-[1.5px] border-[#e5dfd3] shadow-[0_10px_22px_rgba(0,0,0,0.48),inset_0_1px_0_#ffffff]'
       } ${dims} ${toneClass}`}
     >
@@ -453,7 +454,7 @@ function CardRow({
 }) {
   return (
     <div
-      className={`flex justify-center [perspective:900px] ${
+      className={`card-3d-stage flex justify-center [perspective:900px] ${
         size === 'xs' ? 'gap-1' : size === 'lg' ? 'gap-2 sm:gap-2.5' : 'gap-1 sm:gap-2'
       }`}
     >
@@ -556,7 +557,7 @@ const INITIAL_TRAINER_STATS: TrainerStats = {
 
 export function PokerGame() {
   const [studioMode, setStudioMode] = useState<StudioMode>('table')
-  const [mode, setMode] = useState<'Practice Ring' | '6-Max SNG'>('Practice Ring')
+  const [mode, setMode] = useState<'VIP Ring' | '6-Max SNG'>('VIP Ring')
   const [street, setStreet] = useState<PokerStreet>('idle')
   const [deck, setDeck] = useState<PokerCard[]>(() => makeDeck())
   const [hero, setHero] = useState<PokerCard[]>([])
@@ -627,7 +628,7 @@ export function PokerGame() {
   const [icmStacks, setIcmStacks] = useState<number[]>(() => [...ICM_PRESETS[1].stacks])
   const [icmPayouts, setIcmPayouts] = useState<number[]>(() => [...ICM_PRESETS[1].payouts])
 
-  // --- Mode 5: 6-Max Sit & Go Practice Championship Tournament State ---
+  // --- Mode 5: 6-Max Sit & Go Championship Tournament State ---
   const [tournament, setTournament] = useState<TournamentState | null>(null)
   const [sngCareer, setSngCareer] = useState<SngCareerStats>(() => loadSngCareerStats())
   const [sngRaiseTo, setSngRaiseTo] = useState<number>(200)
@@ -1234,7 +1235,7 @@ export function PokerGame() {
   }
 
   // =========================================================================
-  // 6-MAX SIT & GO PRACTICE CHAMPIONSHIP TOURNAMENT ENGINE HOOKS & HANDLERS
+  // 6-MAX SIT & GO CHAMPIONSHIP TOURNAMENT ENGINE HOOKS & HANDLERS
   // =========================================================================
   const sngHeroSeat = tournament ? tournament.seats[HERO_SEAT_INDEX] : null
   const sngLevel = tournament ? getCurrentBlindLevel(tournament) : BLIND_LEVELS[0]
@@ -2192,7 +2193,7 @@ export function PokerGame() {
               />
               {/* Format Selector */}
               <div className="flex items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] p-1">
-                {(['Practice Ring', '6-Max SNG'] as const).map((item) => (
+                {(['VIP Ring', '6-Max SNG'] as const).map((item) => (
                   <button
                     key={item}
                     type="button"
@@ -2956,14 +2957,14 @@ export function PokerGame() {
         )}
 
         {/* =================================================================== */}
-        {/* MODE 1B: 6-MAX SIT & GO PRACTICE CHAMPIONSHIP TOURNAMENT ARENA      */}
+        {/* MODE 1B: 6-MAX SIT & GO CHAMPIONSHIP TOURNAMENT ARENA              */}
         {/* =================================================================== */}
         {studioMode === 'tournament' && (
           <div className="space-y-3">
             {/* TOURNAMENT LOBBY VIEW (WHEN NO ACTIVE SNG) */}
             {!tournament && (
               <section
-                aria-label="6-Max Sit and Go Practice Championship Lobby"
+                aria-label="6-Max Sit and Go Championship Lobby"
                 className="space-y-3.5"
               >
                 {/* SNG Career Trophy Strip */}
@@ -3029,22 +3030,22 @@ export function PokerGame() {
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="inline-flex items-center gap-1.5 rounded-full border border-[#ffce00]/60 bg-[#ffce00]/16 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#ffd54f]">
                           <Trophy className="h-3 w-3" />
-                          6-Max Sit &amp; Go Practice Championships
+                          6-Max Sit &amp; Go Championships
                         </span>
                         <span className="rounded-full border border-[#00e701]/45 bg-[#00e701]/12 px-2 py-0.5 text-[10px] font-black uppercase text-[#5eff60]">
-                          100% Virtual Practice GC
+                          VIP Championship GC
                         </span>
                       </div>
                       <h2 className="text-base font-black tracking-tight text-white sm:text-xl">
                         Fixed-Stack Entry Commit · Escalating Blinds &amp; Antes · Top-3 Payouts
                       </h2>
                       <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
-                        Commit a single fixed Practice GC entry upfront — zero mid-tournament rebuys or top-ups. Outlast 5 distinct AI pros through 8 escalating blind &amp; ante levels to claim 50% / 30% / 20% of the virtual prize pool.
+                        Commit a single fixed GC entry upfront — zero mid-tournament rebuys or top-ups. Outlast 5 distinct AI pros through 8 escalating blind &amp; ante levels to claim 50% / 30% / 20% of the prize pool.
                       </p>
                     </div>
                     <div className="shrink-0 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/90 px-3.5 py-2.5 text-left sm:text-right">
                       <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                        Practice Balance
+                        Balance
                       </p>
                       <p className="text-lg font-black text-[var(--accent-gold)] tabular-nums">
                         {formatCredits(balance)}
@@ -3098,7 +3099,7 @@ export function PokerGame() {
                           <div className="grid grid-cols-2 gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/85 p-2.5 tabular-nums">
                             <div>
                               <p className="text-[9px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                                Practice Entry Commit
+                                Entry Commit
                               </p>
                               <p className="text-sm font-black text-white">
                                 {formatCredits(tier.entryCommitGc)}
@@ -3163,7 +3164,7 @@ export function PokerGame() {
                           </button>
                           {!canAfford && (
                             <p className="text-center text-[10px] font-bold text-[#ff8fa3]">
-                              Need {formatCredits(tier.entryCommitGc)} Practice GC to commit
+                              Need {formatCredits(tier.entryCommitGc)} to commit
                             </p>
                           )}
                         </div>
@@ -4052,7 +4053,7 @@ export function PokerGame() {
                                 </div>
                                 <div>
                                   <p className="text-[9px] font-bold uppercase text-[var(--text-muted)]">
-                                    Net Practice GC
+                                    Net GC
                                   </p>
                                   <p
                                     className={`text-xs font-black sm:text-sm ${
@@ -5010,7 +5011,7 @@ export function PokerGame() {
                   Malmuth-Harville ICM Tournament Equity Calculator
                 </h2>
                 <p className="text-[11px] text-[var(--text-muted)]">
-                  Exact 2–9 player ICM prize share in practice GC with Chip-EV bubble comparison.
+                  Exact 2–9 player ICM prize share in GC with Chip-EV bubble comparison.
                 </p>
               </div>
               <div className="flex items-center gap-3 text-xs font-bold tabular-nums">
@@ -5050,7 +5051,7 @@ export function PokerGame() {
             <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/70 p-3">
               <div className="mb-2 flex items-center justify-between">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                  Practice GC Prize Payouts
+                  GC Prize Payouts
                 </p>
                 <button
                   type="button"

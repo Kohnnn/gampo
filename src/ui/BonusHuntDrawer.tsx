@@ -683,7 +683,7 @@ export function BonusHuntDrawer({
       `Net P&L: ${tel.netProfitGc >= 0 ? '+' : ''}${formatCredits(tel.netProfitGc)} (${tel.roiPct >= 0 ? '+' : ''}${tel.roiPct.toFixed(1)}% ROI)`,
       `Realized Avg ×: ${tel.currentAvgMult.toFixed(1)}×`,
       mvpLine,
-      '100% Virtual GC Practice Credits',
+      '100% Virtual GC',
     ].join('\n')
     try {
       void navigator.clipboard?.writeText(recapText)
@@ -919,7 +919,7 @@ export function BonusHuntDrawer({
       `GamPo Practice Hit Card — ${replay.slotTitle}${modeSuffix}`,
       `Multiplier: ${formatMultiplier(replay.totalMult)}`,
       `Win: ${formatCredits(replay.totalWinGc)} (Stake: ${formatCredits(replay.stakeGc)})`,
-      `Seed: ${replay.seed} · 100% Virtual GC Practice Credits`,
+      `Seed: ${replay.seed} · 100% Virtual GC`,
     ].join('\n')
     try {
       void navigator.clipboard?.writeText(summaryText)

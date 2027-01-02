@@ -1779,7 +1779,7 @@ export function MoonlightTrinityGame() {
     const currentBalance = walletStore.getState().balance
     if (spinCost <= 0 || spinCost > currentBalance) {
       playSound('lose')
-      setHeroineCallout('Lower your Stake or replenish Practice GC!')
+      setHeroineCallout('Lower your Bet or replenish GC!')
       setAutoRemaining(0)
       return false
     }
@@ -3432,7 +3432,7 @@ export function MoonlightTrinityGame() {
                 <div
                   className="flex flex-wrap items-center gap-1"
                   role="group"
-                  aria-label="Adaptive Practice GC quick stakes"
+                  aria-label="Adaptive GC quick bets"
                 >
                   {quickStakes.map((opt) => {
                     const active = stake === opt.amount
@@ -3500,7 +3500,7 @@ export function MoonlightTrinityGame() {
                     {lastReturnMult > 0 ? `${lastReturnMult.toFixed(2)}×` : '—'}
                   </strong>
                 </span>
-                <span className="hidden text-slate-400 sm:inline"> · Virtual Practice Credits</span>
+                <span className="hidden text-slate-400 sm:inline"> · Virtual GC</span>
               </div>
 
               <div className="flex w-full items-center gap-2 sm:w-auto">
@@ -3580,7 +3580,7 @@ export function MoonlightTrinityGame() {
                         Studio Feature Buy Showcase
                       </span>
                       <span className="rounded-full border border-emerald-400/35 bg-emerald-500/12 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-emerald-300">
-                        100% Virtual Practice GC
+                        100% Virtual GC
                       </span>
                     </div>
                     <h2 className="mt-1.5 text-xl font-black text-white sm:text-2xl">
@@ -3591,7 +3591,7 @@ export function MoonlightTrinityGame() {
                         Base Stake: <strong className="text-white">{formatCredits(stake)}</strong>
                       </span>
                       <span className="rounded-lg border border-amber-300/30 bg-amber-500/10 px-2.5 py-1">
-                        Practice Balance: <strong className="text-amber-200">{formatCredits(balance)}</strong>
+                        Balance: <strong className="text-amber-200">{formatCredits(balance)}</strong>
                       </span>
                     </div>
                   </div>

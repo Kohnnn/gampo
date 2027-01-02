@@ -29,14 +29,115 @@ import { triggerHaptic } from '../core/haptics'
 import { formatCredits, round2 } from '../core/format'
 import type { CaseDrop } from '../core/types'
 import { useWalletStore } from '../core/walletStore'
+import { resolveCaseImageUrl } from '../engines/showcase/PixiCaseReel'
 import {
   getDopplerPhaseClasses,
   parseCaseDrop,
-  SkinArtwork,
   SkinInspectModal,
   type InventoryRarityBucket,
   type ParsedDropInfo,
 } from '../ui/SkinInspectModal'
+
+function InventorySkinImg({
+  src,
+  alt,
+  color,
+  isSticker = false,
+  className = 'max-h-[78px] max-w-[88%]',
+  fallbackClassName = 'h-14 w-28',
+}: {
+  src?: string
+  alt: string
+  color: string
+  isSticker?: boolean
+  className?: string
+  fallbackClassName?: string
+}) {
+  const primaryUrl = resolveCaseImageUrl(src)
+  const [stage, setStage] = useState<'primary' | 'direct' | 'fallback'>(
+    primaryUrl ? 'primary' : 'fallback',
+  )
+
+  useEffect(() => {
+    setStage(primaryUrl ? 'primary' : 'fallback')
+  }, [primaryUrl])
+
+  const activeSrc =
+    stage === 'primary'
+      ? primaryUrl
+      : stage === 'direct' && src && /^https?:\/\//i.test(src)
+        ? src
+        : null
+
+  if (!activeSrc || stage === 'fallback') {
+    if (isSticker) {
+      return (
+        <svg
+          viewBox="0 0 96 96"
+          fill="none"
+          aria-hidden="true"
+          className={fallbackClassName}
+          style={{ filter: `drop-shadow(0 0 14px ${color}66)` }}
+        >
+          <path
+            d="M48 10 L78 24 L84 56 L62 84 L34 84 L12 56 L18 24 Z"
+            fill={color}
+            fillOpacity="0.18"
+            stroke={color}
+            strokeWidth="2.5"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M48 26 L55 41 L71 43 L59 54 L62 70 L48 62 L34 70 L37 54 L25 43 L41 41 Z"
+            fill={color}
+            fillOpacity="0.45"
+          />
+        </svg>
+      )
+    }
+
+    return (
+      <svg
+        viewBox="0 0 160 72"
+        fill="none"
+        aria-hidden="true"
+        className={fallbackClassName}
+        style={{ filter: `drop-shadow(0 0 14px ${color}66)` }}
+      >
+        <path
+          d="M12 40 L28 32 L72 32 L84 22 L124 22 L130 28 L150 28 L150 34 L128 34 L122 40 L98 40 L94 56 L80 56 L84 40 L64 40 L58 51 L48 51 L51 40 L34 40 L20 52 L10 48 Z"
+          fill={color}
+          fillOpacity="0.22"
+          stroke={color}
+          strokeWidth="2.2"
+          strokeLinejoin="round"
+        />
+        <rect x="86" y="16" width="22" height="5" rx="2" fill={color} fillOpacity="0.55" />
+      </svg>
+    )
+  }
+
+  return (
+    <img
+      src={activeSrc}
+      alt={alt}
+      loading="lazy"
+      decoding="async"
+      draggable={false}
+      onError={() => {
+        if (stage === 'primary' && src && primaryUrl !== src && /^https?:\/\//i.test(src)) {
+          setStage('direct')
+        } else {
+          setStage('fallback')
+        }
+      }}
+      className={`select-none object-contain ${className}`}
+      style={{
+        filter: `drop-shadow(0 10px 18px rgba(0,0,0,0.62)) drop-shadow(0 0 16px ${color}45)`,
+      }}
+    />
+  )
+}
 
 type TypeFilter = 'all' | 'weapons' | 'knives' | 'gloves' | 'stickers' | 'locked' | 'favorites'
 type RarityFilter =
@@ -586,7 +687,7 @@ export default function InventoryPage() {
 
             <div className="mt-2 flex items-center gap-2.5">
               <div className="flex h-12 w-14 shrink-0 items-center justify-center rounded-lg bg-black/35 p-1">
-                <SkinArtwork
+                <InventorySkinImg
                   src={analytics.bestPullEntry.info.image}
                   alt={analytics.bestPullEntry.info.displayName}
                   color={analytics.bestPullEntry.info.color}
@@ -1241,7 +1342,7 @@ export default function InventoryPage() {
 
                   {/* Centered Artwork */}
                   <div className="pointer-events-none flex flex-1 items-center justify-center py-1">
-                    <SkinArtwork
+                    <InventorySkinImg
                       src={info.image}
                       alt={info.displayName}
                       color={info.color}

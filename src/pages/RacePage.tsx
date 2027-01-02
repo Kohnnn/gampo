@@ -209,11 +209,11 @@ const RACE_MODE_CONFIG: Record<
   },
   daily: {
     id: 'daily',
-    title: '24h Practice Wager Race',
+    title: '24h Daily Wager Race',
     shortTitle: '24h Daily Race',
-    badge: '24H PRACTICE WAGER RACE',
+    badge: '24H DAILY WAGER RACE',
     subtitle:
-      'Every virtual practice wager moves you up the live Top-20 standings. Outpace 19 deterministic simulator competitors before the daily UTC reset clock hits zero!',
+      'Every Virtual GC wager moves you up the live Top-20 standings. Outpace 19 rival players before the daily UTC reset clock hits zero!',
     accent: '#f5c451',
     prizes: RACE_PRIZES_GC,
     totalPoolGc: TOTAL_RACE_POOL_GC,
@@ -535,7 +535,7 @@ export default function RacePage() {
     let roundsCount = 0
     let wageredGc = 0
     let peakMultiplier = 0
-    let bestGameTitle = 'Active Practice'
+    let bestGameTitle = 'Active Floor'
     let bestGameRoute = '/slots'
     let winsCount = 0
     let hits10x = 0
@@ -595,7 +595,7 @@ export default function RacePage() {
 
   const leaderboard = useMemo(() => {
     if (mode === 'daily') {
-      // Preserve exact original 24h Practice Wager Race standings & deterministic ladder
+      // Preserve exact original 24h Daily Wager Race standings & deterministic ladder
       const baseLadder = [
         24_500, 19_200, 15_400, 12_100, 9_800, 8_200, 6_900, 5_750, 4_800, 3_950,
         3_200, 2_650, 2_100, 1_650, 1_250, 920, 680, 450, 240,
@@ -834,9 +834,9 @@ export default function RacePage() {
               13-Player Live AI Sprint Leaderboard
             </h2>
             <p className="mt-1 max-w-2xl text-xs leading-5 text-[var(--text-secondary)] sm:text-sm">
-              Every virtual practice wager and net win across GamPo scores live points against 12
+              Every Virtual GC wager and net win across GamPo scores live points against 12
               AI rivals. Finish in the Top 3 before the 10-minute clock expires to claim podium
-              Practice GC &amp; VIP XP!
+              Virtual GC &amp; VIP XP!
             </p>
           </div>
 
@@ -969,7 +969,7 @@ export default function RacePage() {
         <div className="mt-4 overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--bg-canvas)]/85">
           <div className="flex items-center justify-between border-b border-[var(--border)] px-4 py-2.5 text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
             <span>Full 13-Player Live Standings</span>
-            <span>Top 3 Win Podium Practice GC</span>
+            <span>Top 3 Win Podium Virtual GC</span>
           </div>
           <div className="divide-y divide-[var(--border)]/50">
             {sprintLeaderboard.map((entry) => (
@@ -1567,7 +1567,7 @@ export default function RacePage() {
           <span className="text-xs font-semibold text-[var(--text-muted)]">
             {modeCfg.isMultiplierMode
               ? 'Ranked by Peak Multiplier × 100 + Volume Bonus · Top 20 earn virtual GC'
-              : 'Top 20 earn virtual GC practice awards'}
+              : 'Top 20 earn Virtual GC podium payouts'}
           </span>
         </div>
 
@@ -1580,7 +1580,7 @@ export default function RacePage() {
                 <th className="px-4 py-3">Favorite Game</th>
                 <th className="px-4 py-3">Peak Hit</th>
                 <th className="px-4 py-3">
-                  {modeCfg.isMultiplierMode ? 'Score & Volume' : 'Practice Volume'}
+                  {modeCfg.isMultiplierMode ? 'Score & Volume' : 'Wager Volume'}
                 </th>
                 <th className="px-5 py-3 text-right">Virtual Prize</th>
               </tr>

@@ -439,25 +439,67 @@ function scaleHoldAndWinCoinsByMultiplier(
     }
   }
 }
-const DUEL_POOL_STANDARD = [2, 2, 2, 3, 3, 4, 5, 8, 10, 15] as const
-const DUEL_POOL_KATANA_BASE = [2, 2, 2, 2, 3, 3, 4] as const
-const DUEL_POOL_ARENA_BASE = [2, 2, 2, 2, 3, 3, 4, 5, 8, 10] as const
-const DUEL_POOL_ARENA = [2, 2, 2, 3, 3, 4, 5, 8, 10, 15, 25] as const
-const DUEL_POOL_ARENA_SUPER = [5, 5, 5, 8, 10, 15, 20, 25, 50] as const
-const DUEL_POOL_HIGH_BASE = [2, 2, 2, 3, 3, 4, 5, 8, 10, 15, 25] as const
-const DUEL_POOL_HIGH = [2, 2, 3, 3, 4, 5, 8, 10, 15, 25, 50, 100] as const
-const DUEL_POOL_HIGH_SUPER = [5, 5, 8, 10, 15, 25, 50, 100] as const
+const DUEL_POOL_STANDARD = [2, 2, 2, 2, 3, 3, 4, 5, 8, 10, 15] as const
+const DUEL_POOL_KATANA_BASE = [2, 2, 2, 2, 2, 3, 3, 4] as const
+const DUEL_POOL_ARENA_BASE = [2, 2, 2, 2, 2, 3, 3, 4, 5, 8, 10] as const
+const DUEL_POOL_ARENA = [2, 2, 2, 2, 3, 3, 4, 5, 8, 10, 15, 25] as const
+const DUEL_POOL_ARENA_SUPER = [5, 5, 5, 5, 5, 8, 8, 10, 15, 25, 50] as const
+const DUEL_POOL_HIGH_BASE = [2, 2, 2, 2, 2, 3, 3, 4, 5, 8, 10, 15, 25] as const
+const DUEL_POOL_HIGH = [2, 2, 2, 2, 3, 3, 4, 5, 8, 10, 15, 25, 50, 100] as const
+const DUEL_POOL_HIGH_SUPER = [5, 5, 5, 5, 5, 8, 8, 10, 12, 15, 25, 50, 100] as const
 const KO_UPPERCUT_DUEL_POOL = [2, 2, 3, 3, 5] as const
 const KO_UPPERCUT_COMBO_POOL = [5, 5, 5, 8, 10, 15, 25] as const
 const KO_UPPERCUT_SUPER_POOL = [5, 8, 10, 15, 25, 50] as const
 const SUGAR_BOMB_BASE = [2, 2, 2, 2, 3, 3, 4, 5, 8, 10] as const
-const SUGAR_BOMB_POOL = [2, 2, 2, 3, 3, 4, 5, 8, 10, 15, 25, 50, 100] as const
+const SUGAR_BOMB_POOL = [2, 2, 2, 2, 3, 3, 4, 5, 8, 10, 15, 25, 50] as const
 const ORB_POOL_BASE = [2, 2, 2, 2, 3, 3, 4, 5, 6, 8, 10, 12] as const
-const ORB_POOL_STANDARD = [2, 2, 2, 3, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 50, 100, 250, 500] as const
-const ORB_POOL_SUPER = [5, 8, 10, 15, 20, 25, 50, 100, 250, 500] as const
+const ORB_POOL_STANDARD = [2, 2, 2, 3, 3, 4, 5, 6, 8, 10, 12, 15, 20] as const
+const ORB_POOL_SUPER = [5, 5, 5, 8, 8, 10, 15, 20, 25, 50] as const
 const VEGAS_WHEEL_BASE = [2, 2, 2, 2, 3, 3, 4, 5, 8, 10] as const
 const VEGAS_WHEEL_STANDARD = [2, 2, 2, 3, 3, 5, 8, 10, 15, 25] as const
 const VEGAS_WHEEL_SUPER = [5, 8, 10, 15, 25] as const
+
+export const SLOT_FS_LEVEL_MAX = 3
+export const SLOT_FS_LEVEL_TARGET = 6
+export const SLOT_FS_LEVEL_EXTRA_SPINS = 2
+export const SLOT_FS_GLOBAL_MULT_CAP = 10
+export const SLOT_FS_MULT_STEP_MIN_RATIO = 2.5
+
+export function clampBonusPayout(
+  currentRoundPayout: number,
+  spinPayout: number,
+  roundMaxWinCap: number,
+): { effectivePayout: number; nextRoundPayout: number; hitCap: boolean } {
+  const safeCap = Math.max(0, Number(roundMaxWinCap.toFixed(2)))
+  const safeCurrent = Math.max(0, Number(currentRoundPayout.toFixed(2)))
+  const safeSpin = Math.max(0, Number(spinPayout.toFixed(2)))
+  const remainingHeadroom = Math.max(0, Number((safeCap - safeCurrent).toFixed(2)))
+  const effectivePayout = Math.max(0, Math.min(safeSpin, remainingHeadroom))
+  const nextRoundPayout = Math.min(safeCap, Number((safeCurrent + effectivePayout).toFixed(2)))
+  return {
+    effectivePayout,
+    nextRoundPayout,
+    hitCap: safeCap > 0 && nextRoundPayout >= safeCap,
+  }
+}
+
+export function allowsStickyWildBonusMode(
+  wantedMode?: string,
+  selectedCarBonus?: string,
+): boolean {
+  return (
+    wantedMode === 'train-robbery' ||
+    wantedMode === 'dead-mans-hand' ||
+    selectedCarBonus === 'safe-sticky'
+  )
+}
+
+export function stickyWildReelCap(
+  featureTier?: 'boost' | 'standard' | 'super',
+  wantedMode?: string,
+): number {
+  return featureTier === 'super' || wantedMode === 'dead-mans-hand' ? 3 : 2
+}
 
 const SECOND_CHANCE_RESCUE_CHANCE: Record<OddsMode, number> = {
   strict: 0.035,
@@ -488,7 +530,7 @@ export function parseSlotMaxWin(maxWinLabel: string): number {
   return Number.isFinite(numeric) && numeric > 0 ? numeric : 10000
 }
 const TRAIL_STAGE_MULTS = [1, 2, 3, 10] as const
-const PAYER_VALUES = [2, 5, 10, 15, 25] as const
+const PAYER_VALUES = [1, 1, 2, 2, 3, 5] as const
 const JACKPOT_MULT: Record<JackpotTier, number> = {
   mini: 25,
   minor: 100,
@@ -819,9 +861,10 @@ export function rollHoldAndWinRespin(
     }
   }
 
-  const valuePool = template.collectorValues?.length ? template.collectorValues : [1, 2, 5, 10, 20, 50]
-  const landChance = lockedCoins.length < 8 ? 0.18 : 0.13
+  const valuePool = template.collectorValues?.length ? template.collectorValues : [0.5, 1, 2, 5, 10, 25]
+  const landChance = lockedCoins.length < 6 ? 0.095 : 0.06
   const newCoins: HoldAndWinCoin[] = []
+  const maxTotalMultiplier = parseSlotMaxWin(template.maxWin)
 
   for (const cell of openCells) {
     const landRoll = nextFloat(`slot:${template.id}:${scope}:land:${cell.col}:${cell.row}`)
@@ -831,29 +874,29 @@ export function rollHoldAndWinRespin(
     let modifier: HoldAndWinCoinModifier = 'coin'
     let value = 1
 
-    if (modRoll < 0.015) {
+    if (modRoll < 0.0002) {
       modifier = 'grand'
       value = JACKPOT_MULT.grand
-    } else if (modRoll < 0.045) {
+    } else if (modRoll < 0.0014) {
       modifier = 'major'
       value = JACKPOT_MULT.major
-    } else if (modRoll < 0.105) {
+    } else if (modRoll < 0.007) {
       modifier = 'minor'
       value = JACKPOT_MULT.minor
-    } else if (modRoll < 0.205) {
+    } else if (modRoll < 0.032) {
       modifier = 'mini'
       value = JACKPOT_MULT.mini
-    } else if (modRoll < 0.305) {
+    } else if (modRoll < 0.082) {
       modifier = 'collector'
       const absorbed = lockedCoins.reduce((sum, c) => sum + c.value, 0)
-      value = Math.max(2, absorbed)
-    } else if (modRoll < 0.405) {
+      value = Math.min(75, Math.max(2, Math.round(absorbed * 100) / 100))
+    } else if (modRoll < 0.132) {
       modifier = 'doubler'
       value = 2
       if (lockedCoins.length > 0) {
         const targetCount = Math.min(
           lockedCoins.length,
-          2 + nextInt(`slot:${template.id}:${scope}:dbl-count:${cell.col}:${cell.row}`, 2),
+          1 + nextInt(`slot:${template.id}:${scope}:dbl-count:${cell.col}:${cell.row}`, 2),
         )
         const indices = shuffle(
           `slot:${template.id}:${scope}:dbl-pick:${cell.col}:${cell.row}`,
@@ -862,24 +905,24 @@ export function rollHoldAndWinRespin(
         for (const idx of indices) {
           lockedCoins[idx] = {
             ...lockedCoins[idx],
-            value: Math.min(5000, lockedCoins[idx].value * 2),
+            value: Math.min(250, lockedCoins[idx].value * 2),
           }
         }
       }
-    } else if (modRoll < 0.505) {
+    } else if (modRoll < 0.182) {
       modifier = 'payer'
       const pIdx = nextInt(`slot:${template.id}:${scope}:payer-val:${cell.col}:${cell.row}`, PAYER_VALUES.length)
       value = PAYER_VALUES[pIdx]
       for (let i = 0; i < lockedCoins.length; i++) {
         lockedCoins[i] = {
           ...lockedCoins[i],
-          value: Math.min(5000, lockedCoins[i].value + value),
+          value: Math.min(250, lockedCoins[i].value + value),
         }
       }
     } else {
       modifier = 'coin'
       const vRoll = nextFloat(`slot:${template.id}:${scope}:val:${cell.col}:${cell.row}`)
-      const vIdx = Math.min(valuePool.length - 1, Math.floor(Math.pow(vRoll, 1.45) * valuePool.length))
+      const vIdx = Math.min(valuePool.length - 1, Math.floor(Math.pow(vRoll, 2.35) * valuePool.length))
       value = valuePool[vIdx]
     }
 
@@ -916,8 +959,19 @@ export function rollHoldAndWinRespin(
       scaleHoldAndWinCoinsByMultiplier(
         lockedCoins,
         FULL_BOARD_FORTUNE_MULT,
-        parseSlotMaxWin(template.maxWin),
+        maxTotalMultiplier,
       )
+    }
+  }
+
+  const rawMultSum = lockedCoins.reduce((sum, coin) => sum + coin.value, 0)
+  if (rawMultSum > maxTotalMultiplier && rawMultSum > 0) {
+    const downFactor = maxTotalMultiplier / rawMultSum
+    for (let i = 0; i < lockedCoins.length; i++) {
+      lockedCoins[i] = {
+        ...lockedCoins[i],
+        value: Math.floor(lockedCoins[i].value * downFactor * 100) / 100,
+      }
     }
   }
 
@@ -1080,12 +1134,55 @@ export function createSlotGrid(templateId: SlotTemplateId | string, options?: Sp
       symbols[c][r] = scatterSym.id
     }
   }
-  if (options?.featureTier === 'super' && template.signatureMechanic === 'hold-and-win' && bonusSym) {
-    // Guarantee at least 3 vault coins on Super Hold & Win entry
-    for (let i = 0; i < 3; i++) {
-      const col = Math.min(template.reels - 1, i + 1)
-      const row = nextInt(`slot:${template.id}:super-hw-row:${i}`, template.rows)
-      symbols[col][row] = bonusSym.id
+  // Free Spins elevated signature mechanic frequency (does NOT affect base-game Strict RTP)
+  if (options?.freeSpin && wildSym && template.signatureMechanic === 'duel-vs') {
+    const duelBoostChance = options.featureTier === 'super' ? 0.5 : 0.42
+    if (nextFloat(`slot:${template.id}:fs-duel-boost`) < duelBoostChance) {
+      const stickySet = new Set(options.stickyWildReels ?? [])
+      const openCols = Array.from({ length: template.reels }, (_, c) => c).filter(
+        (c) => !stickySet.has(c) && !symbols[c].includes(wildSym.id),
+      )
+      if (openCols.length > 0) {
+        const pickCol = openCols[nextInt(`slot:${template.id}:fs-duel-col`, openCols.length)]
+        const activeH = Math.max(1, reelHeights[pickCol] ?? template.rows)
+        const pickRow = nextInt(`slot:${template.id}:fs-duel-row`, activeH)
+        symbols[pickCol][pickRow] = wildSym.id
+      }
+    }
+  }
+
+  // Free Spins Zeus Orb cadence on orb-accumulator slots (does NOT affect base-game Strict RTP)
+  if (options?.freeSpin && meta.multiplier && template.signatureMechanic === 'orb-accumulator') {
+    const hasOrb = symbols.some((col, c) =>
+      col.slice(0, reelHeights[c] ?? template.rows).includes(meta.multiplier!.id),
+    )
+    const orbDropChance = options.featureTier === 'super' ? 0.48 : 0.36
+    if (!hasOrb && nextFloat(`slot:${template.id}:fs-orb-drop`) < orbDropChance) {
+      const pickCol = nextInt(`slot:${template.id}:fs-orb-col`, template.reels)
+      const activeH = Math.max(1, reelHeights[pickCol] ?? template.rows)
+      const pickRow = nextInt(`slot:${template.id}:fs-orb-row`, activeH)
+      if (symbols[pickCol][pickRow] !== scatterSym?.id) {
+        symbols[pickCol][pickRow] = meta.multiplier.id
+      }
+    }
+  }
+
+  // Free Spins furnace heat on charge-meter tumble slots (e.g., forge-anvil, bassline-bonus)
+  if (options?.freeSpin && template.signatureMechanic === 'charge-meter') {
+    const heatChance = options.featureTier === 'super' ? 0.55 : 0.45
+    if (nextFloat(`slot:${template.id}:fs-charge-heat`) < heatChance) {
+      const mid1 = template.symbols.find((s) => s.id.endsWith('-mid1')) ?? meta.firstRegular
+      const tenSym = template.symbols.find((s) => s.label === '10')
+      if (tenSym) {
+        for (let c = 0; c < template.reels; c++) {
+          const activeH = Math.min(reelHeights[c] ?? template.rows, symbols[c].length)
+          for (let r = 0; r < activeH; r++) {
+            if (symbols[c][r] === tenSym.id) {
+              symbols[c][r] = mid1.id
+            }
+          }
+        }
+      }
     }
   }
 
@@ -1109,6 +1206,23 @@ export function createSlotGrid(templateId: SlotTemplateId | string, options?: Sp
       const maxRow = Math.max(1, reelHeights[col] ?? template.rows)
       const row = Math.min(maxRow - 1, Math.floor(nextRoll(`slot:${template.id}:feature-scatter:${i}`).roll * maxRow))
       symbols[col][row] = scatterSym.id
+    }
+  }
+
+  // Guarantee at least 3 vault/pearl coins on Hold & Win feature buy entry without colliding with scatters
+  if (
+    template.signatureMechanic === 'hold-and-win' &&
+    bonusSym &&
+    (options?.featureTier === 'super' ||
+      (options?.featureTier === 'standard' && neededScatters >= 3))
+  ) {
+    for (let i = 0; i < 3; i++) {
+      const col = Math.min(template.reels - 1, i + 1)
+      let row = nextInt(`slot:${template.id}:super-hw-row:${i}`, template.rows)
+      if (scatterSym && symbols[col][row] === scatterSym.id) {
+        row = (row + 1) % template.rows
+      }
+      symbols[col][row] = bonusSym.id
     }
   }
 
@@ -1323,7 +1437,7 @@ function rollOrbValue(
 ): number {
   const pool = isSuper ? ORB_POOL_SUPER : isFreeSpin ? ORB_POOL_STANDARD : ORB_POOL_BASE
   const roll = nextFloat(`slot:${templateId}:orb:${scope}`)
-  const skew = isSuper ? 1.85 : isFreeSpin ? 2.8 : 3.2
+  const skew = isSuper ? 3.0 : isFreeSpin ? 2.4 : 4.2
   const idx = Math.min(pool.length - 1, Math.floor(Math.pow(roll, skew) * pool.length))
   return pool[idx]
 }
@@ -1474,7 +1588,7 @@ export function evaluateSlot(
           const pool = isHigh
             ? (isSuper ? DUEL_POOL_HIGH_SUPER : isFreeSpin ? DUEL_POOL_HIGH : DUEL_POOL_HIGH_BASE)
             : (isSuper ? DUEL_POOL_ARENA_SUPER : isFreeSpin ? DUEL_POOL_ARENA : DUEL_POOL_ARENA_BASE)
-          const skew = isSuper ? 1.7 : isFreeSpin ? (isHigh ? 2.4 : 2.1) : (isHigh ? 3.2 : 2.9)
+          const skew = isSuper ? 3.4 : isFreeSpin ? (isHigh ? 3.8 : 3.6) : (isHigh ? 4.4 : 4.3)
           const leftRoll = nextFloat(`slot:${template.id}:duel-left:${col}`)
           const rightRoll = nextFloat(`slot:${template.id}:duel-right:${col}`)
           const leftMult = pool[Math.min(pool.length - 1, Math.floor(Math.pow(leftRoll, skew) * pool.length))]
@@ -1540,9 +1654,10 @@ export function evaluateSlot(
           }
           const katanaPool = isFreeSpin || isSuper ? DUEL_POOL_STANDARD : DUEL_POOL_KATANA_BASE
           const roll = nextRoll(`slot:${template.id}:duel-mult:${col}`).roll
+          const katanaSkew = isSuper ? 3.2 : isFreeSpin ? 3.6 : 4.2
           const idx = Math.min(
             katanaPool.length - 1,
-            Math.floor(Math.pow(roll, isFreeSpin || isSuper ? 2.35 : 2.8) * katanaPool.length),
+            Math.floor(Math.pow(roll, katanaSkew) * katanaPool.length),
           )
           duelMultipliers.push({ column: col, value: katanaPool[idx] })
         } else if (template.signatureMechanic === 'roaming-lanterns') {
@@ -1551,9 +1666,10 @@ export function evaluateSlot(
           const mergedBoost = lanternMerged && lanternMerged.col === col ? lanternMerged.merged : 0
           const lanternPool = isFreeSpin || isSuper ? DUEL_POOL_STANDARD : DUEL_POOL_KATANA_BASE
           const roll = nextRoll(`slot:${template.id}:duel-mult:${col}`).roll
+          const lanternSkew = isSuper ? 3.2 : isFreeSpin ? 3.6 : 4.2
           const baseIdx = Math.min(
             lanternPool.length - 1,
-            Math.floor(Math.pow(roll, isFreeSpin || isSuper ? 2.35 : 2.8) * lanternPool.length),
+            Math.floor(Math.pow(roll, lanternSkew) * lanternPool.length),
           )
           const value = Math.min(50, Math.max(lanternPool[baseIdx], lanternSum, mergedBoost))
           duelMultipliers.push({ column: col, value })
@@ -1562,9 +1678,10 @@ export function evaluateSlot(
             ? ((template.duelMaxMultiplier ?? 25) >= 100 ? DUEL_POOL_HIGH : DUEL_POOL_STANDARD)
             : DUEL_POOL_KATANA_BASE
           const roll = nextRoll(`slot:${template.id}:duel-mult:${col}`).roll
+          const fallbackSkew = isSuper ? 3.2 : isFreeSpin ? 3.6 : 4.2
           const idx = Math.min(
             pool.length - 1,
-            Math.floor(Math.pow(roll, isFreeSpin || isSuper ? 2.4 : 2.9) * pool.length),
+            Math.floor(Math.pow(roll, fallbackSkew) * pool.length),
           )
           duelMultipliers.push({ column: col, value: pool[idx] })
         }
@@ -1772,7 +1889,7 @@ export function evaluateSlot(
   if (template.signatureMechanic === 'sandstorm-chain') {
     sandstormTriggered = false
     if (wins.length === 0) {
-      const triggerChance = isFreeSpin || isSuper ? 0.3 : 0.025
+      const triggerChance = isSuper ? 0.3 : isFreeSpin ? 0.28 : 0.025
       const shouldSweep =
         options?.sandstormTriggered === true ||
         (options?.sandstormTriggered !== false &&
@@ -1781,9 +1898,14 @@ export function evaluateSlot(
         sandstormTriggered = true
         gridMutated = true
         const regulars = template.symbols.filter((s) => s.kind === 'regular')
-        const targetSym = isSuper || isFreeSpin
+        const fsPremiumPool = regulars.filter(
+          (s) => s.id.endsWith('-hero') || s.id.endsWith('-mid1') || s.id.endsWith('-mid2'),
+        )
+        const targetSym = isSuper
           ? (template.symbols.find((s) => s.id.endsWith('-hero')) ?? regulars[0])
-          : regulars[nextInt(`slot:${template.id}:sandstorm-sym`, regulars.length)]
+          : isFreeSpin && fsPremiumPool.length > 0
+            ? fsPremiumPool[nextInt(`slot:${template.id}:sandstorm-sym`, fsPremiumPool.length)]
+            : regulars[nextInt(`slot:${template.id}:sandstorm-sym`, regulars.length)]
         const sweptCells: Array<[number, number]> = []
         for (let col = 0; col < Math.min(3, template.reels); col++) {
           for (let row = 1; row < Math.min(3, template.rows); row++) {
@@ -2606,10 +2728,10 @@ export function evaluateSlot(
   const activeDuelBoost = duelMultipliers.length > 0 && wins.length > 0 ? duelBoost : 1
   const activeChargeBoost = wins.length > 0 ? chargeBoost : 1
 
-  // Combine independent mechanic boosts additively & cap effective boost to eliminate exponential compounding.
-  // Base game caps effective multiplier boost at 25x for commercial variance discipline,
-  // while Free Spins and Super Bonus unlock up to 500x for authentic max-win potential.
-  const maxEffectiveBoost = isFreeSpin || isSuper ? 500 : 25
+  // Combine independent mechanic boosts, base multiplier, and persistent multiplier ADDITIVELY
+  // (never multiplicatively!) with strict per-mode caps:
+  // Base spin <= 15x, Standard Free Spins <= 50x, Super Bonus <= 100x.
+  const maxEffectiveBoost = isSuper ? 100 : isFreeSpin ? 50 : 15
   const activeMechanicExtras =
     (activeDuelBoost > 1 ? activeDuelBoost - 1 : 0) +
     (syncBoost > 1 ? syncBoost - 1 : 0) +
@@ -2619,30 +2741,43 @@ export function evaluateSlot(
     (uniqueBonusMult > 1 ? uniqueBonusMult - 1 : 0)
 
   const combinedMechanicBoost = Math.min(maxEffectiveBoost, 1 + activeMechanicExtras)
+  const baseMultExtra = Math.max(0, multiplier - 1)
+  const persistentExtra = Math.max(0, persistentMult - 1)
+  const cascadeExtra = Math.max(0, maxCascadeMultiplier - 1)
 
-  const uncappedEffectiveMult =
-    combinedMechanicBoost === 1
-      ? multiplier * maxCascadeMultiplier * persistentMult
-      : (combinedMechanicBoost + (multiplier - 1)) * maxCascadeMultiplier * persistentMult
+  const effectiveMultiplier = Math.min(
+    maxEffectiveBoost,
+    combinedMechanicBoost + baseMultExtra + persistentExtra + cascadeExtra,
+  )
 
-  const effectiveMultiplier = Math.min(maxEffectiveBoost, uncappedEffectiveMult)
+  const lineBoostForPayout = Math.min(
+    maxEffectiveBoost,
+    combinedMechanicBoost + baseMultExtra + persistentExtra,
+  )
 
-  const lineBoostForPayout =
-    combinedMechanicBoost === 1
-      ? multiplier * persistentMult
-      : Math.min(maxEffectiveBoost, (combinedMechanicBoost + (multiplier - 1)) * persistentMult)
+  const cascadeBoostForPayout = Math.min(
+    maxEffectiveBoost,
+    combinedMechanicBoost + persistentExtra,
+  )
 
-  const cascadeBoostForPayout =
-    combinedMechanicBoost === 1
-      ? persistentMult
-      : Math.min(maxEffectiveBoost, combinedMechanicBoost * persistentMult)
+  const scatterBoostForPayout = Math.min(
+    maxEffectiveBoost,
+    1 + baseMultExtra + persistentExtra,
+  )
+
+  const bookBoostForPayout = Math.min(
+    maxEffectiveBoost,
+    1 + Math.max(0, uniqueBonusMult - 1) + Math.floor(persistentExtra * 0.25),
+  )
+
+  const collectorBoostForPayout = Math.min(maxEffectiveBoost, persistentMult)
 
   const rawTotalPayout =
     baseLineWin * lineBoostForPayout +
-    scatterPayout * multiplier * persistentMult +
+    scatterPayout * scatterBoostForPayout +
     cascadeTotalPayout * cascadeBoostForPayout +
-    (collectorTotal + holdAndWinBonusDelta) * persistentMult +
-    (bookScatterPayout ?? 0) * uniqueBonusMult * persistentMult
+    (collectorTotal + holdAndWinBonusDelta) * collectorBoostForPayout +
+    (bookScatterPayout ?? 0) * bookBoostForPayout
 
   const maxWinCap = safeStake * parseSlotMaxWin(template.maxWin)
   const totalPayout = Math.min(maxWinCap, rawTotalPayout)

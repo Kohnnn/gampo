@@ -733,6 +733,48 @@ aside {
   will-change: transform, opacity;
 }
 
+/* ==========================================================================
+   GPU 3D Card Deal / Flip & Winning Hand Glow Utilities (GamPo v2.10.0)
+   ========================================================================== */
+@keyframes gampoCardFlipIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -14px, 0) rotateY(-88deg) scale(0.92);
+  }
+  62% {
+    opacity: 1;
+    transform: translate3d(0, -2px, 0) rotateY(8deg) scale(1.02);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotateY(0deg) scale(1);
+  }
+}
+
+@keyframes gampoCardWinGlow {
+  0%, 100% {
+    box-shadow: 0 0 14px rgba(0, 231, 1, 0.38), 0 0 26px rgba(245, 196, 81, 0.24);
+  }
+  50% {
+    box-shadow: 0 0 26px rgba(0, 231, 1, 0.68), 0 0 40px rgba(245, 196, 81, 0.45);
+  }
+}
+
+.card-3d-stage {
+  perspective: 900px;
+}
+
+.card-3d-deal {
+  animation: gampoCardFlipIn 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-style: preserve-3d;
+  backface-visibility: hidden;
+  will-change: transform, opacity;
+}
+
+.card-3d-win-glow {
+  animation: gampoCardWinGlow 1.6s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .gampo-mascot-idle,
   .gampo-mascot-tease,
@@ -742,7 +784,9 @@ aside {
   .gampo-medallion-spin,
   .gampo-sunbeam-spin,
   .gampo-callout-pop,
-  .gampo-shockwave-ring {
+  .gampo-shockwave-ring,
+  .card-3d-deal,
+  .card-3d-win-glow {
     animation: none !important;
     transform: none !important;
   }

@@ -164,7 +164,7 @@ export function VideoPokerGame() {
   const [stake, setStake] = useState(0)
   const [roundId, setRoundId] = useState(0)
   const [slotFlipKeys, setSlotFlipKeys] = useState<number[]>([0, 0, 0, 0, 0])
-  const [status, setStatus] = useState('Place a practice bet to deal 5 cards')
+  const [status, setStatus] = useState('Place your bet to deal 5 cards')
   const [jackpotBanner, setJackpotBanner] = useState<string | null>(null)
   const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [cutIn, setCutIn] = useState<AnimeCutInPayload | null>(null)
@@ -587,7 +587,7 @@ export function VideoPokerGame() {
         </div>
 
         {/* 5 3D-Flipping Playing Cards with Deal/Draw Sheen & Glowing HOLD Neon Badges */}
-        <div className="relative z-10 grid w-full max-w-3xl grid-cols-5 justify-items-center gap-1.5 [perspective:1100px] sm:gap-3.5">
+        <div className="card-3d-stage relative z-10 grid w-full max-w-3xl grid-cols-5 justify-items-center gap-1.5 [perspective:1100px] sm:gap-3.5">
           {cards.map((card, index) => {
             const isHeld = phase === 'holding' && held[index]
             const isInteractive = phase === 'holding'
@@ -661,7 +661,10 @@ export function VideoPokerGame() {
                 )}
 
                 <div
-                  className={`relative flex aspect-[0.71] w-full select-none flex-col justify-between overflow-hidden rounded-[11px] border border-[#dce3eb] bg-gradient-to-b from-[#ffffff] via-[#f8fafc] to-[#e9eef5] p-1.5 shadow-[0_18px_30px_rgba(0,0,0,0.58),inset_0_2px_0_#ffffff] transition sm:rounded-[12px] sm:p-2.5 ${
+                  style={{
+                    animationDelay: reducedMotion || turboMode ? '0ms' : `${index * 55}ms`,
+                  }}
+                  className={`card-3d-deal relative flex aspect-[0.71] w-full select-none flex-col justify-between overflow-hidden rounded-[11px] border border-[#dce3eb] bg-gradient-to-b from-[#ffffff] via-[#f8fafc] to-[#e9eef5] p-1.5 shadow-[0_18px_30px_rgba(0,0,0,0.58),inset_0_2px_0_#ffffff] transition sm:rounded-[12px] sm:p-2.5 ${
                     red ? 'text-[#dc2626]' : 'text-[#0f172a]'
                   } ${
                     isHeld
@@ -669,7 +672,7 @@ export function VideoPokerGame() {
                       : isOptimalTarget
                         ? 'ring-2 ring-emerald-400/90'
                         : isWinningCard
-                          ? 'ring-2 ring-[#00e701] shadow-[0_0_24px_rgba(0,231,1,0.42)]'
+                          ? 'card-3d-win-glow ring-2 ring-[#00e701] shadow-[0_0_24px_rgba(0,231,1,0.42)]'
                           : ''
                   }`}
                 >

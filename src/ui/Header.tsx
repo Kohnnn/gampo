@@ -54,6 +54,7 @@ import {
   useDailyVaultStore,
 } from '../core/dailyVaultStore'
 import { triggerHaptic, useHapticsStore } from '../core/haptics'
+import { getProfileAvatarById, useProfileStore } from '../core/profileStore'
 import { useStreamHypeStore } from '../core/streamHypeStore'
 import { MOBILE_BROWSE_OPEN_EVENT } from './MobileBrowseSheet'
 import { isMobileGameRoute } from './MobileNav'
@@ -85,13 +86,13 @@ function GcCoinBadge({ size = 'sm' }: { size?: 'sm' | 'lg' }) {
 
 function ledgerLabel(entry: LedgerEntry): string {
   if (entry.kind === 'stake') {
-    return entry.game ? `${getGame(entry.game)?.title ?? entry.game} stake` : 'Practice stake'
+    return entry.game ? `${getGame(entry.game)?.title ?? entry.game} bet` : 'Bet'
   }
   if (entry.kind === 'return') {
-    return entry.game ? `${getGame(entry.game)?.title ?? entry.game} return` : 'Practice return'
+    return entry.game ? `${getGame(entry.game)?.title ?? entry.game} win` : 'Win return'
   }
   if (entry.kind === 'practice-credit') {
-    return entry.meta?.milestoneId ? 'Milestone grant' : 'Practice grant'
+    return entry.meta?.milestoneId ? 'Milestone grant' : 'GC refill'
   }
   if (entry.kind === 'reset') return 'Balance reset'
   if (entry.kind === 'adjustment') {
@@ -150,6 +151,10 @@ export function Header({
     lastClaimDate: dailyLastClaimDate,
     lastWheelDate: dailyLastWheelDate,
   })
+
+  const displayName = useProfileStore((s) => s.displayName)
+  const avatarId = useProfileStore((s) => s.avatarId)
+  const profileAvatar = useMemo(() => getProfileAvatarById(avatarId), [avatarId])
 
   const [rainClockMs, setRainClockMs] = useState(() => Date.now())
   const rainRemainingMs = getPracticeRainRemainingMs(lastPracticeRainAt, rainClockMs)
@@ -443,20 +448,20 @@ export function Header({
   const handleQuickGrant = (amount: number) => {
     if (claimPracticeCredits(amount)) {
       playSound('chip')
-      setWalletNotice(`Granted +${amount.toLocaleString('en-US')} GC practice credits.`)
+      setWalletNotice(`Credited +${amount.toLocaleString('en-US')} GC.`)
     }
   }
 
   const handleCustomGrant = () => {
     const parsed = Math.floor(Number(customGrant))
     if (!Number.isFinite(parsed) || parsed <= 0) {
-      setWalletNotice('Enter a positive practice-credit amount.')
+      setWalletNotice('Enter a positive GC amount.')
       return
     }
     const capped = Math.min(parsed, 1_000_000)
     if (claimPracticeCredits(capped)) {
       playSound('chip')
-      setWalletNotice(`Granted +${capped.toLocaleString('en-US')} GC practice credits.`)
+      setWalletNotice(`Credited +${capped.toLocaleString('en-US')} GC.`)
       setCustomGrant('1000')
     }
   }
@@ -464,7 +469,7 @@ export function Header({
   const handleReset = () => {
     resetBalance()
     playSound('click')
-    setWalletNotice(`Practice balance reset to ${STARTING_BALANCE.toLocaleString('en-US')} GC.`)
+    setWalletNotice(`Balance reset to ${STARTING_BALANCE.toLocaleString('en-US')} GC.`)
   }
 
   const recentLedger = useMemo(() => [...history].reverse().slice(0, 10), [history])
@@ -561,7 +566,7 @@ export function Header({
                     setWalletNotice('')
                     setWalletOpen(true)
                   }}
-                  aria-label={`Practice balance ${formatCredits(balance)}. Open practice credits modal.`}
+                  aria-label={`Balance ${formatCredits(balance)}. Open GC wallet.`}
                   className="flex min-w-0 items-center gap-1 px-2 py-1 text-left transition hover:bg-[var(--bg-panel)]"
                 >
                   <span
@@ -589,8 +594,8 @@ export function Header({
                     setWalletNotice('')
                     setWalletOpen(true)
                   }}
-                  aria-label="Grant practice credits"
-                  title="Practice Credits & Refill"
+                  aria-label="Add GC"
+                  title="GC Wallet & Refill"
                   className="gampo-gradient-btn flex shrink-0 items-center justify-center bg-[var(--accent-secondary)] px-2 py-1 text-xs font-extrabold text-[var(--accent-primary-ink)] transition active:scale-[0.97]"
                 >
                   <Plus className="h-3.5 w-3.5 stroke-[2.8]" />
@@ -631,7 +636,7 @@ export function Header({
           </Link>
         </div>
 
-        {/* Center: Practice Wallet Pill + Odometer + Floating +GC Delta */}
+        {/* Center: Wallet Pill + Odometer + Floating +GC Delta */}
         <div className="relative flex shrink-0 items-center">
           <AnimatePresence>
             {deltaPopup && (
@@ -675,7 +680,7 @@ export function Header({
                 setWalletNotice('')
                 setWalletOpen(true)
               }}
-              aria-label={`Practice balance ${formatCredits(balance)}. Open practice credits modal.`}
+              aria-label={`Balance ${formatCredits(balance)}. Open GC wallet.`}
               title={formatCredits(balance)}
               className="flex min-w-0 items-center gap-1 px-1.5 py-1.5 text-left transition hover:bg-[var(--bg-panel)] sm:gap-2 sm:px-3 sm:py-2"
             >
@@ -712,12 +717,12 @@ export function Header({
                 setWalletNotice('')
                 setWalletOpen(true)
               }}
-              aria-label="Grant practice credits"
-              title="Practice Credits & Refill"
+              aria-label="Add GC"
+              title="GC Wallet & Refill"
               className="gampo-gradient-btn flex shrink-0 items-center gap-1 bg-[var(--accent-secondary)] px-1.5 py-1.5 text-xs font-extrabold text-[var(--accent-primary-ink)] transition hover:bg-[var(--accent-secondary-hover)] active:scale-[0.98] sm:px-2.5 sm:py-2"
             >
               <Plus className="h-3.5 w-3.5 stroke-[2.8] sm:h-4 sm:w-4" />
-              <span className="hidden md:inline">Credits</span>
+              <span className="hidden md:inline">GC</span>
             </button>
           </div>
         </div>
@@ -900,7 +905,7 @@ export function Header({
             {soundMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
           </button>
 
-          {/* 3-Mode Practice Odds Quick-Switch Pill */}
+          {/* 3-Mode Odds Quick-Switch Pill */}
           <div ref={oddsContainerRef} className="relative">
             <button
               type="button"
@@ -908,10 +913,10 @@ export function Header({
                 playSound('click')
                 setOddsOpen((prev) => !prev)
               }}
-              aria-label={`Practice odds mode: ${activeOddsConfig.label}. Click to switch.`}
+              aria-label={`Odds mode: ${activeOddsConfig.label}. Click to switch.`}
               aria-expanded={oddsOpen}
               aria-haspopup="menu"
-              title={`Practice Odds: ${activeOddsConfig.label} (cap ${(activeOddsConfig.maxRtp * 100).toFixed(1)}% RTP)`}
+              title={`Odds Mode: ${activeOddsConfig.label} (cap ${(activeOddsConfig.maxRtp * 100).toFixed(1)}% RTP)`}
               className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-1.5 text-xs font-extrabold text-[var(--text-primary)] transition hover:border-white/25 hover:bg-[var(--bg-surface-hover)] sm:h-9 sm:gap-1.5 sm:px-2.5"
             >
               <span
@@ -930,15 +935,15 @@ export function Header({
             {oddsOpen && (
               <div
                 role="menu"
-                aria-label="Practice odds modes"
+                aria-label="Odds modes"
                 className="absolute right-0 top-11 z-50 w-[min(300px,calc(100vw-1.5rem))] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] p-1.5 shadow-[0_18px_44px_rgba(0,0,0,0.6)]"
               >
                 <div className="flex items-center justify-between px-2.5 py-1.5">
                   <span className="text-[10px] font-black uppercase tracking-[0.16em] text-[var(--text-muted)]">
-                    Practice Odds Mode
+                    Odds Mode
                   </span>
                   <span className="text-[10px] font-bold text-[var(--text-muted)]">
-                    Simulator Preset
+                    House Preset
                   </span>
                 </div>
                 <div className="space-y-1">
@@ -995,7 +1000,7 @@ export function Header({
             )}
           </div>
 
-          {/* Compact Daily Practice Vault Gift Trigger (Calendar + Lucky Wheel) */}
+          {/* Compact Daily Vault Gift Trigger (Calendar + Lucky Wheel) */}
           <button
             type="button"
             data-testid="daily-vault-btn"
@@ -1006,13 +1011,13 @@ export function Header({
             }}
             aria-label={
               dailyVaultReady
-                ? 'Open Daily Practice Vault (daily reward ready)'
-                : 'Open Daily Practice Vault'
+                ? 'Open Daily Vault (daily reward ready)'
+                : 'Open Daily Vault'
             }
             title={
               dailyVaultReady
-                ? 'Daily Practice Vault — Streak & Lucky Wheel Ready!'
-                : 'Daily Practice Vault'
+                ? 'Daily Vault — Streak & Lucky Wheel Ready!'
+                : 'Daily Vault'
             }
             className={`relative inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-lg border px-1.5 text-xs font-extrabold transition sm:h-9 sm:px-2.5 ${
               dailyVaultReady
@@ -1042,7 +1047,7 @@ export function Header({
               }}
               aria-label={
                 totalVaultClaimables > 0
-                  ? `VIP Vault with ${totalVaultClaimables} ready practice rewards`
+                  ? `VIP Vault with ${totalVaultClaimables} ready rewards`
                   : `VIP Vault · ${activeVipTier.name}`
               }
               aria-expanded={vaultOpen}
@@ -1068,7 +1073,7 @@ export function Header({
             {vaultOpen && (
               <div
                 role="dialog"
-                aria-label="VIP Vault and practice rewards"
+                aria-label="VIP Vault and rewards"
                 className="absolute right-0 top-11 z-50 w-[min(316px,calc(100vw-1.5rem))] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] p-2.5 shadow-[0_20px_50px_rgba(0,0,0,0.65)]"
               >
                 <div className="flex items-center justify-between border-b border-[var(--border)]/70 pb-2">
@@ -1094,10 +1099,10 @@ export function Header({
                   </Link>
                 </div>
 
-                {/* 10-Min Practice Vault Drop */}
+                {/* 10-Min GC Drop */}
                 <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-white/8 bg-[var(--bg-canvas)] px-2.5 py-2">
                   <div className="min-w-0">
-                    <p className="text-[11px] font-extrabold text-white">10-Min Practice Drop</p>
+                    <p className="text-[11px] font-extrabold text-white">10-Min GC Drop</p>
                     <p className="text-[10px] text-[var(--text-muted)] tabular-nums">
                       {rainReady
                         ? `+${PRACTICE_RAIN_GC} GC ready to claim`
@@ -1188,9 +1193,9 @@ export function Header({
                 playSound('click')
                 onToggleChat()
               }}
-              aria-label={chatOpen ? 'Close live casino floor' : 'Open live casino floor and practice rain'}
+              aria-label={chatOpen ? 'Close live casino floor' : 'Open live casino floor and GC rain'}
               aria-pressed={chatOpen}
-              title={rainReady ? 'Live Floor · Practice Rain Ready (+250 GC)' : 'Live Casino Floor'}
+              title={rainReady ? 'Live Floor · GC Rain Ready (+250 GC)' : 'Live Casino Floor'}
               className={`relative hidden h-9 w-9 place-items-center rounded-lg transition sm:grid ${
                 chatOpen
                   ? 'bg-[var(--bg-surface-hover)] text-[var(--accent-primary)]'
@@ -1221,6 +1226,29 @@ export function Header({
             </button>
           )}
 
+          {/* 1-Tap Profile Passport Link */}
+          <Link
+            to="/profile"
+            onClick={() => playSound('click')}
+            aria-label={`Profile Passport · ${displayName}`}
+            title={`${displayName} · Profile Passport`}
+            className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-1.5 transition sm:h-9 sm:px-2 ${
+              location.pathname.startsWith('/profile')
+                ? 'border-[var(--accent-primary)]/60 bg-[var(--accent-primary)]/14 text-white'
+                : 'border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-white/25 hover:bg-[var(--bg-surface-hover)]'
+            }`}
+          >
+            <img
+              src={profileAvatar.src}
+              alt=""
+              className="h-5 w-5 shrink-0 rounded-full border object-cover sm:h-6 sm:w-6"
+              style={{ borderColor: profileAvatar.accentHex }}
+            />
+            <span className="hidden max-w-[84px] truncate text-xs font-extrabold xl:inline">
+              {displayName}
+            </span>
+          </Link>
+
           {/* Settings Link */}
           <Link
             to="/settings"
@@ -1238,13 +1266,13 @@ export function Header({
         </div>
       </header>
 
-      {/* Practice Credits Modal */}
+      {/* GC Wallet Modal */}
       {walletOpen && (
         <div
           className="fixed inset-0 z-[70] grid place-items-center bg-black/70 p-4 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
-          aria-label="Practice Credits Wallet"
+          aria-label="GC Wallet"
           onClick={(event) => {
             if (event.target === event.currentTarget) setWalletOpen(false)
           }}
@@ -1254,14 +1282,14 @@ export function Header({
               <div className="flex items-center gap-2.5">
                 <GcCoinBadge size="lg" />
                 <div>
-                  <h2 className="text-base font-bold text-[var(--text-primary)]">Practice Credits</h2>
-                  <p className="text-[11px] text-[var(--text-muted)]">Educational virtual balance manager</p>
+                  <h2 className="text-base font-bold text-[var(--text-primary)]">GC Wallet</h2>
+                  <p className="text-[11px] text-[var(--text-muted)]">Virtual GC balance manager</p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setWalletOpen(false)}
-                aria-label="Close practice credits modal"
+                aria-label="Close GC wallet modal"
                 className="grid h-8 w-8 place-items-center rounded-lg text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
               >
                 <X className="h-4 w-4" />
@@ -1273,7 +1301,7 @@ export function Header({
               <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] p-4">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                    Practice Balance
+                    Balance
                   </span>
                   <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-primary)]/10 px-2 py-0.5 text-[10px] font-bold text-[var(--accent-primary)]">
                     <Sparkles className="h-3 w-3" /> Virtual GC
@@ -1283,7 +1311,7 @@ export function Header({
                   {formatCredits(balance)}
                 </p>
                 <p className="mt-2 text-[11px] leading-4 text-[var(--text-muted)]">
-                  Virtual practice credits only. No real money, accounts, or payouts.
+                  Virtual GC only. No real money, accounts, or payouts.
                 </p>
               </div>
 
@@ -1306,13 +1334,13 @@ export function Header({
 
               {/* Custom Grant */}
               <div>
-                <label htmlFor="custom-practice-grant" className="mb-1.5 block text-xs font-semibold text-[var(--text-secondary)]">
-                  Custom Grant Amount
+                <label htmlFor="custom-gc-grant" className="mb-1.5 block text-xs font-semibold text-[var(--text-secondary)]">
+                  Custom GC Refill
                 </label>
                 <div className="flex gap-2">
                   <div className="flex flex-1 items-center rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] px-3 focus-within:border-[var(--accent-secondary)]">
                     <input
-                      id="custom-practice-grant"
+                      id="custom-gc-grant"
                       type="number"
                       min={1}
                       max={1000000}
@@ -1327,7 +1355,7 @@ export function Header({
                     onClick={handleCustomGrant}
                     className="gampo-cta-primary rounded-lg px-4 py-2.5 text-xs font-extrabold whitespace-nowrap"
                   >
-                    Grant Practice Credits
+                    Add GC
                   </button>
                 </div>
               </div>
@@ -1352,11 +1380,11 @@ export function Header({
                 )}
               </div>
 
-              {/* Recent Practice Ledger */}
+              {/* Recent Ledger */}
               <div className="border-t border-[var(--border)] pt-3">
                 <div className="mb-2 flex items-center justify-between">
                   <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-                    Recent Practice Ledger
+                    Recent Ledger
                   </h3>
                   <span className="text-[10px] text-[var(--text-muted)] tabular-nums">
                     {history.length} total
@@ -1364,7 +1392,7 @@ export function Header({
                 </div>
                 {recentLedger.length === 0 ? (
                   <p className="rounded-lg border border-dashed border-[var(--border)] bg-[var(--bg-canvas)]/60 py-5 text-center text-xs text-[var(--text-muted)]">
-                    No practice rounds recorded yet.
+                    No rounds recorded yet.
                   </p>
                 ) : (
                   <div className="max-h-44 space-y-1.5 overflow-y-auto pr-1">

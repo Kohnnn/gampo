@@ -27,6 +27,8 @@ const LOBBY_HUB_ROUTES: ReadonlySet<string> = new Set([
   '/missions',
   '/activity',
   '/settings',
+  '/profile',
+  '/passport',
   '/verify',
   '/inventory',
   '/race',
@@ -52,6 +54,7 @@ const LOBBY_HUB_PREFIXES: readonly string[] = [
   '/missions/',
   '/activity/',
   '/settings/',
+  '/profile/',
   '/verify/',
   '/inventory/',
 ]
@@ -205,7 +208,7 @@ export function MobileNav() {
               <Icon className="h-[18px] w-[18px]" />
               {hasBadge && (
                 <span
-                  aria-label={`${readyRewardCount} ready practice rewards`}
+                  aria-label={`${readyRewardCount} ready rewards`}
                   className="absolute -right-2.5 -top-1.5 flex h-4 min-w-[16px] items-center justify-center"
                 >
                   <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#00e701] opacity-70" />

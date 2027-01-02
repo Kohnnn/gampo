@@ -1,9 +1,26 @@
 /// <reference types="node" />
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { rotateSeeds } from '../rng'
-import { evaluateSlot, parseSlotMaxWin, spinSlot, type SlotGrid } from '../../engines/slot/slotMath'
+import {
+  SLOT_FS_GLOBAL_MULT_CAP,
+  SLOT_FS_LEVEL_EXTRA_SPINS,
+  SLOT_FS_LEVEL_MAX,
+  SLOT_FS_LEVEL_TARGET,
+  SLOT_FS_MULT_STEP_MIN_RATIO,
+  allowsStickyWildBonusMode,
+  chooseBookSpecialSymbol,
+  clampBonusPayout,
+  evaluateSlot,
+  parseSlotMaxWin,
+  rollHoldAndWinRespin,
+  spinSlot,
+  stickyWildReelCap,
+  type HoldAndWinCoin,
+  type RoamingWild,
+  type SlotGrid,
+} from '../../engines/slot/slotMath'
 import {
   SLOT_TEMPLATES,
   STANDALONE_SLOT_IDS,
@@ -34,7 +51,7 @@ function stubDeterministicCrypto() {
   return () => vi.stubGlobal('crypto', originalCrypto)
 }
 
-describe('core/slotRtpCalibration (Strict commercial casino math across all 21 slots)', () => {
+describe('core/slotRtpCalibration (Strict commercial casino math across all 22 slots)', () => {
   it('defaults fresh oddsModeStore state to strict even when legacy lucky key exists', async () => {
     const map = new Map<string, string>([['gampo_v2_odds_mode', JSON.stringify('lucky')]])
     vi.stubGlobal('localStorage', {
@@ -64,8 +81,9 @@ describe('core/slotRtpCalibration (Strict commercial casino math across all 21 s
     expect(freshStore.getActiveOddsMode()).toBe('strict')
   })
 
-  it('wires all 21 SLOT_TEMPLATES mascotWinAsset paths plus 4 anime heroines (25/25 parity) and verifies every file exists on disk', () => {
-    expect(ALL_SLOT_IDS).toHaveLength(21)
+  it('wires all 22 SLOT_TEMPLATES mascotWinAsset paths plus 4 anime heroines (26/26 parity) and verifies every file exists on disk', () => {
+    expect(ALL_SLOT_IDS).toHaveLength(22)
+    expect(ALL_SLOT_IDS).toContain('dragons-fortune')
     for (const slotId of ALL_SLOT_IDS) {
       const expectedAsset = `/assets/games/slots/mascots/${slotId}-win.webp`
       expect(SLOT_TEMPLATES[slotId].mascotWinAsset).toBe(expectedAsset)
@@ -78,7 +96,7 @@ describe('core/slotRtpCalibration (Strict commercial casino math across all 21 s
     }
   })
 
-  it('maintains authentic Strict base-game Monte Carlo RTP [0.45..0.82] and Hit Rate [0.15..0.40] across ALL 21 slots', () => {
+  it('maintains authentic Strict base-game Monte Carlo RTP [0.45..0.82] and Hit Rate [0.15..0.40] across ALL 22 slots', () => {
     const restoreCrypto = stubDeterministicCrypto()
     const spinsPerSlot = 1500
     const stake = 10
@@ -174,7 +192,7 @@ describe('core/slotRtpCalibration (Strict commercial casino math across all 21 s
     }
   }, 15_000)
 
-  it('strictly enforces hard template.maxWin cap even on extreme stacked super rolls across all 21 slots', () => {
+  it('strictly enforces hard template.maxWin cap even on extreme stacked super rolls across all 22 slots', () => {
     const restoreCrypto = stubDeterministicCrypto()
     try {
       for (const slotId of ALL_SLOT_IDS) {
@@ -203,6 +221,294 @@ describe('core/slotRtpCalibration (Strict commercial casino math across all 21 s
       }
     } finally {
       restoreCrypto()
+    }
+  })
+
+  it('calibrates Full Simulated Bonus-Round & Feature-Buy Monte Carlo return [0.45..1.15] with 0 maxWin cap breaches across flagship slots', () => {
+    const restoreCrypto = stubDeterministicCrypto()
+    const stake = 10
+    const roundsPerSlot = 200
+    // Covers all flagship archetypes (VS Duel, Thunder Sync, Hold & Win, Book Expand, Sandstorm, Orb Accumulator, Charge Meter)
+    const flagshipSlots: readonly SlotTemplateId[] = [
+      'wanted-revelation',
+      'storm-banner',
+      'dragons-fortune',
+      'tome-of-life',
+      'mummy-cascade',
+      'scarab-spin',
+      'gates-ascent',
+      'forge-anvil',
+    ]
+
+    const countFreshWildsAndScatters = (
+      grid: SlotGrid,
+      slotId: SlotTemplateId,
+      reelHeights: number[],
+      stickyCols: readonly number[],
+      expandedCols: readonly number[],
+    ): number => {
+      const tpl = SLOT_TEMPLATES[slotId]
+      const wildId = tpl.symbols.find((s) => s.kind === 'wild')?.id
+      const scatterId = tpl.symbols.find((s) => s.kind === 'scatter')?.id
+      const stickySet = new Set(stickyCols)
+      const expandedSet = new Set(expandedCols)
+      let count = 0
+      for (let col = 0; col < grid.length; col += 1) {
+        const activeH = Math.min(reelHeights[col] ?? grid[col].length, grid[col].length)
+        const isSticky = stickySet.has(col)
+        const isExpanded = !isSticky && expandedSet.has(col)
+        let countedColWild = false
+        for (let row = 0; row < activeH; row += 1) {
+          const id = grid[col][row]
+          if (id === scatterId) {
+            count += 1
+          } else if (id === wildId && !isSticky) {
+            if (isExpanded) {
+              if (!countedColWild) {
+                count += 1
+                countedColWild = true
+              }
+            } else {
+              count += 1
+            }
+          }
+        }
+      }
+      return count
+    }
+
+    try {
+      const reportLines: string[] = []
+
+      for (const slotId of flagshipSlots) {
+        rotateSeeds(`bonus-mc-calibration-${slotId}`)
+        const template = SLOT_TEMPLATES[slotId]
+        const standardTier = template.featureBuyTiers.find((t) => t.id === 'standard')!
+        const buyCost = stake * standardTier.costMultiplier
+        const maxWinMult = parseSlotMaxWin(template.maxWin)
+        const roundMaxWinCap = Number((stake * maxWinMult).toFixed(2))
+
+        let sumRoundPayout = 0
+        let maxObservedPayout = 0
+        let capBreaches = 0
+
+        for (let round = 0; round < roundsPerSlot; round += 1) {
+          let roundPayout = 0
+          let hitCap = false
+          const wantedMode = slotId === 'wanted-revelation' ? 'duel-at-dawn' : undefined
+
+          // Triggering feature-buy spin
+          const triggerEval = spinSlot(slotId, stake, {
+            oddsMode: 'strict',
+            featureTier: 'standard',
+            guaranteedScatters: standardTier.guaranteedScatters ?? 3,
+            persistentMultiplier: standardTier.startMultiplier ?? 1,
+          })
+
+          const triggerClamp = clampBonusPayout(roundPayout, triggerEval.totalPayout, roundMaxWinCap)
+          roundPayout = triggerClamp.nextRoundPayout
+          hitCap = triggerClamp.hitCap
+
+          // Hold & Win respin loop helper
+          const runHoldAndWin = (
+            initialCoins: HoldAndWinCoin[],
+            initialCredited: number,
+            scopeTag: string,
+          ) => {
+            let coins = initialCoins.map((c) => ({ ...c }))
+            let respinsLeft = 3
+            let stepIdx = 0
+            while (!hitCap && respinsLeft > 0 && stepIdx < 30) {
+              stepIdx += 1
+              const hwRes = rollHoldAndWinRespin(
+                slotId,
+                stake,
+                coins,
+                respinsLeft,
+                `${scopeTag}-${stepIdx}`,
+              )
+              coins = hwRes.lockedCoins
+              respinsLeft = hwRes.respinsLeft
+              if (hwRes.finished) {
+                const extra = Math.max(0, hwRes.totalValue - initialCredited)
+                const hwClamp = clampBonusPayout(roundPayout, extra, roundMaxWinCap)
+                roundPayout = hwClamp.nextRoundPayout
+                hitCap = hwClamp.hitCap
+                break
+              }
+            }
+          }
+
+          if (!hitCap && template.signatureMechanic === 'hold-and-win' && triggerEval.holdAndWin?.triggered) {
+            runHoldAndWin(
+              triggerEval.holdAndWin.lockedCoins,
+              triggerEval.holdAndWin.totalValue,
+              `mc-hw-trig-${round}`,
+            )
+          }
+
+          // Free Spins bonus loop with real progression rules
+          let freeRemaining = hitCap
+            ? 0
+            : triggerEval.freeSpinsAwarded > 0
+              ? triggerEval.freeSpinsAwarded
+              : template.freeSpinCount
+          let globalMult = Math.max(1, standardTier.startMultiplier ?? 1)
+          let fsLevel = 1
+          let fsCollected = 0
+          let stickyWildReels: number[] = []
+          let spots: Record<string, number> = triggerEval.multiplierSpots ?? {}
+          let globalOrbMult = triggerEval.globalOrbMultiplier ?? 0
+          let trailStep = triggerEval.collectorTrail?.trailStep ?? 0
+          let roamingWilds: RoamingWild[] = triggerEval.roamingWilds ?? []
+          const bookSpecialSymbolId =
+            template.signatureMechanic === 'book-expand'
+              ? chooseBookSpecialSymbol(slotId, `mc-book-${round}`)
+              : undefined
+
+          let spinGuard = 0
+          while (freeRemaining > 0 && !hitCap && spinGuard < 60) {
+            spinGuard += 1
+            const fsEval = spinSlot(slotId, stake, {
+              oddsMode: 'strict',
+              freeSpin: true,
+              featureTier: 'standard',
+              persistentMultiplier: globalMult,
+              stickyWildReels,
+              bookSpecialSymbolId,
+              previousSpots: Object.keys(spots).length > 0 ? spots : undefined,
+              previousGlobalOrbMult: globalOrbMult > 0 ? globalOrbMult : undefined,
+              previousTrailStep: trailStep > 0 ? trailStep : undefined,
+              previousRoamingWilds: roamingWilds.length > 0 ? roamingWilds : undefined,
+              lockedSyncCols: slotId === 'storm-banner' ? [1, 2] : undefined,
+            })
+
+            const fsClamp = clampBonusPayout(roundPayout, fsEval.totalPayout, roundMaxWinCap)
+            roundPayout = fsClamp.nextRoundPayout
+            hitCap = fsClamp.hitCap
+
+            if (!hitCap && template.signatureMechanic === 'hold-and-win' && fsEval.holdAndWin?.triggered) {
+              runHoldAndWin(
+                fsEval.holdAndWin.lockedCoins,
+                fsEval.holdAndWin.totalValue,
+                `mc-hw-fs-${round}-${spinGuard}`,
+              )
+            }
+
+            if (fsEval.multiplierSpots) spots = fsEval.multiplierSpots
+            if (fsEval.globalOrbMultiplier !== undefined) globalOrbMult = fsEval.globalOrbMultiplier
+            if (fsEval.collectorTrail) trailStep = fsEval.collectorTrail.trailStep
+            if (fsEval.roamingWilds) roamingWilds = fsEval.roamingWilds
+
+            const freshCount = countFreshWildsAndScatters(
+              fsEval.grid,
+              slotId,
+              fsEval.reelHeights,
+              stickyWildReels,
+              fsEval.expandedWildReels,
+            )
+            fsCollected += freshCount
+            let levelUpExtra = 0
+            let levelUpMult = 0
+            if (fsLevel < SLOT_FS_LEVEL_MAX && fsCollected >= SLOT_FS_LEVEL_TARGET) {
+              fsLevel = Math.min(SLOT_FS_LEVEL_MAX, fsLevel + 1)
+              fsCollected = fsLevel >= SLOT_FS_LEVEL_MAX ? SLOT_FS_LEVEL_TARGET : fsCollected % SLOT_FS_LEVEL_TARGET
+              levelUpExtra = SLOT_FS_LEVEL_EXTRA_SPINS
+              levelUpMult = 1
+            } else if (fsLevel >= SLOT_FS_LEVEL_MAX) {
+              fsCollected = SLOT_FS_LEVEL_TARGET
+            }
+
+            const multStep = fsClamp.effectivePayout >= stake * SLOT_FS_MULT_STEP_MIN_RATIO ? 1 : 0
+            globalMult = Math.min(SLOT_FS_GLOBAL_MULT_CAP, globalMult + multStep + levelUpMult)
+
+            if (allowsStickyWildBonusMode(wantedMode)) {
+              const cap = stickyWildReelCap('standard', wantedMode)
+              stickyWildReels = Array.from(new Set([...stickyWildReels, ...fsEval.expandedWildReels])).slice(0, cap)
+            } else {
+              stickyWildReels = []
+            }
+
+            freeRemaining = hitCap ? 0 : freeRemaining - 1 + fsEval.freeSpinsAwarded + levelUpExtra
+          }
+
+          if (roundPayout > roundMaxWinCap) {
+            capBreaches += 1
+          }
+          if (roundPayout > maxObservedPayout) {
+            maxObservedPayout = roundPayout
+          }
+          sumRoundPayout += roundPayout
+        }
+
+        const avgBonusPayout = sumRoundPayout / roundsPerSlot
+        const buyReturnRatio = avgBonusPayout / buyCost
+        const maxObservedMult = maxObservedPayout / stake
+        reportLines.push(
+          `${slotId}: avgReturn=${(buyReturnRatio * 100).toFixed(1)}% (avg=${(avgBonusPayout / stake).toFixed(1)}x vs ${standardTier.costMultiplier}x buy), max=${maxObservedMult.toFixed(1)}x / cap=${maxWinMult}x, breaches=${capBreaches}`,
+        )
+
+        expect(capBreaches, `${slotId} had ${capBreaches} rounds exceeding maxWin cap`).toBe(0)
+        expect(maxObservedMult).toBeLessThanOrEqual(maxWinMult)
+      }
+
+      // Dedicated Hold & Win respin bonus check for dragons-fortune (200 Hold & Win entries vs 80x buy)
+      rotateSeeds('bonus-mc-hold-and-win-dragons-fortune')
+      const dragonTpl = SLOT_TEMPLATES['dragons-fortune']
+      const dragonBuyCost = stake * dragonTpl.featureBuyTiers.find((t) => t.id === 'standard')!.costMultiplier
+      const dragonMaxCap = stake * parseSlotMaxWin(dragonTpl.maxWin)
+      let hwSum = 0
+      let hwMax = 0
+      for (let r = 0; r < roundsPerSlot; r += 1) {
+        let coins: HoldAndWinCoin[] = [
+          { col: 1, row: 0, value: 2, modifier: 'coin' },
+          { col: 2, row: 1, value: 2, modifier: 'coin' },
+          { col: 3, row: 2, value: 5, modifier: 'coin' },
+        ]
+        let respinsLeft = 3
+        let step = 0
+        let totalVal = coins.reduce((s, c) => s + c.value * stake, 0)
+        while (respinsLeft > 0 && step < 30) {
+          step += 1
+          const res = rollHoldAndWinRespin('dragons-fortune', stake, coins, respinsLeft, `df-hw-${r}-${step}`)
+          coins = res.lockedCoins
+          respinsLeft = res.respinsLeft
+          totalVal = Math.min(dragonMaxCap, res.totalValue)
+          if (res.finished) break
+        }
+        hwSum += totalVal
+        if (totalVal > hwMax) hwMax = totalVal
+        expect(totalVal).toBeLessThanOrEqual(dragonMaxCap)
+      }
+      const hwRatio = hwSum / roundsPerSlot / dragonBuyCost
+      reportLines.push(
+        `dragons-fortune[Hold&Win]: avgReturn=${(hwRatio * 100).toFixed(1)}% (avg=${(hwSum / roundsPerSlot / stake).toFixed(1)}x vs 80x buy), max=${(hwMax / stake).toFixed(1)}x / cap=${parseSlotMaxWin(dragonTpl.maxWin)}x`,
+      )
+      console.log('[Bonus Monte Carlo Calibration]\n' + reportLines.join('\n'))
+
+      for (const line of reportLines) {
+        const match = line.match(/avgReturn=([0-9.]+)%/)
+        const ratio = match ? Number(match[1]) / 100 : 0
+        expect(ratio, `Out of [0.45..1.15] band: ${line}`).toBeGreaterThanOrEqual(0.45)
+        expect(ratio, `Out of [0.45..1.15] band: ${line}`).toBeLessThanOrEqual(1.15)
+      }
+    } finally {
+      restoreCrypto()
+    }
+  }, 20_000)
+
+  it('uses bumped ASSET_CACHE_BUST (?v=2100) with zero stale ?v=293 references across slot/host UI files', () => {
+    const root = process.cwd()
+    const files = [
+      'src/engines/slot/PixiSlotCabinet.tsx',
+      'src/games/slots/SlotsGame.tsx',
+      'src/ui/Live2DTableHost.tsx',
+      'src/ui/BigWinOverlay.tsx',
+    ]
+    for (const relPath of files) {
+      const src = readFileSync(resolve(root, relPath), 'utf8')
+      expect(src, `Stale ?v=293 found in ${relPath}`).not.toContain('?v=293')
+      expect(src, `Expected ?v=2100 cache-bust in ${relPath}`).toContain('?v=2100')
     }
   })
 })

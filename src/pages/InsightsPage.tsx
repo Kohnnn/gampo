@@ -758,7 +758,7 @@ export default function InsightsPage() {
 
           <div className="rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] px-4 py-3 text-right">
             <span className="block text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-              Practice Balance
+              GC Balance
             </span>
             <strong className="font-mono text-lg font-black text-[#00e701] tabular-nums">
               {formatCredits(balance)}

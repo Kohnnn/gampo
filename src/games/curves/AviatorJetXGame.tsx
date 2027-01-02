@@ -1566,7 +1566,7 @@ export function AviatorJetXGame() {
               htmlFor={`aviator-stake-${cockpit.id}`}
               className="font-bold uppercase tracking-wider text-slate-400"
             >
-              Practice Stake
+              Bet Amount
             </label>
             <span className="font-bold text-slate-400 tabular-nums">
               {formatCompactGc(cockpit.stake)}
@@ -2132,7 +2132,7 @@ export function AviatorJetXGame() {
             <div className="rounded-xl border border-cyan-400/25 bg-slate-950/75 p-2.5 text-[10.5px] text-slate-300">
               <div className="flex items-center justify-between font-black uppercase tracking-wider text-cyan-300">
                 <span>Dual-Cockpit Strategy</span>
-                <span className="text-[9.5px] text-slate-400">Virtual Practice Credits</span>
+                <span className="text-[9.5px] text-slate-400">Virtual GC</span>
               </div>
               <p className="mt-1 leading-4 text-slate-400">
                 Set Cockpit A to Auto-Eject around <strong className="text-white">1.80×</strong> to

@@ -9,7 +9,6 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
-  Sparkles,
   Trash2,
   Zap,
 } from 'lucide-react'
@@ -103,6 +102,28 @@ function phaseBadgeStyle(phase?: string): string {
   if (phase === 'Emerald') return 'bg-emerald-500/20 text-emerald-300 border-emerald-400/50'
   if (phase === 'Black Pearl') return 'bg-purple-500/20 text-purple-300 border-purple-400/50'
   return 'bg-sky-500/20 text-sky-300 border-sky-400/40'
+}
+
+function buildWeaponFallbackSvg(rarityHex: string, label?: string): string {
+  const safeHex = /^#[0-9a-fA-F]{3,8}$/.test(rarityHex) ? rarityHex : '#8847ff'
+  const tag =
+    (label ?? 'CS2')
+      .replace(/[^a-zA-Z0-9★\- ]/g, '')
+      .trim()
+      .slice(0, 14) || 'CS2'
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 84" width="120" height="84"><defs><radialGradient id="g" cx="50%" cy="42%" r="60%"><stop offset="0%" stop-color="${safeHex}" stop-opacity="0.34"/><stop offset="100%" stop-color="#0b141e" stop-opacity="0.96"/></radialGradient></defs><rect width="120" height="84" rx="10" fill="url(#g)" stroke="${safeHex}" stroke-opacity="0.55" stroke-width="1.5"/><path d="M18 47l14-8h34l9-6h18l9 5-4 6H80l-5 8h-9l2-8H44l-8 10h-9l4-10H20z" fill="${safeHex}" fill-opacity="0.28" stroke="${safeHex}" stroke-width="2" stroke-linejoin="round"/><circle cx="60" cy="40" r="14" fill="none" stroke="${safeHex}" stroke-opacity="0.35" stroke-dasharray="3 3"/><text x="60" y="74" text-anchor="middle" fill="#e2e8f0" font-family="system-ui,sans-serif" font-size="8" font-weight="800" letter-spacing="0.8">${tag}</text></svg>`
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+}
+
+function handleSkinImageError(
+  e: React.SyntheticEvent<HTMLImageElement>,
+  rarityHex: string,
+  label?: string,
+) {
+  const img = e.currentTarget
+  if (img.dataset.fallbackApplied === '1') return
+  img.dataset.fallbackApplied = '1'
+  img.src = buildWeaponFallbackSvg(rarityHex, label)
 }
 
 export function UpgraderGame() {
@@ -629,7 +650,7 @@ export function UpgraderGame() {
                 Your Input
               </h2>
               <p className="text-[10px] text-[var(--text-muted)]">
-                Armory skins + GC practice balance
+                Armory skins + GC balance
               </p>
             </div>
             <span className="rounded-md bg-[#00e701]/15 px-2 py-0.5 text-[11px] font-black text-[#00e701] tabular-nums">
@@ -637,7 +658,7 @@ export function UpgraderGame() {
             </span>
           </div>
 
-          {/* GC Practice Stake Balance Slider */}
+          {/* GC Stake Balance Slider */}
           <div className="mt-3 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] p-2.5">
             <div className="flex items-center justify-between text-[11px]">
               <span className="inline-flex items-center gap-1 font-bold text-[var(--text-secondary)]">
@@ -650,7 +671,7 @@ export function UpgraderGame() {
             </div>
             <input
               type="range"
-              aria-label="Upgrade GC practice stake slider"
+              aria-label="Upgrade GC stake slider"
               min={0}
               max={Math.max(10, Math.floor(balance))}
               step={1}
@@ -703,7 +724,7 @@ export function UpgraderGame() {
                   Armory Empty
                 </p>
                 <p className="mt-1 text-[11px] text-[var(--text-muted)]">
-                  Use GC Practice Stake above or unbox CS2 skins first.
+                  Use GC Stake above or unbox CS2 skins first.
                 </p>
                 <Link
                   to="/cases"
@@ -736,9 +757,18 @@ export function UpgraderGame() {
                       style={{ borderBottom: `2px solid ${accent}` }}
                     >
                       {img ? (
-                        <img src={img} alt="" className="max-h-9 max-w-12 object-contain" />
+                        <img
+                          src={img}
+                          alt=""
+                          onError={(e) => handleSkinImageError(e, accent, drop.label)}
+                          className="max-h-9 max-w-12 object-contain"
+                        />
                       ) : (
-                        <Sparkles className="h-4 w-4 text-[var(--text-muted)]" />
+                        <img
+                          src={buildWeaponFallbackSvg(accent, drop.label)}
+                          alt=""
+                          className="max-h-9 max-w-12 object-contain"
+                        />
                       )}
                       {selected && (
                         <span className="absolute -right-1 -top-1 grid h-4 w-4 place-items-center rounded-full bg-[#00e701] text-[#041d08]">
@@ -898,10 +928,12 @@ export function UpgraderGame() {
 
             {/* Center Target Skin & Chance Hub */}
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-12 text-center">
-              {targetSkin?.image && (
+              {targetSkin && (
                 <img
-                  src={targetSkin.image}
+                  key={targetSkin.id}
+                  src={targetSkin.image || buildWeaponFallbackSvg(targetSkin.color, targetSkin.name)}
                   alt={targetSkin.name}
+                  onError={(e) => handleSkinImageError(e, targetSkin.color, targetSkin.name)}
                   className="h-16 w-24 object-contain drop-shadow-[0_6px_14px_rgba(0,0,0,0.75)]"
                 />
               )}
@@ -1181,9 +1213,10 @@ export function UpgraderGame() {
 
                         <div className="my-1.5 flex h-12 items-center justify-center">
                           <img
-                            src={skin.image}
+                            src={skin.image || buildWeaponFallbackSvg(skin.color, skin.name)}
                             alt=""
                             loading="lazy"
+                            onError={(e) => handleSkinImageError(e, skin.color, skin.name)}
                             className="max-h-12 max-w-full object-contain transition-transform group-hover:scale-105"
                           />
                         </div>

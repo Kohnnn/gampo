@@ -44,7 +44,7 @@ export function FairnessModal({ open, onClose, game = 'gampo', nonce }: Fairness
             <p className="text-[10px] font-bold tracking-[0.2em] text-[var(--accent-primary)] uppercase">
               Provably Fair
             </p>
-            <h2 className="mt-0.5 text-lg font-extrabold text-[var(--text-primary)]">Verify Practice Rolls</h2>
+            <h2 className="mt-0.5 text-lg font-extrabold text-[var(--text-primary)]">Verify Provably Fair Rolls</h2>
           </div>
           <button
             type="button"

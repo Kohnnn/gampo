@@ -1228,7 +1228,7 @@ export function BonusBattlesGame() {
             </div>
           </div>
 
-          {/* Expandable All-21 Slots Selector Grid */}
+          {/* Expandable All-22 Slots Selector Grid */}
           <AnimatePresence>
             {slotPickerOpen && (
               <motion.div
@@ -1303,7 +1303,7 @@ export function BonusBattlesGame() {
                 Seats: <strong className="text-white">{formatSpec.seats}</strong>
               </span>
               <span className="hidden rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 py-1 font-bold text-slate-400 sm:inline">
-                Virtual Practice Credits (GC) Only
+                Virtual GC Arena
               </span>
             </div>
 
@@ -1680,7 +1680,7 @@ export function BonusBattlesGame() {
                 Recent Bonus Battles
               </span>
               <span className="text-[10px] font-semibold text-slate-400">
-                Deterministic Slot Engine · Practice GC
+                Deterministic Slot Engine · Virtual GC
               </span>
             </div>
             <div className="no-scrollbar flex gap-2 overflow-x-auto pb-0.5">

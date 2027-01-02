@@ -99,8 +99,8 @@ describe('Daily Vault Store (7-Day Calendar & Deterministic Lucky Wheel)', () =>
             expect(res.day).toBe(dayIdx + 1)
             expect(res.rewardGc).toBe(def.gc)
             expect(res.xp).toBe(def.xp)
-            if (dayIdx === 3) expect(res.badge).toBe('Practice Bonus Voucher')
-            if (dayIdx === 6) expect(res.badge).toBe('Mega Practice Voucher')
+            if (dayIdx === 3) expect(res.badge).toBe('Bonus Voucher')
+            if (dayIdx === 6) expect(res.badge).toBe('Mega Bonus Voucher')
 
             expectedBalance += def.gc
             expectedXp += def.xp

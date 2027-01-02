@@ -764,7 +764,7 @@ function computeTeaseCols(template: SlotTemplate, result: SlotEvaluation): numbe
   }
   return Array.from(teaseSet).sort((a, b) => a - b)
 }
-const ASSET_CACHE_BUST = '?v=293'
+const ASSET_CACHE_BUST = '?v=2100'
 const DUEL_FLIP_CYCLE = [2, 5, 10, 25, 3, 15, 50, 8] as const
 const MULTIPLIER_ORB_VALUES = [2, 5, 10, 25, 50] as const
 const VEGAS_WHEEL_WEDGES = [2, 3, 5, 8, 10, 15, 25] as const
@@ -12330,7 +12330,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
                 {formatGc(buyCostGc)}
               </div>
               <div className="text-[9px] font-semibold uppercase tracking-wide text-slate-300/90">
-                Virtual Practice GC
+                Virtual GC
               </div>
             </button>
 
@@ -12418,7 +12418,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
               <span style={{ color: oddsCfg.accentHex }}>
                 {liveRtpPct.toFixed(1)}% RTP · {oddsCfg.shortLabel.toUpperCase()}
               </span>{' '}
-              · Practice GC
+              · Virtual GC
             </div>
           </div>
         </div>

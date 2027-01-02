@@ -1932,7 +1932,7 @@ export function LeverageArenaGame() {
       showBanner(
         'info',
         'INSUFFICIENT PRACTICE GC',
-        'Lower your practice margin or claim virtual Practice GC.',
+        'Lower your margin or claim Virtual GC.',
       )
       return
     }
@@ -2188,7 +2188,7 @@ export function LeverageArenaGame() {
         showBanner(
           'info',
           'POSITIONS ACTIVE',
-          'Close your open Practice GC positions before switching asset feeds.',
+          'Close your open GC positions before switching asset feeds.',
         )
         return
       }
@@ -2276,7 +2276,7 @@ export function LeverageArenaGame() {
             <div className="flex items-center gap-1.5">
               <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-300">
                 <Activity className="h-3 w-3 text-[#00e701]" />
-                Practice GC Only
+                Virtual GC
               </span>
             </div>
           </div>
@@ -3240,7 +3240,7 @@ export function LeverageArenaGame() {
                 <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 truncate font-mono text-[10px] font-semibold text-[var(--text-muted)]">
                   <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#00e701]" />
                   <span className="truncate">
-                    {`LIVE HYBRID (${liveFeed.sourceLabel} Anchor ${formatQuotePrice(liveFeed.realAnchorPrice, asset.decimals, true)}) · ${asset.pairLabel} · Ticks #${streamMeta.tick} · Practice GC`}
+                    {`LIVE HYBRID (${liveFeed.sourceLabel} Anchor ${formatQuotePrice(liveFeed.realAnchorPrice, asset.decimals, true)}) · ${asset.pairLabel} · Ticks #${streamMeta.tick} · Virtual GC`}
                   </span>
                 </span>
               </div>
@@ -3251,7 +3251,7 @@ export function LeverageArenaGame() {
               >
                 {tradeTape.length === 0 ? (
                   <span className="text-xs font-medium text-[var(--text-muted)]">
-                    Open unlimited simultaneous LONG or SHORT positions (press Space to trade) to record closed Practice GC trades.
+                    Open unlimited simultaneous LONG or SHORT positions (press Space to trade) to record closed GC trades.
                   </span>
                 ) : (
                   tradeTape.map((entry) => {

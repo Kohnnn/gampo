@@ -245,7 +245,7 @@ export function BaccaratGame() {
   const [squeezing, setSqueezing] = useState(false)
   const [revealedPlayerCount, setRevealedPlayerCount] = useState(0)
   const [revealedBankerCount, setRevealedBankerCount] = useState(0)
-  const [message, setMessage] = useState('Banker selected · Place a practice stake to deal')
+  const [message, setMessage] = useState('Banker selected · Place your bet to deal')
   const [naturalBanner, setNaturalBanner] = useState<string | null>(null)
   const [results, setResults] = useState<BetResult[]>([])
   const [stake, setStake] = useState(10)
@@ -750,21 +750,26 @@ export function BaccaratGame() {
               {player.length === 0 ? (
                 <IdleCardSlots label="Player card slots" />
               ) : (
-                <div className="flex h-[124px] flex-nowrap items-center justify-center -space-x-3 sm:space-x-0 sm:gap-2.5">
+                <div className="card-3d-stage flex h-[124px] flex-nowrap items-center justify-center -space-x-3 sm:space-x-0 sm:gap-2.5">
                   {player.map((card, index) => (
-                    <PlayingCard
+                    <div
                       key={`${dealCount}-p-${index}`}
-                      rank={card.rank}
-                      suit={card.suit}
-                      faceUp={index < revealedPlayerCount}
-                      winning={lastOutcome === 'Player'}
-                      highlighted={Boolean(naturalBanner && lastOutcome === 'Player')}
-                      dealDelay={index * 0.08}
-                      dealFrom="shoe"
-                      peelReveal={squeezeMode}
-                      turbo={turboMode}
-                      onClick={squeezing ? snapRevealSqueeze : undefined}
-                    />
+                      className={`card-3d-deal ${lastOutcome === 'Player' ? 'card-3d-win-glow rounded-[11px]' : ''}`}
+                      style={{ animationDelay: turboMode ? '0ms' : `${index * 75}ms` }}
+                    >
+                      <PlayingCard
+                        rank={card.rank}
+                        suit={card.suit}
+                        faceUp={index < revealedPlayerCount}
+                        winning={lastOutcome === 'Player'}
+                        highlighted={Boolean(naturalBanner && lastOutcome === 'Player')}
+                        dealDelay={index * 0.08}
+                        dealFrom="shoe"
+                        peelReveal={squeezeMode}
+                        turbo={turboMode}
+                        onClick={squeezing ? snapRevealSqueeze : undefined}
+                      />
+                    </div>
                   ))}
                 </div>
               )}
@@ -791,21 +796,26 @@ export function BaccaratGame() {
               {banker.length === 0 ? (
                 <IdleCardSlots label="Banker card slots" />
               ) : (
-                <div className="flex h-[124px] flex-nowrap items-center justify-center -space-x-3 sm:space-x-0 sm:gap-2.5">
+                <div className="card-3d-stage flex h-[124px] flex-nowrap items-center justify-center -space-x-3 sm:space-x-0 sm:gap-2.5">
                   {banker.map((card, index) => (
-                    <PlayingCard
+                    <div
                       key={`${dealCount}-b-${index}`}
-                      rank={card.rank}
-                      suit={card.suit}
-                      faceUp={index < revealedBankerCount}
-                      winning={lastOutcome === 'Banker'}
-                      highlighted={Boolean(naturalBanner && lastOutcome === 'Banker')}
-                      dealDelay={index * 0.08}
-                      dealFrom="shoe"
-                      peelReveal={squeezeMode}
-                      turbo={turboMode}
-                      onClick={squeezing ? snapRevealSqueeze : undefined}
-                    />
+                      className={`card-3d-deal ${lastOutcome === 'Banker' ? 'card-3d-win-glow rounded-[11px]' : ''}`}
+                      style={{ animationDelay: turboMode ? '0ms' : `${index * 75}ms` }}
+                    >
+                      <PlayingCard
+                        rank={card.rank}
+                        suit={card.suit}
+                        faceUp={index < revealedBankerCount}
+                        winning={lastOutcome === 'Banker'}
+                        highlighted={Boolean(naturalBanner && lastOutcome === 'Banker')}
+                        dealDelay={index * 0.08}
+                        dealFrom="shoe"
+                        peelReveal={squeezeMode}
+                        turbo={turboMode}
+                        onClick={squeezing ? snapRevealSqueeze : undefined}
+                      />
+                    </div>
                   ))}
                 </div>
               )}

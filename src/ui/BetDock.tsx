@@ -257,7 +257,7 @@ export function BetDock({
         )
 
         if (tickStake > liveBalance || liveBalance < minStake) {
-          stopAuto('Stopped: practice balance reached minimum.')
+          stopAuto('Stopped: balance reached minimum.')
           return
         }
 
@@ -433,7 +433,7 @@ export function BetDock({
       }`
 
   return (
-    <section aria-label="Practice stake controls" className={containerClass}>
+    <section aria-label="Bet controls" className={containerClass}>
       {/* Thumb-First Mobile/Tablet Action-Top Cockpit (< lg only; desktop lg+ unchanged) */}
       <div
         data-mobile-thumb-cockpit="bet-dock"
@@ -449,7 +449,7 @@ export function BetDock({
             <button
               type="button"
               disabled={autoRunning || safeStake <= minStake}
-              aria-label="Decrease practice stake"
+              aria-label="Decrease bet"
               onClick={() => {
                 triggerHaptic('tap')
                 playSound('chip')
@@ -466,7 +466,7 @@ export function BetDock({
               max={cap}
               step="any"
               disabled={autoRunning}
-              aria-label="Practice stake amount"
+              aria-label="Bet amount"
               value={stake}
               onChange={(event) => changeStake(Number(event.target.value))}
               className="h-9 min-w-0 flex-1 bg-transparent px-1.5 text-center text-xs font-extrabold text-[var(--text-primary)] outline-none tabular-nums disabled:opacity-60"
@@ -475,7 +475,7 @@ export function BetDock({
             <button
               type="button"
               disabled={autoRunning || safeStake >= cap}
-              aria-label="Increase practice stake"
+              aria-label="Increase bet"
               onClick={() => {
                 triggerHaptic('tap')
                 playSound('chip')
@@ -488,7 +488,7 @@ export function BetDock({
             <button
               type="button"
               disabled={autoRunning}
-              aria-label="Halve practice stake"
+              aria-label="Halve bet"
               onClick={() => {
                 triggerHaptic('tap')
                 playSound('chip')
@@ -501,7 +501,7 @@ export function BetDock({
             <button
               type="button"
               disabled={autoRunning}
-              aria-label="Double practice stake"
+              aria-label="Double bet"
               onClick={() => {
                 triggerHaptic('tap')
                 playSound('chip')
@@ -609,7 +609,7 @@ export function BetDock({
             className="stake-cta-primary flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-extrabold"
           >
             <Zap className="h-4 w-4 fill-current" />
-            Place Practice Stake
+            Bet
           </motion.button>
         )}
       </div>
@@ -653,17 +653,17 @@ export function BetDock({
           </button>
         </div>
 
-        {/* Practice Stake Input (Desktop input always mounted in DOM for readDockStake; compact mobile drawer shows balance + Max + Quick Stakes) */}
+        {/* Bet Amount Input (Desktop input always mounted in DOM for readDockStake; compact mobile drawer shows balance + Max + Quick Bets) */}
         <div>
           <div className="mb-1.5 flex items-center justify-between text-[11px]">
             <span className="font-semibold text-[var(--text-secondary)] lg:hidden">
-              Quick Stakes
+              Quick Bets
             </span>
             <label
               htmlFor={`stake-${game}`}
               className="hidden font-semibold text-[var(--text-secondary)] lg:inline"
             >
-              Practice Stake
+              Bet Amount
             </label>
             <span className="inline-flex min-w-0 items-center gap-1 font-semibold text-[var(--text-muted)] tabular-nums">
               <strong
@@ -732,7 +732,7 @@ export function BetDock({
           <div
             data-mobile-quick-stakes="bet-dock"
             role="group"
-            aria-label="Quick practice stake chips"
+            aria-label="Quick bet chips"
             className={`grid w-full gap-1.5 lg:hidden ${
               mobileQuickStakes.length === 6 ? 'grid-cols-6' : 'grid-cols-4'
             }`}
@@ -745,8 +745,8 @@ export function BetDock({
                   key={`mobile-${chip.label}`}
                   type="button"
                   disabled={disabled}
-                  title={`Set practice stake to ${formatCredits(chip.amount)}`}
-                  aria-label={`Quick stake ${chip.label} (${formatCredits(chip.amount)})`}
+                  title={`Set bet to ${formatCredits(chip.amount)}`}
+                  aria-label={`Quick bet ${chip.label} (${formatCredits(chip.amount)})`}
                   onClick={() => {
                     triggerHaptic('tap')
                     playSound('chip')
@@ -770,7 +770,7 @@ export function BetDock({
           <div
             data-high-roller-quick-stakes="bet-dock"
             role="group"
-            aria-label="Quick practice stake presets"
+            aria-label="Quick bet presets"
             className={`mt-1.5 hidden h-6 w-full gap-1 lg:grid ${
               quickStakes.length === 6 ? 'grid-cols-6' : 'grid-cols-4'
             }`}
@@ -783,8 +783,8 @@ export function BetDock({
                   key={chip.label}
                   type="button"
                   disabled={disabled}
-                  title={`Set practice stake to ${formatCredits(chip.amount)}`}
-                  aria-label={`Quick stake ${chip.label} (${formatCredits(chip.amount)})`}
+                  title={`Set bet to ${formatCredits(chip.amount)}`}
+                  aria-label={`Quick bet ${chip.label} (${formatCredits(chip.amount)})`}
                   onClick={() => {
                     playSound('chip')
                     changeStake(chip.amount)
@@ -1074,7 +1074,7 @@ export function BetDock({
           whileTap={reduced ? undefined : { scale: 0.98 }}
           className="hidden min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-[var(--accent-gold)]/60 bg-[var(--accent-gold)]/15 px-4 py-3 text-sm font-extrabold text-[var(--accent-gold)] shadow-[0_0_18px_rgba(245,166,35,0.2)] transition hover:bg-[var(--accent-gold)]/25 lg:flex"
         >
-          Collect Practice Return
+          Cash Out
         </motion.button>
       ) : (
         <motion.button
@@ -1088,7 +1088,7 @@ export function BetDock({
           className="stake-cta-primary hidden min-h-[44px] w-full items-center justify-center gap-2 rounded-lg px-4 py-3 text-sm font-extrabold lg:flex"
         >
           <Zap className="h-4 w-4 fill-current" />
-          Place Practice Stake
+          Bet
         </motion.button>
       )}
 
@@ -1106,7 +1106,7 @@ export function BetDock({
               Turbo
             </span>
           )}
-          <span>Practice credits only</span>
+          <span>Virtual GC</span>
         </span>
         {hotkeyEnabled && (
           <span className="inline-flex items-center gap-1">

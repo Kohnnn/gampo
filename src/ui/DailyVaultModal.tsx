@@ -188,7 +188,7 @@ export function DailyVaultModal() {
           key="daily-vault-backdrop"
           role="dialog"
           aria-modal="true"
-          aria-label="Daily Practice Vault"
+          aria-label="Daily Vault"
           initial={reducedMotion ? { opacity: 1 } : { opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -214,10 +214,10 @@ export function DailyVaultModal() {
                 </span>
                 <div className="min-w-0">
                   <h2 className="truncate text-base font-black tracking-tight text-white">
-                    Daily Practice Vault
+                    Daily Vault
                   </h2>
                   <p className="truncate text-[11px] font-semibold text-[var(--text-muted)]">
-                    Virtual Practice GC &amp; VIP XP · Free daily rewards
+                    Virtual GC &amp; VIP XP · Free daily rewards
                   </p>
                 </div>
               </div>
@@ -227,7 +227,7 @@ export function DailyVaultModal() {
                   playSound('click')
                   closeModal()
                 }}
-                aria-label="Close Daily Practice Vault"
+                aria-label="Close Daily Vault"
                 className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)] transition hover:text-white"
               >
                 <X className="h-4 w-4" />
@@ -429,7 +429,7 @@ export function DailyVaultModal() {
                 <div className="space-y-4">
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <span className="font-bold text-[var(--text-secondary)]">
-                      Free Daily Lucky Wheel · 8 Practice Prizes
+                      Free Daily Lucky Wheel · 8 GC Prizes
                     </span>
                     <span className="rounded-full border border-amber-400/35 bg-amber-400/12 px-2.5 py-0.5 text-[10px] font-black text-amber-200">
                       Top Wedge: 25,000 GC
@@ -460,7 +460,7 @@ export function DailyVaultModal() {
                               : 'transform 4.2s cubic-bezier(0.15, 0.85, 0.25, 1)'
                             : 'none',
                         }}
-                        aria-label="Daily Lucky Wheel with 8 virtual practice credit wedges"
+                        aria-label="Daily Lucky Wheel with 8 virtual GC wedges"
                       >
                         {wheelPaths.map(({ wedge, path, labelPos, midAngle }) => (
                           <g key={wedge.id}>
@@ -521,7 +521,7 @@ export function DailyVaultModal() {
                           </p>
                           <p className="mt-0.5 font-mono text-[11px] font-bold text-[#00e701] tabular-nums">
                             +{formatCredits(wheelBanner.rewardGc)}
-                            {wheelBanner.xp > 0 ? ` + ${wheelBanner.xp} VIP XP` : ''} credited to your Practice Balance
+                            {wheelBanner.xp > 0 ? ` + ${wheelBanner.xp} VIP XP` : ''} credited to your Balance
                           </p>
                         </>
                       ) : lastWheelResult ? (
@@ -561,7 +561,7 @@ export function DailyVaultModal() {
               )}
 
               <p className="mt-4 text-center text-[10px] font-medium text-[var(--text-muted)]">
-                Virtual Practice GC only · Educational probability simulator with deterministic rolls.
+                Virtual GC only · Provably fair deterministic rolls.
               </p>
             </div>
           </motion.div>

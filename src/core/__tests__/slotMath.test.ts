@@ -27,16 +27,16 @@ const PUBLIC_DIR = resolve(process.cwd(), 'public')
 describe('engines/slot/slotMath', () => {
   const templateIds = Object.keys(SLOT_TEMPLATES) as SlotTemplateId[]
 
-  it('registers all 20 standalone slot templates plus Tome of Life (21 total)', () => {
-    expect(STANDALONE_SLOT_IDS).toHaveLength(20)
-    expect(templateIds).toHaveLength(21)
+  it('registers all 21 standalone slot templates plus Tome of Life (22 total)', () => {
+    expect(STANDALONE_SLOT_IDS).toHaveLength(21)
+    expect(templateIds).toHaveLength(22)
     for (const id of STANDALONE_SLOT_IDS) {
       expect(SLOT_TEMPLATES[id]).toBeDefined()
     }
     expect(SLOT_TEMPLATES['tome-of-life']).toBeDefined()
   })
 
-  it('validates every symbol sprite URL across all 21 slot templates exists on disk with zero atlas strips', () => {
+  it('validates every symbol sprite URL across all 22 slot templates exists on disk with zero atlas strips', () => {
     const atlasStripPattern = /\/slot-rank-[^/]+(?<!-(?:A|K|Q|J|10))\.webp$/
     let totalSymbolsChecked = 0
 
@@ -51,7 +51,7 @@ describe('engines/slot/slotMath', () => {
       }
     }
 
-    expect(totalSymbolsChecked).toBe(21 * 12)
+    expect(totalSymbolsChecked).toBe(22 * 12)
   })
 
   it('maintains spin invariants across all 21 slot templates', () => {
@@ -417,6 +417,7 @@ describe('engines/slot/slotMath', () => {
       'mansion-megaways': ['megaways-tracker', 'gothic-manor', 'arcane-runes'],
       bars: ['vegas-wheel', 'vegas-chrome', 'neon-grid'],
       'mummy-cascade': ['sandstorm-chain', 'egypt-sandstone', 'sandstorm'],
+      'dragons-fortune': ['hold-and-win', 'phoenix-flame', 'gold-dust'],
     }
 
     for (const id of templateIds) {
@@ -866,11 +867,11 @@ describe('engines/slot/slotMath', () => {
     expect(evalRes.uniqueEvent?.headline).toBe('SARCOPHAGUS RESCUE!')
   })
 
-  it('assigns 21 distinct uniqueTwist IDs, badges, and descriptions across all 21 templates', () => {
+  it('assigns 22 distinct uniqueTwist IDs, badges, and descriptions across all 22 templates', () => {
     const allTemplates = Object.values(SLOT_TEMPLATES)
-    expect(allTemplates).toHaveLength(21)
+    expect(allTemplates).toHaveLength(22)
     const uniqueTwists = new Set(allTemplates.map((t) => t.uniqueTwist))
-    expect(uniqueTwists.size).toBe(21)
+    expect(uniqueTwists.size).toBe(22)
     for (const tpl of allTemplates) {
       expect(tpl.uniqueTwistBadge.length).toBeGreaterThan(3)
       expect(tpl.uniqueTwistDesc.length).toBeGreaterThan(15)

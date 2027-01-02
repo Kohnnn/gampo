@@ -1228,7 +1228,7 @@ export function eliminateBustedSeats(state: TournamentState): TournamentState {
       `🏆 ${winner.name} wins ${state.tier.name} for ${winner.payoutGc.toLocaleString('en-US')} GC!`,
     )
   } else if (flags.isBubble && !state.isBubble) {
-    extraLogs.unshift('🫧 MONEY BUBBLE! 4 players left — Top 3 earn Practice GC prizes!')
+    extraLogs.unshift('🫧 MONEY BUBBLE! 4 players left — Top 3 earn GC prizes!')
   } else if (flags.isHeadsUp && !state.isHeadsUp) {
     extraLogs.unshift('⚔️ HEADS-UP FINALE! 2 players battle for the 1st-place Championship!')
   }

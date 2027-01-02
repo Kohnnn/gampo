@@ -216,7 +216,7 @@ export function LiveStatsModal({ open, onClose }: LiveStatsModalProps) {
           <svg
             viewBox={`0 0 ${chart.width} ${chart.height}`}
             className="h-[104px] w-full overflow-visible select-none"
-            aria-label="Session practice profit and loss sparkline"
+            aria-label="Session profit and loss sparkline"
           >
             <defs>
               <clipPath id={`${clipUid}-above`}>
@@ -303,7 +303,7 @@ export function LiveStatsModal({ open, onClose }: LiveStatsModalProps) {
 
           {sessionPnlPoints.length === 0 && (
             <p className="mt-1 text-center text-[10px] text-[var(--text-muted)]">
-              Place a practice stake to plot live session PnL.
+              Place a bet to plot live session PnL.
             </p>
           )}
         </div>

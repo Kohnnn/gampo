@@ -29,11 +29,13 @@ interface HostProfile {
   quips: readonly string[]
 }
 
+const ASSET_CACHE_BUST = '?v=2100'
+
 const HOST_PROFILES: Record<TableHostId, HostProfile> = {
   blackjack: {
     name: 'Vance',
     title: 'VIP Dealer',
-    mascotSrc: '/assets/games/slots/mascots/vault-rush.webp?v=293',
+    mascotSrc: `/assets/games/slots/mascots/vault-rush.webp${ASSET_CACHE_BUST}`,
     winPoseSrc: '/assets/games/hosts/host-blackjack-win.webp',
     accentHex: '#f5cf6b',
     secondaryHex: '#10d978',
@@ -45,7 +47,7 @@ const HOST_PROFILES: Record<TableHostId, HostProfile> = {
   roulette: {
     name: 'Sienna',
     title: 'Neon Croupier',
-    mascotSrc: '/assets/games/slots/mascots/bars.webp?v=293',
+    mascotSrc: `/assets/games/slots/mascots/bars.webp${ASSET_CACHE_BUST}`,
     winPoseSrc: '/assets/games/hosts/host-roulette-win.webp',
     accentHex: '#fb7185',
     secondaryHex: '#f5cf6b',
@@ -57,7 +59,7 @@ const HOST_PROFILES: Record<TableHostId, HostProfile> = {
   baccarat: {
     name: 'Hana',
     title: 'Salon Host',
-    mascotSrc: '/assets/games/slots/mascots/miko-spirit.webp?v=293',
+    mascotSrc: `/assets/games/slots/mascots/miko-spirit.webp${ASSET_CACHE_BUST}`,
     winPoseSrc: '/assets/games/hosts/host-baccarat-win.webp',
     accentHex: '#fde68a',
     secondaryHex: '#f43f5e',
@@ -69,7 +71,7 @@ const HOST_PROFILES: Record<TableHostId, HostProfile> = {
   poker: {
     name: 'Cole',
     title: 'Poker Shark',
-    mascotSrc: '/assets/games/slots/mascots/wanted-revelation.webp?v=293',
+    mascotSrc: `/assets/games/slots/mascots/wanted-revelation.webp${ASSET_CACHE_BUST}`,
     winPoseSrc: '/assets/games/hosts/host-poker-win.webp',
     accentHex: '#00e701',
     secondaryHex: '#ffce00',
@@ -81,7 +83,7 @@ const HOST_PROFILES: Record<TableHostId, HostProfile> = {
   gameshow: {
     name: 'Nova',
     title: 'Show Host',
-    mascotSrc: '/assets/games/slots/mascots/celestial-princess.webp?v=293',
+    mascotSrc: `/assets/games/slots/mascots/celestial-princess.webp${ASSET_CACHE_BUST}`,
     winPoseSrc: '/assets/games/hosts/host-gameshow-win.webp',
     accentHex: '#c084fc',
     secondaryHex: '#f5c451',
@@ -93,14 +95,14 @@ const HOST_PROFILES: Record<TableHostId, HostProfile> = {
   vault: {
     name: 'Aurelia',
     title: 'Vault Keeper',
-    mascotSrc: '/assets/games/slots/mascots/mansion-megaways.webp?v=293',
+    mascotSrc: `/assets/games/slots/mascots/mansion-megaways.webp${ASSET_CACHE_BUST}`,
     winPoseSrc: '/assets/games/hosts/host-vault-win.webp',
     accentHex: '#f5c451',
     secondaryHex: '#00e701',
     surfaceBg: 'linear-gradient(145deg, rgba(38, 28, 10, 0.94) 0%, rgba(18, 13, 6, 0.96) 100%)',
     emblem: '◆GC',
     idleHint: 'Tap to hype',
-    quips: ['VAULT UNLOCKED!', 'PURE 24K PRACTICE!', 'GOLDEN STREAK!', 'TREASURY OPEN!', 'HIGH-ROLLER ENERGY!'],
+    quips: ['VAULT UNLOCKED!', 'PURE 24K VIRTUAL GC!', 'GOLDEN STREAK!', 'TREASURY OPEN!', 'HIGH-ROLLER ENERGY!'],
   },
 }
 

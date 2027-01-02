@@ -2635,7 +2635,7 @@ export function CrazyPachinkoGame() {
                   <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/85 p-3">
                     <div className="mb-1.5 flex items-center justify-between gap-2">
                       <span className="text-[9.5px] font-extrabold uppercase tracking-wider text-slate-400">
-                        Base Practice Stake ({balance >= 1_000_000 ? 'High-Roller' : 'Standard'})
+                        Base Bet ({balance >= 1_000_000 ? 'High-Roller' : 'Standard'})
                       </span>
                       <span className="text-[11px] font-black text-white tabular-nums">
                         {formatCompactGc(baseStake)}
@@ -2756,7 +2756,7 @@ export function CrazyPachinkoGame() {
                       <strong title={formatCredits(balance)} className="text-white">
                         {formatCompactGc(balance)}
                       </strong>{' '}
-                      · Virtual Practice Credits
+                      · Virtual GC
                     </div>
                   </div>
                 </motion.div>

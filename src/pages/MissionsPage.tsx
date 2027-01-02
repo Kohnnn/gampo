@@ -243,7 +243,7 @@ export default function MissionsPage() {
       {
         id: 'ach-first-spin',
         title: 'Floor Debut',
-        description: 'Complete your first practice round on GamPo.',
+        description: 'Complete your first round on the GamPo floor.',
         unlocked: history.some((e) => e.kind === 'stake'),
         progressLabel: history.some((e) => e.kind === 'stake') ? 'Unlocked' : '0 / 1 round',
       },
@@ -264,7 +264,7 @@ export default function MissionsPage() {
       {
         id: 'ach-volume',
         title: 'High-Volume Tactician',
-        description: 'Reach 5,000 GC in cumulative virtual practice wagers.',
+        description: 'Reach 5,000 GC in cumulative Virtual GC wagers.',
         unlocked: totalWagered >= 5000,
         progressLabel: `${formatCredits(Math.min(5000, totalWagered))} / 5,000 GC`,
       },
@@ -318,7 +318,7 @@ export default function MissionsPage() {
     const res = claimDailyStreak(Date.now())
     if (!res.ok) return
     setBanner(
-      `Day ${res.streakDay} Practice Streak unlocked! +${formatCredits(res.amountGc)} added to balance.`,
+      `Day ${res.streakDay} Daily Streak unlocked! +${formatCredits(res.amountGc)} added to balance.`,
     )
   }
 
@@ -340,7 +340,7 @@ export default function MissionsPage() {
       })
     }
     setBountyBanner(
-      `Bounty claimed! +${item.challenge.rewardGc.toLocaleString('en-US')} GC virtual practice credits added for "${item.challenge.title}".`,
+      `Bounty claimed! +${item.challenge.rewardGc.toLocaleString('en-US')} Virtual GC added for "${item.challenge.title}".`,
     )
   }
 
@@ -370,7 +370,7 @@ export default function MissionsPage() {
       })
     }
     setBountyBanner(
-      `Claimed ${claimedCount} Live Multiplier ${claimedCount === 1 ? 'Bounty' : 'Bounties'} for +${totalGc.toLocaleString('en-US')} GC virtual practice credits!`,
+      `Claimed ${claimedCount} Live Multiplier ${claimedCount === 1 ? 'Bounty' : 'Bounties'} for +${totalGc.toLocaleString('en-US')} Virtual GC!`,
     )
   }
 
@@ -385,14 +385,14 @@ export default function MissionsPage() {
           <div>
             <div className="inline-flex items-center gap-2 rounded-full border border-amber-300/45 bg-amber-400/15 px-3 py-1 text-[10px] font-black uppercase tracking-[0.2em] text-amber-200">
               <Trophy className="h-3.5 w-3.5" />
-              Bounty Board · Virtual Practice GC
+              Bounty Board · Virtual GC
             </div>
             <h1 className="mt-2.5 text-2xl font-black tracking-tight text-white sm:text-3xl">
               🏆 Live Multiplier Challenges
             </h1>
             <p className="mt-1.5 max-w-2xl text-xs leading-5 text-[var(--text-secondary)] sm:text-sm">
-              Hit target multipliers across GamPo&apos;s 12 flagship arenas to unlock instant virtual
-              practice GC bounties. Progress updates live from your round ledger.
+              Hit target multipliers across GamPo&apos;s 12 flagship arenas to unlock instant Virtual
+              GC bounties. Progress updates live from your round ledger.
             </p>
           </div>
 
@@ -593,7 +593,7 @@ export default function MissionsPage() {
                 <div className="flex items-center justify-between gap-2 border-t border-white/10 bg-black/20 px-4 py-3">
                   <div>
                     <span className="block text-[9.5px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                      Practice Bounty
+                      Bounty Payout
                     </span>
                     <strong className="font-mono text-sm font-black text-[var(--accent-gold)] tabular-nums">
                       +{challenge.rewardGc.toLocaleString('en-US')} GC
@@ -647,13 +647,13 @@ export default function MissionsPage() {
         </div>
       </section>
 
-      {/* 7-Day Practice Streak Ladder Banner */}
+      {/* 7-Day Daily Streak Ladder Banner */}
       <section className="relative overflow-hidden rounded-3xl border border-[#00e701]/35 bg-[radial-gradient(ellipse_at_top_left,rgba(0,231,1,0.14),transparent_55%),radial-gradient(ellipse_at_bottom_right,rgba(192,132,252,0.14),transparent_55%),var(--bg-panel)] p-5 shadow-[0_20px_50px_rgba(0,0,0,0.42)] sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <div className="inline-flex items-center gap-2 rounded-full border border-[#00e701]/40 bg-[#00e701]/12 px-3 py-1 text-[10px] font-black uppercase tracking-[0.2em] text-[#00e701]">
               <Flame className="h-3.5 w-3.5" />
-              7-Day Practice Streak Ladder
+              7-Day Daily Streak Ladder
             </div>
             <h2 className="mt-2 text-2xl font-black tracking-tight text-white">
               {streakClaimable
@@ -742,7 +742,7 @@ export default function MissionsPage() {
                       ? 'Gold Chest'
                       : dayNum === 3
                         ? 'Silver Chest'
-                        : 'Practice GC'}
+                        : 'Virtual GC'}
                 </span>
               </div>
             )
@@ -757,7 +757,7 @@ export default function MissionsPage() {
             <div className="flex flex-wrap items-center gap-2">
               <div className="inline-flex items-center gap-2 rounded-full border border-amber-400/40 bg-amber-400/12 px-3 py-1 text-[11px] font-black uppercase tracking-[0.2em] text-amber-300">
                 <Target className="h-3.5 w-3.5" />
-                Practice Quests & Milestones
+                Daily Quests &amp; Milestones
               </div>
               <Link
                 to="/vip"
@@ -778,7 +778,7 @@ export default function MissionsPage() {
             </h2>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--text-secondary)]">
               Track VIP-scaled Daily quests, Weekly challenges, and High-Roller Lifetime milestones
-              live from your local practice ledger. Claim virtual practice GC instantly once any
+              live from your round ledger. Claim Virtual GC payouts instantly once any
               goal hits 100%.
             </p>
           </div>
@@ -1026,7 +1026,7 @@ export default function MissionsPage() {
       <section className="space-y-3">
         <div className="flex items-center gap-2">
           <Award className="h-5 w-5 text-[var(--accent-gold)]" />
-          <h2 className="text-lg font-black text-white">Practice Achievements</h2>
+          <h2 className="text-lg font-black text-white">Session Achievements</h2>
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

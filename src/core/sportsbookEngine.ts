@@ -152,7 +152,7 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
 }
 
-/** Tiered practice Parlay Boost up to +30% on 4+ legs (6+ reaches full +30%). */
+/** Tiered Parlay Boost up to +30% on multi-leg slips (6+ reaches full +30%). */
 export function parlayBoostPercent(legCount: number): number {
   if (legCount >= 6) return 30
   if (legCount === 5) return 25
@@ -160,6 +160,83 @@ export function parlayBoostPercent(legCount: number): number {
   if (legCount === 3) return 12
   if (legCount === 2) return 5
   return 0
+}
+
+/**
+ * GamPo v2.10 Multi-Leg Parlay Booster:
+ *  - < 3 legs: 1.00x (0%, null)
+ *  - 3 legs: 1.05x (+5%)
+ *  - 4 legs: 1.10x (+10%)
+ *  - 5 legs: 1.15x (+15%)
+ *  - 6 legs: 1.20x (+20%)
+ *  - 7 legs: 1.25x (+25%)
+ *  - 8+ legs: 1.30x (+30%)
+ */
+export function computeParlayBoost(legCount: number): {
+  multiplier: number
+  boostPct: number
+  label: string | null
+} {
+  const legs = Math.floor(Number(legCount) || 0)
+  if (legs < 3) {
+    return { multiplier: 1, boostPct: 0, label: null }
+  }
+  const boostPct = legs >= 8 ? 30 : Math.min(30, (legs - 2) * 5)
+  const multiplier = round2(1 + boostPct / 100)
+  return {
+    multiplier,
+    boostPct,
+    label: `+${boostPct}% PARLAY BOOST`,
+  }
+}
+
+/**
+ * Deterministic fair cash-out valuation during active Instant Virtual Kickoff Theater beats
+ * (0-indexed beats `0..totalBeats - 2`, i.e., live beats 1..7 of an 8-beat match; returns 0 once finished).
+ * - When currently winning: locks partial profit scaling monotonically from 62% -> 88% of potential payout.
+ * - When tied: offers salvage value scaling from 55% -> 45% of stake.
+ * - When trailing: offers salvage value scaling from 40% -> 25% of stake.
+ * Strictly capped below `potentialPayoutGc * 0.94`.
+ */
+export function computeLiveSimCashoutOffer(
+  stakeGc: number,
+  potentialPayoutGc: number,
+  beatIndex: number,
+  totalBeats: number,
+  isCurrentlyWinning: boolean,
+  isTied: boolean,
+): number {
+  const safeStake = Number(stakeGc)
+  const safePotential = Number(potentialPayoutGc)
+  const safeTotal = Math.floor(Number(totalBeats) || 0)
+  const safeBeat = Math.floor(Number(beatIndex))
+
+  if (
+    !Number.isFinite(safeStake) ||
+    !Number.isFinite(safePotential) ||
+    safeStake <= 0 ||
+    safePotential <= 0 ||
+    safeTotal <= 1 ||
+    safeBeat < 0 ||
+    safeBeat >= safeTotal - 1
+  ) {
+    return 0
+  }
+
+  const maxActiveIndex = Math.max(1, safeTotal - 2)
+  const progress = clamp(safeBeat / maxActiveIndex, 0, 1)
+
+  let rawOffer: number
+  if (isCurrentlyWinning) {
+    rawOffer = safePotential * (0.62 + 0.26 * progress)
+  } else if (isTied) {
+    rawOffer = safeStake * (0.55 - 0.1 * progress)
+  } else {
+    rawOffer = safeStake * (0.4 - 0.15 * progress)
+  }
+
+  const strictCap = Math.max(0, round2(safePotential * 0.94 - 0.01))
+  return round2(clamp(rawOffer, 0, strictCap))
 }
 
 /** Number of 2-leg combinations C(n, 2) for System (2-of-N). */
@@ -263,6 +340,7 @@ export function quoteSlip(
   mode: TicketMode,
   stake: number,
   singleStakes: Readonly<Record<string, number>> = {},
+  boostPctOverride?: number,
 ): TicketQuote {
   const safeStake = Math.max(0, round2(Number(stake) || 0))
   const legCount = picks.length
@@ -298,7 +376,7 @@ export function quoteSlip(
     return {
       mode,
       valid: totalStake > 0,
-      reason: totalStake > 0 ? null : 'Enter a practice GC stake greater than 0.',
+      reason: totalStake > 0 ? null : 'Enter a GC stake greater than 0.',
       legCount,
       comboCount: legCount,
       stake: totalStake,
@@ -333,7 +411,10 @@ export function quoteSlip(
       MAX_PARLAY_MULTIPLIER,
       round2(picks.reduce((acc, p) => acc * p.lockedOdds, 1)),
     )
-    const boostPct = parlayBoostPercent(legCount)
+    const boostPct =
+      typeof boostPctOverride === 'number' && Number.isFinite(boostPctOverride)
+        ? Math.max(0, boostPctOverride)
+        : parlayBoostPercent(legCount)
     const effectiveOdds = Math.min(MAX_PARLAY_MULTIPLIER, round2(baseOdds * (1 + boostPct / 100)))
     const potentialPayout = round2(safeStake * effectiveOdds)
     const probs = strictLegWinProbabilities(
@@ -346,7 +427,7 @@ export function quoteSlip(
     return {
       mode,
       valid: safeStake > 0,
-      reason: safeStake > 0 ? null : 'Enter a practice GC stake greater than 0.',
+      reason: safeStake > 0 ? null : 'Enter a GC stake greater than 0.',
       legCount,
       comboCount: 1,
       stake: safeStake,
@@ -398,7 +479,7 @@ export function quoteSlip(
   return {
     mode,
     valid: safeStake > 0,
-    reason: safeStake > 0 ? null : 'Enter a practice GC stake greater than 0.',
+    reason: safeStake > 0 ? null : 'Enter a GC stake greater than 0.',
     legCount,
     comboCount,
     stake: safeStake,
@@ -485,8 +566,9 @@ export function buildOpenTicketsFromSlip(
   stake: number,
   singleStakes: Readonly<Record<string, number>> = {},
   nowMs = Date.now(),
+  boostPctOverride?: number,
 ): SportsbookTicket[] {
-  const quote = quoteSlip(picks, mode, stake, singleStakes)
+  const quote = quoteSlip(picks, mode, stake, singleStakes, boostPctOverride)
   if (!quote.valid) return []
 
   if (mode === 'singles') {

@@ -598,7 +598,7 @@ export function PacksGame() {
                 <p className="mt-5 text-sm font-bold text-white">
                   {phase === 'tearing'
                     ? 'Ripping open holographic foil seal…'
-                    : `Place Practice Stake to rip open ${packSize} holo cards`}
+                    : `Place Bet to rip open ${packSize} holo cards`}
                 </p>
               </motion.div>
             )}

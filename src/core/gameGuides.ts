@@ -92,6 +92,7 @@ const FLAGSHIP_VIGNETTE_SLUGS = new Set<string>([
   'miko-spirit',
   'forge-anvil',
   'gummy-drops',
+  'dragons-fortune',
   'tome-of-life',
   'tomeoflife',
 ])
@@ -119,6 +120,7 @@ const TEMPLATE_BY_CATALOG_SLUG: Record<string, SlotTemplateId> = {
   'miko-spirit': 'miko-spirit',
   'forge-anvil': 'forge-anvil',
   'gummy-drops': 'gummy-drops',
+  'dragons-fortune': 'dragons-fortune',
 }
 
 function colorNumToHex(num: number): string {
@@ -361,6 +363,17 @@ const SLOT_GUIDE_OVERLAYS: Record<SlotTemplateId, SlotOverlaySpec> = {
     pillar2Description: 'Multi-colored Sugar Bombs from 2× to 100× land on cluster tumbles and detonate to multiply the entire spin cascade total.',
     pillar2Chips: ['2×–100×', 'DETONATE', 'STICKY'],
     pillar3Description: 'Mochi the Sweet Candy Fairy showers frosted 128× spots and booming Sugar Bombs across 6×5 reels up to 10,000×.',
+  },
+  'dragons-fortune': {
+    studioSubtitle: 'GAMPO ANIME STUDIOS',
+    epicBonusStamp: 'HOLD & RESPIN · 12,000×',
+    pillar1Title: 'Imperial Dragon Hold & Respin',
+    pillar1Chips: ['3 RESPINS', 'DRAGON PEARLS', '12,000×'],
+    pillar2Title: 'Collector, Doubler & Grand Pearls',
+    pillar2Tag: 'LOCKED PEARL BONUS GRID',
+    pillar2Description: 'Lock 3+ Golden Dragon Pearls to trigger 3 Respins where Collector, ×2 Doubler, Payer, and Mini-to-Grand Pearls reset the counter on every drop.',
+    pillar2Chips: ['COLLECTOR', '×2 DOUBLER', 'GRAND PEARL'],
+    pillar3Description: 'Ride alongside Ryuko the Imperial Dragon Empress as blazing pearl grids ignite Full-Board Fortune sweeps up to 12,000×.',
   },
   'tome-of-life': {
     studioSubtitle: 'GAMPO ANIME STUDIOS',
@@ -673,7 +686,7 @@ function buildCustomBlueprints(): Record<string, (entry: CatalogEntry) => Custom
         {
           title: 'Animated Heroine Cabinets',
           tag: 'MAX WIN · 15,000×',
-          description: 'Every studio title features bespoke mascots, provable fairness receipts, and verified practice-credit paytables up to 15,000×.',
+          description: 'Every studio title features bespoke mascots, provable fairness receipts, and verified Virtual GC paytables up to 15,000×.',
           visualUrl: '/assets/games/slots/mascots/phoenix-megaways.webp',
           fallbackVisualUrl: entry.cover,
           isMascotPortrait: true,
@@ -711,7 +724,7 @@ function buildCustomBlueprints(): Record<string, (entry: CatalogEntry) => Custom
         {
           title: 'Winner-Takes-Pot Sweeps',
           tag: 'COMBINED BONUS POT',
-          description: 'Highest cumulative bonus payout across all spun rounds sweeps every rival cabinet’s practice-credit bonus total.',
+          description: 'Highest cumulative bonus payout across all spun rounds sweeps every rival cabinet’s Virtual GC bonus total.',
           visualUrl: '/assets/games/slots/mascots/wanted-revelation-wild-splash.webp',
           fallbackVisualUrl: entry.cover,
           chips: ['FULL POT', 'TEAM MODE', 'CRAZY MODE'],
@@ -1452,7 +1465,7 @@ function buildCustomBlueprints(): Record<string, (entry: CatalogEntry) => Custom
         {
           title: 'Built-In Basic Strategy Lab',
           tag: '99.5% OPTIMAL RTP',
-          description: 'Practice optimal soft-hand, hard-total, and pair-splitting choices against a fair 52-card shoe sampled without replacement.',
+          description: 'Master optimal soft-hand, hard-total, and pair-splitting choices against a fair 52-card shoe sampled without replacement.',
           visualUrl: entry.cover,
           chips: ['0.5% EDGE', 'STRATEGY'],
         },
@@ -1557,6 +1570,46 @@ function buildCustomBlueprints(): Record<string, (entry: CatalogEntry) => Custom
       ],
     }),
 
+    'bac-bo': (entry) => ({
+      studioSubtitle: 'GAMPO VIP TABLES',
+      volatilityLevel: 2,
+      volatilityLabel: 'Medium',
+      secondaryHex: '#38bdf8',
+      maxWin: '88×',
+      epicBonusStamp: '88× EXTREME TIE · 98.8% RTP',
+      pillars: [
+        {
+          title: '4-Shaker Live Dice Baccarat',
+          tag: 'PLAYER VS BANKER DICE',
+          description: 'Two dice shake for Player and two for Banker in dramatic sequential reveals — whichever side holds the higher 2-dice total (2–12) wins immediately.',
+          visualUrl: entry.cover,
+          chips: ['PLAYER 1:1', 'BANKER 1:1', '90% TIE REFUND'],
+        },
+        {
+          title: 'Live Bead Plate & Dice Roadmaps',
+          tag: 'STREAK TRACKING',
+          description: 'Follow Player/Banker runs, Tie totals, and sequential shaker suspense with crisp live studio scorecards and instant rebet pacing.',
+          visualUrl: entry.cover,
+          chips: ['BEAD PLATE', '4 SHAKERS', '98.8% RTP'],
+        },
+        {
+          title: '88× Matching 2 or 12 Tie',
+          tag: 'MAX WIN · 88×',
+          description: 'Back the Tie market for tiered payouts starting at 4× (totals 6–8), climbing through 6× and 10×, up to a massive 88× on matching 2 or 12.',
+          visualUrl: entry.cover,
+          maxWinHighlight: '88×',
+          chips: ['TIE 4×–88×', 'MEDIUM VOL'],
+        },
+      ],
+      controls: DEFAULT_PLAY_CONTROLS,
+      paytableRows: [
+        { id: 'bb-main', label: 'Player or Banker Win', badge: '1:1', accentHex: '#38bdf8', kind: 'tier', tiers: [{ label: 'Win', multiplier: 2.0, display: '1:1 (2.0×)' }, { label: 'On Tie', multiplier: 0.9, display: '90% Return' }] },
+        { id: 'bb-tie-mid', label: 'Tie on 6, 7, or 8', badge: '4:1', accentHex: '#10b981', kind: 'tier', tiers: [{ label: 'Total Return', multiplier: 5.0, display: '4:1 (5.0×)' }] },
+        { id: 'bb-tie-hi', label: 'Tie on 4, 5, 9, or 10', badge: '6:1–10:1', accentHex: '#f59e0b', kind: 'special', tiers: [{ label: '5 or 9', multiplier: 7.0, display: '6:1 (7.0×)' }, { label: '4 or 10', multiplier: 11.0, display: '10:1 (11.0×)' }] },
+        { id: 'bb-tie-ext', label: 'Tie on 3 / 11 or 2 / 12', badge: '88× MAX', accentHex: '#ef4444', kind: 'special', tiers: [{ label: '3 or 11', multiplier: 26.0, display: '25:1 (26.0×)' }, { label: '2 or 12', multiplier: 89.0, display: '88:1 (88×)' }] },
+      ],
+    }),
+
     poker: (entry) => ({
       studioSubtitle: 'GAMPO VIP TABLES',
       volatilityLevel: 3,
@@ -1582,7 +1635,7 @@ function buildCustomBlueprints(): Record<string, (entry: CatalogEntry) => Custom
         {
           title: 'Real-Time Equity Awareness',
           tag: 'MAX WIN · 100×',
-          description: 'Sharpen fold/call/raise instincts with 99.0% optimal RTP practice simulation and instant hand breakdown.',
+          description: 'Sharpen fold/call/raise instincts with 99.0% optimal RTP Virtual GC table action and instant hand breakdown.',
           visualUrl: entry.cover,
           maxWinHighlight: '100×',
           chips: ['99% RTP', 'INSTANT RANK'],
@@ -1827,7 +1880,7 @@ function buildCustomBlueprints(): Record<string, (entry: CatalogEntry) => Custom
         {
           title: 'Zero-Delay Auto-Play Engine',
           tag: 'MAX WIN · 10,000×',
-          description: 'Run single Spacebar snaps or rapid Auto-Strategy simulations across thousands of practice rolls.',
+          description: 'Run single Spacebar snaps or rapid Auto-Strategy runs across thousands of instant rolls.',
           visualUrl: entry.cover,
           maxWinHighlight: '10,000×',
           chips: ['AUTO STRATEGY', 'TURBO'],
@@ -2273,7 +2326,7 @@ function buildCustomBlueprints(): Record<string, (entry: CatalogEntry) => Custom
         {
           title: 'Extract Before Bedrock',
           tag: 'MAX WIN · 500×',
-          description: 'Pull the drill back to the surface whenever you’re ready to lock in your mined practice credits.',
+          description: 'Pull the drill back to the surface whenever you’re ready to lock in your mined Virtual GC.',
           visualUrl: entry.cover,
           maxWinHighlight: '500×',
           chips: ['EXTRACT', '500× CORE'],
@@ -2498,7 +2551,7 @@ function buildCustomBlueprints(): Record<string, (entry: CatalogEntry) => Custom
         {
           title: 'Multi-Tier Match Ladder',
           tag: '2 TO 6 MATCHES',
-          description: 'Partial matches return steady practice multipliers while rare 5-match and 6-match tickets pay exponentially.',
+          description: 'Partial matches return steady base multipliers while rare 5-match and 6-match tickets pay exponentially.',
           visualUrl: entry.cover,
           chips: ['3 MATCH', '5 MATCH', '6 MATCH'],
         },
@@ -2795,19 +2848,19 @@ function buildFallbackGuide(entry: CatalogEntry): GameGuideSpec {
         chips: [`${entry.rtpPct.toFixed(1)}% RTP`, entry.engine.toUpperCase()],
       },
       {
-        title: 'Dynamic Practice Odds',
+        title: 'Dynamic Studio Odds',
         tag: 'STRICT · BALANCED · LUCKY',
-        description: 'Explore provably fair practice rounds with transparent expected return, live PnL telemetry, and instant Spacebar pacing.',
+        description: 'Explore provably fair Virtual GC rounds with transparent expected return, live PnL telemetry, and instant Spacebar pacing.',
         visualUrl: entry.cover,
         chips: ['PROVABLY FAIR', 'TURBO ⚡'],
       },
       {
         title: `${entry.title} Spotlight`,
         tag: `MAX WIN · ${maxWin}`,
-        description: `Push your strategy cleanly with virtual practice credits (GC) toward a ${maxWin} max payout ceiling.`,
+        description: `Push your strategy cleanly with Virtual GC toward a ${maxWin} max payout ceiling.`,
         visualUrl: entry.cover,
         maxWinHighlight: maxWin,
-        chips: [maxWin, 'PRACTICE GC'],
+        chips: [maxWin, 'VIRTUAL GC'],
       },
     ],
     controls: DEFAULT_PLAY_CONTROLS,

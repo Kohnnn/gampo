@@ -1104,7 +1104,7 @@ export function MetropolisTycoonGame() {
   const [lastPayout, setLastPayout] = useState<number | null>(null)
   const [lastWinMult, setLastWinMult] = useState<number>(0)
   const [statusMessage, setStatusMessage] = useState(
-    'Place Practice GC chips on numbers or 2/4 ROLLS, then spin the 54-segment Metropolis Wheel!',
+    'Place GC chips on numbers or 2/4 ROLLS, then spin the 54-segment Metropolis Wheel!',
   )
   const [hostMood, setHostMood] = useState<MetropolisHostMood>('idle')
   const [hostCallout, setHostCallout] = useState<string>('WELCOME TO METROPOLIS PENTHOUSE!')
@@ -1704,7 +1704,7 @@ export function MetropolisTycoonGame() {
             multiplier: totalInstantMult,
             awardGc,
             headline: `INSTANT TREASURY ${totalInstantMult}×!`,
-            subline: `Metropolis Chance awards ${formatCompactGc(awardGc)} Practice GC immediately!`,
+            subline: `Metropolis Chance awards ${formatCompactGc(awardGc)} GC immediately!`,
           })
           recordWheelOutcome({
             segment: 'chance',
@@ -2845,7 +2845,7 @@ export function MetropolisTycoonGame() {
                     <div
                       className="flex flex-wrap items-center gap-1.5"
                       role="group"
-                      aria-label="Adaptive Practice GC quick stakes"
+                      aria-label="Adaptive GC quick bets"
                     >
                       {adaptiveChips.map((chip) => {
                         const active = selectedChip === chip.amount
@@ -2966,7 +2966,7 @@ export function MetropolisTycoonGame() {
                 {/* Primary Spin CTA */}
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
                   <div className="text-xs font-semibold text-slate-400 tabular-nums">
-                    Bankroll: <strong className="text-white">{formatCompactGc(balance)}</strong> · Virtual Practice Credits
+                    Bankroll: <strong className="text-white">{formatCompactGc(balance)}</strong> · Virtual GC
                   </div>
                   <button
                     type="button"

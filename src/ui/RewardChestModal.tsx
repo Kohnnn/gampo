@@ -703,7 +703,7 @@ export function RewardChestModal() {
                   {/* Rolling +GC Odometer */}
                   <div className="rounded-2xl border border-white/10 bg-[#0b1923] px-4 py-3">
                     <span className="block text-[10px] font-bold uppercase tracking-[0.2em] text-[#b1bad3]">
-                      Virtual Practice Credits Unlocked
+                      Virtual GC Unlocked
                     </span>
                     <p
                       className="mt-1 font-mono text-3xl font-black tracking-tight tabular-nums sm:text-4xl"

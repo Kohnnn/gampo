@@ -35,9 +35,10 @@ import {
   buildOpenTicketsFromSlip,
   calculateEarlyCashout,
   composeSgpSelection,
+  computeLiveSimCashoutOffer,
+  computeParlayBoost,
   createInitialLiveSim,
   evaluateOddsPolicy,
-  parlayBoostPercent,
   quoteSlip,
   settleTicket,
   simulateMatchHighlights,
@@ -327,6 +328,7 @@ function MatchCenterDrawer({
   onToggleSelection,
   onAddSgp,
   onSettleFixtureTickets,
+  onCashoutFixtureTickets,
 }: {
   fixture: SportsFixture
   sim: LiveFixtureSimState
@@ -336,6 +338,10 @@ function MatchCenterDrawer({
   onToggleSelection: (fixture: SportsFixture, sel: MarketSelection) => void
   onAddSgp: (pick: SlipPick) => void
   onSettleFixtureTickets: (fixtureId: string) => { settledCount: number; totalPayout: number }
+  onCashoutFixtureTickets: (
+    fixtureId: string,
+    offersByTicketId: Readonly<Record<string, number>>,
+  ) => { cashedCount: number; totalCredited: number }
 }) {
   const [sgpSelectedIds, setSgpSelectedIds] = useState<string[]>([])
   const [kickoffSim, setKickoffSim] = useState<MatchHighlightSimulation | null>(null)
@@ -345,6 +351,10 @@ function MatchCenterDrawer({
   const [matchSettleResult, setMatchSettleResult] = useState<{
     settledCount: number
     totalPayout: number
+  } | null>(null)
+  const [simCashoutResult, setSimCashoutResult] = useState<{
+    cashedCount: number
+    totalCredited: number
   } | null>(null)
   const kickoffTimersRef = useRef<number[]>([])
 
@@ -363,6 +373,7 @@ function MatchCenterDrawer({
     setKickoffRunning(false)
     setScoreFlash(null)
     setMatchSettleResult(null)
+    setSimCashoutResult(null)
     return () => clearKickoffTimers()
   }, [fixture.id, clearKickoffTimers])
 
@@ -373,6 +384,7 @@ function MatchCenterDrawer({
     setKickoffBeatIdx(0)
     setKickoffRunning(true)
     setMatchSettleResult(null)
+    setSimCashoutResult(null)
     playSound('click')
     triggerHaptic('spinKick')
 
@@ -418,6 +430,59 @@ function MatchCenterDrawer({
     : sim
 
   const kickoffFinished = Boolean(kickoffSim && kickoffBeatIdx >= 7 && !kickoffRunning)
+
+  const liveSimCashout = useMemo(() => {
+    if (
+      !kickoffRunning ||
+      !kickoffSim ||
+      !activeKickoffBeat ||
+      kickoffBeatIdx < 0 ||
+      kickoffBeatIdx >= 7 ||
+      openFixtureTickets.length === 0
+    ) {
+      return { totalOffer: 0, offersByTicketId: {} as Record<string, number> }
+    }
+
+    const diff = activeKickoffBeat.homeScore - activeKickoffBeat.awayScore
+    const totalScore = activeKickoffBeat.homeScore + activeKickoffBeat.awayScore
+    const offersByTicketId: Record<string, number> = {}
+    let totalOffer = 0
+
+    for (const ticket of openFixtureTickets) {
+      const leg = ticket.legs.find((l) => l.fixtureId === fixture.id) ?? ticket.legs[0]
+      let isCurrentlyWinning = diff > 0
+      let isTied = diff === 0
+
+      if (leg?.side === 'away') {
+        isCurrentlyWinning = diff < 0
+        isTied = diff === 0
+      } else if (leg?.side === 'draw') {
+        isCurrentlyWinning = diff === 0
+        isTied = false
+      } else if (leg?.side === 'over') {
+        isCurrentlyWinning = totalScore >= 3
+        isTied = totalScore === 2
+      } else if (leg?.side === 'under') {
+        isCurrentlyWinning = totalScore <= 1
+        isTied = totalScore === 2
+      }
+
+      const offer = computeLiveSimCashoutOffer(
+        ticket.stake,
+        ticket.potentialPayout,
+        kickoffBeatIdx,
+        kickoffSim.beats.length,
+        isCurrentlyWinning,
+        isTied,
+      )
+      if (offer > 0) {
+        offersByTicketId[ticket.id] = offer
+        totalOffer = round2(totalOffer + offer)
+      }
+    }
+
+    return { totalOffer, offersByTicketId }
+  }, [activeKickoffBeat, fixture.id, kickoffBeatIdx, kickoffRunning, kickoffSim, openFixtureTickets])
 
   const sgpSelectedProps = useMemo(
     () => fixture.markets.sgpProps.filter((p) => sgpSelectedIds.includes(p.id)),
@@ -626,24 +691,54 @@ function MatchCenterDrawer({
               </div>
             )}
 
-            {/* Instant Settle Open Tickets on This Match CTA */}
+            {/* Live Mid-Sim Cash Out + Instant Settle Open Tickets on This Match CTA */}
             {openFixtureTickets.length > 0 && (
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2.5">
                 <span className="text-[11px] font-bold text-amber-200">
                   You hold {openFixtureTickets.length} open{' '}
                   {openFixtureTickets.length === 1 ? 'ticket' : 'tickets'} on this match
                 </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const summary = onSettleFixtureTickets(fixture.id)
-                    setMatchSettleResult(summary)
-                  }}
-                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#00e701]/65 bg-[#00e701]/18 px-3 py-1.5 text-xs font-black text-[#86efac] transition hover:bg-[#00e701]/28"
-                >
-                  <FastForward className="h-3.5 w-3.5 text-[#00e701]" />
-                  <span>Settle Open Tickets on This Match ({openFixtureTickets.length})</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {kickoffRunning &&
+                    kickoffBeatIdx >= 0 &&
+                    kickoffBeatIdx < 7 &&
+                    liveSimCashout.totalOffer > 0 && (
+                      <button
+                        type="button"
+                        data-testid="sim-cashout-btn"
+                        onClick={() => {
+                          const res = onCashoutFixtureTickets(
+                            fixture.id,
+                            liveSimCashout.offersByTicketId,
+                          )
+                          setSimCashoutResult(res)
+                        }}
+                        className="inline-flex min-h-[38px] animate-pulse items-center gap-1.5 rounded-lg border-2 border-amber-300 bg-gradient-to-r from-[#00e701] via-emerald-400 to-amber-300 px-3.5 py-1.5 text-xs font-black text-[#041d08] shadow-[0_0_20px_rgba(0,231,1,0.45)] transition hover:brightness-110"
+                      >
+                        <Zap className="h-3.5 w-3.5 fill-current" />
+                        <span>Cash Out +{formatCredits(liveSimCashout.totalOffer)}</span>
+                      </button>
+                    )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const summary = onSettleFixtureTickets(fixture.id)
+                      setMatchSettleResult(summary)
+                    }}
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#00e701]/65 bg-[#00e701]/18 px-3 py-1.5 text-xs font-black text-[#86efac] transition hover:bg-[#00e701]/28"
+                  >
+                    <FastForward className="h-3.5 w-3.5 text-[#00e701]" />
+                    <span>Settle Open Tickets on This Match ({openFixtureTickets.length})</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {simCashoutResult && (
+              <div className="rounded-lg border border-amber-300/60 bg-gradient-to-r from-[#00e701]/15 to-amber-500/15 px-3 py-2 text-xs font-black text-amber-100">
+                Cashed out {simCashoutResult.cashedCount}{' '}
+                {simCashoutResult.cashedCount === 1 ? 'ticket' : 'tickets'} mid-sim · Credited +
+                {formatCredits(simCashoutResult.totalCredited)}!
               </div>
             )}
 
@@ -652,7 +747,7 @@ function MatchCenterDrawer({
                 Settled {matchSettleResult.settledCount}{' '}
                 {matchSettleResult.settledCount === 1 ? 'ticket' : 'tickets'} on this match ·{' '}
                 {matchSettleResult.totalPayout > 0
-                  ? `Credited ${formatCredits(matchSettleResult.totalPayout)} practice payout!`
+                  ? `Credited ${formatCredits(matchSettleResult.totalPayout)} payout!`
                   : 'No winning return on this draw.'}
               </div>
             )}
@@ -787,7 +882,7 @@ export default function SportsbookPage() {
   const location = useLocation()
   const slipPanelRef = useRef<HTMLDivElement | null>(null)
 
-  // Wallet store (practice GC balance)
+  // Wallet store (GC balance)
   const balance = useWalletStore((s) => s.balance)
   const placeStake = useWalletStore((s) => s.placeStake)
   const creditReturn = useWalletStore((s) => s.creditReturn)
@@ -1029,9 +1124,24 @@ export default function SportsbookPage() {
   const effectiveSlipMode: TicketMode =
     picks.length <= 1 ? 'singles' : slipMode === 'system-2' && picks.length < 3 ? 'parlay' : slipMode
 
+  const parlayBoost = useMemo(
+    () =>
+      effectiveSlipMode === 'parlay'
+        ? computeParlayBoost(picks.length)
+        : { multiplier: 1, boostPct: 0, label: null },
+    [effectiveSlipMode, picks.length],
+  )
+
   const activeQuote = useMemo(
-    () => quoteSlip(picks, effectiveSlipMode, stake, singleStakes),
-    [picks, effectiveSlipMode, stake, singleStakes],
+    () =>
+      quoteSlip(
+        picks,
+        effectiveSlipMode,
+        stake,
+        singleStakes,
+        effectiveSlipMode === 'parlay' ? parlayBoost.boostPct : undefined,
+      ),
+    [picks, effectiveSlipMode, stake, singleStakes, parlayBoost.boostPct],
   )
 
   const matchCenterFixture = useMemo(
@@ -1099,18 +1209,33 @@ export default function SportsbookPage() {
     resolvedPicks: SlipPick[],
     instantSettle: boolean,
   ) => {
-    const quote = quoteSlip(resolvedPicks, effectiveSlipMode, stake, singleStakes)
+    const resolvedBoostPct =
+      effectiveSlipMode === 'parlay' ? computeParlayBoost(resolvedPicks.length).boostPct : undefined
+    const quote = quoteSlip(
+      resolvedPicks,
+      effectiveSlipMode,
+      stake,
+      singleStakes,
+      resolvedBoostPct,
+    )
     if (!quote.valid) {
       setNotice({ text: quote.reason || 'Complete your ticket selections first.', tone: 'error' })
       return
     }
     if (quote.stake > balance) {
-      setNotice({ text: 'Insufficient GC practice balance for this ticket.', tone: 'error' })
+      setNotice({ text: 'Insufficient GC balance for this ticket.', tone: 'error' })
       playSound('lose')
       return
     }
 
-    const tickets = buildOpenTicketsFromSlip(resolvedPicks, effectiveSlipMode, stake, singleStakes)
+    const tickets = buildOpenTicketsFromSlip(
+      resolvedPicks,
+      effectiveSlipMode,
+      stake,
+      singleStakes,
+      Date.now(),
+      resolvedBoostPct,
+    )
     if (tickets.length === 0) return
 
     const debitedTickets: SportsbookTicket[] = []
@@ -1120,7 +1245,7 @@ export default function SportsbookPage() {
       }
     }
     if (debitedTickets.length === 0) {
-      setNotice({ text: 'Could not place virtual GC stake.', tone: 'error' })
+      setNotice({ text: 'Could not place GC stake.', tone: 'error' })
       return
     }
 
@@ -1133,7 +1258,7 @@ export default function SportsbookPage() {
       playSound('chip')
       triggerHaptic('tap')
       setNotice({
-        text: `Placed ${debitedTickets.length} practice ${debitedTickets.length === 1 ? 'ticket' : 'tickets'} (${formatCompactGc(quote.stake)}). Live Early Cashout active!`,
+        text: `Placed ${debitedTickets.length} ${debitedTickets.length === 1 ? 'ticket' : 'tickets'} (${formatCompactGc(quote.stake)}). Live Early Cashout active!`,
         tone: 'win',
       })
       return
@@ -1287,6 +1412,50 @@ export default function SportsbookPage() {
     [creditReturn, markTicketSettled, openTickets],
   )
 
+  const handleCashoutOpenForFixture = useCallback(
+    (
+      fixtureId: string,
+      offersByTicketId: Readonly<Record<string, number>>,
+    ): { cashedCount: number; totalCredited: number } => {
+      const matching = openTickets.filter((t) => t.legs.some((l) => l.fixtureId === fixtureId))
+      if (matching.length === 0) return { cashedCount: 0, totalCredited: 0 }
+
+      let cashedCount = 0
+      let totalCredited = 0
+      const now = Date.now()
+
+      for (const ticket of matching) {
+        const offer = round2(Number(offersByTicketId[ticket.id] ?? 0))
+        if (offer <= 0) continue
+        cashedCount += 1
+        totalCredited = round2(totalCredited + offer)
+        creditReturn(offer, 'guess', {
+          sportsbook: true,
+          mode: 'sim-cashout',
+          legs: ticket.legs.length,
+          multiplier: round2(offer / Math.max(1, ticket.stake)),
+        })
+        markTicketSettled(ticket.id, {
+          ...ticket,
+          payout: offer,
+          outcome: 'cashed-out',
+          settledAt: now,
+        })
+      }
+
+      if (cashedCount > 0) {
+        playSound('cashout')
+        triggerHaptic('cashout')
+        setNotice({
+          text: `Live Sim Cash Out! Credited +${formatCredits(totalCredited)} across ${cashedCount} ${cashedCount === 1 ? 'ticket' : 'tickets'}.`,
+          tone: 'win',
+        })
+      }
+      return { cashedCount, totalCredited }
+    },
+    [creditReturn, markTicketSettled, openTickets],
+  )
+
   const handleSettleAllOpen = () => {
     if (openTickets.length === 0) return
     let totalWon = 0
@@ -1319,8 +1488,8 @@ export default function SportsbookPage() {
   // ============================================================================
 
   const renderBetSlipContent = () => {
-    const nextBoostLeg = picks.length < 2 ? 2 : picks.length < 6 ? picks.length + 1 : 6
-    const nextBoostPct = parlayBoostPercent(nextBoostLeg)
+    const nextBoostLeg = picks.length < 3 ? 3 : picks.length < 8 ? picks.length + 1 : 8
+    const nextBoostPct = computeParlayBoost(nextBoostLeg).boostPct
     const sys2Combos = system2ComboCount(picks.length)
 
     return (
@@ -1430,25 +1599,30 @@ export default function SportsbookPage() {
 
             {/* Parlay Boost Bar */}
             {picks.length >= 1 && effectiveSlipMode !== 'system-2' && (
-              <div className="rounded-lg border border-[#00e701]/20 bg-[#0d1117]/90 px-3 py-2 text-[11px]">
+              <div className="rounded-lg border border-[#00e701]/25 bg-[#0d1117]/90 px-3 py-2 text-[11px]">
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1 font-extrabold text-[#00e701]">
                     <Sparkles className="h-3.5 w-3.5" />
                     Parlay Boost
                   </span>
-                  <span className="font-mono font-black text-white">
-                    {activeQuote.boostPct > 0
-                      ? `+${activeQuote.boostPct}% ACTIVE`
-                      : `Add ${Math.max(0, nextBoostLeg - picks.length)} leg for +${nextBoostPct}%`}
-                  </span>
+                  {parlayBoost.label ? (
+                    <span className="rounded-full border border-amber-300/70 bg-gradient-to-r from-[#00e701]/25 via-emerald-400/25 to-amber-400/30 px-2 py-0.5 font-mono text-[10px] font-black text-amber-200 shadow-[0_0_14px_rgba(0,231,1,0.32)]">
+                      {parlayBoost.label}
+                    </span>
+                  ) : (
+                    <span className="font-mono text-[10px] font-black text-[var(--text-secondary)]">
+                      Add {Math.max(1, nextBoostLeg - picks.length)} {nextBoostLeg - picks.length === 1 ? 'leg' : 'legs'} for +{nextBoostPct}%
+                    </span>
+                  )}
                 </div>
-                <div className="mt-1.5 grid grid-cols-5 gap-1 text-center text-[9px] font-bold">
+                <div className="mt-1.5 grid grid-cols-6 gap-1 text-center text-[9px] font-bold">
                   {[
-                    { legs: 2, pct: '+5%' },
-                    { legs: 3, pct: '+12%' },
-                    { legs: 4, pct: '+20%' },
-                    { legs: 5, pct: '+25%' },
-                    { legs: 6, pct: '+30%' },
+                    { legs: 3, pct: '+5%' },
+                    { legs: 4, pct: '+10%' },
+                    { legs: 5, pct: '+15%' },
+                    { legs: 6, pct: '+20%' },
+                    { legs: 7, pct: '+25%' },
+                    { legs: 8, pct: '+30%' },
                   ].map((tier) => {
                     const hit = effectiveSlipMode === 'parlay' && picks.length >= tier.legs
                     return (
@@ -1460,7 +1634,7 @@ export default function SportsbookPage() {
                             : 'bg-[#151b23] text-[var(--text-muted)]'
                         }`}
                       >
-                        {tier.legs}L {tier.pct}
+                        {tier.legs === 8 ? '8L+' : `${tier.legs}L`} {tier.pct}
                       </span>
                     )
                   })}
@@ -1661,23 +1835,54 @@ export default function SportsbookPage() {
             {/* Totals & Action CTAs */}
             {picks.length > 0 && (
               <div className="space-y-2 border-t border-[var(--border)] pt-2.5">
+                {effectiveSlipMode === 'parlay' && parlayBoost.label && (
+                  <div className="flex items-center justify-between rounded-lg border border-amber-300/50 bg-gradient-to-r from-[#00e701]/18 via-emerald-500/18 to-amber-400/20 px-2.5 py-1.5 shadow-[0_0_16px_rgba(0,231,1,0.22)]">
+                    <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider text-amber-200">
+                      <Sparkles className="h-3.5 w-3.5 text-[#00e701]" />
+                      {parlayBoost.label}
+                    </span>
+                    <span className="font-mono text-[10px] font-black text-[#00e701] tabular-nums">
+                      {formatMultiplier(activeQuote.baseOdds)} → {formatMultiplier(activeQuote.effectiveOdds)}
+                    </span>
+                  </div>
+                )}
+
                 <div className="space-y-1 text-xs">
                   <div className="flex justify-between text-[var(--text-secondary)]">
                     <span>
                       {effectiveSlipMode === 'system-2'
                         ? `Total Stake (${activeQuote.comboCount}×)`
-                        : 'Total Stake'}
+                        : 'Stake'}
                     </span>
                     <span className="font-mono font-bold text-white">{formatCredits(activeQuote.stake)}</span>
                   </div>
-                  <div className="flex justify-between text-[var(--text-secondary)]">
-                    <span>{effectiveSlipMode === 'system-2' ? 'Max Effective Odds' : 'Effective Odds'}</span>
-                    <span className="font-mono font-black text-[#00e701]">
-                      {formatMultiplier(activeQuote.effectiveOdds)}
-                    </span>
-                  </div>
+                  {effectiveSlipMode === 'parlay' && parlayBoost.boostPct > 0 ? (
+                    <>
+                      <div className="flex justify-between text-[var(--text-secondary)]">
+                        <span>Base Odds</span>
+                        <span className="font-mono font-semibold text-[var(--text-muted)] line-through">
+                          {formatMultiplier(activeQuote.baseOdds)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between text-[var(--text-secondary)]">
+                        <span>Boosted Odds ({parlayBoost.multiplier.toFixed(2)}×)</span>
+                        <span className="font-mono font-black text-[#00e701]">
+                          {formatMultiplier(activeQuote.effectiveOdds)}
+                        </span>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="flex justify-between text-[var(--text-secondary)]">
+                      <span>{effectiveSlipMode === 'system-2' ? 'Max Effective Odds' : 'Effective Odds'}</span>
+                      <span className="font-mono font-black text-[#00e701]">
+                        {formatMultiplier(activeQuote.effectiveOdds)}
+                      </span>
+                    </div>
+                  )}
                   <div className="flex justify-between text-sm font-black">
-                    <span className="text-white">Potential Return</span>
+                    <span className="text-white">
+                      {effectiveSlipMode === 'parlay' && parlayBoost.boostPct > 0 ? 'Boosted Payout' : 'Payout'}
+                    </span>
                     <span className="font-mono text-[#00e701]">{formatCredits(activeQuote.potentialPayout)}</span>
                   </div>
                 </div>
@@ -1690,7 +1895,7 @@ export default function SportsbookPage() {
                     className="gampo-gradient-btn flex w-full items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-black uppercase tracking-wide disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <Ticket className="h-4 w-4" />
-                    Place Practice Ticket
+                    Place Ticket
                   </button>
                   <div className="grid grid-cols-2 gap-1.5">
                     <button
@@ -2389,7 +2594,7 @@ export default function SportsbookPage() {
         {/* RIGHT: STICKY DESKTOP BET SLIP (lg+) */}
         <aside
           ref={slipPanelRef}
-          aria-label="Practice Ticket Slip"
+          aria-label="Ticket Slip"
           className="hidden overflow-hidden rounded-2xl border border-[var(--border)] bg-[#151b23] shadow-xl lg:sticky lg:top-[76px] lg:block"
         >
           {renderBetSlipContent()}
@@ -2421,8 +2626,8 @@ export default function SportsbookPage() {
               </div>
               <div className="truncate text-[10px] font-semibold text-[var(--text-muted)]">
                 {picks.length > 0
-                  ? `Potential Return ${formatCompactGc(activeQuote.potentialPayout)}`
-                  : `Practice Balance ${formatCompactGc(balance)}`}
+                  ? `Payout ${formatCompactGc(activeQuote.potentialPayout)}`
+                  : `Balance ${formatCompactGc(balance)}`}
               </div>
             </div>
           </div>
@@ -2457,7 +2662,7 @@ export default function SportsbookPage() {
               <div className="flex items-center justify-between border-b border-[var(--border)] bg-[#10161e] px-4 py-3">
                 <div className="flex items-center gap-2">
                   <Ticket className="h-4 w-4 text-[#00e701]" />
-                  <h2 className="text-sm font-black text-white">Practice Ticket Slip</h2>
+                  <h2 className="text-sm font-black text-white">Ticket Slip</h2>
                 </div>
                 <button
                   type="button"
@@ -2488,6 +2693,7 @@ export default function SportsbookPage() {
             onToggleSelection={handleToggleSelection}
             onAddSgp={handleAddSgp}
             onSettleFixtureTickets={handleSettleOpenForFixture}
+            onCashoutFixtureTickets={handleCashoutOpenForFixture}
           />
         )}
       </AnimatePresence>

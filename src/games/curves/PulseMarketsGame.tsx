@@ -2239,7 +2239,7 @@ export function PulseMarketsGame() {
 
               <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-300">
                 <ShieldCheck className="h-3 w-3 text-[#00e701]" />
-                <span>Practice GC</span>
+                <span>Virtual GC</span>
               </span>
             </div>
           </div>

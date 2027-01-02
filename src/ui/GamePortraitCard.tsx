@@ -30,6 +30,8 @@ const FLAGSHIP_BOOST: Record<string, number> = {
   tower: 260,
   wheel: 245,
   // New flagship releases & spotlight slots
+  'dragons-fortune': 765,
+  'bac-bo': 750,
   'pulse-markets': 740,
   'celestial-princess': 720,
   'moonlight-trinity': 610,

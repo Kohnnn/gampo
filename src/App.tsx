@@ -28,6 +28,7 @@ const RacePage = lazy(() => import('./pages/RacePage'))
 const PromotionsPage = lazy(() => import('./pages/PromotionsPage'))
 const ActivityPage = lazy(() => import('./pages/ActivityPage'))
 const SettingsPage = lazy(() => import('./pages/SettingsPage'))
+const ProfilePage = lazy(() => import('./pages/ProfilePage'))
 
 // 9 Table & Card Games (PixiTableEngine + Dragon Tiger VIP)
 const loadTables = () => import('./games/tables')
@@ -41,6 +42,9 @@ const SicBoGame = lazyNamed(loadTables, 'SicBoGame')
 const TarotGame = lazyNamed(loadTables, 'TarotGame')
 const DragonTigerGame = lazy(() =>
   import('./games/tables/DragonTigerGame').then((m) => ({ default: m.DragonTigerGame })),
+)
+const BacBoLiveGame = lazy(() =>
+  import('./games/tables/BacBoLiveGame').then((m) => ({ default: m.BacBoLiveGame })),
 )
 
 // 9 Wheel & Ribbon Games (PixiWheelEngine + 15-Tile Roll + Crazy Showdown + Lightning Roulette + Wave 6 Live Wheels)
@@ -145,6 +149,7 @@ const STANDALONE_SLOT_ROUTES: ReadonlyArray<{ id: StandaloneSlotId; path: string
   { id: 'miko-spirit', path: '/miko-spirit' },
   { id: 'forge-anvil', path: '/forge-anvil' },
   { id: 'gummy-drops', path: '/gummy-drops' },
+  { id: 'dragons-fortune', path: '/dragons-fortune' },
 ]
 
 const SLOT_ROUTE_ALIASES: ReadonlyArray<{ path: string; target: string }> = [
@@ -155,6 +160,8 @@ const SLOT_ROUTE_ALIASES: ReadonlyArray<{ path: string; target: string }> = [
   { path: '/miko-spirit-lanterns', target: '/miko-spirit' },
   { path: '/miko-spirit-laterns', target: '/miko-spirit' },
   { path: '/forge-of-the-anvil', target: '/forge-anvil' },
+  { path: '/dragonsfortune', target: '/dragons-fortune' },
+  { path: '/dragon-fortune', target: '/dragons-fortune' },
 ]
 
 export default function App() {
@@ -182,6 +189,9 @@ export default function App() {
           <Route path="/dragon-tiger" element={<DragonTigerGame />} />
           <Route path="/dragontiger" element={<Navigate replace to="/dragon-tiger" />} />
           <Route path="/dragon-tiger-vip" element={<Navigate replace to="/dragon-tiger" />} />
+          <Route path="/bac-bo" element={<BacBoLiveGame />} />
+          <Route path="/bacbo" element={<Navigate replace to="/bac-bo" />} />
+          <Route path="/bac-bo-live" element={<Navigate replace to="/bac-bo" />} />
 
           {/* 9 Wheel & Ribbon Games */}
           <Route path="/roulette" element={<RouletteGame />} />
@@ -305,6 +315,8 @@ export default function App() {
           <Route path="/promotions" element={<PromotionsPage />} />
           <Route path="/activity" element={<ActivityPage />} />
           <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/profile" element={<ProfilePage />} />
+          <Route path="/passport" element={<Navigate replace to="/profile" />} />
 
           <Route path="*" element={<Navigate replace to="/" />} />
         </Routes>

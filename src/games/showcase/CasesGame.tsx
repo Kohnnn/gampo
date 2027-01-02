@@ -43,7 +43,7 @@ import { AnimeCutInOverlay, type AnimeCutInPayload } from '../../ui/AnimeCutInOv
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { SkinInspectModal } from '../../ui/SkinInspectModal'
-import { CaseArt, PixiCaseReel, type CaseReelItem } from '../../engines/showcase'
+import { PixiCaseReel, type CaseReelItem } from '../../engines/showcase'
 import { resolveCaseImageUrl } from '../../engines/showcase/PixiCaseReel'
 import { nextFloat } from '../../core/rng'
 import { playSound } from '../../core/audio'
@@ -1127,6 +1127,17 @@ function rarityBadgeColor(rarity: string): string {
 // Visual Sub-Components
 // ---------------------------------------------------------------------------
 
+function buildWeaponFallbackSvg(rarityHex: string, label?: string): string {
+  const safeHex = /^#[0-9a-fA-F]{3,8}$/.test(rarityHex) ? rarityHex : '#8847ff'
+  const tag =
+    (label ?? 'CS2')
+      .replace(/[^a-zA-Z0-9★\- ]/g, '')
+      .trim()
+      .slice(0, 14) || 'CS2'
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 84" width="120" height="84"><defs><radialGradient id="g" cx="50%" cy="42%" r="60%"><stop offset="0%" stop-color="${safeHex}" stop-opacity="0.34"/><stop offset="100%" stop-color="#0b141e" stop-opacity="0.96"/></radialGradient></defs><rect width="120" height="84" rx="10" fill="url(#g)" stroke="${safeHex}" stroke-opacity="0.55" stroke-width="1.5"/><path d="M18 47l14-8h34l9-6h18l9 5-4 6H80l-5 8h-9l2-8H44l-8 10h-9l4-10H20z" fill="${safeHex}" fill-opacity="0.28" stroke="${safeHex}" stroke-width="2" stroke-linejoin="round"/><circle cx="60" cy="40" r="14" fill="none" stroke="${safeHex}" stroke-opacity="0.35" stroke-dasharray="3 3"/><text x="60" y="74" text-anchor="middle" fill="#e2e8f0" font-family="system-ui,sans-serif" font-size="8" font-weight="800" letter-spacing="0.8">${tag}</text></svg>`
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+}
+
 function SkinThumb({
   src,
   alt,
@@ -1145,21 +1156,18 @@ function SkinThumb({
     primary ? 'primary' : 'fallback',
   )
   const color = accentHex || RARITY_STYLES[rarity].hex
+  const fallbackSvg = useMemo(() => buildWeaponFallbackSvg(color, alt), [alt, color])
 
   useEffect(() => {
     setStage(primary ? 'primary' : 'fallback')
   }, [primary])
 
   const activeSrc =
-    stage === 'primary'
+    stage === 'primary' && primary
       ? primary
       : stage === 'direct' && src && /^https?:\/\//i.test(src)
         ? src
-        : null
-
-  if (!activeSrc || stage === 'fallback') {
-    return <CaseArt src={src} alt={alt} rarity={rarity} size={size} loading="eager" />
-  }
+        : fallbackSvg
 
   return (
     <span
@@ -1180,12 +1188,16 @@ function SkinThumb({
         loading="eager"
         decoding="async"
         draggable={false}
-        onError={() => {
+        onError={(e) => {
+          const img = e.currentTarget
           if (stage === 'primary' && src && primary !== src && /^https?:\/\//i.test(src)) {
             setStage('direct')
-          } else {
-            setStage('fallback')
+            return
           }
+          if (img.dataset.fallbackApplied === '1') return
+          img.dataset.fallbackApplied = '1'
+          img.src = fallbackSvg
+          setStage('fallback')
         }}
         className="h-full w-full object-contain p-1"
         style={{ filter: 'drop-shadow(0 3px 8px rgba(0,0,0,0.55))' }}
@@ -1666,7 +1678,7 @@ export function CasesGame() {
   const [replayOpen, setReplayOpen] = useState(false)
   const [replayRound, setReplayRound] = useState(0)
   const [replayPlaying, setReplayPlaying] = useState(false)
-  const [builderName, setBuilderName] = useState('My Practice Case')
+  const [builderName, setBuilderName] = useState('My Custom Case')
   const [builderSearch, setBuilderSearch] = useState('')
   const [builderWeights, setBuilderWeights] = useState<Record<string, number>>({})
   const [builderCase, setBuilderCase] = useState<CsCaseDef | null>(null)
@@ -2814,7 +2826,7 @@ export function CasesGame() {
               <div>
                 <h3 className="flex items-center gap-2 text-sm font-black text-white">
                   <Sparkles className="h-4 w-4 text-fuchsia-300" />
-                  Custom Practice Case Builder
+                  Custom Case Builder
                 </h3>
                 <p className="text-[11px] text-slate-400">
                   Pick 3–10 skins and tune weights. Live Fair Open Price (95% RTP) and EV update automatically in virtual GC.
@@ -2871,7 +2883,7 @@ export function CasesGame() {
               </div>
               <div className="rounded-xl border border-white/10 bg-[#08131d] px-3 py-2">
                 <span className="block text-[9px] font-bold uppercase tracking-wider text-slate-400">
-                  Target Practice RTP
+                  Target RTP
                 </span>
                 <strong className="mt-0.5 block font-mono text-sm font-black text-fuchsia-300 tabular-nums">
                   95.0%
@@ -2885,8 +2897,8 @@ export function CasesGame() {
                 value={builderName}
                 onChange={(e) => setBuilderName(e.target.value)}
                 className="min-w-[160px] flex-1 rounded-lg border border-[#2f4553] bg-[#0b1822] px-2.5 py-2 text-xs font-bold text-white outline-none focus:border-fuchsia-400"
-                placeholder="Custom practice case name"
-                aria-label="Custom practice case name"
+                placeholder="Custom case name"
+                aria-label="Custom case name"
               />
               <div className="relative min-w-[150px] flex-1 sm:max-w-[210px]">
                 <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />

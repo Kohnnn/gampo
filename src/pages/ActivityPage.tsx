@@ -120,7 +120,7 @@ function buildRoundLedger(history: readonly LedgerEntry[]): LedgerRoundRow[] {
       kind: 'round',
       createdAt: pending.createdAt,
       gameSlug: pending.game,
-      gameTitle: meta?.title ?? pending.game ?? 'Practice Round',
+      gameTitle: meta?.title ?? pending.game ?? 'Floor Round',
       gameRoute: meta?.route,
       stakeGc: pending.stakeGc,
       returnGc: 0,
@@ -164,7 +164,7 @@ function buildRoundLedger(history: readonly LedgerEntry[]): LedgerRoundRow[] {
         kind: 'round',
         createdAt: entry.createdAt,
         gameSlug: slug,
-        gameTitle: meta?.title ?? slug ?? 'Practice Return',
+        gameTitle: meta?.title ?? slug ?? 'Payout Return',
         gameRoute: meta?.route,
         stakeGc,
         returnGc,
@@ -185,8 +185,8 @@ function buildRoundLedger(history: readonly LedgerEntry[]): LedgerRoundRow[] {
         gameTitle:
           entry.kind === 'practice-credit'
             ? entry.meta?.milestoneId
-              ? 'Milestone Practice Grant'
-              : 'Virtual Practice Grant'
+              ? 'Milestone Bonus Voucher'
+              : 'Virtual GC Credit'
             : entry.kind === 'reset'
               ? 'Balance Reset'
               : 'Ledger Adjustment',
@@ -367,7 +367,7 @@ export default function ActivityPage() {
     const amountPart = hideAmounts
       ? `Payout: ${MASKED_GC}`
       : `+${formatCredits(card.payoutGc)}${card.stakeGc > 0 ? ` (Stake ${formatCredits(card.stakeGc)})` : ''}`
-    const summary = `✨ GamPo Hit Flex · ${card.gameTitle} · ${card.multiplier.toFixed(2)}×${contextPart} · ${amountPart} (Virtual Practice Credits)`
+    const summary = `✨ GamPo Hit Flex · ${card.gameTitle} · ${card.multiplier.toFixed(2)}×${contextPart} · ${amountPart} (Virtual GC)`
     if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
       void navigator.clipboard.writeText(summary).catch(() => {})
     }
@@ -715,7 +715,7 @@ export default function ActivityPage() {
                       <div className="flex items-end justify-between gap-2">
                         <div>
                           <span className="block text-[9.5px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                            Payout (Practice GC)
+                            Payout (Virtual GC)
                           </span>
                           <strong
                             data-testid="flex-card-payout"
@@ -1062,7 +1062,7 @@ export default function ActivityPage() {
                 { id: 'all', label: 'All' },
                 { id: 'wins', label: 'Wins' },
                 { id: 'high-mult', label: 'High Multipliers (3×+)' },
-                { id: 'grants', label: 'Practice Grants' },
+                { id: 'grants', label: 'Bonus Vouchers' },
               ] as const
             ).map((pill) => (
               <button

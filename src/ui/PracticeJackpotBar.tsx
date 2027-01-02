@@ -133,7 +133,7 @@ export function PracticeJackpotBar({ className = '', compact = false }: Practice
 
   return (
     <section
-      aria-label="Progressive Virtual Practice Jackpot Pools"
+      aria-label="Progressive Live Jackpot Pools"
       className={`relative overflow-hidden rounded-2xl border border-[var(--border)] bg-[linear-gradient(180deg,rgba(24,38,52,0.92)_0%,rgba(13,22,33,0.96)_100%)] shadow-[0_12px_32px_rgba(0,0,0,0.34)] ${
         compact ? 'p-3' : 'p-3.5 sm:p-4'
       } ${className}`}
@@ -149,7 +149,7 @@ export function PracticeJackpotBar({ className = '', compact = false }: Practice
         <div className="flex items-center gap-2">
           <span className="inline-flex items-center gap-1.5 rounded-md border border-amber-400/40 bg-amber-400/12 px-2 py-0.5 text-[10px] font-black tracking-[0.16em] text-amber-300 uppercase">
             <Crown className="h-3 w-3" />
-            Practice Jackpots
+            Live Jackpots
           </span>
           <span className="hidden text-xs font-semibold text-[var(--text-secondary)] sm:inline">
             Live Floor Progressive Meters
@@ -157,7 +157,7 @@ export function PracticeJackpotBar({ className = '', compact = false }: Practice
         </div>
         <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg-canvas)]/90 px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-[var(--text-muted)]">
           <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent-primary)]" aria-hidden="true" />
-          Virtual Practice Pool · GC Only
+          Virtual GC Pool · Live Meters
         </span>
       </div>
 

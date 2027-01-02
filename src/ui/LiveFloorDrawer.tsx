@@ -288,7 +288,7 @@ export function LiveFloorDrawer({ open, onClose }: LiveFloorDrawerProps) {
 
           <motion.aside
             role="complementary"
-            aria-label="Live Casino Floor and Practice Rain"
+            aria-label="Live Casino Floor and GC Rain"
             initial={reducedMotion ? { opacity: 1 } : { x: 380, opacity: 0.9 }}
             animate={reducedMotion ? { opacity: 1 } : { x: 0, opacity: 1 }}
             exit={reducedMotion ? { opacity: 0 } : { x: 380, opacity: 0.8 }}
@@ -307,7 +307,7 @@ export function LiveFloorDrawer({ open, onClose }: LiveFloorDrawerProps) {
                     Live Casino Floor
                   </h2>
                   <p className="text-[10px] font-semibold text-[var(--text-muted)]">
-                    60 Games · Virtual Practice Stream
+                    {GAME_CATALOG.length} Games · Live Studio Stream
                   </p>
                 </div>
               </div>
@@ -377,7 +377,7 @@ export function LiveFloorDrawer({ open, onClose }: LiveFloorDrawerProps) {
                 </div>
               </div>
 
-              {/* Interactive Practice GC Rain Card */}
+              {/* Interactive GC Rain Card */}
               <div
                 className={`relative overflow-hidden rounded-xl border p-3 transition ${
                   rainReady
@@ -399,7 +399,7 @@ export function LiveFloorDrawer({ open, onClose }: LiveFloorDrawerProps) {
                     <div>
                       <div className="flex items-center gap-1.5">
                         <h3 className="text-xs font-black text-[var(--text-primary)]">
-                          Practice GC Rain
+                          GC Rain
                         </h3>
                         {rainReady && (
                           <span className="rounded-full bg-[#00e701] px-1.5 py-0.5 text-[9px] font-black uppercase text-[#04180b]">
@@ -496,7 +496,7 @@ export function LiveFloorDrawer({ open, onClose }: LiveFloorDrawerProps) {
                     No matching hits yet
                   </p>
                   <p className="mt-1 text-[11px] text-[var(--text-muted)]">
-                    Land a 1.5×+ practice win in any game to appear here!
+                    Land a 1.5×+ win in any game to appear here!
                   </p>
                 </div>
               ) : (

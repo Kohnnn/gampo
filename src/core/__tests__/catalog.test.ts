@@ -39,13 +39,13 @@ function collectSourceFiles(targetPath: string, excludeBasenames = new Set<strin
 }
 
 describe('core/catalog', () => {
-  it('contains all 75 unique catalog titles covering all 55 core GAME_SLUGS and all 20 standalone slots', () => {
-    expect(GAME_CATALOG).toHaveLength(75)
+  it('contains all 77 unique catalog titles covering all 55 core GAME_SLUGS, all 21 standalone slots, and Bac Bo Live', () => {
+    expect(GAME_CATALOG).toHaveLength(77)
     expect(GAME_SLUGS).toHaveLength(55)
-    expect(STANDALONE_SLOT_IDS).toHaveLength(20)
+    expect(STANDALONE_SLOT_IDS).toHaveLength(21)
 
     const slugs = GAME_CATALOG.map((entry) => entry.slug)
-    expect(new Set(slugs).size).toBe(75)
+    expect(new Set(slugs).size).toBe(77)
 
     for (const coreSlug of GAME_SLUGS) {
       expect(catalogBySlug[coreSlug]).toBeDefined()
@@ -235,6 +235,32 @@ describe('core/catalog', () => {
       expect(entry.route).toBe(`/${slotId}`)
       expect(findGameByRoute(`/${slotId}`)?.slug).toBe(slotId)
     }
+
+    const dragon = catalogBySlug['dragons-fortune']
+    expect(dragon).toBeDefined()
+    expect(dragon.title).toBe("Dragon's Fortune")
+    expect(dragon.category).toBe('slots')
+    expect(dragon.route).toBe('/dragons-fortune')
+    expect(dragon.cover).toBe('/assets/games/covers/dragons-fortune.png')
+    expect(dragon.rtpPct).toBe(96.4)
+    expect(dragon.maxWin).toBe('12,000×')
+    expect(dragon.volatility).toBe('High')
+    expect(dragon.isNew).toBe(true)
+    expect(dragon.recommended).toBe(true)
+
+    const bacBo = catalogBySlug['bac-bo']
+    expect(bacBo).toBeDefined()
+    expect(bacBo.title).toBe('Bac Bo Live')
+    expect(bacBo.category).toBe('tables')
+    expect(bacBo.engine).toBe('table')
+    expect(bacBo.route).toBe('/bac-bo')
+    expect(bacBo.cover).toBe('/assets/games/covers/bac-bo.png')
+    expect(bacBo.rtpPct).toBe(98.8)
+    expect(bacBo.maxWin).toBe('88×')
+    expect(bacBo.volatility).toBe('Medium')
+    expect(bacBo.isNew).toBe(true)
+    expect(bacBo.recommended).toBe(true)
+    expect(findGameByRoute('/bac-bo')?.slug).toBe('bac-bo')
   })
 
   it('has unique valid routes and resolves routes and aliases via findGameByRoute', () => {
@@ -272,11 +298,11 @@ describe('core/catalog', () => {
     }
   })
 
-  it('verifies all 75 dedicated PNG covers in catalog.ts and all 21 widescreen slot backdrops exist on disk under public/', () => {
+  it('verifies all 77 dedicated PNG covers in catalog.ts and all 22 widescreen slot backdrops exist on disk under public/', () => {
     const dedicatedEntries = GAME_CATALOG.filter((entry) =>
       entry.cover.startsWith('/assets/games/covers/'),
     )
-    expect(dedicatedEntries).toHaveLength(75)
+    expect(dedicatedEntries).toHaveLength(77)
 
     for (const entry of dedicatedEntries) {
       const diskPath = resolve(PUBLIC_DIR, entry.cover.replace(/^\//, ''))
@@ -292,7 +318,7 @@ describe('core/catalog', () => {
     }
   })
 
-  it('verifies every cover across all 75 catalog titles exists on disk under public/', () => {
+  it('verifies every cover across all 77 catalog titles exists on disk under public/', () => {
     for (const entry of GAME_CATALOG) {
       const diskPath = resolve(PUBLIC_DIR, entry.cover.replace(/^\//, ''))
       expect(existsSync(diskPath), `Missing cover for ${entry.slug}: ${entry.cover}`).toBe(true)
@@ -354,7 +380,7 @@ describe('core/catalog', () => {
       label: 'Sticker | Crown (Foil)',
       value: 320.25,
       createdAt: 1001,
-      meta: { skinId: 'stk-crown-foil', itemKind: 'sticker', image: '/assets/stickers/crown.png' },
+      meta: { skinId: 'stk-crown-foil', itemKind: 'sticker', image: '/images/casino-chip.svg' },
     }
     const lockedDrop: CaseDrop = {
       id: 'drop-awp-1',
@@ -400,7 +426,7 @@ describe('core/catalog', () => {
     expect(stickers[0]).toMatchObject({
       id: 'stk-crown-foil',
       name: 'Sticker | Crown (Foil)',
-      image: '/assets/stickers/crown.png',
+      image: '/images/casino-chip.svg',
       valueGc: 320.25,
     })
 

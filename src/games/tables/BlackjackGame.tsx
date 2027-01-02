@@ -319,7 +319,7 @@ function EmeraldFeltRibbonArc() {
           fontFamily="Inter, system-ui, sans-serif"
         >
           <textPath href="#bj-velvet-arc-top" startOffset="50%" textAnchor="middle">
-            BLACKJACK PAYS 3 TO 2 · DEALER STANDS ON ALL 17s · PRACTICE GC
+            BLACKJACK PAYS 3 TO 2 · DEALER STANDS ON ALL 17s · VIP TABLE
           </textPath>
         </text>
         <text
@@ -447,7 +447,7 @@ export function BlackjackGame() {
   const [sideBetPopWins, setSideBetPopWins] = useState<SideBetWinPop[]>([])
   const [bjCelebrationKey, setBjCelebrationKey] = useState(0)
   const [dealPulse, setDealPulse] = useState(false)
-  const [message, setMessage] = useState('Place a practice stake to deal')
+  const [message, setMessage] = useState('Place your bet to deal')
   const [results, setResults] = useState<BetResult[]>([])
   const [dockStake, setDockStake] = useState<number>(10)
   const [cutIn, setCutIn] = useState<AnimeCutInPayload | null>(null)
@@ -577,7 +577,7 @@ export function BlackjackGame() {
         triggerHaptic('win')
         playSound('win')
       } else if (combinedPayout === totalWager && totalWager > 0) {
-        setMessage('Push · Practice stake returned')
+        setMessage('Push · Bet returned')
         playSound('click')
       } else {
         setMessage(`Dealer wins with ${dealerEval.label}`)
@@ -1425,12 +1425,12 @@ export function BlackjackGame() {
             {dealer.length === 0 ? (
               <IdleCardSlots label="Dealer card slots" />
             ) : (
-              <div className="flex h-[136px] w-full max-w-full items-center justify-center sm:h-[148px]">
+              <div className="card-3d-stage flex h-[136px] w-full max-w-full items-center justify-center sm:h-[148px]">
                 {dealer.map((card, idx) => (
                   <div
                     key={`dealer-${card.rank}-${card.suit}-${idx}`}
-                    className={idx > 0 ? '-ml-9 sm:-ml-5' : ''}
-                    style={{ zIndex: idx + 1 }}
+                    className={`card-3d-deal ${idx > 0 ? '-ml-9 sm:-ml-5' : ''}`}
+                    style={{ zIndex: idx + 1, animationDelay: turboMode ? '0ms' : `${idx * 70}ms` }}
                   >
                     <PlayingCard
                       rank={card.rank}
@@ -1546,40 +1546,48 @@ export function BlackjackGame() {
                       />
                     ) : (
                       <div
-                        className={`flex max-w-full items-center justify-center ${
+                        className={`card-3d-stage flex max-w-full items-center justify-center ${
                           useCompactCardSize ? 'h-[124px] sm:h-[136px]' : 'h-[136px] sm:h-[148px]'
                         }`}
                       >
-                        {hand.cards.map((card, cardIdx) => (
-                          <div
-                            key={`${hand.id}-${card.rank}-${card.suit}-${cardIdx}`}
-                            className={
-                              cardIdx > 0
-                                ? hand.cards.length >= 5
-                                  ? '-ml-11 sm:-ml-9'
-                                  : hand.cards.length >= 4
-                                    ? '-ml-9 sm:-ml-7'
-                                    : useCompactCardSize
-                                      ? '-ml-7 sm:-ml-6'
-                                      : '-ml-5 sm:-ml-4'
-                                : ''
-                            }
-                            style={{ zIndex: cardIdx + 1 }}
-                          >
-                            <PlayingCard
-                              rank={card.rank}
-                              suit={card.suit}
-                              size={playerCardSize}
-                              faceUp
-                              dealDelay={cardIdx * 0.075}
-                              dealFrom="shoe"
-                              outcome={hand.outcome}
-                              highlighted={isActiveHand || hand.outcome === 'blackjack'}
-                              turbo={turboMode}
-                              className="brightness-[1.03] contrast-[1.06] drop-shadow-[0_14px_24px_rgba(0,0,0,0.58)]"
-                            />
-                          </div>
-                        ))}
+                        {hand.cards.map((card, cardIdx) => {
+                          const isWinningHand = hand.outcome === 'win' || hand.outcome === 'blackjack'
+                          return (
+                            <div
+                              key={`${hand.id}-${card.rank}-${card.suit}-${cardIdx}`}
+                              className={`card-3d-deal ${
+                                isWinningHand ? 'card-3d-win-glow rounded-[12px]' : ''
+                              } ${
+                                cardIdx > 0
+                                  ? hand.cards.length >= 5
+                                    ? '-ml-11 sm:-ml-9'
+                                    : hand.cards.length >= 4
+                                      ? '-ml-9 sm:-ml-7'
+                                      : useCompactCardSize
+                                        ? '-ml-7 sm:-ml-6'
+                                        : '-ml-5 sm:-ml-4'
+                                  : ''
+                              }`}
+                              style={{
+                                zIndex: cardIdx + 1,
+                                animationDelay: turboMode ? '0ms' : `${cardIdx * 70}ms`,
+                              }}
+                            >
+                              <PlayingCard
+                                rank={card.rank}
+                                suit={card.suit}
+                                size={playerCardSize}
+                                faceUp
+                                dealDelay={cardIdx * 0.075}
+                                dealFrom="shoe"
+                                outcome={hand.outcome}
+                                highlighted={isActiveHand || hand.outcome === 'blackjack'}
+                                turbo={turboMode}
+                                className="brightness-[1.03] contrast-[1.06] drop-shadow-[0_14px_24px_rgba(0,0,0,0.58)]"
+                              />
+                            </div>
+                          )
+                        })}
                       </div>
                     )}
 

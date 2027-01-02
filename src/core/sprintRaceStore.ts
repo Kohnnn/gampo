@@ -438,7 +438,7 @@ export const sprintRaceStore = create<SprintRaceState>((set, get) => ({
                 rank: podium.rank,
                 prizeGc: 0,
                 xp: 0,
-                reason: 'Unable to credit Sprint Race Virtual Practice GC.',
+                reason: 'Unable to credit Sprint Race Virtual GC.',
             }
         }
 

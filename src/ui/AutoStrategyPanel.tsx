@@ -780,7 +780,7 @@ export function AutoStrategyPanel({
               ) : autoRunHint ? (
                 <span>{autoRunHint}</span>
               ) : (
-                <span>Virtual practice credits · Live stake {formatCredits(currentStake)}</span>
+                <span>Virtual GC · Live bet {formatCredits(currentStake)}</span>
               )}
             </div>
           </div>

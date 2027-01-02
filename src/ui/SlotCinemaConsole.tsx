@@ -812,7 +812,7 @@ export function SlotCinemaConsole({
                       ;(e.target as HTMLInputElement).blur()
                     }
                   }}
-                  aria-label="Mobile practice stake in GC"
+                  aria-label="Mobile bet amount in GC"
                   className="w-13 bg-transparent text-center text-[11px] font-black text-white tabular-nums outline-none disabled:opacity-50"
                 />
               </div>
@@ -832,7 +832,7 @@ export function SlotCinemaConsole({
           <div
             data-high-roller-quick-stakes="mobile"
             role="group"
-            aria-label="Quick practice stake presets"
+            aria-label="Quick bet presets"
             className={`grid h-6 w-full gap-1 ${
               quickStakes.length === 6 ? 'grid-cols-6' : 'grid-cols-4'
             }`}
@@ -845,8 +845,8 @@ export function SlotCinemaConsole({
                   key={chip.label}
                   type="button"
                   disabled={disabled}
-                  title={`Set practice stake to ${formatCredits(chip.amount)}`}
-                  aria-label={`Quick stake ${chip.label} (${formatCredits(chip.amount)})`}
+                  title={`Set bet to ${formatCredits(chip.amount)}`}
+                  aria-label={`Quick bet ${chip.label} (${formatCredits(chip.amount)})`}
                   onClick={() => adjustStake(chip.amount)}
                   className={`h-6 min-w-0 truncate rounded-lg border px-1 text-[10px] font-black tabular-nums transition active:scale-95 disabled:opacity-35 ${
                     isSelected
@@ -1064,7 +1064,7 @@ export function SlotCinemaConsole({
 
         {/* DESKTOP / TABLET FULL CINEMA CONSOLE (>= 640px) */}
         <div className="hidden flex-col gap-1.5 sm:flex xl:flex-row xl:items-center xl:justify-between xl:gap-2">
-          {/* LEFT CONTROLS: Rules, Audio/BGM, Bonus Hunt, 21 Slots, Fullscreen */}
+          {/* LEFT CONTROLS: Rules, Audio/BGM, Bonus Hunt, 22 Slots, Fullscreen */}
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-1 xl:justify-start">
             <div className="flex items-center gap-1">
               <button
@@ -1164,7 +1164,7 @@ export function SlotCinemaConsole({
                 className="inline-flex h-8 items-center gap-1 rounded-xl border border-white/10 bg-white/[0.04] px-2 text-[11px] font-bold text-slate-200 transition hover:border-sky-400/45 hover:bg-sky-500/10 hover:text-sky-200"
               >
                 <Grid3X3 className="h-3.5 w-3.5 text-sky-300" />
-                <span className="hidden sm:inline">21 Slots</span>
+                <span className="hidden sm:inline">22 Slots</span>
               </button>
 
               {onToggleFullscreen && (
@@ -1264,7 +1264,7 @@ export function SlotCinemaConsole({
                         ;(e.target as HTMLInputElement).blur()
                       }
                     }}
-                    aria-label="Practice stake in GC"
+                    aria-label="Bet amount in GC"
                     className="w-16 bg-transparent text-center text-[11px] font-black text-white tabular-nums outline-none disabled:opacity-50"
                   />
                 </div>
@@ -1348,11 +1348,11 @@ export function SlotCinemaConsole({
             <div
               data-high-roller-quick-stakes="desktop"
               role="group"
-              aria-label="Quick practice stake presets"
+              aria-label="Quick bet presets"
               className="flex h-[22px] flex-nowrap items-center justify-center gap-1"
             >
               <span className="shrink-0 text-[8.5px] font-black uppercase tracking-[0.14em] text-amber-300/85">
-                {balance >= 1_000_000 ? 'VIP Stakes' : 'Quick Stakes'}
+                {balance >= 1_000_000 ? 'VIP Bets' : 'Quick Bets'}
               </span>
               <div className="flex flex-nowrap items-center gap-0.5">
                 {quickStakes.map((chip) => {
@@ -1363,8 +1363,8 @@ export function SlotCinemaConsole({
                       key={chip.label}
                       type="button"
                       disabled={disabled}
-                      title={`Set practice stake to ${formatCredits(chip.amount)}`}
-                      aria-label={`Quick stake ${chip.label} (${formatCredits(chip.amount)})`}
+                      title={`Set bet to ${formatCredits(chip.amount)}`}
+                      aria-label={`Quick bet ${chip.label} (${formatCredits(chip.amount)})`}
                       onClick={() => adjustStake(chip.amount)}
                       className={`h-[20px] min-w-[34px] rounded-md border px-1.5 text-[9.5px] font-black leading-none tabular-nums transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-35 ${
                         isSelected
@@ -1620,7 +1620,7 @@ export function SlotCinemaConsole({
                     {oddsCfg.shortLabel} Odds
                   </span>
                 </div>
-                <h2 className="text-base font-black text-white">All 21 Slots</h2>
+                <h2 className="text-base font-black text-white">All 22 Slots</h2>
               </div>
               <button
                 type="button"

@@ -1157,7 +1157,7 @@ export function SkinInspectModal({
                         </span>
                       )}
                       <span className="text-[10px] font-semibold text-[var(--text-muted)]">
-                        Est. Practice GC
+                        Est. Value (GC)
                       </span>
                     </div>
                   </div>

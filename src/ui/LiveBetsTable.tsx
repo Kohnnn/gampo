@@ -274,7 +274,7 @@ export function LiveBetsTable({ currentGame, maxRows = 12 }: LiveBetsTableProps 
               <th className="px-4 py-2.5">Game</th>
               <th className="px-3 py-2.5">Player</th>
               <th className="px-3 py-2.5">Time</th>
-              <th className="px-3 py-2.5 text-right">Practice Stake</th>
+              <th className="px-3 py-2.5 text-right">Bet Amount</th>
               <th className="px-3 py-2.5 text-right">Multiplier</th>
               <th className="px-4 py-2.5 text-right">Practice Payout</th>
             </tr>

@@ -6,6 +6,8 @@ import {
   buildOpenTicketsFromSlip,
   calculateEarlyCashout,
   composeSgpSelection,
+  computeLiveSimCashoutOffer,
+  computeParlayBoost,
   createInitialLiveSim,
   evaluateOddsPolicy,
   parlayBoostPercent,
@@ -705,5 +707,75 @@ describe('core/sportsbookEngine — simulateMatchHighlights (8-beat Kickoff Sim)
     expect(drawEmpiricalRtp).toBeLessThan(1.05)
     expect(awayEmpiricalRtp).toBeGreaterThan(0.86)
     expect(awayEmpiricalRtp).toBeLessThan(1.05)
+  })
+})
+
+describe('core/sportsbookEngine — v2.10 Parlay Booster & Live Mid-Sim Cash Out', () => {
+  it('computes exact Parlay Boost tiers across 1..10 legs', () => {
+    expect(computeParlayBoost(0)).toEqual({ multiplier: 1, boostPct: 0, label: null })
+    expect(computeParlayBoost(1)).toEqual({ multiplier: 1, boostPct: 0, label: null })
+    expect(computeParlayBoost(2)).toEqual({ multiplier: 1, boostPct: 0, label: null })
+    expect(computeParlayBoost(3)).toEqual({ multiplier: 1.05, boostPct: 5, label: '+5% PARLAY BOOST' })
+    expect(computeParlayBoost(4)).toEqual({ multiplier: 1.1, boostPct: 10, label: '+10% PARLAY BOOST' })
+    expect(computeParlayBoost(5)).toEqual({ multiplier: 1.15, boostPct: 15, label: '+15% PARLAY BOOST' })
+    expect(computeParlayBoost(6)).toEqual({ multiplier: 1.2, boostPct: 20, label: '+20% PARLAY BOOST' })
+    expect(computeParlayBoost(7)).toEqual({ multiplier: 1.25, boostPct: 25, label: '+25% PARLAY BOOST' })
+    expect(computeParlayBoost(8)).toEqual({ multiplier: 1.3, boostPct: 30, label: '+30% PARLAY BOOST' })
+    expect(computeParlayBoost(9)).toEqual({ multiplier: 1.3, boostPct: 30, label: '+30% PARLAY BOOST' })
+    expect(computeParlayBoost(10)).toEqual({ multiplier: 1.3, boostPct: 30, label: '+30% PARLAY BOOST' })
+  })
+
+  it('computes deterministic, monotonic, strictly capped Live Mid-Sim Cash Out offers', () => {
+    const stake = 100
+    const potential = 260
+    const totalBeats = 8
+
+    // Finished or out-of-bounds beats return 0
+    expect(computeLiveSimCashoutOffer(stake, potential, -1, totalBeats, true, false)).toBe(0)
+    expect(computeLiveSimCashoutOffer(stake, potential, 7, totalBeats, true, false)).toBe(0)
+    expect(computeLiveSimCashoutOffer(stake, potential, 8, totalBeats, true, false)).toBe(0)
+    expect(computeLiveSimCashoutOffer(0, potential, 2, totalBeats, true, false)).toBe(0)
+    expect(computeLiveSimCashoutOffer(stake, 0, 2, totalBeats, true, false)).toBe(0)
+
+    // Determinism & strict monotonicity across active beats 0..6
+    let prevWin = 0
+    let prevTie = Infinity
+    let prevTrail = Infinity
+    for (let beat = 0; beat < totalBeats - 1; beat += 1) {
+      const winOffer = computeLiveSimCashoutOffer(stake, potential, beat, totalBeats, true, false)
+      const tieOffer = computeLiveSimCashoutOffer(stake, potential, beat, totalBeats, false, true)
+      const trailOffer = computeLiveSimCashoutOffer(stake, potential, beat, totalBeats, false, false)
+
+      // Deterministic repeat call
+      expect(computeLiveSimCashoutOffer(stake, potential, beat, totalBeats, true, false)).toBe(winOffer)
+
+      // Strict cap below potentialPayoutGc * 0.94
+      expect(winOffer).toBeLessThan(potential * 0.94)
+      expect(tieOffer).toBeLessThan(potential * 0.94)
+      expect(trailOffer).toBeLessThan(potential * 0.94)
+
+      // Winning pays partial profit lock (62%..88% of potential)
+      expect(winOffer).toBeGreaterThanOrEqual(potential * 0.62 - 0.01)
+      expect(winOffer).toBeLessThanOrEqual(potential * 0.88 + 0.01)
+
+      // Tied & trailing stay inside 25%..55% of stake salvage range
+      expect(tieOffer).toBeGreaterThanOrEqual(stake * 0.45 - 0.01)
+      expect(tieOffer).toBeLessThanOrEqual(stake * 0.55 + 0.01)
+      expect(trailOffer).toBeGreaterThanOrEqual(stake * 0.25 - 0.01)
+      expect(trailOffer).toBeLessThanOrEqual(stake * 0.4 + 0.01)
+
+      // Winning > Tied > Trailing at every active beat
+      expect(winOffer).toBeGreaterThan(tieOffer)
+      expect(tieOffer).toBeGreaterThan(trailOffer)
+
+      // Monotonic progression
+      expect(winOffer).toBeGreaterThan(prevWin)
+      expect(tieOffer).toBeLessThan(prevTie)
+      expect(trailOffer).toBeLessThan(prevTrail)
+
+      prevWin = winOffer
+      prevTie = tieOffer
+      prevTrail = trailOffer
+    }
   })
 })

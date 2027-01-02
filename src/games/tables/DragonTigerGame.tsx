@@ -394,7 +394,8 @@ function ObsidianLuxuryCard({
       onMouseEnter={() => {
         if (isActivelyPeeling) setPeelBoost(true)
       }}
-      className={`relative h-[142px] w-[100px] shrink-0 select-none [perspective:1200px] sm:h-[168px] sm:w-[118px] ${
+      style={{ animationDelay: reducedMotion || fast ? '0ms' : isDragon ? '0ms' : '110ms' }}
+      className={`card-3d-deal relative h-[142px] w-[100px] shrink-0 select-none [perspective:1200px] sm:h-[168px] sm:w-[118px] ${
         isActivelyPeeling ? 'cursor-pointer' : ''
       }`}
       aria-label={faceUp ? `${side} card: ${card.rank} of ${card.suit} (strength ${card.strength})` : `${side} facedown card`}
@@ -416,7 +417,9 @@ function ObsidianLuxuryCard({
       >
         {/* Obsidian & Imperial Gold Luxury Card Front */}
         <div
-          className={`absolute inset-0 flex flex-col justify-between overflow-hidden rounded-[14px] border border-[#e5c158]/85 bg-gradient-to-br from-[#171d26] via-[#0e131b] to-[#080b10] p-2.5 [backface-visibility:hidden] ${ringStyles}`}
+          className={`absolute inset-0 flex flex-col justify-between overflow-hidden rounded-[14px] border border-[#e5c158]/85 bg-gradient-to-br from-[#171d26] via-[#0e131b] to-[#080b10] p-2.5 [backface-visibility:hidden] ${ringStyles} ${
+            (isWinner || isTie || isSuitedTie) && faceUp ? 'card-3d-win-glow' : ''
+          }`}
         >
           {/* Gilded inner filigree frame */}
           <span
@@ -612,7 +615,7 @@ export function DragonTigerGame() {
   const [selectedCoup, setSelectedCoup] = useState<DtCoup | null>(null)
   const [previewSide, setPreviewSide] = useState<'dragon' | 'tiger' | null>(null)
   const [results, setResults] = useState<BetResult[]>([])
-  const [message, setMessage] = useState('Stack Practice GC on Dragon, Tiger, Tie, or Suited Tie to deal')
+  const [message, setMessage] = useState('Stack GC on Dragon, Tiger, Tie, or Suited Tie to deal')
   const [bigWin, setBigWin] = useState<{
     amount: number
     multiplier: number
@@ -689,7 +692,7 @@ export function DragonTigerGame() {
     if (dealingRef.current) return
     playSound('click')
     setBets(EMPTY_BETS)
-    setMessage('Felt cleared · Tap any spot to place Practice GC')
+    setMessage('Felt cleared · Tap any spot to place a bet')
   }, [])
 
   const handleDouble = useCallback(() => {
@@ -729,7 +732,7 @@ export function DragonTigerGame() {
     const liveBalance = walletStore.getState().balance
     if (liveBalance < 1) {
       playSound('lose')
-      setMessage('Insufficient Practice GC bankroll for Rebet')
+      setMessage('Insufficient GC bankroll for Rebet')
       return
     }
     const scale = prevTotal <= liveBalance ? 1 : liveBalance / prevTotal
@@ -753,13 +756,13 @@ export function DragonTigerGame() {
       )
       if (totalStake < 1) {
         playSound('click')
-        setMessage('Tap Dragon, Tiger, Tie, or Suited Tie to stack a Practice GC stake')
+        setMessage('Tap Dragon, Tiger, Tie, or Suited Tie to place a bet')
         return
       }
 
       if (!placeStake(totalStake, GAME_SLUG)) {
         playSound('lose')
-        setMessage('Insufficient Practice GC bankroll for staged chips')
+        setMessage('Insufficient GC bankroll for staged chips')
         return
       }
 
@@ -1037,7 +1040,7 @@ export function DragonTigerGame() {
       }
     }
     playSound('click')
-    setMessage('Tap Dragon, Tiger, Tie, or Suited Tie to stack a Practice GC stake')
+    setMessage('Tap Dragon, Tiger, Tie, or Suited Tie to place a bet')
   }, [bets, executeDeal, lastBets, totalStaged])
 
   // Universal Spacebar = Deal / Rebet & Deal (zero duplicate events, never scrolls page down)
@@ -1336,7 +1339,7 @@ export function DragonTigerGame() {
                   </div>
                 </div>
 
-                <div className="relative z-10 flex min-h-[154px] items-center justify-center sm:min-h-[178px]">
+                <div className="card-3d-stage relative z-10 flex min-h-[154px] items-center justify-center sm:min-h-[178px]">
                   <ObsidianLuxuryCard
                     card={dragonCard}
                     side="dragon"
@@ -1472,7 +1475,7 @@ export function DragonTigerGame() {
                   </div>
                 </div>
 
-                <div className="relative z-10 flex min-h-[154px] items-center justify-center sm:min-h-[178px]">
+                <div className="card-3d-stage relative z-10 flex min-h-[154px] items-center justify-center sm:min-h-[178px]">
                   <ObsidianLuxuryCard
                     card={tigerCard}
                     side="tiger"
@@ -2102,7 +2105,7 @@ export function DragonTigerGame() {
                   ) : (
                     <span className="inline-flex items-center gap-1.5 text-[#94a3b8]">
                       <Shield className="h-3.5 w-3.5 text-[#10b981]" />
-                      Virtual Practice Credits · Authentic 8-Deck Shoe (Ace Low = 1, King High = 13)
+                      Authentic 8-Deck Shoe (Ace Low = 1, King High = 13) · VIP Table
                     </span>
                   )}
                 </div>

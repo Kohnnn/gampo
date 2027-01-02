@@ -8,7 +8,7 @@ are hosted in this directory.
 
 - Curated dataset built by `scripts/buildCsCases.mjs` from
   https://github.com/ByMykel/CSGO-API (CC0).
-- Image URLs come from `community.akamai.steamstatic.com` (Steam CDN).
+- Image URLs come from `steamcommunity-a.akamaihd.net` (Steam CDN).
 
 ## Provenance
 

@@ -61,6 +61,8 @@ type LobbyFilter =
 type LobbySort = 'popular' | 'max-win' | 'alpha'
 
 const RECOMMENDED_FLAGSHIP_SLUGS = [
+  'dragons-fortune',
+  'bac-bo',
   'pulse-markets',
   'celestial-princess',
   'moonlight-trinity',
@@ -80,6 +82,7 @@ const RECOMMENDED_FLAGSHIP_RANK: ReadonlyMap<string, number> = new Map(
 )
 
 const LIVE_GAME_SHOW_SLUGS = [
+  'bac-bo',
   'pulse-markets',
   'crazy-pachinko',
   'mega-ball',
@@ -141,6 +144,8 @@ const ANIME_SLOT_RANK: ReadonlyMap<string, number> = new Map(
 )
 
 const NEW_FLAGSHIP_SLUGS = [
+  'dragons-fortune',
+  'bac-bo',
   'pulse-markets',
   'celestial-princess',
   'moonlight-trinity',
@@ -220,7 +225,7 @@ const MOBILE_CATEGORY_CHIPS: ReadonlyArray<MobileChipDef> = [
   { id: 'favorites', label: 'Favorites', icon: Heart, kind: 'filter', tone: 'rose' },
 ]
 
-/** Deterministic virtual Grand Practice Jackpot odometer (zero Math.random). */
+/** Deterministic virtual Grand Live Jackpot odometer (zero Math.random). */
 function computeMobileGrandPoolGc(nowMs: number, totalWagered: number): number {
   const sec = nowMs / 1000
   const cycleSec = 86_400
@@ -254,7 +259,7 @@ function MobileCompactSpotlight() {
 
   return (
     <section
-      aria-label="Mobile lobby spotlight and practice jackpot"
+      aria-label="Mobile lobby spotlight and live jackpot"
       className="relative overflow-hidden rounded-xl border border-[var(--border)] bg-[radial-gradient(ellipse_at_12%_0%,rgba(0,231,1,0.14),transparent_55%),radial-gradient(ellipse_at_90%_100%,rgba(245,166,35,0.14),transparent_55%),var(--bg-panel)] px-3 py-2.5 shadow-[var(--shadow-sm)] md:hidden"
     >
       <div
@@ -510,6 +515,8 @@ interface BigHitEntry {
 }
 
 const SEEDED_BIG_HITS: readonly BigHitEntry[] = [
+  { id: 'seed-dragons', slug: 'dragons-fortune', player: 'Ryuko', multiplier: 888.0, payoutGc: 44_400, isPlayer: false, tag: 'GRAND PEARL' },
+  { id: 'seed-bacbo', slug: 'bac-bo', player: 'Renzo', multiplier: 88.0, payoutGc: 8_800, isPlayer: false, tag: '88× TIE' },
   { id: 'seed-pulse', slug: 'pulse-markets', player: 'Kuroha', multiplier: 18.4, payoutGc: 9_200, isPlayer: false, tag: '10× MOON' },
   { id: 'seed-celestial', slug: 'celestial-princess', player: 'Hana', multiplier: 500.0, payoutGc: 25_000, isPlayer: false, tag: '500× HEART' },
   { id: 'seed-moonlight', slug: 'moonlight-trinity', player: 'Sora', multiplier: 240.0, payoutGc: 12_000, isPlayer: false, tag: 'TRINITY FS' },
@@ -567,7 +574,7 @@ function extractPlayerBigHits(history: LedgerEntry[]): BigHitEntry[] {
   return hits
 }
 
-function PracticeBigHitShowcase({ history }: { history: LedgerEntry[] }) {
+function LiveBigHitShowcase({ history }: { history: LedgerEntry[] }) {
   const reducedMotion = walletStore((s) => s.reducedMotion)
   const [rotationSlot, setRotationSlot] = useState(() => Math.floor(Date.now() / 6000) % SEEDED_BIG_HITS.length)
 
@@ -589,14 +596,14 @@ function PracticeBigHitShowcase({ history }: { history: LedgerEntry[] }) {
 
   return (
     <section
-      aria-label="Live Practice Big-Hit Showcase"
+      aria-label="Live Big-Hit Showcase"
       className="mt-5 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)]/90 p-3.5 shadow-[var(--shadow-sm)]"
     >
       <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <span className="inline-flex items-center gap-1 rounded-md border border-emerald-400/40 bg-emerald-500/12 px-2 py-0.5 text-[10px] font-black tracking-[0.15em] text-emerald-300 uppercase">
             <Flame className="h-3 w-3 text-amber-400" />
-            Practice Big Hits
+            Live Big Hits
           </span>
           <span className="text-xs font-semibold text-[var(--text-secondary)]">
             High-multiplier floor highlights &amp; your live session wins
@@ -1328,7 +1335,7 @@ export function LobbyPage() {
         {/* 1. Compact Live Wins Thumbnail Strip */}
         <LiveWinsTicker />
 
-        {/* 1b. Luxury 4-Tier Progressive Practice Jackpot Bar */}
+        {/* 1b. Luxury 4-Tier Progressive Live Jackpots Bar */}
         <PracticeJackpotBar compact className="mt-4" />
 
         {/* 2. Top Quick Discovery Filter & Sort Bar */}
@@ -1525,8 +1532,8 @@ export function LobbyPage() {
             {/* Prominent New Studio Flagships Showcase Rail */}
             <NewStudioFlagshipsRail games={newStudioFlagships} />
 
-            {/* Live Practice Big-Hit Showcase */}
-            <PracticeBigHitShowcase history={history} />
+            {/* Live Big-Hit Showcase */}
+            <LiveBigHitShowcase history={history} />
 
             {pinnedEntries.length > 0 && (
               <section className="mt-7">
@@ -1652,7 +1659,7 @@ export function LobbyPage() {
                   {filter === 'favorites'
                     ? 'Click the star icon on any game card to save it here for instant access.'
                     : filter === 'recent'
-                      ? 'Launch any simulator from the lobby to populate your Recently Played shelf.'
+                      ? 'Launch any game from the lobby to populate your Recently Played shelf.'
                       : 'Try clearing your search or switching discovery filters.'}
                 </p>
                 <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
@@ -1678,7 +1685,7 @@ export function LobbyPage() {
 
         </div>
 
-        {/* 5. Tabbed Live Practice Rounds Table */}
+        {/* 5. Tabbed Live Rounds Table */}
         <section className="mt-8 md:mt-10">
           <LiveBetsTable maxRows={10} />
         </section>

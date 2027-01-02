@@ -562,7 +562,7 @@ export const DAILY_MISSIONS: readonly MissionDefinition[] = [
   {
     id: 'wager-1000-gc',
     track: 'daily',
-    title: 'Wager 1,000 Practice GC',
+    title: 'Wager 1,000 GC',
     description: 'Accumulate 1,000 GC in practice stakes across the casino floor today.',
     target: 1_000,
     rewardGc: 600,
@@ -592,7 +592,7 @@ export const WEEKLY_MISSIONS: readonly MissionDefinition[] = [
   {
     id: 'weekly-wager-15000',
     track: 'weekly',
-    title: 'Wager 15,000 Practice GC',
+    title: 'Wager 15,000 GC',
     description: 'Build 15,000 GC in weekly practice volume across all floor games.',
     target: 15_000,
     rewardGc: 1_800,
@@ -907,7 +907,7 @@ export function getScaledMission(
       ...def,
       target,
       rewardGc,
-      title: `Wager ${formattedTarget} Practice GC`,
+      title: `Wager ${formattedTarget} GC`,
       description:
         def.track === 'weekly'
           ? `Build ${formatCompactGc(target)} in ${periodWord} practice volume scaled to your VIP bracket.`
@@ -2794,7 +2794,7 @@ export const SOLO_BOSS_CHAPTERS: readonly SoloBossChapterDef[] = [
     chapterNumber: 7,
     roman: 'VII',
     title: 'Vault Sovereign',
-    subtitle: 'Build 25,000 GC in lifetime practice volume and lock at least 1,000 GC inside your Practice Vault.',
+    subtitle: 'Build 25,000 GC in lifetime volume and lock at least 1,000 GC inside your GC Safe.',
     categoryBadge: 'CHAPTER VII · VAULT',
     accent: '#eab308',
     rewardGc: 12_000,
@@ -3038,7 +3038,7 @@ export function evaluateBossChapterProgress(
     case 'chapter-7-vault-architect':
       stages = [
         makeBossStage('s1', 'Reach 25,000 GC lifetime practice wagered', totalWagered, 25_000, 'gc'),
-        makeBossStage('s2', 'Lock 1,000+ GC inside your Practice Vault', vaultBalanceGc, 1_000, 'gc'),
+        makeBossStage('s2', 'Lock 1,000+ GC inside your GC Safe', vaultBalanceGc, 1_000, 'gc'),
       ]
       break
     case 'chapter-8-apex-omnibus':
@@ -3819,7 +3819,7 @@ export const progressionStore = create<ProgressionState>((set, get) => ({
       amount: -amount,
       balanceAfter: nextWalletBalance,
       createdAt: now,
-      label: 'VIP Practice Vault Lock',
+      label: 'VIP GC Safe Lock',
       meta: { action: 'vault-lock', vaultBalanceAfter: nextVaultBalance },
     }
 
@@ -3853,7 +3853,7 @@ export const progressionStore = create<ProgressionState>((set, get) => ({
         ok: false,
         amountGc: 0,
         vaultBalanceGc: state.vaultBalanceGc,
-        reason: 'Amount exceeds your protected VIP Practice Vault balance.',
+        reason: 'Amount exceeds your protected VIP GC Safe balance.',
       }
     }
 
@@ -3866,7 +3866,7 @@ export const progressionStore = create<ProgressionState>((set, get) => ({
       amount,
       balanceAfter: nextWalletBalance,
       createdAt: now,
-      label: 'VIP Practice Vault Release',
+      label: 'VIP GC Safe Release',
       meta: { action: 'vault-release', vaultBalanceAfter: nextVaultBalance },
     }
 
@@ -4106,7 +4106,7 @@ export const progressionStore = create<ProgressionState>((set, get) => ({
         ok: false,
         amountGc: 0,
         nextAvailableAt: now + remaining,
-        reason: 'Practice Rain is recharging.',
+        reason: 'GC Rain is recharging.',
       }
     }
 
@@ -4120,7 +4120,7 @@ export const progressionStore = create<ProgressionState>((set, get) => ({
       practiceRainCount: state.practiceRainCount + 1,
       totalRewardsClaimedGc: round2(state.totalRewardsClaimedGc + PRACTICE_RAIN_GC),
     })
-    pushRewardToast('Practice Vault Drop', PRACTICE_RAIN_GC, now)
+    pushRewardToast('GC Vault Drop', PRACTICE_RAIN_GC, now)
     return {
       ok: true,
       amountGc: PRACTICE_RAIN_GC,

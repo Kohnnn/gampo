@@ -43,6 +43,7 @@ const FLAGSHIP_VIGNETTE_SLUGS = [
   'miko-spirit',
   'forge-anvil',
   'gummy-drops',
+  'dragons-fortune',
   'tome-of-life',
 ] as const
 
@@ -54,11 +55,11 @@ const FORBIDDEN_BRAND_PATTERNS: ReadonlyArray<RegExp> = [
 ]
 
 describe('core/gameGuides', () => {
-  it('covers all 75 games in GAME_CATALOG with 3 rich pillars, valid volatility, paytables, and controls', () => {
-    expect(GAME_CATALOG).toHaveLength(75)
+  it('covers all 77 games in GAME_CATALOG with 3 rich pillars, valid volatility, paytables, and controls', () => {
+    expect(GAME_CATALOG).toHaveLength(77)
     const allGuides = getAllGameGuides()
-    expect(allGuides).toHaveLength(75)
-    expect(Object.keys(GAME_GUIDES)).toHaveLength(75)
+    expect(allGuides).toHaveLength(77)
+    expect(Object.keys(GAME_GUIDES)).toHaveLength(77)
 
     for (const entry of GAME_CATALOG) {
       const guide = getGameGuide(entry.slug)
@@ -101,9 +102,9 @@ describe('core/gameGuides', () => {
     }
   })
 
-  it('wires all 21 SLOT_TEMPLATES with real backdrops, mascots, expanded wild art, and template paytables', () => {
+  it('wires all 22 SLOT_TEMPLATES with real backdrops, mascots, expanded wild art, and template paytables', () => {
     const templateIds = Object.keys(SLOT_TEMPLATES) as SlotTemplateId[]
-    expect(templateIds).toHaveLength(21)
+    expect(templateIds).toHaveLength(22)
 
     for (const templateId of templateIds) {
       const lookupSlug = templateId === 'tome-of-life' ? 'tomeoflife' : templateId
@@ -167,9 +168,22 @@ describe('core/gameGuides', () => {
     expect(trinity.pillars[2].isMascotPortrait).toBe(true)
     expect(trinity.paytableRows.some((r) => r.iconUrl === '/assets/games/slots/trinity/wild-moon.webp')).toBe(true)
     expect(trinity.paytableRows.some((r) => r.iconUrl === '/assets/games/slots/trinity/ruby.webp')).toBe(true)
+
+    const dragon = getGameGuide('dragons-fortune')
+    expect(dragon.pillars[0].visualUrl).toBe('/assets/games/slots/vignettes/dragons-fortune-feature.webp')
+    expect(dragon.pillars[2].visualUrl).toBe('/assets/games/slots/mascots/dragons-fortune.webp')
+    expect(dragon.pillars[2].isMascotPortrait).toBe(true)
+    expect(dragon.maxWin).toBe('12,000×')
+
+    const bacBo = getGameGuide('bac-bo')
+    expect(bacBo.title).toBe('Bac Bo Live')
+    expect(bacBo.maxWin).toBe('88×')
+    expect(bacBo.studioSubtitle).toBe('GAMPO VIP TABLES')
+    expect(bacBo.pillars).toHaveLength(3)
+    expect(bacBo.paytableRows.length).toBeGreaterThanOrEqual(4)
   })
 
-  it('enforces strict GamPo brand hygiene with zero third-party casino names across all 75 guides', () => {
+  it('enforces strict GamPo brand hygiene with zero third-party casino names across all 77 guides', () => {
     const violations: string[] = []
 
     for (const guide of getAllGameGuides()) {

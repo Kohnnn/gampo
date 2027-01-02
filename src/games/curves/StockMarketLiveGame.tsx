@@ -841,7 +841,7 @@ export function StockMarketLiveGame() {
 
       if (mode === 'portfolio' && portfolioValueRef.current < 0.01) {
         playSound('lose')
-        setStatusMessage('Allocate Practice GC into your Portfolio before running a candle')
+        setStatusMessage('Allocate GC into your Portfolio before running a candle')
         return
       }
 
@@ -1093,7 +1093,7 @@ export function StockMarketLiveGame() {
           playSound('explode')
           setHostMood('bust')
           setHostCallout('MAX DRAWDOWN -100%!')
-          setStatusMessage('Portfolio hit -100% stop · Allocate new Practice GC to enter again')
+          setStatusMessage('Portfolio hit -100% stop · Allocate new GC to enter again')
           setRoundPhase('idle')
           return
         }
@@ -1177,7 +1177,7 @@ export function StockMarketLiveGame() {
     const amount = round2(Math.min(liveBalance, Math.max(1, stakeInput)))
     if (amount < 1 || amount > liveBalance || !placeStake(amount, GAME_SLUG)) {
       playSound('lose')
-      setStatusMessage('Insufficient Practice GC bankroll for this allocation')
+      setStatusMessage('Insufficient GC balance for this allocation')
       return
     }
 
@@ -1208,7 +1208,7 @@ export function StockMarketLiveGame() {
       const amount = round2(Math.min(liveBalance, Math.max(1, stakeInput)))
       if (amount < 1 || amount > liveBalance || !placeStake(amount, GAME_SLUG)) {
         playSound('lose')
-        setStatusMessage('Insufficient Practice GC bankroll to enter Compounding Portfolio')
+        setStatusMessage('Insufficient GC balance to enter Compounding Portfolio')
         return
       }
       portfolioValueRef.current = amount
@@ -1230,7 +1230,7 @@ export function StockMarketLiveGame() {
     const amount = round2(Math.min(liveBalance, Math.max(1, stakeInput)))
     if (amount < 1 || amount > liveBalance || !placeStake(amount, GAME_SLUG)) {
       playSound('lose')
-      setStatusMessage('Insufficient Practice GC bankroll for Single Round Trade')
+      setStatusMessage('Insufficient GC balance for Single Round Trade')
       return
     }
     startCandleRound('instant', amount)
@@ -2028,7 +2028,7 @@ export function StockMarketLiveGame() {
                 )}
 
                 <span className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] font-bold text-[#94a3b8]">
-                  Virtual Practice Credits
+                  Virtual GC
                 </span>
               </div>
               <p className="max-w-[540px] truncate text-[11px] font-semibold text-[#cbd5e1]">
@@ -2110,7 +2110,7 @@ export function StockMarketLiveGame() {
               <p className="px-0.5 text-[9.5px] font-semibold text-slate-400">
                 {playStyle === 'compound'
                   ? 'Compounding Mode: stake compounds round-to-round until Cash Out or Switch UP / DOWN.'
-                  : 'Auto-Collect Mode: each candle settles directly back into your Practice GC bankroll.'}
+                  : 'Auto-Collect Mode: each candle settles directly back into your GC balance.'}
               </p>
             </div>
 
@@ -2263,7 +2263,7 @@ export function StockMarketLiveGame() {
             <div>
               <div className="mb-1.5 flex items-center justify-between text-[11px]">
                 <label htmlFor="sm-stake-input" className="font-bold text-[var(--text-secondary)]">
-                  Practice Stake (GC)
+                  Bet Amount (GC)
                 </label>
                 <span className="inline-flex items-center gap-1 font-semibold text-[var(--text-muted)] tabular-nums">
                   <strong title={formatCredits(balance)} className="text-[var(--text-primary)]">
@@ -2853,7 +2853,7 @@ export function StockMarketLiveGame() {
                 {/* Stake Input + Quick Chips */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between text-[11px]">
-                    <span className="font-bold text-slate-300">Practice Stake (GC)</span>
+                    <span className="font-bold text-slate-300">Bet Amount (GC)</span>
                     <span className="font-mono text-[10.5px] font-bold text-slate-300 tabular-nums">
                       Bal {formatCompactGc(balance)}
                     </span>

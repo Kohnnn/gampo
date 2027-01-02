@@ -21,6 +21,7 @@ export const STANDALONE_SLOT_IDS = [
   'miko-spirit',
   'forge-anvil',
   'gummy-drops',
+  'dragons-fortune',
 ] as const
 
 export type StandaloneSlotId = (typeof STANDALONE_SLOT_IDS)[number]
@@ -152,6 +153,7 @@ export type SlotUniqueTwistId =
   | 'molten-anvil-upgrade'
   | 'sugar-bomb-detonator'
   | 'arcane-dual-chapter'
+  | 'dragon-pearl-respin'
 
 export interface SlotUniqueEvent {
   twistId: SlotUniqueTwistId
@@ -195,8 +197,14 @@ export interface SlotTemplate {
   symbols: readonly SlotSymbolDefinition[]
   /** Dedicated full-reel vertical Expanded Wild splash art asset URL, when available. */
   expandedWildAsset?: string
+  /** Dedicated mascot portrait asset URL, when available. */
+  mascotAsset?: string
   /** Dedicated expressive Win/Celebrate mascot sprite URL, when available. */
   mascotWinAsset?: string
+  /** Dedicated widescreen backdrop asset URL, when available. */
+  backdropAsset?: string
+  /** Dedicated feature vignette asset URL, when available. */
+  featureVignetteAsset?: string
   /** Explicit mechanical archetype tag differentiating GamPo slot engine families. */
   engineStyle?: SlotEngineStyle
   /** Optional mascot character name and stage role metadata. */
@@ -221,7 +229,10 @@ interface TemplateConfig {
   signatureMechanic: SlotSignatureMechanic
   engineStyle?: SlotEngineStyle
   expandedWildAsset?: string
+  mascotAsset?: string
   mascotWinAsset?: string
+  backdropAsset?: string
+  featureVignetteAsset?: string
   mascotName?: string
   mascotTitle?: string
   mascotDialogue?: readonly string[]
@@ -239,6 +250,9 @@ interface TemplateConfig {
   nominalRtpPct: number
   directory: string
   prefix: string
+  rankDirectory?: string
+  rankPrefix?: string
+  symbolAssets?: Partial<Record<'hero' | 'mid1' | 'mid2' | 'wild' | 'scatter' | 'bonus' | 'multiplier', string>>
   reels?: number
   rows?: number
   minRows?: number
@@ -287,6 +301,7 @@ const SLOT_BGM_THEMES: Record<SlotTemplateId, string> = {
   'miko-spirit': 'spirit',
   'forge-anvil': 'forge',
   'gummy-drops': 'gummy',
+  'dragons-fortune': 'phoenix',
   'tome-of-life': 'mummy',
 }
 
@@ -311,6 +326,7 @@ const SLOT_MECHANIC_SHORT_BADGES: Record<SlotTemplateId, string> = {
   'miko-spirit': 'LANTERNS',
   'forge-anvil': 'FORGE METER',
   'gummy-drops': 'CANDY SPOTS',
+  'dragons-fortune': 'HOLD & RESPIN',
   'tome-of-life': 'BOOK EXPAND',
 }
 
@@ -335,6 +351,7 @@ const SLOT_ENGINE_STYLES: Record<SlotTemplateId, SlotEngineStyle> = {
   'miko-spirit': 'slasher-5x4',
   'forge-anvil': 'slasher-5x4',
   'gummy-drops': 'tumble-6x5',
+  'dragons-fortune': 'fortune-3x3',
   'tome-of-life': 'standard-5x3',
 }
 
@@ -447,6 +464,11 @@ const SLOT_UNIQUE_TWISTS: Record<
     badge: 'ARCANE DUAL CHAPTER',
     desc: 'Choose Radiant Bloom (lower expanding threshold for frequent hits) or Blood Moon (3× Arcane Multiplier on winning Free Spins).',
   },
+  'dragons-fortune': {
+    id: 'dragon-pearl-respin',
+    badge: 'DRAGON PEARL RESPIN',
+    desc: 'Lock 3+ Imperial Dragon Pearls to trigger 3 Hold & Respin cycles with Collector, Doubler ×2, Payer, and Mini-to-Grand Pearls — fill the center 3×3 positions for a 10× Full-Board Fortune sweep!',
+  },
 }
 
 function specialVisualSpec(cfg: TemplateConfig): {
@@ -476,8 +498,10 @@ function specialVisualSpec(cfg: TemplateConfig): {
         : { badgeText: 'SCATTER', glowColor: 0xf43f5e, glowHex: '#f43f5e' }
 
   const bonusSpec =
-    cfg.signatureMechanic === 'hold-and-win'
-      ? { badgeText: 'VAULT COIN', glowColor: 0x10b981, glowHex: '#10b981' }
+    cfg.id === 'dragons-fortune'
+      ? { badgeText: 'PEARL COIN', glowColor: 0xf59e0b, glowHex: '#f59e0b' }
+      : cfg.signatureMechanic === 'hold-and-win'
+        ? { badgeText: 'VAULT COIN', glowColor: 0x10b981, glowHex: '#10b981' }
       : cfg.id === 'mansion-megaways'
         ? { badgeText: 'MYSTERY', glowColor: 0x10b981, glowHex: '#10b981' }
         : cfg.id === 'coop-cluck'
@@ -512,6 +536,9 @@ function scalePayoutTable(payouts: Record<number, number>, scale: number): Recor
 
 function buildSymbols(cfg: TemplateConfig): SlotSymbolDefinition[] {
   const { directory, prefix, atmosphere } = cfg
+  const rankDir = cfg.rankDirectory ?? directory
+  const rankPrefix = cfg.rankPrefix ?? prefix
+  const overrides = cfg.symbolAssets
   const [heroLabel, mid1Label, mid2Label] = cfg.premiumLabels ?? ['HERO', 'RELIC', 'CREST']
   const specialSpecs = specialVisualSpec(cfg)
   const scale = cfg.paytableScale ?? 1
@@ -531,17 +558,17 @@ function buildSymbols(cfg: TemplateConfig): SlotSymbolDefinition[] {
   // Keep the 5 rank symbols first so existing deterministic tests that destructure
   // the first 5 regular symbols remain 100% stable across all templates.
   const ranks: SlotSymbolDefinition[] = [
-    { id: `${prefix}-A`, label: 'A', kind: 'regular', color: atmosphere.rim, weight: wA, asset: asset(`${directory}/slot-rank-${prefix}-A.webp`), payouts: lowRankPay({ 3: 0.4, 4: 1.0, 5: 2.4, 6: 4.8 }) },
-    { id: `${prefix}-K`, label: 'K', kind: 'regular', color: 0xe9c46a, weight: wK, asset: asset(`${directory}/slot-rank-${prefix}-K.webp`), payouts: lowRankPay({ 3: 0.3, 4: 0.8, 5: 1.9, 6: 3.8 }) },
-    { id: `${prefix}-Q`, label: 'Q', kind: 'regular', color: 0x7dd3fc, weight: wQ, asset: asset(`${directory}/slot-rank-${prefix}-Q.webp`), payouts: lowRankPay({ 3: 0.25, 4: 0.6, 5: 1.5, 6: 3.0 }) },
-    { id: `${prefix}-J`, label: 'J', kind: 'regular', color: 0xc4b5fd, weight: wJ, asset: asset(`${directory}/slot-rank-${prefix}-J.webp`), payouts: lowRankPay({ 3: 0.2, 4: 0.48, 5: 1.2, 6: 2.4 }) },
-    { id: `${prefix}-10`, label: '10', kind: 'regular', color: 0xfda4af, weight: w10, asset: asset(`${directory}/slot-rank-${prefix}-10.webp`), payouts: lowRankPay({ 3: 0.15, 4: 0.38, 5: 0.95, 6: 1.9 }), proceduralRank: CLIPPED_TEN_PREFIXES.has(prefix) },
+    { id: `${prefix}-A`, label: 'A', kind: 'regular', color: atmosphere.rim, weight: wA, asset: asset(`${rankDir}/slot-rank-${rankPrefix}-A.webp`), payouts: lowRankPay({ 3: 0.4, 4: 1.0, 5: 2.4, 6: 4.8 }) },
+    { id: `${prefix}-K`, label: 'K', kind: 'regular', color: 0xe9c46a, weight: wK, asset: asset(`${rankDir}/slot-rank-${rankPrefix}-K.webp`), payouts: lowRankPay({ 3: 0.3, 4: 0.8, 5: 1.9, 6: 3.8 }) },
+    { id: `${prefix}-Q`, label: 'Q', kind: 'regular', color: 0x7dd3fc, weight: wQ, asset: asset(`${rankDir}/slot-rank-${rankPrefix}-Q.webp`), payouts: lowRankPay({ 3: 0.25, 4: 0.6, 5: 1.5, 6: 3.0 }) },
+    { id: `${prefix}-J`, label: 'J', kind: 'regular', color: 0xc4b5fd, weight: wJ, asset: asset(`${rankDir}/slot-rank-${rankPrefix}-J.webp`), payouts: lowRankPay({ 3: 0.2, 4: 0.48, 5: 1.2, 6: 2.4 }) },
+    { id: `${prefix}-10`, label: '10', kind: 'regular', color: 0xfda4af, weight: w10, asset: asset(`${rankDir}/slot-rank-${rankPrefix}-10.webp`), payouts: lowRankPay({ 3: 0.15, 4: 0.38, 5: 0.95, 6: 1.9 }), proceduralRank: CLIPPED_TEN_PREFIXES.has(rankPrefix) },
   ]
 
   const premiums: SlotSymbolDefinition[] = [
-    { id: `${prefix}-mid1`, label: mid1Label, kind: 'regular', color: atmosphere.glow, weight: wMid1, asset: asset(`${directory}/${prefix}-mid1.webp`), payouts: scalePayoutTable({ 3: 0.55, 4: 1.5, 5: 3.8, 6: 7.8 }, scale) },
-    { id: `${prefix}-mid2`, label: mid2Label, kind: 'regular', color: atmosphere.highlight, weight: wMid2, asset: asset(`${directory}/${prefix}-mid2.webp`), payouts: scalePayoutTable({ 3: 0.42, 4: 1.15, 5: 2.9, 6: 6.0 }, scale) },
-    { id: `${prefix}-hero`, label: heroLabel, kind: 'regular', color: atmosphere.rim, weight: wHero, asset: asset(`${directory}/${prefix}-hero.webp`), payouts: scalePayoutTable({ 3: 0.85, 4: 2.5, 5: 8.0, 6: 16.0 }, scale) },
+    { id: `${prefix}-mid1`, label: mid1Label, kind: 'regular', color: atmosphere.glow, weight: wMid1, asset: overrides?.mid1 ?? asset(`${directory}/${prefix}-mid1.webp`), payouts: scalePayoutTable({ 3: 0.55, 4: 1.5, 5: 3.8, 6: 7.8 }, scale) },
+    { id: `${prefix}-mid2`, label: mid2Label, kind: 'regular', color: atmosphere.highlight, weight: wMid2, asset: overrides?.mid2 ?? asset(`${directory}/${prefix}-mid2.webp`), payouts: scalePayoutTable({ 3: 0.42, 4: 1.15, 5: 2.9, 6: 6.0 }, scale) },
+    { id: `${prefix}-hero`, label: heroLabel, kind: 'regular', color: atmosphere.rim, weight: wHero, asset: overrides?.hero ?? asset(`${directory}/${prefix}-hero.webp`), payouts: scalePayoutTable({ 3: 0.85, 4: 2.5, 5: 8.0, 6: 16.0 }, scale) },
   ]
 
   const isFiveRowDuel = cfg.mechanicFamily === 'expanding-wilds' && (cfg.rows ?? 3) >= 5
@@ -557,7 +584,7 @@ function buildSymbols(cfg: TemplateConfig): SlotSymbolDefinition[] {
       kind: 'wild',
       color: specialSpecs.wild.glowColor,
       weight: wildWeight,
-      asset: asset(`${directory}/${prefix}-hero.webp`),
+      asset: overrides?.wild ?? overrides?.hero ?? asset(`${directory}/${prefix}-hero.webp`),
       payouts: scalePayoutTable({ 3: 0.9, 4: 2.5, 5: 8.0, 6: 16.0 }, scale),
       badgeText: specialSpecs.wild.badgeText,
       glowColor: specialSpecs.wild.glowColor,
@@ -569,7 +596,7 @@ function buildSymbols(cfg: TemplateConfig): SlotSymbolDefinition[] {
       kind: 'scatter',
       color: specialSpecs.scatter.glowColor,
       weight: scatterWeight,
-      asset: asset(`${directory}/${prefix}-bonus.webp`),
+      asset: overrides?.scatter ?? asset(`${directory}/${prefix}-bonus.webp`),
       payouts: { 3: 1.5, 4: 5, 5: 15, 6: 30 },
       badgeText: specialSpecs.scatter.badgeText,
       glowColor: specialSpecs.scatter.glowColor,
@@ -581,7 +608,7 @@ function buildSymbols(cfg: TemplateConfig): SlotSymbolDefinition[] {
       kind: 'bonus',
       color: specialSpecs.bonus.glowColor,
       weight: bonusWeight,
-      asset: asset(`${directory}/${prefix}-mid2.webp`),
+      asset: overrides?.bonus ?? overrides?.mid2 ?? asset(`${directory}/${prefix}-mid2.webp`),
       payouts: { 3: 1.5, 4: 5, 5: 15, 6: 30 },
       badgeText: specialSpecs.bonus.badgeText,
       glowColor: specialSpecs.bonus.glowColor,
@@ -593,7 +620,7 @@ function buildSymbols(cfg: TemplateConfig): SlotSymbolDefinition[] {
       kind: 'multiplier',
       color: specialSpecs.multiplier.glowColor,
       weight: multWeight,
-      asset: asset(`${directory}/${prefix}-mid1.webp`),
+      asset: overrides?.multiplier ?? overrides?.mid1 ?? asset(`${directory}/${prefix}-mid1.webp`),
       payouts: { 3: 1.0, 4: 2.5, 5: 6, 6: 12 },
       badgeText: specialSpecs.multiplier.badgeText,
       glowColor: specialSpecs.multiplier.glowColor,
@@ -639,12 +666,15 @@ function createTemplate(cfg: TemplateConfig): SlotTemplate {
     symbols: buildSymbols(cfg),
     engineStyle: cfg.engineStyle ?? SLOT_ENGINE_STYLES[cfg.id],
     ...(cfg.expandedWildAsset ? { expandedWildAsset: cfg.expandedWildAsset } : {}),
+    ...(cfg.mascotAsset ? { mascotAsset: cfg.mascotAsset } : {}),
     ...(cfg.mascotWinAsset ? { mascotWinAsset: cfg.mascotWinAsset } : {}),
+    ...(cfg.backdropAsset ? { backdropAsset: cfg.backdropAsset } : {}),
+    ...(cfg.featureVignetteAsset ? { featureVignetteAsset: cfg.featureVignetteAsset } : {}),
     ...(cfg.mascotName ? { mascotName: cfg.mascotName } : {}),
     ...(cfg.mascotTitle ? { mascotTitle: cfg.mascotTitle } : {}),
     ...(cfg.mascotDialogue ? { mascotDialogue: cfg.mascotDialogue } : {}),
     ...(cfg.mascotCelebrateCallout ? { mascotCelebrateCallout: cfg.mascotCelebrateCallout } : {}),
-    rtpDisclosure: `Nominal RTP target ${cfg.nominalRtpPct.toFixed(1)}% for this practice-credit paytable. Realized round results vary.`,
+    rtpDisclosure: `Nominal RTP target ${cfg.nominalRtpPct.toFixed(1)}% for this Virtual GC paytable. Realized round results vary.`,
   }
 }
 
@@ -1152,6 +1182,15 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     nominalRtpPct: 96.2,
     directory: 'mummy',
     prefix: 'mummy-cascade',
+    symbolAssets: {
+      hero: '/assets/games/slots/arcane/tome-of-life-hero.webp',
+      wild: '/assets/games/slots/arcane/tome-of-life-hero.webp',
+      mid1: '/assets/games/slots/arcane/tome-of-life-mid1.webp',
+      mid2: '/assets/games/slots/arcane/tome-of-life-mid2.webp',
+      scatter: '/assets/games/slots/arcane/tome-of-life-bonus.webp',
+      bonus: '/assets/games/slots/arcane/tome-of-life-bonus.webp',
+      multiplier: '/assets/games/slots/arcane/tome-of-life-mid1.webp',
+    },
     reels: 5,
     rows: 4,
     freeSpinCount: 10,
@@ -1501,6 +1540,65 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     premiumLabels: ['BEAR', 'BOMB', 'STAR'],
     atmosphere: { surface: 0x2a1630, surfaceDeep: 0x100914, rim: 0xff66c4, glow: 0x65e7ff, highlight: 0xffe2f5, accentHex: '#ff66c4' },
   }),
+  'dragons-fortune': createTemplate({
+    id: 'dragons-fortune',
+    title: "Dragon's Fortune",
+    subtitle: 'Imperial Dragon Hold & Respin + 12,000× Pearl Jackpots',
+    mechanicFamily: 'collector',
+    mechanicLabel: 'Hold & Respin Dragon',
+    signatureMechanic: 'hold-and-win',
+    engineStyle: 'fortune-3x3',
+    expandedWildAsset: '/assets/games/slots/mascots/dragons-fortune-wild-splash.webp',
+    mascotAsset: '/assets/games/slots/mascots/dragons-fortune.webp',
+    mascotWinAsset: '/assets/games/slots/mascots/dragons-fortune-win.webp',
+    backdropAsset: '/assets/games/slots/backdrops/dragons-fortune.webp',
+    featureVignetteAsset: '/assets/games/slots/vignettes/dragons-fortune-feature.webp',
+    mascotName: 'Ryuko',
+    mascotTitle: 'Imperial Dragon Empress',
+    mascotDialogue: [
+      'Three golden pearls awaken the Imperial Dragon!',
+      'Hold & Respin ignites — chase the 12,000× Grand Pearl!',
+      'Collector flames sweep every golden ingot!',
+      'Fill the crimson temple grid for a 10× Full-Board sweep!',
+    ],
+    mascotCelebrateCallout: 'Imperial Dragon Fortune Awakened!',
+    cabinetTheme: 'phoenix-flame',
+    ambientParticle: 'gold-dust',
+    mechanicBadge: 'HOLD & RESPIN 3-SPIN',
+    mechanicDescription: 'Lock 3+ Imperial Dragon Pearls to trigger a 3-respin Hold & Respin grid with Collector, Doubler, Payer, Mini-to-Grand jackpot pearls, and a 10× Full-Board Fortune Bonus up to 12,000×.',
+    featureBuyTiers: [
+      { id: 'boost', label: 'Dragon Ante', subtitle: 'Elevated pearl & scatter drop frequency', costMultiplier: 1.5, badge: '1.5× BOOST' },
+      { id: 'standard', label: 'Pearl Hold & Respin', subtitle: 'Guaranteed 3 scatters & dragon respin entry', costMultiplier: 80, guaranteedScatters: 3, badge: '80× BONUS' },
+      { id: 'super', label: 'Imperial Grand Respin', subtitle: '4 scatters + guaranteed Collector/Doubler pearl', costMultiplier: 220, guaranteedScatters: 4, startMultiplier: 2, badge: '220× SUPER' },
+    ],
+    volatility: 'High',
+    maxWin: '12,000×',
+    nominalRtpPct: 96.4,
+    directory: 'dragon',
+    prefix: 'dragons-fortune',
+    rankDirectory: 'forge',
+    rankPrefix: 'forge-anvil',
+    symbolAssets: {
+      hero: '/assets/games/slots/dragon/dragons-fortune-hero.webp',
+      wild: '/assets/games/slots/dragon/dragons-fortune-hero.webp',
+      mid1: '/assets/games/slots/dragon/dragons-fortune-mid1.webp',
+      mid2: '/assets/games/slots/dragon/dragons-fortune-mid2.webp',
+      scatter: '/assets/games/slots/dragon/dragons-fortune-bonus.webp',
+      bonus: '/assets/games/slots/dragon/dragons-fortune-bonus.webp',
+      multiplier: '/assets/games/slots/dragon/dragons-fortune-mid1.webp',
+    },
+    reels: 5,
+    rows: 3,
+    freeSpinCount: 8,
+    collectorValues: [0.5, 1, 2, 5, 10, 25],
+    paytableScale: 2.75,
+    wildWeight: 1.6,
+    scatterWeight: 2.8,
+    bonusWeight: 1.7,
+    multWeight: 1.5,
+    premiumLabels: ['DRAGON', 'PEARL', 'INGOT'],
+    atmosphere: { surface: 0x2b1210, surfaceDeep: 0x110606, rim: 0xf59e0b, glow: 0xef4444, highlight: 0xfef08a, accentHex: '#f59e0b' },
+  }),
   'tome-of-life': createTemplate({
     id: 'tome-of-life',
     title: 'Tome of Life',
@@ -1534,6 +1632,15 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     nominalRtpPct: 96.5,
     directory: 'mummy',
     prefix: 'mummy-cascade',
+    symbolAssets: {
+      hero: '/assets/games/slots/arcane/tome-of-life-hero.webp',
+      wild: '/assets/games/slots/arcane/tome-of-life-hero.webp',
+      mid1: '/assets/games/slots/arcane/tome-of-life-mid1.webp',
+      mid2: '/assets/games/slots/arcane/tome-of-life-mid2.webp',
+      scatter: '/assets/games/slots/arcane/tome-of-life-bonus.webp',
+      bonus: '/assets/games/slots/arcane/tome-of-life-bonus.webp',
+      multiplier: '/assets/games/slots/arcane/tome-of-life-mid1.webp',
+    },
     reels: 5,
     rows: 3,
     freeSpinCount: 8,

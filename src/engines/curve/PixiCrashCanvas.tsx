@@ -1397,7 +1397,7 @@ export function PixiCrashCanvas({
             </span>
           ) : isIdle ? (
             <span className="mt-2.5 rounded-full border border-[var(--border)] bg-[var(--bg-panel)]/85 px-3.5 py-1 text-[11px] font-bold uppercase tracking-[0.18em] text-[var(--text-secondary)]">
-              Ready · Place Practice Stake
+              Ready · Place Bet
             </span>
           ) : (
             <span

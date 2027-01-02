@@ -46,6 +46,7 @@ import {
 import { formatMultiplier, round2 } from '../core/format'
 import { triggerHaptic, useHapticsStore } from '../core/haptics'
 import { getOddsModeConfig, oddsModeStore } from '../core/oddsModeStore'
+import { getProfileAvatarById, useProfileStore } from '../core/profileStore'
 import {
   ALL_MISSIONS,
   evaluateMissionProgress,
@@ -109,6 +110,15 @@ interface HubDestination {
 }
 
 const HUB_DESTINATIONS: readonly HubDestination[] = [
+  {
+    id: 'profile-passport',
+    title: 'Profile Passport',
+    subtitle: 'Player handle, avatar, stats & trophies',
+    route: '/profile',
+    keywords: 'profile passport avatar handle stats trophies achievements',
+    icon: Crown,
+    accent: '#f5c451',
+  },
   {
     id: 'sportsbook',
     title: 'Sportsbook',
@@ -247,6 +257,11 @@ export function MobileBrowseSheet({ open: controlledOpen, onClose }: MobileBrows
   const oddsMode = oddsModeStore((s) => s.mode)
   const cycleOddsMode = oddsModeStore((s) => s.cycleMode)
   const activeOddsConfig = getOddsModeConfig(oddsMode)
+
+  const displayName = useProfileStore((s) => s.displayName)
+  const avatarId = useProfileStore((s) => s.avatarId)
+  const bioTag = useProfileStore((s) => s.bioTag)
+  const profileAvatar = useMemo(() => getProfileAvatarById(avatarId), [avatarId])
 
   const closeSheet = useCallback(() => {
     if (!isControlled) {
@@ -653,7 +668,7 @@ export function MobileBrowseSheet({ open: controlledOpen, onClose }: MobileBrows
                     Quick Switch &amp; Browse
                   </h2>
                   <p className="text-[11px] font-medium text-[var(--text-muted)]">
-                    {GAME_CATALOG.length} practice games &amp; hubs
+                    {GAME_CATALOG.length} games &amp; hubs
                   </p>
                 </div>
                 <button
@@ -790,6 +805,39 @@ export function MobileBrowseSheet({ open: controlledOpen, onClose }: MobileBrows
               ) : (
                 /* Default Browse Layout: Daily Vault & Race + Continue Playing + Categories + Jukebox + Skins + PWA */
                 <div className="space-y-4">
+                  {/* 1-Tap Profile Passport Card */}
+                  <section aria-label="Profile Passport">
+                    <button
+                      type="button"
+                      onClick={() => handleNavigate('/profile')}
+                      className={`flex min-h-[52px] w-full items-center justify-between gap-2.5 rounded-xl border px-3 py-2 text-left transition active:scale-[0.98] ${
+                        location.pathname.startsWith('/profile')
+                          ? 'border-[var(--accent-primary)]/60 bg-[var(--accent-primary)]/12'
+                          : 'border-[var(--border)] bg-[var(--bg-surface)] hover:border-white/25'
+                      }`}
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <img
+                          src={profileAvatar.src}
+                          alt=""
+                          className="h-9 w-9 shrink-0 rounded-full border-2 object-cover"
+                          style={{ borderColor: profileAvatar.accentHex }}
+                        />
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-black text-white">
+                            {displayName}
+                          </p>
+                          <p className="truncate text-[10px] font-semibold text-[var(--text-muted)]">
+                            {bioTag} · {activeVipTier.name}
+                          </p>
+                        </div>
+                      </div>
+                      <span className="shrink-0 rounded-lg border border-amber-400/40 bg-amber-400/12 px-2.5 py-1 text-[10px] font-black text-amber-200">
+                        Passport
+                      </span>
+                    </button>
+                  </section>
+
                   {/* Daily Vault & Live 10m AI Sprint Race Quick-Launch */}
                   <section aria-label="Daily Vault and Live Sprint Race" className="space-y-2">
                     <button
@@ -820,7 +868,7 @@ export function MobileBrowseSheet({ open: controlledOpen, onClose }: MobileBrows
                         </span>
                         <div className="min-w-0">
                           <p className="truncate text-xs font-black text-white">
-                            Daily Practice Vault
+                            Daily Vault
                           </p>
                           <p className="truncate text-[10px] font-semibold text-[var(--text-muted)]">
                             {dailyVaultReady
@@ -1209,7 +1257,7 @@ export function MobileBrowseSheet({ open: controlledOpen, onClose }: MobileBrows
                 <button
                   type="button"
                   onClick={handleCycleOdds}
-                  aria-label={`Practice odds mode ${activeOddsConfig.shortLabel}. Tap to cycle.`}
+                  aria-label={`Odds mode ${activeOddsConfig.shortLabel}. Tap to cycle.`}
                   className="flex min-h-[46px] flex-col items-center justify-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] px-1 py-1.5 text-[10px] font-extrabold text-[var(--text-primary)] transition active:scale-[0.97]"
                 >
                   <span

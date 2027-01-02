@@ -83,7 +83,7 @@ function CrispPlayingCard({
   const toneClass = red ? 'text-[#dc2626]' : 'text-[#0f172a]'
   const ringClass =
     highlight === 'win'
-      ? 'ring-2 ring-emerald-400 shadow-[0_0_24px_rgba(16,185,129,0.42)]'
+      ? 'card-3d-win-glow ring-2 ring-emerald-400 shadow-[0_0_24px_rgba(16,185,129,0.42)]'
       : highlight === 'bust'
         ? 'ring-2 ring-[#ed4163] shadow-[0_0_22px_rgba(237,65,99,0.45)]'
         : ''
@@ -556,7 +556,7 @@ export function HiloGame() {
         {/* Center 3D Card Pedestal + Decision Buttons */}
         <div className="relative z-10 flex flex-col items-center justify-center gap-6 sm:flex-row sm:gap-10">
           {/* Crisp 3D Two-Sided Card-Flip Pedestal */}
-          <div className="relative flex items-center justify-center [perspective:1200px]">
+          <div className="card-3d-stage relative flex items-center justify-center [perspective:1200px]">
             <span
               aria-hidden="true"
               className="pointer-events-none absolute -left-2.5 top-2.5 h-full w-full rounded-[13px] border border-[#d6b25e]/40 bg-[#102230] shadow-lg"
@@ -607,7 +607,7 @@ export function HiloGame() {
                 </div>
 
                 {/* Front Playing Card Face + Diagonal Specular Sheen */}
-                <div style={{ backfaceVisibility: 'hidden' }} className="relative overflow-hidden rounded-[13px]">
+                <div style={{ backfaceVisibility: 'hidden' }} className="card-3d-deal relative overflow-hidden rounded-[13px]">
                   <CrispPlayingCard
                     rank={current.rank}
                     suit={current.suit}
@@ -687,14 +687,15 @@ export function HiloGame() {
             <span>3D Card History Strip</span>
             <span>A Low (1) → K High (13)</span>
           </div>
-          <div className="no-scrollbar flex items-end gap-2.5 overflow-x-auto pb-1">
+          <div className="card-3d-stage no-scrollbar flex items-end gap-2.5 overflow-x-auto pb-1">
             {trail.map((entry, idx) => (
               <motion.div
                 key={`${entry.card.id}-${idx}`}
                 initial={{ opacity: 0, y: 10, scale: 0.9 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 transition={{ duration: turboMode ? 0.08 : 0.2 }}
-                className="flex shrink-0 flex-col items-center gap-1.5"
+                style={{ animationDelay: turboMode || reducedMotion ? '0ms' : `${Math.min(idx, 5) * 45}ms` }}
+                className="card-3d-deal flex shrink-0 flex-col items-center gap-1.5"
               >
                 <CrispPlayingCard
                   rank={entry.card.rank}

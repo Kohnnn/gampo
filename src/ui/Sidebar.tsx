@@ -31,6 +31,7 @@ import {
 import { GAME_CATALOG, catalogBySlug } from '../core/catalog'
 import { playSound } from '../core/audio'
 import { triggerHaptic } from '../core/haptics'
+import { getProfileAvatarById, useProfileStore } from '../core/profileStore'
 import { walletStore } from '../core/walletStore'
 import type { GameSlug } from '../core/types'
 
@@ -120,6 +121,10 @@ function SidebarContent({
   const flexVaultCount = walletStore((s) => s.flexVaultHits.length)
   const inventoryCount = walletStore((s) => s.caseInventory.length)
   const togglePinnedGame = walletStore((s) => s.togglePinnedGame)
+
+  const displayName = useProfileStore((s) => s.displayName)
+  const avatarId = useProfileStore((s) => s.avatarId)
+  const profileAvatar = useMemo(() => getProfileAvatarById(avatarId), [avatarId])
 
   const [activeVertical, setActiveVertical] = useState<'casino' | 'sports'>(() =>
     location.pathname.startsWith('/sportsbook') ? 'sports' : 'casino',
@@ -771,6 +776,40 @@ function SidebarContent({
 
       {/* Sticky Bottom Utility Strip */}
       <div className="mt-auto shrink-0 border-t border-[var(--border)]/70 bg-[var(--bg-panel)] px-2 py-2">
+        {/* 1-Tap Profile Passport Card */}
+        <Link
+          to="/profile"
+          onClick={() => {
+            playSound('click')
+            onNavigate?.()
+          }}
+          title={collapsed ? `${displayName} · Profile Passport` : undefined}
+          className={`mb-1.5 flex items-center gap-2.5 rounded-lg border px-2 py-1.5 transition ${
+            collapsed ? 'justify-center px-0' : ''
+          } ${
+            location.pathname.startsWith('/profile')
+              ? 'border-[var(--accent-primary)]/60 bg-[var(--accent-primary)]/12 text-[var(--text-primary)]'
+              : 'border-[var(--border)]/80 bg-[var(--bg-canvas)]/70 text-[var(--text-secondary)] hover:border-white/20 hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]'
+          }`}
+        >
+          <img
+            src={profileAvatar.src}
+            alt=""
+            className="h-6 w-6 shrink-0 rounded-full border object-cover"
+            style={{ borderColor: profileAvatar.accentHex }}
+          />
+          {!collapsed && (
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[12px] font-extrabold leading-tight text-[var(--text-primary)]">
+                {displayName}
+              </p>
+              <p className="truncate text-[9.5px] font-semibold text-[var(--text-muted)]">
+                Profile Passport
+              </p>
+            </div>
+          )}
+        </Link>
+
         <div className="space-y-0.5">
           {utilityItems.map(({ label, to, icon: Icon, count }) => {
             const active = isNavItemActive(to, location.pathname, location.search, location.hash)

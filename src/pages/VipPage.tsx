@@ -735,32 +735,32 @@ export default function VipPage() {
   const handleLockInVault = (amountGc: number) => {
     const res = depositToVault(amountGc, Date.now())
     if (res.ok) {
-      playSound('chip')
-      triggerHaptic('tap')
+      playSound('cashout')
+      triggerHaptic('cashout')
       setLockAmountInput('')
       setFeedback({
-        text: `Locked ${formatCompactGc(res.amountGc)} in your VIP Practice Vault (Vault balance: ${formatCompactGc(res.vaultBalanceGc)}).`,
+        text: `Locked ${formatCompactGc(res.amountGc)} into your GC Safe (Safe balance: ${formatCompactGc(res.vaultBalanceGc)}).`,
         tone: 'success',
       })
     } else {
       playSound('click')
-      setFeedback({ text: res.reason ?? 'Unable to lock GC in Vault.', tone: 'info' })
+      setFeedback({ text: res.reason ?? 'Unable to lock GC into Safe.', tone: 'info' })
     }
   }
 
   const handleReleaseFromVault = (amountGc: number) => {
     const res = withdrawFromVault(amountGc, Date.now())
     if (res.ok) {
-      playSound('chip')
-      triggerHaptic('tap')
+      playSound('cashout')
+      triggerHaptic('cashout')
       setReleaseAmountInput('')
       setFeedback({
-        text: `Released ${formatCompactGc(res.amountGc)} back into your active practice bankroll.`,
+        text: `Moved ${formatCompactGc(res.amountGc)} back into your Playing Balance.`,
         tone: 'success',
       })
     } else {
       playSound('click')
-      setFeedback({ text: res.reason ?? 'Unable to release GC from Vault.', tone: 'info' })
+      setFeedback({ text: res.reason ?? 'Unable to move GC to Balance.', tone: 'info' })
     }
   }
 
@@ -1198,6 +1198,14 @@ export default function VipPage() {
                   {equippedAura.name}
                 </span>
               )}
+
+              <Link
+                to="/profile"
+                className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/60 bg-gradient-to-r from-amber-400/20 to-[#00e701]/15 px-3 py-1 text-[10px] font-black uppercase tracking-wider text-amber-200 transition hover:border-amber-300 hover:brightness-110 sm:text-[11px]"
+              >
+                <Trophy className="h-3 w-3 shrink-0 text-amber-300" />
+                Open Profile Passport →
+              </Link>
             </div>
 
             {/* Unlimited VIP Tier + Level Headline */}
@@ -1245,7 +1253,7 @@ export default function VipPage() {
                 className="min-w-0 rounded-xl border border-amber-400/30 bg-amber-500/10 px-3 py-2"
               >
                 <span className="block text-[10px] font-bold uppercase tracking-wider text-amber-300/90">
-                  Practice Vault
+                  GC Safe
                 </span>
                 <strong className="block truncate font-mono text-sm font-black text-amber-200 tabular-nums">
                   {formatCompactGc(vaultBalanceGc)}
@@ -1637,6 +1645,110 @@ export default function VipPage() {
       </section>
 
       {/* ====================================================================
+          LIVE TICKING RAKEBACK STRIP + GC SAFE QUICK-LOCK CARD
+          ==================================================================== */}
+      <section
+        aria-label="Live VIP Rakeback and GC Safe Quick-Lock"
+        className="grid gap-4 lg:grid-cols-2"
+      >
+        {/* Live Ticking Rakeback Strip */}
+        <div className="flex flex-col justify-between gap-3 rounded-2xl border border-[#00e701]/40 bg-[linear-gradient(115deg,rgba(0,231,1,0.12),rgba(56,189,248,0.06),transparent),var(--bg-panel)] p-4 shadow-lg">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-[#00e701]/45 bg-[#00e701]/15 text-[#00e701]">
+                <Percent className="h-4 w-4" />
+              </span>
+              <div>
+                <div className="flex items-center gap-1.5">
+                  <span
+                    className={`h-2 w-2 rounded-full bg-[#00e701] transition-opacity ${
+                      Math.floor(nowMs / 1000) % 2 === 0 ? 'opacity-100' : 'opacity-40'
+                    }`}
+                  />
+                  <h2 className="text-sm font-black uppercase tracking-wider text-white">
+                    Live Ticking VIP Rakeback
+                  </h2>
+                </div>
+                <p className="text-[11px] text-[var(--text-secondary)]">
+                  Active rate <strong className="text-[#00e701]">{formatPct(effectiveRakebackPct)}</strong> (5%–25% tiers)
+                </p>
+              </div>
+            </div>
+            <span className="rounded-lg border border-[#00e701]/35 bg-[var(--bg-canvas)] px-3 py-1.5 font-mono text-base font-black text-[#00e701] tabular-nums">
+              {formatCredits(rakeback.rakebackGc)}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3">
+            <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+              Lifetime claimed: {formatCompactGc(totalRakebackClaimedGc)}
+            </span>
+            <button
+              type="button"
+              disabled={rakeback.rakebackGc < 0.01}
+              onClick={handleClaimRakeback}
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#00e701] px-4 py-2 text-xs font-black uppercase tracking-wider text-[#04180b] shadow-[0_0_18px_rgba(0,231,1,0.28)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              <Coins className="h-3.5 w-3.5" />
+              Claim Rakeback
+            </button>
+          </div>
+        </div>
+
+        {/* GC Safe Quick-Lock Card */}
+        <div className="flex flex-col justify-between gap-3 rounded-2xl border border-amber-400/35 bg-[linear-gradient(115deg,rgba(245,196,81,0.12),transparent),var(--bg-panel)] p-4 shadow-lg">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-amber-300/45 bg-amber-400/15 text-amber-300">
+                <Vault className="h-4 w-4" />
+              </span>
+              <div>
+                <h2 className="text-sm font-black uppercase tracking-wider text-white">
+                  GC Safe Quick-Lock
+                </h2>
+                <p className="text-[11px] text-[var(--text-secondary)]">
+                  Balance <strong className="text-[#00e701] tabular-nums">{formatCompactGc(balance)}</strong> · Safe{' '}
+                  <strong className="text-amber-200 tabular-nums">{formatCompactGc(vaultBalanceGc)}</strong>
+                </p>
+              </div>
+            </div>
+            <Link
+              to="/profile"
+              className="rounded-lg border border-amber-300/40 bg-amber-400/10 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-amber-200 transition hover:bg-amber-400/20"
+            >
+              Passport →
+            </Link>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 border-t border-white/10 pt-3">
+            {[
+              { label: 'Lock 25%', amt: round2(balance * 0.25) },
+              { label: 'Lock 50%', amt: round2(balance * 0.5) },
+              { label: 'Lock Max', amt: balance },
+            ].map((chip) => (
+              <button
+                key={chip.label}
+                type="button"
+                disabled={chip.amt < 0.01}
+                onClick={() => handleLockInVault(chip.amt)}
+                className="flex-1 rounded-xl border border-amber-400/35 bg-amber-400/12 px-2.5 py-2 text-[11px] font-black text-amber-200 transition hover:border-amber-300 hover:bg-amber-400/20 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {chip.label}
+              </button>
+            ))}
+            <button
+              type="button"
+              disabled={vaultBalanceGc < 0.01}
+              onClick={() => handleReleaseFromVault(vaultBalanceGc)}
+              className="flex-1 rounded-xl border border-[#00e701]/45 bg-[#00e701]/12 px-2.5 py-2 text-[11px] font-black text-[#00e701] transition hover:bg-[#00e701]/20 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              Move to Balance
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* ====================================================================
           4 CLEAN SUB-TABS NAVIGATION (2x2 on 360px, 4-col bar on sm+)
           ==================================================================== */}
       <nav
@@ -1741,7 +1853,7 @@ export default function VipPage() {
                   Live Career Analytics
                 </h2>
                 <p className="text-xs text-[var(--text-secondary)]">
-                  True lifetime performance across all settled virtual practice rounds.
+                  True lifetime performance across all settled Virtual GC rounds.
                 </p>
               </div>
               <Link
@@ -1853,7 +1965,7 @@ export default function VipPage() {
             </div>
           </section>
 
-          {/* Consolidated VIP Practice Vault Safe */}
+          {/* Consolidated Personal GC Safe */}
           <section className="rounded-3xl border border-amber-400/30 bg-[radial-gradient(ellipse_at_top_left,rgba(245,196,81,0.10),transparent_55%),var(--bg-panel)] p-4 shadow-lg sm:p-6">
             <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
               <div className="flex min-w-0 items-start gap-3">
@@ -1863,14 +1975,14 @@ export default function VipPage() {
                 <div className="min-w-0">
                   <div className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.18em] text-amber-300">
                     <Lock className="h-3 w-3" />
-                    Protected Virtual Bankroll Safe
+                    Tilt-Lock Virtual GC Safe
                   </div>
                   <h2 className="mt-0.5 text-lg font-black tracking-tight text-white sm:text-xl">
-                    VIP Practice Vault
+                    Personal GC Safe
                   </h2>
                   <p className="mt-1 max-w-xl text-xs text-[var(--text-secondary)]">
-                    Lock virtual practice profits safely outside your active betting bankroll.
-                    Vault moves are instant and never alter wager volume or true P&L.
+                    Lock Virtual GC profits safely outside your active playing balance.
+                    Safe transfers are instant and never alter wager volume or true P&amp;L.
                   </p>
                 </div>
               </div>
@@ -3179,13 +3291,12 @@ export default function VipPage() {
         </div>
       )}
 
-      {/* Educational Simulator Disclaimer */}
+      {/* Virtual GC Floor Note */}
       <div className="flex items-start gap-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)]/70 p-3.5 text-xs text-[var(--text-secondary)] sm:items-center sm:p-4">
         <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#00e701] sm:mt-0" />
         <span>
           All VIP tiers, Prestige Ascensions, Solo Boss Chapters, Mastery Crates, Cosmetic Themes,
-          and Practice Vault transfers use virtual practice GC only inside this educational
-          simulator — no real money is ever at risk.
+          and GC Safe transfers run on Virtual GC with instant zero-fee settlement.
         </span>
       </div>
     </main>

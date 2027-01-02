@@ -1348,7 +1348,7 @@ export function BankersVaultGame() {
                   <div>
                     <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                       <span className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
-                        Practice GC Base Stake
+                        Base Bet (GC)
                       </span>
                       <span className="text-xs font-bold text-slate-300 tabular-nums">
                         Bankroll:{' '}
@@ -1369,7 +1369,7 @@ export function BankersVaultGame() {
                             const val = Number(e.target.value)
                             if (Number.isFinite(val) && val >= 0) setStake(val)
                           }}
-                          aria-label="Practice GC base stake"
+                          aria-label="Base bet in GC"
                           className="w-full min-w-0 bg-transparent text-sm font-black text-white outline-none tabular-nums"
                         />
                         <span className="ml-2 shrink-0 text-[10px] font-black text-amber-300">
@@ -2202,7 +2202,7 @@ export function BankersVaultGame() {
         {/* Bottom Practice Credit Footer Strip */}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/35 px-3 py-2 text-[11px] font-semibold text-slate-400">
           <span>
-            Banker&apos;s Vault Live · Provably-Fair Fisher-Yates 16-Case Shuffle · Virtual Practice Credits Only
+            Banker&apos;s Vault Live · Provably-Fair Fisher-Yates 16-Case Shuffle · Virtual GC
           </span>
           <span className="tabular-nums text-slate-300">
             Active Bankroll: <strong className="text-white">{formatCredits(balance)}</strong>

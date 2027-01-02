@@ -1322,7 +1322,7 @@ export function LightningRouletteGame() {
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-[var(--text-muted)]">Practice Balance</span>
+                  <span className="text-[var(--text-muted)]">Balance</span>
                   <span className="font-bold text-white tabular-nums">{formatCredits(balance)}</span>
                 </div>
               </div>
@@ -1738,7 +1738,7 @@ export function LightningRouletteGame() {
             >
               <div className="flex items-center justify-between">
                 <span className="text-xs font-black uppercase tracking-wider text-white">
-                  Choose Practice Vault Tier
+                  Choose Vault Tier
                 </span>
                 <span className="text-[11px] font-bold text-[var(--accent-primary)] tabular-nums">
                   {formatCredits(balance)}

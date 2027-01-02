@@ -58,7 +58,21 @@ type SlotSortId =
 
 const ANIME_SLOT_SLUGS = new Set(['celestial-princess', 'moonlight-trinity'])
 
+const HOT_SLOT_SLUGS = new Set([
+  'dragons-fortune',
+  'celestial-princess',
+  'moonlight-trinity',
+  'wanted-revelation',
+  'gates-ascent',
+  'phoenix-megaways',
+  'gummy-drops',
+  'bonus-battles',
+  'blue-samurai',
+  'storm-banner',
+])
+
 const RECOMMENDED_SLOT_ORDER = [
+  'dragons-fortune',
   'celestial-princess',
   'moonlight-trinity',
   'bonus-battles',
@@ -97,6 +111,12 @@ const SPOTLIGHT_SLOT_DEFS: ReadonlyArray<{
   ctaTone: 'anime' | 'emerald' | 'gold'
 }> = [
   {
+    slug: 'dragons-fortune',
+    eyebrow: 'NEW · 12,000× PEARL',
+    highlight: 'Imperial Hold & Respin + 10× Full-Board Dragon Bonus',
+    ctaTone: 'gold',
+  },
+  {
     slug: 'celestial-princess',
     eyebrow: 'ANIME · 15,000×',
     highlight: '6×5 scatter tumbles + 1,000× heart orbs',
@@ -112,12 +132,6 @@ const SPOTLIGHT_SLOT_DEFS: ReadonlyArray<{
     slug: 'wanted-revelation',
     eyebrow: 'DUEL VS · 100×',
     highlight: 'Full-reel showdown wilds up to 100×',
-    ctaTone: 'gold',
-  },
-  {
-    slug: 'gates-ascent',
-    eyebrow: 'ORB ACCUMULATOR',
-    highlight: 'Pay-anywhere cascades + summit multipliers',
     ctaTone: 'emerald',
   },
 ]
@@ -281,6 +295,24 @@ interface SlotCardRecord {
   template?: SlotTemplate
 }
 
+function resolveFeatureBuySpec(game: CatalogEntry, template?: SlotTemplate): string {
+  const stdBuy = template?.featureBuyTiers.find((t) => t.id === 'standard')
+  const buyMult = stdBuy?.costMultiplier ?? 100
+  if (template?.signatureMechanic === 'hold-and-win' || String(game.slug) === 'dragons-fortune') {
+    return `Buy ${buyMult}× · Hold & Win`
+  }
+  if (game.slug === 'bonus-battles') {
+    return 'PvP Buy · Bonus Battle'
+  }
+  if (template?.signatureMechanic === 'duel-vs') {
+    return `Buy ${buyMult}× · Duel Bonus`
+  }
+  if (template?.signatureMechanic === 'megaways-tracker') {
+    return `Buy ${buyMult}× · Megaways FS`
+  }
+  return `Buy ${buyMult}× · Free Spins`
+}
+
 function SlotCabinetCard({
   record,
   eager = false,
@@ -303,6 +335,9 @@ function SlotCabinetCard({
     ? 'ANIME FLAGSHIP'
     : template?.mechanicBadge ?? game.mechanicLabel ?? 'MULTI-SLOT STUDIO'
   const volatility = template?.volatility ?? game.volatility ?? 'Medium'
+  const isHot = HOT_SLOT_SLUGS.has(game.slug) || game.rtpPct >= 96.4
+  const isHighVol = volatility === 'High' || volatility === 'Very High'
+  const featureBuySpec = resolveFeatureBuySpec(game, template)
   const maxWin = template?.maxWin ?? game.maxWin ?? '5,000×'
   const accentHex = template?.atmosphere.accentHex ?? game.accent
   const playingCount = getSimulatedPlayers(game.slug)
@@ -357,11 +392,15 @@ function SlotCabinetCard({
             className="pointer-events-none absolute inset-x-0 top-0 h-1/3 bg-gradient-to-b from-white/[0.1] via-white/[0.02] to-transparent opacity-60 transition-opacity duration-300 group-hover:opacity-100"
           />
 
-          {/* Top-left Sleek Foil Badge (NEW or Signature Mechanic) */}
-          <div className="pointer-events-none absolute inset-x-1.5 top-1.5 z-10 flex items-start gap-1 pr-6 sm:inset-x-2 sm:top-2 sm:gap-1.5 sm:pr-7">
+          {/* Top-left Sleek Foil Badges (NEW / HOT / HIGH VOL or Mechanic) */}
+          <div className="pointer-events-none absolute inset-x-1.5 top-1.5 z-10 flex flex-wrap items-start gap-1 pr-6 sm:inset-x-2 sm:top-2 sm:pr-7">
             {isNew ? (
               <span className="inline-flex shrink-0 items-center rounded-full border border-emerald-200/60 bg-gradient-to-r from-[#00e701] to-[#10b981] px-1.5 py-[2px] text-[8.5px] font-black leading-none tracking-[0.1em] text-[#031b08] uppercase shadow-[0_0_12px_rgba(0,231,1,0.48)] sm:px-2 sm:py-0.5 sm:text-[9px] sm:tracking-[0.14em]">
                 NEW
+              </span>
+            ) : isHot ? (
+              <span className="inline-flex shrink-0 items-center rounded-full border border-orange-300/65 bg-gradient-to-r from-orange-500/95 to-amber-500/95 px-1.5 py-[2px] text-[8px] font-black leading-none tracking-tight text-[#1a0b02] uppercase shadow-[0_0_10px_rgba(249,115,22,0.48)] sm:px-2 sm:py-0.5 sm:text-[9px]">
+                🔥 HOT
               </span>
             ) : (
               <span
@@ -373,6 +412,16 @@ function SlotCabinetCard({
                 }}
               >
                 {badgeText}
+              </span>
+            )}
+            {isNew && isHot && (
+              <span className="hidden shrink-0 items-center rounded-full border border-orange-300/60 bg-black/80 px-1.5 py-0.5 text-[8.5px] font-black leading-none text-orange-300 uppercase backdrop-blur-md sm:inline-flex">
+                🔥 HOT
+              </span>
+            )}
+            {isHighVol && (
+              <span className="hidden shrink-0 items-center rounded-full border border-rose-400/55 bg-black/80 px-1.5 py-0.5 text-[8.5px] font-black leading-none text-rose-300 uppercase backdrop-blur-md sm:inline-flex">
+                ⚡ HIGH VOL
               </span>
             )}
           </div>
@@ -423,6 +472,11 @@ function SlotCabinetCard({
             <p className="mt-0.5 hidden truncate text-[10px] font-medium text-[var(--text-muted)] sm:block">
               {template?.mechanicLabel ?? game.mechanicLabel ?? game.subtitle}
             </p>
+            <div className="mt-1 flex items-center gap-1">
+              <span className="max-w-full truncate rounded border border-amber-400/30 bg-amber-400/10 px-1.5 py-[1px] font-mono text-[8.5px] font-bold text-amber-200 sm:text-[9.5px]">
+                {featureBuySpec}
+              </span>
+            </div>
           </div>
           <div className="flex items-center justify-between gap-1 border-t border-[var(--border)]/60 pt-1 sm:gap-1.5 sm:pt-1.5">
             <span className="sm:hidden">
@@ -832,7 +886,7 @@ export function SlotsLobbyPage() {
           Back to Lobby
         </Link>
 
-        {/* Progressive Practice Jackpot Bar at top of Slots Lobby */}
+        {/* Progressive Live Jackpots Bar at top of Slots Lobby */}
         <PracticeJackpotBar className="mt-4" />
 
         <header className="mt-4 flex flex-wrap items-end justify-between gap-4 rounded-2xl border border-[var(--border)] bg-[radial-gradient(circle_at_88%_18%,var(--card-hover-glow),transparent_44%),var(--bg-panel)] p-6">
@@ -845,7 +899,7 @@ export function SlotsLobbyPage() {
               Slots Lobby
             </h1>
             <p className="mt-1.5 max-w-2xl text-sm text-[var(--text-secondary)]">
-              Explore all {allSlots.length} virtual practice-credit slot cabinets — including Anime Flagships, Slot Bonus Battles, and all 21 signature PixiJS template slots.
+              Explore all {allSlots.length} Virtual GC slot cabinets — including Dragon&apos;s Fortune, Anime Flagships, Slot Bonus Battles, and all 22 signature PixiJS template slots.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">

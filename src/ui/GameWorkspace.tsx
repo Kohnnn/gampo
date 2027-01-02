@@ -404,7 +404,7 @@ export function GameWorkspace({
             {/* Right Huge Centered Dark Stage Canvas (Stage-First order-1 on mobile/tablet, right order-2 on desktop) */}
             <section
               aria-label={`${info.title} stage`}
-              className={`relative order-1 flex min-w-0 flex-1 items-center justify-center overflow-hidden rounded-t-xl bg-[radial-gradient(circle_at_top,var(--bg-stage-glow),transparent_58%),var(--bg-canvas)] transition-[min-height] duration-200 lg:order-2 lg:rounded-none ${
+              className={`relative order-1 flex min-w-0 flex-1 items-center justify-center overflow-x-clip lg:overflow-hidden rounded-t-xl bg-[radial-gradient(circle_at_top,var(--bg-stage-glow),transparent_58%),var(--bg-canvas)] transition-[min-height] duration-200 lg:order-2 lg:rounded-none ${
                 hideBetDock ? 'p-1.5 sm:p-3.5 lg:p-4' : 'p-2 sm:p-5'
               } ${
                 theater
@@ -476,7 +476,7 @@ export function GameWorkspace({
               )}
 
               <span
-                title={`Practice Odds: ${oddsCfg.label} (Base ${info.rtpPct.toFixed(1)}% → Effective ${effectiveRtpPct.toFixed(1)}% RTP)`}
+                title={`Odds Mode: ${oddsCfg.label} (Base ${info.rtpPct.toFixed(1)}% → Effective ${effectiveRtpPct.toFixed(1)}% RTP)`}
                 className="inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-0.5 text-[10px] font-bold tabular-nums"
                 style={{
                   borderColor: `${oddsCfg.accentHex}45`,
@@ -693,15 +693,15 @@ export function GameWorkspace({
                 <span>Guide</span>
               </button>
 
-              {/* Quick Jump to Live Practice Feed below the fold */}
+              {/* Quick Jump to Live Feed below the fold */}
               <button
                 type="button"
                 onClick={() => {
                   playSound('click')
                   document.getElementById('gampo-live-feed')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
                 }}
-                aria-label="Jump to live practice feed"
-                title="Jump down to Live Practice Feed"
+                aria-label="Jump to live feed"
+                title="Jump down to Live Feed"
                 className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-2 text-[11px] font-bold text-[var(--text-secondary)] transition hover:border-[var(--accent-secondary)]/50 hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
               >
                 <span aria-hidden="true">↓</span>
@@ -729,7 +729,7 @@ export function GameWorkspace({
         {/* Curated Related Games Discovery Carousel */}
         <GamesForYouStrip currentGame={game} className="mt-4" />
 
-        {/* Sleek Tabbed Live Practice Feed directly below the discovery shelf */}
+        {/* Sleek Tabbed Live Feed directly below the discovery shelf */}
         <div id="gampo-live-feed" className="mt-4 scroll-mt-20">
           <LiveBetsTable currentGame={game} />
         </div>

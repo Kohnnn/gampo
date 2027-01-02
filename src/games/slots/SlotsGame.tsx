@@ -55,8 +55,17 @@ import {
   type StandaloneSlotId,
 } from '../../engines/slot'
 import {
+  SLOT_FS_GLOBAL_MULT_CAP,
+  SLOT_FS_LEVEL_EXTRA_SPINS,
+  SLOT_FS_LEVEL_MAX,
+  SLOT_FS_LEVEL_TARGET,
+  SLOT_FS_MULT_STEP_MIN_RATIO,
+  allowsStickyWildBonusMode,
   chooseBookSpecialSymbol,
+  clampBonusPayout,
+  parseSlotMaxWin,
   rollHoldAndWinRespin,
+  stickyWildReelCap,
   type HoldAndWinCoin,
   type HoldAndWinState,
   type RoamingWild,
@@ -204,9 +213,10 @@ type VegasWheelStageState = {
   seed: string
 }
 
-const FS_LEVEL_MAX = 4
-const FS_LEVEL_TARGET = 4
-const FS_LEVEL_EXTRA_SPINS = 3
+const ASSET_CACHE_BUST = '?v=2100'
+const FS_LEVEL_MAX = SLOT_FS_LEVEL_MAX
+const FS_LEVEL_TARGET = SLOT_FS_LEVEL_TARGET
+const FS_LEVEL_EXTRA_SPINS = SLOT_FS_LEVEL_EXTRA_SPINS
 const MAX_LOCAL_REPLAYS = 12
 
 function volatilityBoltsForSlot(volatility: string): number {
@@ -244,18 +254,40 @@ function countWildsAndScatters(
   grid: string[][],
   template: (typeof slotTemplates)[SlotTemplateId],
   reelHeights?: number[],
+  excludedStickyWildCols?: readonly number[],
+  expandedWildCols?: readonly number[],
 ): number {
   const wildId = template.symbols.find((s) => s.kind === 'wild')?.id
   const scatterId = template.symbols.find((s) => s.kind === 'scatter')?.id
   if (!wildId && !scatterId) return 0
+  const stickySet =
+    excludedStickyWildCols && excludedStickyWildCols.length > 0
+      ? new Set(excludedStickyWildCols)
+      : null
+  const expandedSet =
+    expandedWildCols && expandedWildCols.length > 0
+      ? new Set(expandedWildCols)
+      : null
   let count = 0
   for (let col = 0; col < grid.length; col += 1) {
     const column = grid[col] ?? []
     const activeH = Math.min(reelHeights?.[col] ?? column.length, column.length)
+    const isAlreadySticky = Boolean(stickySet?.has(col))
+    const isNewlyExpanded = !isAlreadySticky && Boolean(expandedSet?.has(col))
+    let wildCountedInCol = false
     for (let row = 0; row < activeH; row += 1) {
       const symId = column[row]
-      if (symId === wildId || symId === scatterId) {
+      if (symId === scatterId) {
         count += 1
+      } else if (symId === wildId && !isAlreadySticky) {
+        if (isNewlyExpanded) {
+          if (!wildCountedInCol) {
+            count += 1
+            wildCountedInCol = true
+          }
+        } else {
+          count += 1
+        }
       }
     }
   }
@@ -947,7 +979,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     autoTimerRef.current = setTimeout(() => {
       if (!autoActiveRef.current) return
       const ok = startPaidSpinRef.current(stake)
-      if (!ok) stopAutoSpin('Insufficient practice balance.')
+      if (!ok) stopAutoSpin('Insufficient Virtual GC balance.')
     }, delay)
   }, [stake, stopAutoSpin])
 
@@ -1037,7 +1069,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
           subtitle: `${pending.freeSpinsPlayed} Free Spins · Peak ${formatMultiplier(pending.peakMultiplier)}`,
           detail: nextHuntEntry
             ? `Next queued bonus: ${nextHuntEntry.slotTitle}`
-            : 'All virtual GC practice-credit returns credited.',
+            : 'All Virtual GC returns credited.',
           nextHuntEntry,
         },
         4800,
@@ -1153,26 +1185,26 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
       if (!curr || curr.phase !== 'collect') return curr
       const nextWave = curr.wave + 1
       const hitRoll = nextInt(`wanted:dmh-hit:${sequenceRef.current}:${nextWave}`, 100)
-      const landed = hitRoll < 68 && nextWave <= 6
+      const landed = hitRoll < 48 && nextWave <= 6
       let addWilds = 0
       let addMult = 0
       if (landed) {
-        addWilds = 1 + nextInt(`wanted:dmh-w:${sequenceRef.current}:${nextWave}`, 3)
-        const multPool = [1, 2, 3, 5, 10]
+        addWilds = 1 + nextInt(`wanted:dmh-w:${sequenceRef.current}:${nextWave}`, 2)
+        const multPool = [1, 1, 2, 2, 3, 5]
         addMult = multPool[nextInt(`wanted:dmh-m:${sequenceRef.current}:${nextWave}`, multPool.length)]
         playSound('slotHoldFill', { step: Math.min(10, nextWave) })
       } else {
         playSound('slotStop')
       }
 
-      const nextWilds = Math.min(20, curr.collectedWilds + addWilds)
-      const nextMult = curr.collectedMult + addMult
+      const nextWilds = Math.min(10, curr.collectedWilds + addWilds)
+      const nextMult = Math.min(12, curr.collectedMult + addMult)
       const nextRespins = landed && nextWave < 6 ? 3 : curr.respinsLeft - 1
 
       if (nextRespins <= 0 || nextWave >= 6) {
         // Transition to Phase 2: 3 Showdown Spins applying ALL collected Wilds & total Multiplier!
-        const wildReelCount = Math.min(4, Math.max(1, Math.ceil(nextWilds / 4)))
-        const stickyCols = [1, 2, 3, 0].slice(0, wildReelCount)
+        const wildReelCount = Math.min(3, Math.max(1, Math.ceil(nextWilds / 4)))
+        const stickyCols = [1, 2, 3].slice(0, wildReelCount)
         const showdownPending: PendingSpin = {
           ...curr.pending,
           wantedMode: 'dead-mans-hand',
@@ -1281,7 +1313,8 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
           vegasRafRef.current = requestAnimationFrame(animate)
         } else {
           const prize = VEGAS_INTERACTIVE_WEDGES[targetIdx]
-          const wonGc = round2(curr.stake * prize.mult)
+          const roundMaxWinCap = Number((curr.stake * parseSlotMaxWin(template.maxWin)).toFixed(2))
+          const wonGc = Math.min(roundMaxWinCap, round2(curr.stake * prize.mult))
           playSound(prize.mult >= 100 ? 'slotJackpot' : 'slotWheelLand')
           creditReturn(wonGc, workspaceGame, {
             templateId: 'bars',
@@ -1637,11 +1670,20 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
       `hw-${sequenceRef.current}-${nextIndex}`,
     )
 
+    const roundMaxWinCap = Number((session.pending.stake * parseSlotMaxWin(template.maxWin)).toFixed(2))
+    const rawBonusExtra = round2(Math.max(0, res.totalValue - session.initialCreditedValue))
+    const capCheck = clampBonusPayout(session.pending.roundPayout, rawBonusExtra, roundMaxWinCap)
+    const cappedTotalValue = Math.min(
+      roundMaxWinCap,
+      round2(session.initialCreditedValue + capCheck.effectivePayout),
+    )
+    const resFinished = res.finished || capCheck.hitCap
+
     const nextState: HoldAndWinState = {
-      triggered: !res.finished,
-      respinsLeft: res.respinsLeft,
+      triggered: !resFinished,
+      respinsLeft: resFinished ? 0 : res.respinsLeft,
       lockedCoins: res.lockedCoins,
-      totalValue: res.totalValue,
+      totalValue: cappedTotalValue,
     }
     session.state = nextState
     session.respinIndex = nextIndex
@@ -1652,51 +1694,61 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     } else {
       playSound('slotStop')
     }
-    if (res.jackpotDrop) {
+    if (res.jackpotDrop || capCheck.hitCap) {
       playSound('slotJackpot')
     }
 
-    if (res.finished) {
-      const bonusExtra = round2(Math.max(0, res.totalValue - session.initialCreditedValue))
+    if (resFinished) {
+      const bonusExtra = capCheck.effectivePayout
       if (bonusExtra > 0) {
         creditReturn(bonusExtra, workspaceGame, {
           templateId,
           holdAndWinFinal: true,
           lockedCoins: res.lockedCoins.length,
           jackpotTier: res.jackpotDrop?.tier,
+          maxWinCapHit: capCheck.hitCap,
         })
       }
-      const updatedTotal = round2(session.pending.roundPayout + bonusExtra)
+      const updatedTotal = capCheck.nextRoundPayout
       const finishedPending: PendingSpin = {
         ...session.pending,
         roundPayout: updatedTotal,
+        freeRemaining: capCheck.hitCap ? 0 : session.pending.freeRemaining,
       }
       holdSessionRef.current = null
-      setLastWin(round2(res.totalValue))
+      setLastWin(round2(cappedTotalValue))
       setWinPulseKey((k) => k + 1)
 
-      if (res.totalValue >= finishedPending.stake * 10 && res.totalValue < finishedPending.stake * 15) {
-        const vaultMult = res.totalValue / Math.max(1, finishedPending.stake)
-        playSound(res.jackpotDrop ? 'slotJackpot' : 'slotCoinShower')
+      if (cappedTotalValue >= finishedPending.stake * 10 && cappedTotalValue < finishedPending.stake * 15) {
+        const vaultMult = cappedTotalValue / Math.max(1, finishedPending.stake)
+        playSound(res.jackpotDrop || capCheck.hitCap ? 'slotJackpot' : 'slotCoinShower')
         setBigWin({
-          amount: round2(res.totalValue),
+          amount: round2(cappedTotalValue),
           multiplier: vaultMult,
-          hitContext: res.jackpotDrop
-            ? `${res.jackpotDrop.tier.toUpperCase()} VAULT · ${vaultMult.toFixed(1)}×`
-            : `${template.mechanicShortBadge} · ${vaultMult.toFixed(1)}×`,
+          hitContext: capCheck.hitCap
+            ? `MAX WIN CAP · ${template.maxWin}`
+            : res.jackpotDrop
+              ? `${res.jackpotDrop.tier.toUpperCase()} VAULT · ${vaultMult.toFixed(1)}×`
+              : `${template.mechanicShortBadge} · ${vaultMult.toFixed(1)}×`,
           hitSubdetail: `${res.lockedCoins.length} Vault Coins Locked in ${nextIndex} Respins`,
           isBonusFinale: true,
         })
-      } else if (res.totalValue >= finishedPending.stake * 15) {
-        playSound(res.jackpotDrop ? 'slotJackpot' : 'slotCoinShower')
+      } else if (cappedTotalValue >= finishedPending.stake * 15) {
+        playSound(res.jackpotDrop || capCheck.hitCap ? 'slotJackpot' : 'slotCoinShower')
       }
 
       showBanner(
         {
           kind: 'recap',
-          badge: res.jackpotDrop ? `${res.jackpotDrop.tier.toUpperCase()} VAULT!` : 'HOLD & WIN RECAP',
-          title: `${formatCredits(res.totalValue)} Vault Total`,
-          subtitle: `${res.lockedCoins.length} Vault Coins Locked in ${nextIndex} Respins`,
+          badge: capCheck.hitCap
+            ? `MAX WIN REACHED (${template.maxWin})`
+            : res.jackpotDrop
+              ? `${res.jackpotDrop.tier.toUpperCase()} VAULT!`
+              : 'HOLD & WIN RECAP',
+          title: `${formatCredits(cappedTotalValue)} Vault Total`,
+          subtitle: capCheck.hitCap
+            ? `Maximum round cap (${template.maxWin}) reached — bonus complete!`
+            : `${res.lockedCoins.length} Vault Coins Locked in ${nextIndex} Respins`,
           detail: bonusExtra > 0 ? `+${formatCredits(bonusExtra)} added from respins` : 'Vault collection complete',
         },
         4500,
@@ -1805,8 +1857,14 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     const pending = pendingRef.current
     if (!pending) return
     const freeSpin = pending.freeRemaining > 0
-    const payout = round2(evaluation.totalPayout)
-    const updatedPayout = round2(pending.roundPayout + payout)
+    const rawPayout = round2(evaluation.totalPayout)
+    const roundMaxWinCap = Number((pending.stake * parseSlotMaxWin(template.maxWin)).toFixed(2))
+    const capCheck = clampBonusPayout(pending.roundPayout, rawPayout, roundMaxWinCap)
+    const payout = capCheck.effectivePayout
+    const updatedPayout = capCheck.nextRoundPayout
+    const hitMaxWinCap = capCheck.hitCap
+    const clampedEval: SlotEvaluation =
+      payout !== rawPayout ? { ...evaluation, totalPayout: payout } : evaluation
 
     creditReturn(payout, workspaceGame, {
       templateId,
@@ -1814,8 +1872,9 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
       freeSpin,
       featureTrigger: pending.featureTrigger,
       scatterCount: evaluation.scatterCount,
+      maxWinCapHit: hitMaxWinCap,
     })
-    addResult(evaluation, freeSpin ? 0 : pending.stake, freeSpin)
+    addResult(clampedEval, freeSpin ? 0 : pending.stake, freeSpin)
 
     // Update live signature mechanic HUD states
     if (evaluation.multiplierSpots) setActiveSpots(evaluation.multiplierSpots)
@@ -1960,7 +2019,13 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     }
 
     if (freeSpin) {
-      const spinCollected = countWildsAndScatters(evaluation.grid, template, evaluation.reelHeights)
+      const spinCollected = countWildsAndScatters(
+        evaluation.grid,
+        template,
+        evaluation.reelHeights,
+        pending.stickyWildReels,
+        evaluation.expandedWildReels,
+      )
       let nextFsLevel = Math.min(FS_LEVEL_MAX, Math.max(1, pending.fsLevel))
       let nextFsCollected = Math.max(0, pending.fsCollected) + spinCollected
       let levelUpTriggered = false
@@ -1977,15 +2042,17 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
         nextFsCollected = FS_LEVEL_TARGET
       }
 
-      const nextMult = pending.globalMultiplier + (evaluation.totalPayout > 0 ? 1 : 0) + levelUpMultBonus
-      const stickyCap = pending.wantedMode === 'dead-mans-hand' ? 4 : 3
-      const nextSticky =
-        pending.wantedMode === 'duel-at-dawn'
-          ? pending.stickyWildReels
-          : Array.from(new Set([...pending.stickyWildReels, ...evaluation.expandedWildReels])).slice(0, stickyCap)
+      const multCap = pending.wantedMode === 'dead-mans-hand' ? 12 : SLOT_FS_GLOBAL_MULT_CAP
+      const bigWinMultStep = payout >= pending.stake * SLOT_FS_MULT_STEP_MIN_RATIO ? 1 : 0
+      const nextMult = Math.min(multCap, pending.globalMultiplier + bigWinMultStep + levelUpMultBonus)
+      const stickyAllowed = allowsStickyWildBonusMode(pending.wantedMode, pending.selectedCarBonus)
+      const stickyCap = stickyWildReelCap(pending.featureTier, pending.wantedMode)
+      const nextSticky = stickyAllowed
+        ? Array.from(new Set([...pending.stickyWildReels, ...evaluation.expandedWildReels])).slice(0, stickyCap)
+        : []
       const totalExtraSpins = evaluation.freeSpinsAwarded + levelUpExtraSpins
-      const remaining = pending.freeRemaining - 1 + totalExtraSpins
-      const nextTotal = pending.freeTotal + totalExtraSpins
+      const remaining = hitMaxWinCap ? 0 : pending.freeRemaining - 1 + totalExtraSpins
+      const nextTotal = pending.freeTotal + (hitMaxWinCap ? 0 : totalExtraSpins)
       const nextPeakWithLevel = Math.max(nextPeak, nextMult)
       const nextPending: PendingSpin = {
         ...pending,
@@ -2013,15 +2080,29 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
         level: nextFsLevel,
         collected: nextFsCollected,
         target: FS_LEVEL_TARGET,
-        nextBonusMult: nextMult + 1,
+        nextBonusMult: Math.min(multCap, nextMult + 1),
       })
+      if (hitMaxWinCap) {
+        playSound('slotJackpot')
+        showBanner(
+          {
+            kind: 'recap',
+            badge: `MAX WIN CAP REACHED · ${template.maxWin}`,
+            title: `${formatCredits(updatedPayout)} MAX WIN!`,
+            subtitle: `Maximum payout (${template.maxWin}) achieved — remaining Free Spins concluded.`,
+          },
+          4800,
+        )
+        finishOrContinue({ ...nextPending, freeRemaining: 0 })
+        return
+      }
       if (levelUpTriggered) {
         playSound('slotBonusIntro')
         showBanner(
           {
             kind: 'intro',
             badge: evaluation.freeSpinsAwarded > 0 ? 'LEVEL UP + RETRIGGER!' : 'FREE SPINS LEVEL UP!',
-            title: `LEVEL UP! LVL ${nextFsLevel} · +3 FREE SPINS · ${nextMult}× MULT`,
+            title: `LEVEL UP! LVL ${nextFsLevel} · +${FS_LEVEL_EXTRA_SPINS} FREE SPINS · ${nextMult}× MULT`,
             subtitle:
               evaluation.freeSpinsAwarded > 0
                 ? `+${evaluation.freeSpinsAwarded} scatter retrigger · ${remaining} Free Spins remaining`
@@ -2050,6 +2131,28 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
       return
     }
 
+    if (hitMaxWinCap) {
+      playSound('slotJackpot')
+      showBanner(
+        {
+          kind: 'recap',
+          badge: `MAX WIN CAP REACHED · ${template.maxWin}`,
+          title: `${formatCredits(updatedPayout)} MAX WIN!`,
+          subtitle: `Maximum round payout (${template.maxWin}) reached on base spin.`,
+        },
+        4800,
+      )
+      finishOrContinue({
+        ...pending,
+        roundPayout: updatedPayout,
+        freeRemaining: 0,
+        peakMultiplier: nextPeak,
+        orbHistory: nextOrbHistory,
+        bestSpinEval: nextBestEval,
+      })
+      return
+    }
+
     if (newlyAwarded > 0) {
       let chosenBookId = pending.bookSpecialSymbolId
       let chosenBookLabel = ''
@@ -2061,7 +2164,9 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
       }
       playSound('slotBonusIntro')
 
-      const startMult = Math.max(2, pending.globalMultiplier)
+      const startMult = Math.max(1, pending.globalMultiplier)
+      const initialStickyAllowed = allowsStickyWildBonusMode(pending.wantedMode, pending.selectedCarBonus)
+      const initialStickyCap = stickyWildReelCap(pending.featureTier, pending.wantedMode)
       const nextPending: PendingSpin = {
         ...pending,
         roundPayout: updatedPayout,
@@ -2074,7 +2179,9 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
         featureTrigger: false,
         bonusTriggeredInRound: true,
         globalMultiplier: startMult,
-        stickyWildReels: evaluation.expandedWildReels.slice(0, 2),
+        stickyWildReels: initialStickyAllowed
+          ? evaluation.expandedWildReels.slice(0, initialStickyCap)
+          : [],
         bookSpecialSymbolId: chosenBookId,
         spots: nextSpots,
         globalOrbMult: nextOrbMult,
@@ -2182,8 +2289,8 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
       playSound('lose')
       pushToast({
         id: `slot-bal-${Date.now()}`,
-        title: 'Insufficient Practice Credits',
-        message: 'Lower your stake or refill GC practice credits from the wallet.',
+        title: 'Insufficient Virtual GC',
+        message: 'Lower your stake or refill Virtual GC from the wallet.',
         tone: 'warning',
         createdAt: Date.now(),
       })
@@ -2787,7 +2894,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
               }}
               onOpenFeatureBuy={openFeatureBuyModal}
               cinemaMode={true}
-              ariaLabel={`${template.title} practice-credit slot cabinet`}
+              ariaLabel={`${template.title} virtual GC slot cabinet`}
               className="h-full w-full"
             />
 
@@ -3074,7 +3181,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
                         onClick={closeVegasBonusWheel}
                         className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-300 px-5 py-2.5 text-xs font-black text-slate-950 shadow-lg transition hover:brightness-110"
                       >
-                        Collect Practice GC &amp; Continue
+                        Collect Virtual GC &amp; Continue
                       </button>
                     </div>
                   ) : (
@@ -3539,7 +3646,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
         multiplier={bigWin?.multiplier}
         gameSlug={template.id}
         gameTitle={template.title}
-        mascotUrl={`/assets/games/slots/mascots/${template.id}.webp?v=293`}
+        mascotUrl={`/assets/games/slots/mascots/${template.id}.webp${ASSET_CACHE_BUST}`}
         isMidGame={autoActive || (freeSpins > 0 && !bigWin?.isBonusFinale)}
         hitContext={bigWin?.hitContext}
         hitSubdetail={bigWin?.hitSubdetail}
@@ -3588,7 +3695,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
                     Studio Feature Buy Showcase
                   </span>
                   <span className="rounded-full border border-emerald-400/35 bg-emerald-500/12 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-emerald-300">
-                    100% Virtual Practice GC
+                    100% Virtual GC
                   </span>
                   <span
                     className="rounded-full border px-2 py-0.5 text-[10px] font-extrabold tabular-nums"
@@ -3609,7 +3716,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
                     Base Stake: <strong className="text-white">{formatCredits(stake)}</strong>
                   </span>
                   <span className="rounded-lg border border-amber-400/25 bg-amber-500/10 px-2.5 py-1 tabular-nums">
-                    Practice Balance: <strong className="text-amber-200">{formatCredits(balance)}</strong>
+                    Virtual Balance: <strong className="text-amber-200">{formatCredits(balance)}</strong>
                   </span>
                   <span className="hidden rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] font-semibold text-slate-300 sm:inline">
                     {template.mechanicBadge} · Max {template.maxWin}
@@ -3779,7 +3886,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
                           }`}
                         >
                           <Play className="h-3.5 w-3.5 fill-current" />
-                          Activate Practice Feature
+                          Activate Bonus Buy
                         </button>
                       </div>
                     </div>
@@ -3944,7 +4051,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
                           }`}
                         >
                           <Play className="h-3.5 w-3.5 fill-current" />
-                          Activate Practice Feature
+                          Activate Bonus Buy
                         </button>
                       </div>
                     </div>
@@ -3955,7 +4062,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
 
             <p className="mt-4 flex items-center gap-1.5 text-[11px] text-slate-400">
               <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-              Uses virtual GC practice credits only. No real money is wagered or paid out.
+              Uses Virtual GC credits only. No real money is wagered or paid out.
             </p>
           </div>
         </div>
@@ -4043,7 +4150,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
                       </span>
                     ) : (
                       <img
-                        src={`${symbol.asset}?v=293`}
+                        src={`${symbol.asset}${ASSET_CACHE_BUST}`}
                         alt={symbol.label}
                         className="h-10 w-10 shrink-0 rounded-lg bg-black/40 object-contain p-0.5"
                       />
@@ -4073,7 +4180,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
             <div className="mt-4 rounded-xl border border-[var(--accent-primary)]/25 bg-[var(--accent-primary)]/5 p-3 text-xs leading-5 text-[var(--text-secondary)]">
               <BookOpen className="mr-1.5 inline h-3.5 w-3.5 text-[var(--accent-primary)]" />
               Landing 3+ Scatter symbols awards <strong>{template.freeSpinCount} Free Spins</strong> (plus +2 per extra scatter).
-              Multi-tier Practice Feature Buy lets you test Boost, Standard, or Super bonus rounds using virtual GC practice credits only.
+              Multi-tier Bonus Buy lets you trigger Boost, Standard, or Super bonus rounds using Virtual GC credits only.
               {' '}{template.rtpDisclosure}
             </div>
           </div>

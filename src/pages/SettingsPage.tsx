@@ -543,7 +543,7 @@ function parseAndValidateSyncCode(rawInput: string): SyncParseResult {
   }
 
   if (typeof parsed.oddsMode !== 'string' || !VALID_ODDS_MODES.has(parsed.oddsMode as OddsMode)) {
-    return { ok: false, error: 'Sync payload contains an invalid Practice Odds Mode.' }
+    return { ok: false, error: 'Sync payload contains an invalid Floor Odds Mode.' }
   }
 
   const rw = parsed.wallet
@@ -560,7 +560,7 @@ function parseAndValidateSyncCode(rawInput: string): SyncParseResult {
   ) {
     return {
       ok: false,
-      error: 'Wallet snapshot failed numeric validation for balance or practice volume.',
+      error: 'Wallet snapshot failed numeric validation for balance or wager volume.',
     }
   }
 
@@ -686,7 +686,7 @@ function parseAndValidateSyncCode(rawInput: string): SyncParseResult {
           tier: item.tier,
           relicTitle: typeof item.relicTitle === 'string' && item.relicTitle ? item.relicTitle : 'Trophy Relic',
           gameSlug: typeof item.gameSlug === 'string' ? item.gameSlug : 'slots',
-          gameTitle: typeof item.gameTitle === 'string' ? item.gameTitle : 'Practice Game',
+          gameTitle: typeof item.gameTitle === 'string' ? item.gameTitle : 'Floor Game',
           multiplier: safeNonNegNum(item.multiplier, 0),
           payoutGc: safeNonNegNum(item.payoutGc, 0),
           bonusGc: safeNonNegNum(item.bonusGc, 0),
@@ -1027,7 +1027,7 @@ export default function SettingsPage() {
     walletStore.getState().pushToast({
       id: `sync-restore-${Date.now().toString(36)}`,
       title: 'Profile Restored',
-      message: `Synced ${result.summaryLabel} across all simulator stores.`,
+      message: `Synced ${result.summaryLabel} across all local stores.`,
       tone: 'success',
       createdAt: Date.now(),
     })
@@ -1130,11 +1130,11 @@ export default function SettingsPage() {
         </p>
         <h1 className="mt-2 text-3xl font-black tracking-tight">Settings</h1>
         <p className="mt-2 text-sm text-[var(--text-secondary)]">
-          Tune Practice Odds Mode, mix studio audio buses, transfer your profile between PC and Phone, and manage your deterministic client seed.
+          Tune Floor Odds Mode, mix studio audio buses, transfer your profile between PC and Phone, and manage your deterministic client seed.
         </p>
       </header>
 
-      {/* Practice Odds Mode 3-Segment Radio Card */}
+      {/* Floor Odds Mode 3-Segment Radio Card */}
       <section className={`${panel} relative overflow-hidden`}>
         <div
           aria-hidden="true"
@@ -1146,20 +1146,20 @@ export default function SettingsPage() {
               <Sparkles className="h-4 w-4" />
             </span>
             <div>
-              <h2 className="text-lg font-extrabold leading-tight">Practice Odds Mode</h2>
+              <h2 className="text-lg font-extrabold leading-tight">Floor Odds Mode</h2>
               <p className="text-[11px] font-semibold text-[var(--text-muted)]">
-                Virtual GC simulator tuning · Provably-fair deterministic rolls stay verifiable in every mode
+                Virtual GC volatility tuning · Provably-fair deterministic rolls stay verifiable in every mode
               </p>
             </div>
           </div>
           <span className="rounded-full border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.16em] text-[var(--text-secondary)]">
-            Practice GC Only
+            Virtual GC
           </span>
         </div>
 
         <div
           role="radiogroup"
-          aria-label="Practice Odds Mode"
+          aria-label="Floor Odds Mode"
           className="grid gap-3 sm:grid-cols-3"
         >
           {ODDS_MODES.map((cfg) => {
@@ -1522,7 +1522,7 @@ export default function SettingsPage() {
                 Unlockable Casino Skin Gallery
               </h2>
               <p className="text-[11px] font-semibold text-[var(--text-muted)]">
-                Switch your simulator floor palette live · Unlock prestige skins via VIP Level or Practice Volume
+                Switch your casino floor palette live · Unlock prestige skins via VIP Level or Wager Volume
               </p>
             </div>
           </div>
@@ -1929,7 +1929,7 @@ export default function SettingsPage() {
                 Cross-Device Profile Sync Code
               </h2>
               <p className="text-[11px] font-semibold text-[var(--text-muted)]">
-                Transfer your virtual practice profile between Desktop and Phone in 2 seconds
+                Transfer your Virtual GC profile between Desktop and Phone in 2 seconds
               </p>
             </div>
           </div>
@@ -1948,12 +1948,12 @@ export default function SettingsPage() {
         </div>
 
         <p className="text-xs leading-5 text-[var(--text-secondary)]">
-          Bundles your official virtual wallet, VIP progression &amp; relics, Practice Odds Mode,
+          Bundles your Virtual GC wallet, VIP progression &amp; relics, Floor Odds Mode,
           and Bonus Hunt queue into a checksum-verified{' '}
           <code className="rounded bg-[var(--bg-canvas)] px-1.5 py-0.5 font-mono text-[11px] text-sky-300">
             GAMPO1
           </code>{' '}
-          transfer string. Practice GC credits only — zero accounts or servers required.
+          transfer string. Zero accounts or servers required.
         </p>
 
         {/* Export Sync Code Block */}
@@ -2109,14 +2109,14 @@ export default function SettingsPage() {
         </div>
       </section>
 
-      {/* Practice Balance */}
+      {/* Virtual GC Balance Reset */}
       <section className={`${panel} border-[var(--accent-danger)]/30`}>
         <div className="mb-4 flex items-center gap-2">
           <Gauge className="h-5 w-5 text-[var(--accent-danger)]" />
-          <h2 className="text-lg font-extrabold">Practice Balance</h2>
+          <h2 className="text-lg font-extrabold">Virtual GC Balance</h2>
         </div>
         <p className="text-sm text-[var(--text-secondary)]">
-          Reset your local simulator balance and ledger to the starting allocation.
+          Reset your local Virtual GC balance and ledger to the starting allocation.
         </p>
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
           <div className="text-sm text-[var(--text-secondary)] tabular-nums">
@@ -2156,9 +2156,18 @@ export default function SettingsPage() {
         </div>
       </section>
 
-      <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
-        <Volume2 className="h-4 w-4" />
-        Preferences are saved automatically through your simulator profile.
+      <div className="space-y-2 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)]/70 p-4 text-xs text-[var(--text-muted)]">
+        <div className="flex items-center gap-2 text-[var(--text-secondary)]">
+          <ShieldCheck className="h-4 w-4 shrink-0 text-[#00e701]" />
+          <span>
+            <strong className="text-[var(--text-primary)]">Virtual Currency Notice:</strong> GamPo
+            operates exclusively on Virtual GC — no real money is ever wagered, paid out, or at risk.
+          </span>
+        </div>
+        <div className="flex items-center gap-2">
+          <Volume2 className="h-3.5 w-3.5 shrink-0" />
+          <span>Preferences are saved automatically to your local player profile.</span>
+        </div>
       </div>
     </main>
   )

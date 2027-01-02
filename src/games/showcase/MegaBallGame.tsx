@@ -2032,7 +2032,7 @@ export function MegaBallGame() {
                 Active Mega Ball Cards ({cards.length}) · Auto-Sorting Closest To Line First
               </h2>
               <span className="hidden rounded-full border border-white/10 bg-slate-900/80 px-2 py-0.5 text-[10px] font-bold text-slate-400 sm:inline-block">
-                Virtual Practice Credits · Center ★ is FREE
+                Virtual GC · Center ★ is FREE
               </span>
             </div>
 

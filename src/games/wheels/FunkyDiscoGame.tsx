@@ -745,7 +745,7 @@ export function FunkyDiscoGame() {
   const [landedSegment, setLandedSegment] = useState<WheelSegment | null>(null)
   const [lastReturn, setLastReturn] = useState<number | null>(null)
   const [statusMessage, setStatusMessage] = useState(
-    'Drop Practice GC chips on 1×, letter clusters, or the 4 Neon Disco Bonuses to spin the 64-segment DigiWheel!',
+    'Drop GC chips on 1×, letter clusters, or the 4 Neon Disco Bonuses to spin the 64-segment DigiWheel!',
   )
   const [hostMood, setHostMood] = useState<TableHostMood>('idle')
   const [hostCallout, setHostCallout] = useState<string>('DIGIWHEEL LIVE — 3–6 NEON DROPS EVERY SPIN!')
@@ -2174,7 +2174,7 @@ export function FunkyDiscoGame() {
                   <div>
                     <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                       <span className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
-                        64-Segment DigiWheel Board · Tap Spots to Stack Practice GC
+                        64-Segment DigiWheel Board · Tap Spots to Stack GC
                       </span>
                       <span className="text-[11px] font-bold text-slate-300 tabular-nums">
                         Total Stake:{' '}
@@ -2359,7 +2359,7 @@ export function FunkyDiscoGame() {
                       <strong title={formatCredits(balance)} className="text-white">
                         {formatCompactGc(balance)}
                       </strong>{' '}
-                      · Virtual Practice Credits
+                      · Virtual GC
                     </div>
                     <button
                       type="button"
@@ -2375,7 +2375,7 @@ export function FunkyDiscoGame() {
                             : 'DigiWheel Spinning...'
                           : totalStake > 0
                             ? `Spin DigiWheel (${formatCompactGc(totalStake)})`
-                            : 'Place Practice Chips to Spin'}
+                            : 'Place Chips to Spin'}
                       </span>
                       <kbd className="hidden sm:inline-flex items-center rounded border border-slate-950/25 bg-slate-950/15 px-1.5 py-0.5 font-mono text-[10px] font-black uppercase tracking-wide text-slate-950/85">
                         Space

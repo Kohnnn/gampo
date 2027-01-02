@@ -24,7 +24,7 @@ export const DAILY_CALENDAR_REWARDS: readonly DailyCalendarReward[] = [
         day: 4,
         gc: 10_000,
         xp: 300,
-        badge: 'Practice Bonus Voucher',
+        badge: 'Bonus Voucher',
         label: 'Day 4 · 10,000 GC',
     },
     { day: 5, gc: 15_000, xp: 450, label: 'Day 5 · 15,000 GC' },
@@ -33,7 +33,7 @@ export const DAILY_CALENDAR_REWARDS: readonly DailyCalendarReward[] = [
         day: 7,
         gc: 50_000,
         xp: 1_200,
-        badge: 'Mega Practice Voucher',
+        badge: 'Mega Bonus Voucher',
         label: 'Day 7 · 50,000 GC',
     },
 ] as const
@@ -332,7 +332,7 @@ export const dailyVaultStore = create<DailyVaultState>((set, get) => ({
                 rewardGc: 0,
                 xp: 0,
                 day: nextDay,
-                reason: 'Unable to credit Daily Vault Virtual Practice GC.',
+                reason: 'Unable to credit Daily Vault Virtual GC.',
             }
         }
 
@@ -386,7 +386,7 @@ export const dailyVaultStore = create<DailyVaultState>((set, get) => ({
                 wedgeIndex,
                 wedge,
                 roll,
-                reason: 'Unable to credit Daily Lucky Wheel Practice Credits.',
+                reason: 'Unable to credit Daily Lucky Wheel Virtual GC.',
             }
         }
 

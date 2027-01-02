@@ -15,6 +15,7 @@ export interface CatalogEntry extends GameCatalogEntry {
   mechanicFamily?: CatalogMechanicFamily
   mechanicLabel?: string
   maxWin?: string
+  recommended?: boolean
 }
 
 const dedicatedCover = (slug: string) => `/assets/games/covers/${slug}.png`
@@ -23,11 +24,11 @@ type Definition = Omit<CatalogEntry, 'slug' | 'route'> & { slug: string; route?:
 
 const definitions: Definition[] = [
   // 40 Core Games (Tables, Originals, CS2 Arena Flagships, Arcade, Slot Studio, Tome of Life)
-  { slug: 'blackjack', title: 'Blackjack', subtitle: 'Decision table practice', category: 'tables', engine: 'table', aliases: ['21'], accent: '#f5c451', rtpPct: 99.5, houseEdgePct: 0.5, cover: dedicatedCover('blackjack'), probabilitySummary: 'A 52-card deck is sampled without replacement. Basic decisions change the chance of finishing nearest to 21.' },
+  { slug: 'blackjack', title: 'Blackjack', subtitle: 'Classic 3:2 card table', category: 'tables', engine: 'table', aliases: ['21'], accent: '#f5c451', rtpPct: 99.5, houseEdgePct: 0.5, cover: dedicatedCover('blackjack'), probabilitySummary: 'A 52-card deck is sampled without replacement. Basic decisions change the chance of finishing nearest to 21.' },
   { slug: 'baccarat', title: 'Baccarat', subtitle: 'Three-card comparison lab', category: 'tables', engine: 'table', aliases: [], accent: '#10b981', rtpPct: 98.9, houseEdgePct: 1.1, cover: dedicatedCover('baccarat'), probabilitySummary: 'Two hands receive up to three cards. Outcomes follow fixed third-card rules and a 0–9 total.' },
   { slug: 'poker', title: 'Poker', subtitle: 'Hand ranking studio', category: 'tables', engine: 'table', aliases: [], accent: '#d49b27', rtpPct: 99, houseEdgePct: 1, cover: dedicatedCover('poker'), probabilitySummary: 'Five-card combinations are ranked by rarity. Drawing decisions alter the distribution of final hands.' },
   { slug: 'war', title: 'Casino War', subtitle: 'High-card showdown', category: 'tables', engine: 'table', aliases: ['casinowar'], accent: '#ef4444', rtpPct: 97.2, houseEdgePct: 2.8, cover: dedicatedCover('war'), probabilitySummary: 'One card per side is revealed from a shuffled deck. Equal ranks create a tie branch with extra cards.' },
-  { slug: 'videopoker', title: 'Video Poker', subtitle: 'Hold and draw practice', category: 'tables', engine: 'table', aliases: ['video-poker'], accent: '#f5c451', rtpPct: 98, houseEdgePct: 2, cover: dedicatedCover('videopoker'), probabilitySummary: 'Five cards are dealt, then selected cards are replaced once. Pay tables map hand frequencies to returns.' },
+  { slug: 'videopoker', title: 'Video Poker', subtitle: 'Jacks or Better hold & draw', category: 'tables', engine: 'table', aliases: ['video-poker'], accent: '#f5c451', rtpPct: 98, houseEdgePct: 2, cover: dedicatedCover('videopoker'), probabilitySummary: 'Five cards are dealt, then selected cards are replaced once. Pay tables map hand frequencies to returns.' },
   { slug: 'hilo', title: 'Hi-Lo', subtitle: 'Next-card probability', category: 'originals', engine: 'table', aliases: ['hilocards'], accent: '#10b981', rtpPct: 97.8, houseEdgePct: 2.2, cover: dedicatedCover('hilo'), probabilitySummary: 'A visible rank conditions the next-card distribution. Ties and edge ranks have distinct branches.' },
   { slug: 'sicbo', title: 'Sic Bo', subtitle: 'Three-dice distribution', category: 'tables', engine: 'table', aliases: [], accent: '#d49b27', rtpPct: 97, houseEdgePct: 3, cover: dedicatedCover('sicbo'), probabilitySummary: 'Three independent six-sided dice create 216 equally likely ordered rolls. Sum and pattern frequencies differ.' },
   { slug: 'tarot', title: 'Tarot', subtitle: 'Symbol draw exercise', category: 'originals', engine: 'showcase', aliases: [], accent: '#d49b27', rtpPct: 96.5, houseEdgePct: 3.5, cover: dedicatedCover('tarot'), probabilitySummary: 'Cards are drawn from a finite deck. Each symbol has a measurable frequency and replacement rule.' },
@@ -36,7 +37,7 @@ const definitions: Definition[] = [
   { slug: 'color', title: 'Color Pick', subtitle: 'Three-color draw', category: 'originals', engine: 'wheel', aliases: ['colorpick'], accent: '#10b981', rtpPct: 96, houseEdgePct: 4, cover: dedicatedCover('color'), probabilitySummary: 'One color is selected from a finite palette. Equal segments give equal chances unless weights are shown.' },
   { slug: 'slide', title: 'Slide', subtitle: 'Target range curve', category: 'originals', engine: 'curve', aliases: [], accent: '#10b981', rtpPct: 97, houseEdgePct: 3, cover: dedicatedCover('slide'), probabilitySummary: 'A continuous draw is compared with a chosen target. Wider target intervals are more likely to contain the draw.' },
   { slug: 'roll', title: 'Roll', subtitle: '15-tile CS2 roulette & 7x Bait', category: 'originals', engine: 'wheel', aliases: ['roulette-15'], accent: '#00e701', rtpPct: 93.3, houseEdgePct: 6.7, cover: dedicatedCover('roll'), probabilitySummary: 'Fifteen equally likely pockets hold 7 red (2x), 7 black (2x), and 1 green zero (14x), plus two gold Bait tiles (4 and 11) paying 7x.' },
-  { slug: 'slots', title: 'Slots', subtitle: 'Multi-Slot Studio Selector', category: 'slots', engine: 'slot', aliases: ['slots-lobby', 'slot-factory'], accent: '#d49b27', rtpPct: 96.2, houseEdgePct: 3.8, cover: dedicatedCover('slots'), volatility: 'Medium', mechanicFamily: 'classic', mechanicLabel: 'Multi-Slot Studio', maxWin: '15,000×', probabilitySummary: 'Switch across all 20 themed slot engines in one studio. Independent reel stops, cascades, Megaways, and wild mechanics shape expected returns.' },
+  { slug: 'slots', title: 'Slots', subtitle: 'Multi-Slot Studio Selector', category: 'slots', engine: 'slot', aliases: ['slots-lobby', 'slot-factory'], accent: '#d49b27', rtpPct: 96.2, houseEdgePct: 3.8, cover: dedicatedCover('slots'), volatility: 'Medium', mechanicFamily: 'classic', mechanicLabel: 'Multi-Slot Studio', maxWin: '15,000×', probabilitySummary: 'Switch across all 21 themed slot engines in one studio. Independent reel stops, cascades, Megaways, and wild mechanics shape expected returns.' },
   { slug: 'tomeoflife', title: 'Tome of Life', subtitle: 'Chapter reveal', category: 'originals', engine: 'showcase', aliases: ['tome-of-life'], accent: '#f5c451', rtpPct: 96.5, houseEdgePct: 3.5, cover: dedicatedCover('tomeoflife'), probabilitySummary: 'A chapter is selected from weighted pages. Rare pages occupy smaller portions of the distribution.' },
   { slug: 'crash', title: 'Crash', subtitle: 'Multiplier curve study', category: 'originals', engine: 'curve', aliases: [], accent: '#ef4444', rtpPct: 98, houseEdgePct: 2, cover: dedicatedCover('crash'), probabilitySummary: 'A multiplier rises until a sampled stop point. Stopping earlier trades a smaller multiplier for a higher survival chance.' },
   { slug: 'limbo', title: 'Limbo', subtitle: 'Target multiplier draw', category: 'originals', engine: 'curve', aliases: [], accent: '#10b981', rtpPct: 97, houseEdgePct: 3, cover: dedicatedCover('limbo'), probabilitySummary: 'A random multiplier is compared with a target. Higher targets occur less often under the displayed curve.' },
@@ -50,7 +51,7 @@ const definitions: Definition[] = [
   { slug: 'keno', title: 'Keno', subtitle: 'Number draw simulator', category: 'originals', engine: 'grid', aliases: [], accent: '#10b981', rtpPct: 95, houseEdgePct: 5, cover: dedicatedCover('keno'), probabilitySummary: 'Numbers are drawn without replacement. Matching more chosen numbers is less frequent and follows combinations.' },
   { slug: 'diamonds', title: 'Diamonds', subtitle: 'Gem grid reveal', category: 'originals', engine: 'grid', aliases: [], accent: '#10b981', rtpPct: 97, houseEdgePct: 3, cover: dedicatedCover('diamonds'), probabilitySummary: 'Cells reveal gems or blanks from a hidden grid. Each reveal changes the remaining composition.' },
   { slug: 'snakes', title: 'Snakes', subtitle: 'Path and hazard study', category: 'arcade', engine: 'grid', aliases: [], accent: '#10b981', rtpPct: 96.5, houseEdgePct: 3.5, cover: dedicatedCover('snakes'), probabilitySummary: 'A path is selected across hazard cells. Longer paths require more safe transitions.' },
-  { slug: 'chickencross', title: 'Chicken Cross', subtitle: 'Lane crossing practice', category: 'arcade', engine: 'grid', aliases: [], accent: '#f5c451', rtpPct: 97, houseEdgePct: 3, cover: dedicatedCover('chickencross'), probabilitySummary: 'Each lane has a sampled obstacle state. A full crossing succeeds only when every chosen lane is clear.' },
+  { slug: 'chickencross', title: 'Chicken Cross', subtitle: 'Lane crossing multiplier run', category: 'arcade', engine: 'grid', aliases: [], accent: '#f5c451', rtpPct: 97, houseEdgePct: 3, cover: dedicatedCover('chickencross'), probabilitySummary: 'Each lane has a sampled obstacle state. A full crossing succeeds only when every chosen lane is clear.' },
   { slug: 'clucknboom', title: "Cluck 'N' Boom", subtitle: 'CS2 tactical chicken & C4 grid', category: 'arcade', engine: 'grid', aliases: ['cluck-n-boom'], accent: '#de4c41', rtpPct: 97, houseEdgePct: 3, cover: dedicatedCover('clucknboom'), probabilitySummary: 'Armed C4 charges are hidden across a configurable tactical grid without replacement. Each safe chicken reveal raises conditional odds and multipliers.' },
   { slug: 'moles', title: 'Moles', subtitle: 'Whack timing grid', category: 'arcade', engine: 'grid', aliases: [], accent: '#d49b27', rtpPct: 96, houseEdgePct: 4, cover: dedicatedCover('moles'), probabilitySummary: 'Targets appear across a grid according to weighted positions. Hit frequency is measured over repeated rounds.' },
   { slug: 'lottery', title: 'Lottery', subtitle: 'Number combination draw', category: 'originals', engine: 'showcase', aliases: [], accent: '#f5c451', rtpPct: 95, houseEdgePct: 5, cover: dedicatedCover('lottery'), probabilitySummary: 'A combination is sampled without replacement. Exact matches are rare because order-independent combinations grow quickly.' },
@@ -80,7 +81,7 @@ const definitions: Definition[] = [
     mechanicFamily: 'classic',
     mechanicLabel: 'PvP Bonus Showdown',
     maxWin: '15,000×',
-    probabilitySummary: 'Multi-cabinet bonus rounds spin identical paytable odds side-by-side against rival bots. The highest cumulative bonus return sweeps the virtual practice pot.',
+    probabilitySummary: 'Multi-cabinet bonus rounds spin identical paytable odds side-by-side against rival bots. The highest cumulative bonus return sweeps the Virtual GC battle pot.',
   },
   {
     slug: 'crazy-wheel',
@@ -373,7 +374,7 @@ const definitions: Definition[] = [
     mechanicFamily: 'collector',
     mechanicLabel: 'Fisherman Collector',
     maxWin: '4,000×',
-    probabilitySummary: '5×3 river reels attach practice-credit multiplier values to catch symbols. Landing Fisherman Wilds reels in every visible value simultaneously.',
+    probabilitySummary: '5×3 river reels attach Virtual GC multiplier values to catch symbols. Landing Fisherman Wilds reels in every visible value simultaneously.',
   },
   {
     slug: 'dust-rail',
@@ -458,7 +459,7 @@ const definitions: Definition[] = [
     mechanicFamily: 'classic',
     mechanicLabel: 'Classic Bar Respins',
     maxWin: '1,000×',
-    probabilitySummary: 'Low-volatility 5×3 classic cabinet featuring tight payline hit frequency, crisp bar combinations, and steady practice-credit variance.',
+    probabilitySummary: 'Low-volatility 5×3 classic cabinet featuring tight payline hit frequency, crisp bar combinations, and steady Virtual GC variance.',
   },
   {
     slug: 'blue-samurai',
@@ -680,6 +681,49 @@ const definitions: Definition[] = [
     mechanicLabel: 'Cluster Candy Bombs',
     maxWin: '10,000×',
     probabilitySummary: '6×5 candy-bomb cluster grid pays 8+ matching drops anywhere on the board, bursting into multi-step tumble cascades and rising bomb multipliers.',
+  },
+
+  // 2 Wave 10 Flagship Releases (75 -> 77 Total Catalog)
+  {
+    slug: 'dragons-fortune',
+    title: "Dragon's Fortune",
+    subtitle: 'Imperial Dragon Hold & Respin + 12,000× Pearl Jackpots',
+    category: 'slots',
+    engine: 'slot',
+    aliases: ['dragonsfortune', 'dragon-fortune'],
+    accent: '#f59e0b',
+    rtpPct: 96.4,
+    houseEdgePct: 3.6,
+    cover: dedicatedCover('dragons-fortune'),
+    volatility: 'High',
+    mechanicFamily: 'collector',
+    mechanicLabel: 'Hold & Respin Dragon',
+    maxWin: '12,000×',
+    maxMult: 12000,
+    badge: 'NEW',
+    isNew: true,
+    recommended: true,
+    probabilitySummary: '5×3 imperial temple reels pair classic paylines with a 3-respin Dragon Pearl Hold & Respin grid featuring Collector, Doubler, Payer, and Grand Pearl multipliers up to 12,000×.',
+  },
+  {
+    slug: 'bac-bo',
+    title: 'Bac Bo Live',
+    subtitle: '4-Dice Live Studio Baccarat Showdown with 88× Tie Payouts',
+    category: 'tables',
+    engine: 'table',
+    aliases: ['bacbo', 'bac-bo-live'],
+    accent: '#ef4444',
+    rtpPct: 98.8,
+    houseEdgePct: 1.2,
+    cover: dedicatedCover('bac-bo'),
+    volatility: 'Medium',
+    mechanicLabel: '4-Dice Live Baccarat',
+    maxWin: '88×',
+    maxMult: 88,
+    badge: 'NEW',
+    isNew: true,
+    recommended: true,
+    probabilitySummary: 'Two dice each are shaken sequentially for Player and Banker across four studio shakers. Higher 2-dice sum wins 1:1, with Tie paying up to 88× on matching 2 or 12 totals and 90% return on Player/Banker ties.',
   },
 ]
 

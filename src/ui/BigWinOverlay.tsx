@@ -136,7 +136,7 @@ const THEATRICAL_CREST_ORDER: readonly TheatricalCrestTier[] = [
 ]
 const MAX_WIN_MULTIPLIER_THRESHOLD = 500
 
-// All 25 slot mascots that ship dedicated celebratory `-win.webp` artwork (100% 25/25 parity)
+// All 26 slot mascots that ship dedicated celebratory `-win.webp` artwork (100% 26/26 parity)
 const KNOWN_WIN_POSE_MASCOT_SLUGS = new Set<string>([
   'bars',
   'bass-bayou',
@@ -144,6 +144,7 @@ const KNOWN_WIN_POSE_MASCOT_SLUGS = new Set<string>([
   'blue-samurai',
   'celestial-princess',
   'coop-cluck',
+  'dragons-fortune',
   'dust-rail',
   'forge-anvil',
   'gates-ascent',
@@ -169,7 +170,7 @@ function resolveMascotCandidates(rawUrl: string | null): { primary: string | nul
   if (!rawUrl) return { primary: null, fallback: null }
   const trimmed = rawUrl.trim()
   if (!trimmed) return { primary: null, fallback: null }
-  const withVersion = trimmed.includes('?') ? trimmed : `${trimmed}?v=293`
+  const withVersion = trimmed.includes('?') ? trimmed : `${trimmed}?v=2100`
   const qIndex = withVersion.indexOf('?')
   const pathPart = qIndex >= 0 ? withVersion.slice(0, qIndex) : withVersion
   const queryPart = qIndex >= 0 ? withVersion.slice(qIndex) : ''
@@ -1477,7 +1478,7 @@ export function BigWinOverlay({
   const handleCopyHitCard = useCallback(
     (event: React.MouseEvent) => {
       event.stopPropagation()
-      const title = gameTitle || (gameSlug ? gameSlug.toUpperCase() : 'GamPo Practice Arena')
+      const title = gameTitle || (gameSlug ? gameSlug.toUpperCase() : 'GamPo Casino Floor')
       const multLabel =
         multiplier !== undefined && Number.isFinite(multiplier) && multiplier > 0
           ? `${multiplier.toFixed(2)}×`
@@ -1490,8 +1491,8 @@ export function BigWinOverlay({
 
       const summary =
         gameSkin.id === 'trading-terminal'
-          ? `GamPo Trading Floor · ${title}${contextPart || ` · ${targetSpec.label}`} (${multLabel}) · +${formatCredits(safeAmount)} (Virtual Practice GC)${subdetailPart}${relicSuffix}`
-          : `${title} · ${targetSpec.label} (${multLabel})${contextPart} · +${formatCredits(safeAmount)} (Virtual Practice GC)${subdetailPart}${relicSuffix}`
+          ? `GamPo Trading Floor · ${title}${contextPart || ` · ${targetSpec.label}`} (${multLabel}) · +${formatCredits(safeAmount)} (Virtual GC)${subdetailPart}${relicSuffix}`
+          : `${title} · ${targetSpec.label} (${multLabel})${contextPart} · +${formatCredits(safeAmount)} (Virtual GC)${subdetailPart}${relicSuffix}`
 
       if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
         void navigator.clipboard.writeText(summary).catch(() => {})
@@ -2316,7 +2317,7 @@ export function BigWinOverlay({
               )}
 
               <p className="mt-1.5 text-[10px] font-bold uppercase tracking-[0.2em] text-slate-300/75">
-                Virtual Practice Credits
+                Virtual GC
               </p>
             </motion.div>
 
