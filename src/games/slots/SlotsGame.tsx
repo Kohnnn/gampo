@@ -5,6 +5,7 @@ import {
   BookOpen,
   ChevronRight,
   Coins,
+  Crown,
   Film,
   Flame,
   Gift,
@@ -18,6 +19,7 @@ import {
   Star,
   Swords,
   X,
+  Zap,
 } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { BigWinOverlay, FairnessModal, LiveBetsTable } from '../../ui'
@@ -205,6 +207,30 @@ const FS_LEVEL_MAX = 4
 const FS_LEVEL_TARGET = 4
 const FS_LEVEL_EXTRA_SPINS = 3
 const MAX_LOCAL_REPLAYS = 12
+
+function volatilityBoltsForSlot(volatility: string): number {
+  switch (volatility) {
+    case 'Low':
+      return 2
+    case 'Medium':
+      return 3
+    case 'Med-High':
+      return 3
+    case 'High':
+      return 4
+    case 'Very High':
+      return 5
+    default:
+      return 4
+  }
+}
+
+function volatilityLabelForBolts(bolts: number): string {
+  if (bolts >= 5) return 'EXTREME'
+  if (bolts === 4) return 'HIGH'
+  if (bolts === 3) return 'MED-HIGH'
+  return 'STEADY'
+}
 
 export type FreeSpinLevelProgress = {
   level: number
@@ -643,6 +669,18 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     setFeatureBuyOpen(true)
     playSound('click')
   }, [activeReplay, busy, deadMansHand, freeSpins, preBonusOffer, vaultDoorPick, vegasWheel])
+
+  useEffect(() => {
+    if (!featureBuyOpen && !paytableOpen) return undefined
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setFeatureBuyOpen(false)
+        setPaytableOpen(false)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [featureBuyOpen, paytableOpen])
 
   const selectSpeed = useCallback((option: SlotSpinSpeed) => {
     playSound('click')
@@ -3517,167 +3555,415 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
         onClose={() => setBigWin(null)}
       />
 
-      {/* Multi-Tier Practice Feature Buy Modal */}
+      {/* Ornate 3-Card Studio Feature Buy Showcase Modal */}
       {featureBuyOpen && (
         <div
-          className="fixed inset-0 z-[70] grid place-items-center bg-black/75 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-3 backdrop-blur-md sm:p-5"
           role="dialog"
           aria-modal="true"
-          aria-label={`${template.title} practice feature buy`}
+          aria-label={`${template.title} studio feature buy showcase`}
           onClick={() => setFeatureBuyOpen(false)}
         >
           <div
-            className="w-full max-w-xl rounded-3xl border bg-[var(--bg-panel)] p-5 shadow-2xl"
-            style={{ borderColor: `${template.atmosphere.accentHex}55` }}
+            className="relative max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-3xl border-2 bg-gradient-to-b from-[#131a2f] via-[#0b101e] to-[#060912] p-4 text-slate-100 shadow-[0_28px_80px_rgba(0,0,0,0.85)] sm:p-6"
+            style={{
+              borderColor: `${template.atmosphere.accentHex}75`,
+              boxShadow: `0 0 60px ${template.atmosphere.accentHex}24, 0 28px 80px rgba(0,0,0,0.85), inset 0 1px 0 rgba(255,255,255,0.16)`,
+            }}
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p
-                  className="text-[10px] font-black uppercase tracking-[.2em]"
-                  style={{ color: template.atmosphere.accentHex }}
-                >
-                  Practice Feature Buy · 100% GC Credits
-                </p>
-                <h3 className="mt-1 text-xl font-black text-[var(--text-primary)]">{template.title}</h3>
-                <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
-                  Base Stake: <strong className="text-[var(--text-primary)]">{formatCredits(stake)}</strong> · Balance:{' '}
-                  <strong className="text-[var(--accent-gold)]">{formatCredits(balance)}</strong>
-                </p>
+            {/* Top ornate gold/theme luminous shimmer rail */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-10 top-0 h-[2px] rounded-full opacity-90"
+              style={{
+                background: `linear-gradient(90deg, transparent, #fde047, ${template.atmosphere.accentHex}, #c084fc, transparent)`,
+              }}
+            />
+
+            {/* Showcase Modal Header */}
+            <div className="flex items-start justify-between gap-3 border-b border-white/10 pb-4">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-black uppercase tracking-[0.2em]"
+                    style={{
+                      borderColor: `${template.atmosphere.accentHex}66`,
+                      backgroundColor: `${template.atmosphere.accentHex}1e`,
+                      color: template.atmosphere.accentHex,
+                    }}
+                  >
+                    <Sparkles className="h-3 w-3" />
+                    Studio Feature Buy Showcase
+                  </span>
+                  <span className="rounded-full border border-emerald-400/35 bg-emerald-500/12 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-emerald-300">
+                    100% Virtual Practice GC
+                  </span>
+                  <span
+                    className="rounded-full border px-2 py-0.5 text-[10px] font-extrabold tabular-nums"
+                    style={{
+                      borderColor: `${oddsCfg.accentHex}45`,
+                      backgroundColor: `${oddsCfg.accentHex}14`,
+                      color: oddsCfg.accentHex,
+                    }}
+                  >
+                    {liveRtpPct.toFixed(1)}% RTP · {oddsCfg.shortLabel}
+                  </span>
+                </div>
+                <h3 className="mt-1.5 text-xl font-black tracking-tight text-white sm:text-2xl">
+                  {template.title}
+                </h3>
+                <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-slate-300">
+                  <span className="rounded-lg border border-white/10 bg-black/45 px-2.5 py-1 tabular-nums">
+                    Base Stake: <strong className="text-white">{formatCredits(stake)}</strong>
+                  </span>
+                  <span className="rounded-lg border border-amber-400/25 bg-amber-500/10 px-2.5 py-1 tabular-nums">
+                    Practice Balance: <strong className="text-amber-200">{formatCredits(balance)}</strong>
+                  </span>
+                  <span className="hidden rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] font-semibold text-slate-300 sm:inline">
+                    {template.mechanicBadge} · Max {template.maxWin}
+                  </span>
+                </div>
               </div>
               <button
                 type="button"
                 onClick={() => setFeatureBuyOpen(false)}
                 aria-label="Close feature buy"
-                className="rounded-lg p-2 text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
+                className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-white/12 bg-white/5 text-slate-300 transition hover:border-white/30 hover:bg-white/15 hover:text-white"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="mt-4 grid gap-3">
+            {/* 3-Card Side-by-Side Ornate Showcase Grid */}
+            <div className="mt-4 grid grid-cols-1 gap-3.5 md:grid-cols-3">
               {template.id === 'wanted-revelation' ? (
-                <>
-                  {WANTED_BONUS_MODES.map((mode) => {
-                    const modeCost = round2(stake * mode.costMultiplier)
-                    const affordable = balance >= modeCost && !busy
-                    const isDeadMans = mode.id === 'dead-mans-hand'
-                    const isDuel = mode.id === 'duel-at-dawn'
-                    return (
+                WANTED_BONUS_MODES.map((mode) => {
+                  const modeCost = round2(stake * mode.costMultiplier)
+                  const affordable = balance >= modeCost && !busy
+                  const isDeadMans = mode.id === 'dead-mans-hand'
+                  const isDuel = mode.id === 'duel-at-dawn'
+                  const bolts = isDeadMans ? 5 : isDuel ? 4 : 3
+                  const volLabel = volatilityLabelForBolts(bolts)
+                  const tierEyebrow = isDeadMans
+                    ? 'SUPER / EPIC BONUS'
+                    : isDuel
+                      ? 'STANDARD BONUS'
+                      : 'BOOST BONUS'
+                  const guarantees = isDeadMans
+                    ? ['3-Respin Collect → Showdown', 'All Wilds + Total Mult']
+                    : isDuel
+                      ? ['10 Free Spins', 'VS Duels up to 100×']
+                      : ['10 Free Spins', 'Sticky Expanded Wilds']
+
+                  return (
+                    <div
+                      key={mode.id}
+                      className={`group relative flex flex-col justify-between overflow-hidden rounded-2xl border-2 p-4 transition-all duration-200 hover:-translate-y-0.5 ${
+                        isDeadMans
+                          ? 'border-amber-300/80 bg-gradient-to-b from-amber-500/20 via-fuchsia-950/65 to-[#090c18] shadow-[0_0_32px_rgba(251,191,36,0.24)]'
+                          : isDuel
+                            ? 'border-violet-400/65 bg-gradient-to-b from-violet-500/20 via-indigo-950/75 to-[#090c18] shadow-[0_0_24px_rgba(139,92,246,0.2)]'
+                            : 'border-cyan-400/45 bg-gradient-to-b from-cyan-500/15 via-slate-900/90 to-[#090c18] shadow-[0_0_20px_rgba(34,211,238,0.14)]'
+                      }`}
+                    >
+                      {/* Ornate inner rim sheen */}
                       <div
-                        key={mode.id}
-                        className={`flex flex-col justify-between gap-3 rounded-2xl border p-4 sm:flex-row sm:items-center ${
-                          isDeadMans
-                            ? 'border-amber-400/55 bg-gradient-to-r from-amber-500/14 via-rose-500/10 to-transparent'
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-4 top-0 h-px"
+                        style={{
+                          background: isDeadMans
+                            ? 'linear-gradient(90deg, transparent, #fde047, transparent)'
                             : isDuel
-                              ? 'border-violet-400/45 bg-violet-500/10'
-                              : 'border-emerald-400/35 bg-emerald-500/10'
-                        }`}
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-2">
+                              ? 'linear-gradient(90deg, transparent, #c084fc, transparent)'
+                              : 'linear-gradient(90deg, transparent, #67e8f9, transparent)',
+                        }}
+                      />
+
+                      <div>
+                        {/* Tier Eyebrow + Crest Icon */}
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[9.5px] font-black uppercase tracking-[0.15em] ${
+                              isDeadMans
+                                ? 'bg-gradient-to-r from-amber-300 to-yellow-400 text-slate-950 shadow-[0_0_12px_rgba(251,191,36,0.5)]'
+                                : isDuel
+                                  ? 'bg-violet-400 text-slate-950'
+                                  : 'bg-cyan-400 text-slate-950'
+                            }`}
+                          >
+                            {isDeadMans ? (
+                              <Crown className="h-3 w-3" />
+                            ) : isDuel ? (
+                              <Sparkles className="h-3 w-3" />
+                            ) : (
+                              <Flame className="h-3 w-3" />
+                            )}
+                            {tierEyebrow}
+                          </span>
+                          <span className="rounded-md border border-white/15 bg-black/50 px-1.5 py-0.5 text-[10px] font-black text-amber-200 tabular-nums">
+                            {mode.costMultiplier}×
+                          </span>
+                        </div>
+
+                        {/* Title + 1-Line Mechanic Summary */}
+                        <h4 className="mt-3 text-base font-black text-white">{mode.label}</h4>
+                        <p className="mt-1 line-clamp-2 min-h-[34px] text-[11.5px] leading-snug text-slate-300">
+                          {mode.summary}
+                        </p>
+
+                        {/* 5-Bolt Volatility Meter */}
+                        <div className="mt-3 flex items-center justify-between rounded-xl border border-white/10 bg-black/45 px-2.5 py-1.5">
+                          <span className="text-[9.5px] font-black uppercase tracking-wider text-slate-400">
+                            Volatility
+                          </span>
+                          <div className="flex items-center gap-1.5">
                             <span
-                              className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase tracking-wider ${
+                              className="flex items-center gap-0.5"
+                              aria-label={`${bolts} of 5 volatility bolts`}
+                            >
+                              {[1, 2, 3, 4, 5].map((idx) => (
+                                <Zap
+                                  key={idx}
+                                  className={`h-3 w-3 ${
+                                    idx <= bolts
+                                      ? isDeadMans
+                                        ? 'fill-amber-300 text-amber-300 drop-shadow-[0_0_6px_rgba(251,191,36,0.85)]'
+                                        : isDuel
+                                          ? 'fill-violet-300 text-violet-300'
+                                          : 'fill-cyan-300 text-cyan-300'
+                                      : 'text-slate-700'
+                                  }`}
+                                />
+                              ))}
+                            </span>
+                            <span
+                              className={`text-[9.5px] font-black tracking-wider ${
                                 isDeadMans
-                                  ? 'bg-amber-400 text-slate-950'
+                                  ? 'text-amber-200'
                                   : isDuel
-                                    ? 'bg-violet-400 text-slate-950'
-                                    : 'bg-emerald-400 text-slate-950'
+                                    ? 'text-violet-200'
+                                    : 'text-cyan-200'
                               }`}
                             >
-                              {mode.costMultiplier}× · {mode.badge}
+                              {volLabel}
                             </span>
-                            <h4 className="text-sm font-extrabold text-[var(--text-primary)]">{mode.label}</h4>
                           </div>
-                          <p className="mt-1 text-xs text-[var(--text-secondary)]">{mode.summary}</p>
+                        </div>
+
+                        {/* Guaranteed Feature Badges */}
+                        <div className="mt-2.5 flex flex-wrap gap-1.5">
+                          {guarantees.map((badge) => (
+                            <span
+                              key={badge}
+                              className="inline-flex items-center gap-1 rounded-lg border border-white/12 bg-white/[0.06] px-2 py-0.5 text-[10px] font-extrabold text-slate-100"
+                            >
+                              <Star className="h-2.5 w-2.5 text-amber-300" />
+                              {badge}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Cost Plate & Activate CTA */}
+                      <div className="mt-4 space-y-2 border-t border-white/10 pt-3">
+                        <div className="flex items-baseline justify-between rounded-xl border border-white/10 bg-black/55 px-3 py-2">
+                          <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">
+                            Cost ({mode.costMultiplier}×)
+                          </span>
+                          <span className="text-base font-black text-amber-200 tabular-nums">
+                            {formatCredits(modeCost)}
+                          </span>
                         </div>
                         <button
                           type="button"
                           disabled={!affordable}
                           onClick={() => handleBuyWantedMode(mode.id, mode.costMultiplier)}
-                          className={`shrink-0 whitespace-nowrap rounded-xl px-4 py-2.5 text-xs font-black tabular-nums transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                          className={`flex w-full items-center justify-center gap-1.5 rounded-xl px-3.5 py-2.5 text-xs font-black tracking-wide transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 ${
                             isDeadMans
-                              ? 'bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 hover:brightness-110'
+                              ? 'bg-gradient-to-r from-amber-300 via-yellow-400 to-orange-400 text-slate-950 shadow-[0_0_20px_rgba(251,191,36,0.45)] hover:brightness-110'
                               : isDuel
-                                ? 'bg-violet-400 text-slate-950 hover:bg-violet-300'
-                                : 'bg-emerald-400 text-slate-950 hover:bg-emerald-300'
+                                ? 'bg-gradient-to-r from-violet-400 to-fuchsia-400 text-slate-950 shadow-[0_0_16px_rgba(167,139,250,0.4)] hover:brightness-110'
+                                : 'bg-gradient-to-r from-cyan-400 to-emerald-400 text-slate-950 shadow-[0_0_16px_rgba(34,211,238,0.35)] hover:brightness-110'
                           }`}
                         >
-                          {formatCredits(modeCost)}
+                          <Play className="h-3.5 w-3.5 fill-current" />
+                          Activate Practice Feature
                         </button>
                       </div>
-                    )
-                  })}
-                </>
+                    </div>
+                  )
+                })
               ) : (
                 template.featureBuyTiers.map((tier) => {
                   const tierCost = round2(stake * tier.costMultiplier)
                   const affordable = balance >= tierCost && !busy
                   const isSuper = tier.id === 'super'
                   const isStandard = tier.id === 'standard'
+                  const baseBolts = volatilityBoltsForSlot(template.volatility)
+                  const bolts = isSuper
+                    ? 5
+                    : isStandard
+                      ? Math.min(5, Math.max(3, baseBolts))
+                      : Math.max(2, baseBolts - 1)
+                  const volLabel = volatilityLabelForBolts(bolts)
+                  const tierEyebrow = isSuper
+                    ? 'SUPER / EPIC BONUS'
+                    : isStandard
+                      ? 'STANDARD BONUS'
+                      : 'BOOST ANTE'
+
                   return (
                     <div
                       key={tier.id}
-                      className={`flex flex-col justify-between gap-3 rounded-2xl border p-4 sm:flex-row sm:items-center ${
+                      className={`group relative flex flex-col justify-between overflow-hidden rounded-2xl border-2 p-4 transition-all duration-200 hover:-translate-y-0.5 ${
                         isSuper
-                          ? 'border-amber-400/55 bg-gradient-to-r from-amber-500/12 via-fuchsia-500/10 to-transparent'
+                          ? 'border-amber-300/80 bg-gradient-to-b from-amber-500/20 via-fuchsia-950/65 to-[#090c18] shadow-[0_0_32px_rgba(251,191,36,0.24)]'
                           : isStandard
-                            ? 'border-violet-400/45 bg-violet-500/10'
-                            : 'border-[var(--border)] bg-[var(--bg-canvas)]/70'
+                            ? 'border-violet-400/65 bg-gradient-to-b from-violet-500/20 via-indigo-950/75 to-[#090c18] shadow-[0_0_24px_rgba(139,92,246,0.2)]'
+                            : 'border-cyan-400/45 bg-gradient-to-b from-cyan-500/15 via-slate-900/90 to-[#090c18] shadow-[0_0_20px_rgba(34,211,238,0.14)]'
                       }`}
                     >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
+                      {/* Ornate inner top rim sheen */}
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-4 top-0 h-px"
+                        style={{
+                          background: isSuper
+                            ? 'linear-gradient(90deg, transparent, #fde047, transparent)'
+                            : isStandard
+                              ? 'linear-gradient(90deg, transparent, #c084fc, transparent)'
+                              : 'linear-gradient(90deg, transparent, #67e8f9, transparent)',
+                        }}
+                      />
+
+                      <div>
+                        {/* Tier Eyebrow + Multiplier Badge */}
+                        <div className="flex items-center justify-between gap-2">
                           <span
-                            className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase tracking-wider ${
+                            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[9.5px] font-black uppercase tracking-[0.15em] ${
                               isSuper
-                                ? 'bg-amber-400 text-slate-950'
+                                ? 'bg-gradient-to-r from-amber-300 to-yellow-400 text-slate-950 shadow-[0_0_12px_rgba(251,191,36,0.5)]'
                                 : isStandard
                                   ? 'bg-violet-400 text-slate-950'
-                                  : 'bg-slate-700 text-slate-100'
+                                  : 'bg-cyan-400 text-slate-950'
                             }`}
                           >
+                            {isSuper ? (
+                              <Crown className="h-3 w-3" />
+                            ) : isStandard ? (
+                              <Sparkles className="h-3 w-3" />
+                            ) : (
+                              <Flame className="h-3 w-3" />
+                            )}
+                            {tierEyebrow}
+                          </span>
+                          <span className="rounded-md border border-white/15 bg-black/50 px-1.5 py-0.5 text-[10px] font-black text-amber-200 tabular-nums">
                             {tier.badge}
                           </span>
-                          <h4 className="text-sm font-extrabold text-[var(--text-primary)]">{tier.label}</h4>
                         </div>
-                        <p className="mt-1 text-xs text-[var(--text-secondary)]">{tier.subtitle}</p>
-                        <div className="mt-1.5 flex flex-wrap gap-2 text-[10px] text-[var(--text-muted)]">
+
+                        {/* Title + Crisp 1-Line Mechanic Summary */}
+                        <h4 className="mt-3 text-base font-black text-white">{tier.label}</h4>
+                        <p className="mt-1 line-clamp-2 min-h-[34px] text-[11.5px] leading-snug text-slate-300">
+                          {tier.subtitle}
+                        </p>
+
+                        {/* 5-Bolt Volatility Meter */}
+                        <div className="mt-3 flex items-center justify-between rounded-xl border border-white/10 bg-black/45 px-2.5 py-1.5">
+                          <span className="text-[9.5px] font-black uppercase tracking-wider text-slate-400">
+                            Volatility
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className="flex items-center gap-0.5"
+                              aria-label={`${bolts} of 5 volatility bolts`}
+                            >
+                              {[1, 2, 3, 4, 5].map((idx) => (
+                                <Zap
+                                  key={idx}
+                                  className={`h-3 w-3 ${
+                                    idx <= bolts
+                                      ? isSuper
+                                        ? 'fill-amber-300 text-amber-300 drop-shadow-[0_0_6px_rgba(251,191,36,0.85)]'
+                                        : isStandard
+                                          ? 'fill-violet-300 text-violet-300'
+                                          : 'fill-cyan-300 text-cyan-300'
+                                      : 'text-slate-700'
+                                  }`}
+                                />
+                              ))}
+                            </span>
+                            <span
+                              className={`text-[9.5px] font-black tracking-wider ${
+                                isSuper
+                                  ? 'text-amber-200'
+                                  : isStandard
+                                    ? 'text-violet-200'
+                                    : 'text-cyan-200'
+                              }`}
+                            >
+                              {volLabel}
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Guaranteed Scatters / Starting Multiplier Badges */}
+                        <div className="mt-2.5 flex flex-wrap gap-1.5">
                           {tier.guaranteedScatters ? (
-                            <span className="rounded bg-black/30 px-1.5 py-0.5 text-slate-200">
+                            <span className="inline-flex items-center gap-1 rounded-lg border border-violet-300/35 bg-violet-500/15 px-2 py-0.5 text-[10px] font-extrabold text-violet-100">
+                              <Sparkles className="h-2.5 w-2.5 text-amber-300" />
                               {tier.guaranteedScatters} Guaranteed Scatters
                             </span>
-                          ) : null}
+                          ) : (
+                            <span className="inline-flex items-center gap-1 rounded-lg border border-cyan-300/35 bg-cyan-500/15 px-2 py-0.5 text-[10px] font-extrabold text-cyan-100">
+                              <Flame className="h-2.5 w-2.5 text-cyan-300" />
+                              Boosted Feature Odds
+                            </span>
+                          )}
                           {tier.startMultiplier ? (
-                            <span className="rounded bg-black/30 px-1.5 py-0.5 text-amber-200">
+                            <span className="inline-flex items-center gap-1 rounded-lg border border-amber-300/45 bg-amber-500/20 px-2 py-0.5 text-[10px] font-extrabold text-amber-100">
+                              <Star className="h-2.5 w-2.5 text-amber-300" />
                               {tier.startMultiplier}× Start Multiplier
                             </span>
                           ) : null}
                         </div>
                       </div>
 
-                      <button
-                        type="button"
-                        disabled={!affordable}
-                        onClick={() => handleBuyTier(tier)}
-                        className={`shrink-0 whitespace-nowrap rounded-xl px-4 py-2.5 text-xs font-black tabular-nums transition disabled:cursor-not-allowed disabled:opacity-40 ${
-                          isSuper
-                            ? 'bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 hover:brightness-110'
-                            : isStandard
-                              ? 'bg-violet-400 text-slate-950 hover:bg-violet-300'
-                              : 'border border-white/20 bg-white/10 text-white hover:bg-white/20'
-                        }`}
-                      >
-                        {formatCredits(tierCost)}
-                      </button>
+                      {/* Live Stake-Scaled Cost Plate & Activate CTA */}
+                      <div className="mt-4 space-y-2 border-t border-white/10 pt-3">
+                        <div className="flex items-baseline justify-between rounded-xl border border-white/10 bg-black/55 px-3 py-2">
+                          <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">
+                            Cost ({tier.costMultiplier}×)
+                          </span>
+                          <span className="text-base font-black text-amber-200 tabular-nums">
+                            {formatCredits(tierCost)}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={!affordable}
+                          onClick={() => handleBuyTier(tier)}
+                          className={`flex w-full items-center justify-center gap-1.5 rounded-xl px-3.5 py-2.5 text-xs font-black tracking-wide transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 ${
+                            isSuper
+                              ? 'bg-gradient-to-r from-amber-300 via-yellow-400 to-orange-400 text-slate-950 shadow-[0_0_20px_rgba(251,191,36,0.45)] hover:brightness-110'
+                              : isStandard
+                                ? 'bg-gradient-to-r from-violet-400 to-fuchsia-400 text-slate-950 shadow-[0_0_16px_rgba(167,139,250,0.4)] hover:brightness-110'
+                                : 'bg-gradient-to-r from-cyan-400 to-emerald-400 text-slate-950 shadow-[0_0_16px_rgba(34,211,238,0.35)] hover:brightness-110'
+                          }`}
+                        >
+                          <Play className="h-3.5 w-3.5 fill-current" />
+                          Activate Practice Feature
+                        </button>
+                      </div>
                     </div>
                   )
                 })
               )}
             </div>
 
-            <p className="mt-4 flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
-              <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[var(--accent-primary)]" />
+            <p className="mt-4 flex items-center gap-1.5 text-[11px] text-slate-400">
+              <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
               Uses virtual GC practice credits only. No real money is wagered or paid out.
             </p>
           </div>

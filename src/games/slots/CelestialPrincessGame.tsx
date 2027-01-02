@@ -5,9 +5,11 @@ import {
   BookOpen,
   Crown,
   Flame,
+  HelpCircle,
   Infinity as InfinityIcon,
   Pause,
   Play,
+  ShieldCheck,
   Sparkles,
   Square,
   Star,
@@ -43,6 +45,8 @@ const ROWS = 5
 const MAX_WIN_MULT = 15_000
 const ANTE_COST_MULT = 1.25
 const FEATURE_BUY_MULT = 100
+const SUPER_FEATURE_BUY_MULT = 250
+const SUPER_FS_START_MULT = 10
 const FREE_SPINS_START = 15
 const FREE_SPINS_RETRIGGER = 5
 const MAX_FS_SPINS_PLAYED = 80
@@ -1163,6 +1167,7 @@ export function CelestialPrincessGame() {
   const [autoPreset, setAutoPreset] = useState<AutoSpinPreset>(0)
   const [autoRemaining, setAutoRemaining] = useState<number>(0)
   const [paytableOpen, setPaytableOpen] = useState(false)
+  const [featureBuyOpen, setFeatureBuyOpen] = useState(false)
 
   // Live Grid & Cascade State
   const [grid, setGrid] = useState<GridCell[][]>(() => buildOpeningDisplayGrid())
@@ -1248,7 +1253,21 @@ export function CelestialPrincessGame() {
     () => round2(anteBet ? stake * ANTE_COST_MULT : stake),
     [anteBet, stake],
   )
+  const anteSpinCost = useMemo(() => round2(stake * ANTE_COST_MULT), [stake])
   const featureBuyCost = useMemo(() => round2(stake * FEATURE_BUY_MULT), [stake])
+  const superFeatureBuyCost = useMemo(() => round2(stake * SUPER_FEATURE_BUY_MULT), [stake])
+
+  useEffect(() => {
+    if (!featureBuyOpen && !paytableOpen) return undefined
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setFeatureBuyOpen(false)
+        setPaytableOpen(false)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [featureBuyOpen, paytableOpen])
 
   // ---------------------------------------------------------------------------
   // Animate a single planned spin (base or Free Spins)
@@ -1270,6 +1289,32 @@ export function CelestialPrincessGame() {
 
       setGrid(plan.initialGrid)
       playSound('slotStop')
+      const countScattersIn = (g: GridCell[][]) => {
+        let sc = 0
+        for (let c = 0; c < COLS; c += 1) {
+          for (let r = 0; r < ROWS; r += 1) {
+            if (g[c]?.[r]?.id === 'scatter') sc += 1
+          }
+        }
+        return sc
+      }
+      const teaseTarget = isFs ? 3 : 4
+      let teaseChimePlayed = false
+      const initScatters = countScattersIn(plan.initialGrid)
+      if (initScatters >= 2 && initScatters < teaseTarget) {
+        const isHot = initScatters === teaseTarget - 1
+        playSound('tick', { rate: isHot ? 1.42 : 1.2, volumeScale: 0.46 })
+        if (isHot) {
+          teaseChimePlayed = true
+          playSound('slotAnticipation', { volumeScale: 0.55 })
+          setPrincessMood('wand')
+          setPrincessCallout(
+            isFs
+              ? '2/3 Scatters — One More for +5 Spins!'
+              : '3/4 Scatters — One More for Free Spins!',
+          )
+        }
+      }
       await sleep(dropDelay)
       if (!mountedRef.current) return
 
@@ -1343,6 +1388,24 @@ export function CelestialPrincessGame() {
           rate: Math.min(1.65, 1 + sIdx * 0.07),
           volumeScale: 0.72,
         })
+        const afterScatters = countScattersIn(step.gridAfter)
+        if (afterScatters >= 2 && afterScatters < teaseTarget) {
+          const isHot = afterScatters === teaseTarget - 1
+          playSound('tick', {
+            rate: Math.min(1.55, isHot ? 1.44 + sIdx * 0.03 : 1.22 + sIdx * 0.04),
+            volumeScale: 0.48,
+          })
+          if (isHot && !teaseChimePlayed) {
+            teaseChimePlayed = true
+            playSound('slotAnticipation', { volumeScale: 0.55 })
+            setPrincessMood('wand')
+            setPrincessCallout(
+              isFs
+                ? '2/3 Scatters — One More for +5 Spins!'
+                : '3/4 Scatters — One More for Free Spins!',
+            )
+          }
+        }
         await sleep(dropDelay)
         if (!mountedRef.current) return
       }
@@ -1410,19 +1473,34 @@ export function CelestialPrincessGame() {
       triggerWinGc: number
       entryReceipt: FairnessReceipt
       fromBuy: boolean
+      initialGlobalMult?: number
     }) => {
-      const { baseStake, totalEntryCost, triggerWinGc, entryReceipt, fromBuy } = params
+      const {
+        baseStake,
+        totalEntryCost,
+        triggerWinGc,
+        entryReceipt,
+        fromBuy,
+        initialGlobalMult = 0,
+      } = params
       fastForwardRef.current = false
       setFsActive(true)
       setFsSpinsLeft(FREE_SPINS_START)
       setFsSpinsPlayed(0)
-      setFsGlobalMult(0)
+      setFsGlobalMult(initialGlobalMult)
       setFsTotalWonGc(triggerWinGc)
       setPrincessMood('bonus')
-      setPrincessCallout('Celestial Free Spins!')
+      setPrincessCallout(
+        initialGlobalMult > 0
+          ? `Sovereign Free Spins · ${initialGlobalMult}× Start!`
+          : 'Celestial Free Spins!',
+      )
       setFsBanner({
-        title: 'CELESTIAL FREE SPINS',
-        subtitle: `15 Free Spins · Every Winning Heart Adds to Sticky Global Multiplier!`,
+        title: initialGlobalMult > 0 ? 'SOVEREIGN STARLIGHT FREE SPINS' : 'CELESTIAL FREE SPINS',
+        subtitle:
+          initialGlobalMult > 0
+            ? `15 Free Spins Starting at ${initialGlobalMult}× Sticky Global Multiplier!`
+            : `15 Free Spins · Every Winning Heart Adds to Sticky Global Multiplier!`,
         accent: '#fde047',
       })
       playSound('slotBonusIntro')
@@ -1434,7 +1512,7 @@ export function CelestialPrincessGame() {
 
       let spinsLeft = FREE_SPINS_START
       let played = 0
-      let stickyGlobal = 0
+      let stickyGlobal = initialGlobalMult
       let cumulativeGc = triggerWinGc
 
       while (spinsLeft > 0 && played < MAX_FS_SPINS_PLAYED && mountedRef.current) {
@@ -1563,10 +1641,11 @@ export function CelestialPrincessGame() {
   // ---------------------------------------------------------------------------
   // Primary Base Spin Handler
   // ---------------------------------------------------------------------------
-  const executeSingleSpin = useCallback(async (fromAuto = false) => {
+  const executeSingleSpin = useCallback(async (fromAuto = false, forceAnteOverride?: boolean) => {
     if (spinning || fsActive) return false
+    const useAnte = forceAnteOverride ?? anteBet
     const currentBalance = walletStore.getState().balance
-    const cost = round2(anteBet ? stake * ANTE_COST_MULT : stake)
+    const cost = round2(useAnte ? stake * ANTE_COST_MULT : stake)
     if (cost <= 0 || cost > currentBalance) {
       playSound('lose')
       setPrincessMood('idle')
@@ -1589,7 +1668,7 @@ export function CelestialPrincessGame() {
 
     const plan = planCelestialSpin({
       isFs: false,
-      ante: anteBet,
+      ante: useAnte,
       globalMult: 0,
       baseStake: stake,
       oddsMode: oddsModeStore.getState().mode,
@@ -1678,14 +1757,25 @@ export function CelestialPrincessGame() {
   }, [animateSpinPlan, anteBet, fsActive, runCelestialFreeSpins, spinning, stake])
 
   // ---------------------------------------------------------------------------
-  // Feature Buy (100× Celestial Free Spins)
+  // Feature Buy (100× Standard / 250× Super Celestial Free Spins & 1.25× Boost Ante)
   // ---------------------------------------------------------------------------
-  const handleFeatureBuy = useCallback(async () => {
+  const handleActivateBoostAnte = useCallback(() => {
     if (spinning || fsActive) return
-    const cost = round2(stake * FEATURE_BUY_MULT)
+    playSound('click')
+    setAnteBet(true)
+    setFeatureBuyOpen(false)
+    autoStopRef.current = false
+    void executeSingleSpin(false, true)
+  }, [executeSingleSpin, fsActive, spinning])
+
+  const handleFeatureBuy = useCallback(async (tier: 'standard' | 'super' = 'standard') => {
+    if (spinning || fsActive) return
+    const isSuper = tier === 'super'
+    const multCost = isSuper ? SUPER_FEATURE_BUY_MULT : FEATURE_BUY_MULT
+    const cost = round2(stake * multCost)
     if (cost <= 0 || cost > walletStore.getState().balance) {
       playSound('lose')
-      setPrincessCallout(`Need ${formatCompactGc(cost)} for 100× Celestial Free Spins!`)
+      setPrincessCallout(`Need ${formatCompactGc(cost)} for ${multCost}× Celestial Free Spins!`)
       return
     }
     if (!walletStore.getState().placeStake(cost, GAME_SLUG)) {
@@ -1693,13 +1783,16 @@ export function CelestialPrincessGame() {
       return
     }
 
+    setFeatureBuyOpen(false)
     setAutoRemaining(0)
     autoStopRef.current = true
     setSpinning(true)
     setBigWin(null)
     setTumbleFeed([])
     setPrincessMood('bonus')
-    setPrincessCallout('Summoning 4 Princess Scatters!')
+    setPrincessCallout(
+      isSuper ? 'Summoning 5 Sovereign Scatters!' : 'Summoning 4 Princess Scatters!',
+    )
     playSound('slotStart')
 
     const triggerPlan = planCelestialSpin({
@@ -1707,7 +1800,7 @@ export function CelestialPrincessGame() {
       ante: false,
       globalMult: 0,
       baseStake: stake,
-      forceScatters: 4,
+      forceScatters: isSuper ? 5 : 4,
       oddsMode: oddsModeStore.getState().mode,
     })
 
@@ -1721,6 +1814,7 @@ export function CelestialPrincessGame() {
       triggerWinGc,
       entryReceipt: triggerPlan.receipt,
       fromBuy: true,
+      initialGlobalMult: isSuper ? SUPER_FS_START_MULT : 0,
     })
   }, [animateSpinPlan, fsActive, runCelestialFreeSpins, spinning, stake])
 
@@ -1766,11 +1860,30 @@ export function CelestialPrincessGame() {
       autoStopRef.current = false
       void executeSingleSpin()
     },
-    !spinning && !fsActive && !paytableOpen && (!bigWin || isBigWinMidGame) && effectiveSpinCost <= balance,
+    !spinning && !fsActive && !paytableOpen && !featureBuyOpen && (!bigWin || isBigWinMidGame) && effectiveSpinCost <= balance,
   )
 
   const displayMultOrbValue = fsActive ? Math.max(1, fsGlobalMult) : Math.max(1, activeOrbMult)
   const hasActiveMult = fsActive ? fsGlobalMult > 0 : activeOrbMult > 0
+
+  // Live 2+ Scatter anticipation glow during active cascades
+  const liveScatterCount = useMemo(() => {
+    let cnt = 0
+    for (let c = 0; c < COLS; c += 1) {
+      for (let r = 0; r < ROWS; r += 1) {
+        if (grid[c]?.[r]?.id === 'scatter') cnt += 1
+      }
+    }
+    return cnt
+  }, [grid])
+  const scatterTeaseNeeded = fsActive ? 3 : 4
+  const scatterTeaseLevel: 'none' | 'warm' | 'hot' = !spinning
+    ? 'none'
+    : liveScatterCount >= scatterTeaseNeeded - 1
+      ? 'hot'
+      : liveScatterCount >= 2
+        ? 'warm'
+        : 'none'
 
   return (
     <GameWorkspace game={GAME_SLUG} hideBetDock results={results}>
@@ -1842,12 +1955,28 @@ export function CelestialPrincessGame() {
         <div className="relative z-10 flex flex-col gap-3">
           {/* Top Celestial Header Bar */}
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300/30 bg-slate-950/60 px-3 py-2 backdrop-blur-md">
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/50 bg-gradient-to-r from-amber-500/25 to-rose-500/25 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-widest text-amber-200">
                 <Crown className="h-3 w-3 text-amber-300" />
                 Celestial Princess 1000
               </span>
-              <span className="rounded-full border border-sky-400/35 bg-sky-500/15 px-2 py-0.5 text-[10px] font-extrabold text-sky-200">
+              {/* Crisp 5-Bolt Volatility Crest Badge */}
+              <span
+                title="5 of 5 Volatility — EXTREME"
+                aria-label="Volatility 5 of 5 EXTREME"
+                className="inline-flex items-center gap-1 rounded-full border border-rose-400/55 bg-gradient-to-r from-amber-500/20 via-rose-500/20 to-fuchsia-500/20 px-2 py-0.5 text-[9.5px] font-black uppercase tracking-wider text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.22)]"
+              >
+                <span className="inline-flex items-center gap-0.5" aria-hidden="true">
+                  {[1, 2, 3, 4, 5].map((b) => (
+                    <Zap
+                      key={b}
+                      className="h-2.5 w-2.5 fill-amber-300 text-amber-300 drop-shadow-[0_0_4px_rgba(251,191,36,0.8)]"
+                    />
+                  ))}
+                </span>
+                <span>EXTREME</span>
+              </span>
+              <span className="hidden rounded-full border border-sky-400/35 bg-sky-500/15 px-2 py-0.5 text-[10px] font-extrabold text-sky-200 sm:inline-flex">
                 6×5 Scatter-Pay · 8+ Anywhere
               </span>
               <span
@@ -1873,6 +2002,18 @@ export function CelestialPrincessGame() {
               >
                 <BookOpen className="h-3.5 w-3.5" />
                 Paytable
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  playSound('click')
+                  document.dispatchEvent(new CustomEvent('gampo:open-guide', { detail: { tab: 'features' } }))
+                }}
+                aria-label="Open studio feature guide"
+                className="inline-flex items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/15 px-2.5 py-1 text-[11px] font-extrabold text-sky-100 transition hover:bg-sky-500/25"
+              >
+                <HelpCircle className="h-3.5 w-3.5 text-sky-300" />
+                Guide
               </button>
               <button
                 type="button"
@@ -2024,7 +2165,42 @@ export function CelestialPrincessGame() {
               </div>
 
               {/* Ornate Burnished-Gold & Royal-Sapphire 6×5 Grid Frame */}
-              <div className="relative overflow-hidden rounded-2xl border-2 border-amber-300/60 bg-[radial-gradient(circle_at_50%_0%,rgba(56,189,248,0.18),transparent_62%),linear-gradient(180deg,rgba(15,23,58,0.92)_0%,rgba(24,16,58,0.96)_100%)] p-1.5 shadow-[inset_0_0_32px_rgba(250,204,21,0.14),0_12px_36px_rgba(0,0,0,0.55)] sm:p-2.5">
+              <div
+                className={`relative overflow-hidden rounded-2xl border-2 bg-[radial-gradient(circle_at_50%_0%,rgba(56,189,248,0.18),transparent_62%),linear-gradient(180deg,rgba(15,23,58,0.92)_0%,rgba(24,16,58,0.96)_100%)] p-1.5 transition-all duration-300 sm:p-2.5 ${
+                  scatterTeaseLevel === 'hot'
+                    ? 'border-amber-200 ring-2 ring-cyan-300/75 shadow-[inset_0_0_40px_rgba(250,204,21,0.3),0_0_38px_rgba(250,204,21,0.48),0_0_24px_rgba(56,189,248,0.45)]'
+                    : scatterTeaseLevel === 'warm'
+                      ? 'border-amber-300/90 shadow-[inset_0_0_34px_rgba(250,204,21,0.22),0_0_26px_rgba(250,204,21,0.32)]'
+                      : 'border-amber-300/60 shadow-[inset_0_0_32px_rgba(250,204,21,0.14),0_12px_36px_rgba(0,0,0,0.55)]'
+                }`}
+              >
+                {/* Smooth 2+/3-Scatter Anticipation Aura Overlay during Tumbles */}
+                <AnimatePresence>
+                  {scatterTeaseLevel !== 'none' && !fsBanner && (
+                    <motion.div
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      className="pointer-events-none absolute inset-0 z-20"
+                    >
+                      {!reducedMotion && (
+                        <motion.div
+                          aria-hidden="true"
+                          animate={{ opacity: [0.16, 0.36, 0.16] }}
+                          transition={{ duration: 0.75, repeat: Infinity, ease: 'easeInOut' }}
+                          className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_50%,rgba(56,189,248,0.18)_0%,rgba(250,204,21,0.22)_58%,transparent_85%)]"
+                        />
+                      )}
+                      <div className="flex justify-center pt-1.5">
+                        <span className="inline-flex items-center gap-1 rounded-full border border-amber-200/85 bg-slate-950/90 px-3 py-0.5 text-[10px] font-black uppercase tracking-[0.14em] text-amber-200 shadow-[0_0_18px_rgba(250,204,21,0.65)]">
+                          <Sparkles className="h-3 w-3 text-cyan-300" />
+                          {liveScatterCount}/{scatterTeaseNeeded} Scatters
+                          {scatterTeaseLevel === 'hot' ? ' · TEASE MODE!' : ' Landed'}
+                        </span>
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
                 {/* Flying Multiplier Beams from Landed Hearts up to Top TOTAL MULTIPLIER Orb */}
                 <AnimatePresence>
                   {flyingBeams.map((beam) => (
@@ -2104,16 +2280,20 @@ export function CelestialPrincessGame() {
                                   : 0.28 + c * 0.025
                                 : 0.2,
                           }}
-                          className={`relative aspect-square rounded-lg border bg-gradient-to-br p-1 transition-shadow sm:rounded-xl sm:p-1.5 ${meta.bg} ${
+                          className={`relative aspect-square rounded-lg border bg-gradient-to-br p-1 transition-all sm:rounded-xl sm:p-1.5 ${meta.bg} ${
                             isShatter
                               ? 'z-30 overflow-visible border-yellow-100 ring-2 ring-amber-200 shadow-[0_0_28px_rgba(254,240,138,0.95)]'
                               : isWinner
                                 ? 'z-20 overflow-hidden border-yellow-200 ring-2 ring-amber-300 shadow-[0_0_20px_rgba(254,240,138,0.85)]'
-                                : isBomb
-                                  ? 'overflow-hidden border-pink-300/75 shadow-[0_0_14px_rgba(244,114,182,0.45)]'
-                                  : isScatter
-                                    ? 'overflow-hidden border-amber-300/80 shadow-[0_0_16px_rgba(250,204,21,0.5)]'
-                                    : 'overflow-hidden border-indigo-300/20'
+                                : isScatter && scatterTeaseLevel !== 'none'
+                                  ? 'z-20 overflow-hidden border-amber-200 ring-2 ring-cyan-300 shadow-[0_0_24px_rgba(250,204,21,0.85),0_0_16px_rgba(56,189,248,0.75)]'
+                                  : isBomb
+                                    ? 'overflow-hidden border-pink-300/75 shadow-[0_0_14px_rgba(244,114,182,0.45)]'
+                                    : isScatter
+                                      ? 'overflow-hidden border-amber-300/80 shadow-[0_0_16px_rgba(250,204,21,0.5)]'
+                                      : scatterTeaseLevel === 'hot'
+                                        ? 'overflow-hidden border-indigo-300/15 opacity-75'
+                                        : 'overflow-hidden border-indigo-300/20'
                           }`}
                         >
                           {/* Golden Crystal Starburst Ring on Winning Cells */}
@@ -2376,17 +2556,21 @@ export function CelestialPrincessGame() {
 
                 <button
                   type="button"
-                  disabled={spinning || fsActive || featureBuyCost > balance}
-                  onClick={() => void handleFeatureBuy()}
-                  className="flex w-full items-center justify-between rounded-xl border border-rose-300/60 bg-gradient-to-r from-rose-600/80 via-fuchsia-600/80 to-amber-500/80 px-3 py-2.5 text-left text-white shadow-[0_0_20px_rgba(244,63,94,0.35)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
+                  disabled={spinning || fsActive}
+                  onClick={() => {
+                    playSound('click')
+                    setFeatureBuyOpen(true)
+                  }}
+                  className="flex w-full items-center justify-between rounded-xl border border-amber-300/70 bg-gradient-to-r from-rose-600/85 via-fuchsia-600/85 to-amber-500/85 px-3 py-2.5 text-left text-white shadow-[0_0_22px_rgba(244,63,94,0.38)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   <div className="min-w-0">
-                    <span className="block text-[10px] font-black uppercase tracking-wider text-amber-100">
-                      Buy Feature · 100×
+                    <span className="flex items-center gap-1 text-[10px] font-black uppercase tracking-wider text-amber-100">
+                      <Sparkles className="h-3 w-3 text-yellow-200" />
+                      Studio Feature Buy · 3 Tiers
                     </span>
-                    <span className="block text-xs font-black">15 Celestial Free Spins</span>
+                    <span className="block text-xs font-black">1.25× · 100× · 250× Super</span>
                   </div>
-                  <span className="shrink-0 rounded-lg bg-slate-950/60 px-2 py-1 text-xs font-black text-amber-200 tabular-nums">
+                  <span className="shrink-0 rounded-lg bg-slate-950/65 px-2 py-1 text-xs font-black text-amber-200 tabular-nums">
                     {formatCompactGc(featureBuyCost)}
                   </span>
                 </button>
@@ -2421,12 +2605,15 @@ export function CelestialPrincessGame() {
 
             <button
               type="button"
-              disabled={spinning || fsActive || featureBuyCost > balance}
-              onClick={() => void handleFeatureBuy()}
-              className="flex flex-col justify-center rounded-xl border border-rose-300/60 bg-gradient-to-r from-rose-600/80 to-amber-500/80 px-2.5 py-2 text-left text-white disabled:opacity-45"
+              disabled={spinning || fsActive}
+              onClick={() => {
+                playSound('click')
+                setFeatureBuyOpen(true)
+              }}
+              className="flex flex-col justify-center rounded-xl border border-amber-300/70 bg-gradient-to-r from-rose-600/85 via-fuchsia-600/80 to-amber-500/85 px-2.5 py-2 text-left text-white disabled:opacity-45"
             >
-              <span className="text-[10px] font-black uppercase text-amber-100">Buy 15 FS (100×)</span>
-              <span className="text-xs font-black tabular-nums">{formatCompactGc(featureBuyCost)}</span>
+              <span className="text-[10px] font-black uppercase text-amber-100">Feature Buy (3 Tiers)</span>
+              <span className="text-xs font-black tabular-nums">From {formatCompactGc(anteSpinCost)}</span>
             </button>
           </div>
 
@@ -2580,6 +2767,282 @@ export function CelestialPrincessGame() {
             </div>
           </div>
         </div>
+
+        {/* Ornate 3-Card Studio Feature Buy Showcase Modal */}
+        <AnimatePresence>
+          {featureBuyOpen && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Celestial Princess 1000 studio feature buy showcase"
+              className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/82 p-3 backdrop-blur-md sm:p-5"
+              onClick={() => setFeatureBuyOpen(false)}
+            >
+              <motion.div
+                initial={{ scale: 0.94, y: 12 }}
+                animate={{ scale: 1, y: 0 }}
+                exit={{ scale: 0.95, y: 8 }}
+                onClick={(e) => e.stopPropagation()}
+                className="relative max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-3xl border-2 border-amber-300/65 bg-gradient-to-b from-[#23154b] via-[#131130] to-[#080a19] p-4 text-slate-100 shadow-[0_0_64px_rgba(244,114,182,0.28),0_28px_80px_rgba(0,0,0,0.85)] sm:p-6"
+              >
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-10 top-0 h-[2px] rounded-full bg-gradient-to-r from-transparent via-amber-300 to-transparent"
+                />
+
+                <div className="flex items-start justify-between gap-3 border-b border-white/10 pb-4">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/60 bg-amber-400/15 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-[0.2em] text-amber-200">
+                        <Sparkles className="h-3 w-3" />
+                        Studio Feature Buy Showcase
+                      </span>
+                      <span className="rounded-full border border-emerald-400/35 bg-emerald-500/12 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-emerald-300">
+                        100% Virtual Practice GC
+                      </span>
+                    </div>
+                    <h2 className="mt-1.5 text-xl font-black text-white sm:text-2xl">
+                      Celestial Princess 1000
+                    </h2>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-slate-300 tabular-nums">
+                      <span className="rounded-lg border border-white/10 bg-black/45 px-2.5 py-1">
+                        Base Stake: <strong className="text-white">{formatCredits(stake)}</strong>
+                      </span>
+                      <span className="rounded-lg border border-amber-300/30 bg-amber-500/10 px-2.5 py-1">
+                        Practice Balance: <strong className="text-amber-200">{formatCredits(balance)}</strong>
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setFeatureBuyOpen(false)}
+                    aria-label="Close feature buy showcase"
+                    className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-white/12 bg-white/5 text-slate-300 transition hover:bg-white/15 hover:text-white"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+
+                {/* 3 Side-by-Side Ornate Feature Buy Cards */}
+                <div className="mt-4 grid grid-cols-1 gap-3.5 md:grid-cols-3">
+                  {/* CARD 1: BOOST ANTE 1.25x */}
+                  <div className="relative flex flex-col justify-between overflow-hidden rounded-2xl border-2 border-cyan-400/50 bg-gradient-to-b from-sky-500/18 via-indigo-950/80 to-[#090c1a] p-4 shadow-[0_0_24px_rgba(56,189,248,0.16)]">
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-cyan-400 px-2.5 py-0.5 text-[9.5px] font-black uppercase tracking-[0.15em] text-slate-950">
+                          <Flame className="h-3 w-3" />
+                          BOOST ANTE
+                        </span>
+                        <span className="rounded-md border border-white/15 bg-black/50 px-1.5 py-0.5 text-[10px] font-black text-cyan-200 tabular-nums">
+                          1.25×
+                        </span>
+                      </div>
+                      <h3 className="mt-3 text-base font-black text-white">Starlight Double Chance</h3>
+                      <p className="mt-1 min-h-[34px] text-[11.5px] leading-snug text-slate-300">
+                        Doubles Princess Scatter drop rate on the 6×5 grid for faster Free Spins entries.
+                      </p>
+
+                      {/* 5-Bolt Volatility Meter */}
+                      <div className="mt-3 flex items-center justify-between rounded-xl border border-white/10 bg-black/45 px-2.5 py-1.5">
+                        <span className="text-[9.5px] font-black uppercase tracking-wider text-slate-400">
+                          Volatility
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="flex items-center gap-0.5" aria-label="4 of 5 volatility bolts">
+                            {[1, 2, 3, 4, 5].map((b) => (
+                              <Zap
+                                key={b}
+                                className={`h-3 w-3 ${b <= 4 ? 'fill-cyan-300 text-cyan-300' : 'text-slate-700'}`}
+                              />
+                            ))}
+                          </span>
+                          <span className="text-[9.5px] font-black text-cyan-200">HIGH</span>
+                        </div>
+                      </div>
+
+                      <div className="mt-2.5 flex flex-wrap gap-1.5">
+                        <span className="inline-flex items-center gap-1 rounded-lg border border-cyan-300/35 bg-cyan-500/15 px-2 py-0.5 text-[10px] font-extrabold text-cyan-100">
+                          <Flame className="h-2.5 w-2.5 text-cyan-300" />
+                          2× Scatter Chance
+                        </span>
+                        <span className="inline-flex items-center gap-1 rounded-lg border border-white/12 bg-white/[0.06] px-2 py-0.5 text-[10px] font-extrabold text-slate-100">
+                          Up to 1,000× Bombs
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="mt-4 space-y-2 border-t border-white/10 pt-3">
+                      <div className="flex items-baseline justify-between rounded-xl border border-white/10 bg-black/55 px-3 py-2">
+                        <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">
+                          Cost (1.25×)
+                        </span>
+                        <span className="text-base font-black text-cyan-200 tabular-nums">
+                          {formatCredits(anteSpinCost)}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={spinning || fsActive || anteSpinCost > balance}
+                        onClick={handleActivateBoostAnte}
+                        className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-cyan-400 to-emerald-400 px-3.5 py-2.5 text-xs font-black text-slate-950 shadow-[0_0_16px_rgba(34,211,238,0.35)] transition hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        <Play className="h-3.5 w-3.5 fill-current" />
+                        Activate Practice Feature
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* CARD 2: STANDARD BONUS 100x */}
+                  <div className="relative flex flex-col justify-between overflow-hidden rounded-2xl border-2 border-violet-400/70 bg-gradient-to-b from-fuchsia-500/20 via-purple-950/80 to-[#090c1a] p-4 shadow-[0_0_28px_rgba(168,85,247,0.24)]">
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-violet-400 px-2.5 py-0.5 text-[9.5px] font-black uppercase tracking-[0.15em] text-slate-950">
+                          <Sparkles className="h-3 w-3" />
+                          STANDARD BONUS
+                        </span>
+                        <span className="rounded-md border border-white/15 bg-black/50 px-1.5 py-0.5 text-[10px] font-black text-amber-200 tabular-nums">
+                          100×
+                        </span>
+                      </div>
+                      <h3 className="mt-3 text-base font-black text-white">Celestial Free Spins</h3>
+                      <p className="mt-1 min-h-[34px] text-[11.5px] leading-snug text-slate-300">
+                        Triggers 15 Free Spins where every winning Winged Heart bomb stacks permanently.
+                      </p>
+
+                      {/* 5-Bolt Volatility Meter */}
+                      <div className="mt-3 flex items-center justify-between rounded-xl border border-white/10 bg-black/45 px-2.5 py-1.5">
+                        <span className="text-[9.5px] font-black uppercase tracking-wider text-slate-400">
+                          Volatility
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="flex items-center gap-0.5" aria-label="5 of 5 volatility bolts">
+                            {[1, 2, 3, 4, 5].map((b) => (
+                              <Zap
+                                key={b}
+                                className="h-3 w-3 fill-violet-300 text-violet-300"
+                              />
+                            ))}
+                          </span>
+                          <span className="text-[9.5px] font-black text-violet-200">EXTREME</span>
+                        </div>
+                      </div>
+
+                      <div className="mt-2.5 flex flex-wrap gap-1.5">
+                        <span className="inline-flex items-center gap-1 rounded-lg border border-violet-300/40 bg-violet-500/18 px-2 py-0.5 text-[10px] font-extrabold text-violet-100">
+                          <Sparkles className="h-2.5 w-2.5 text-amber-300" />
+                          4 Guaranteed Scatters
+                        </span>
+                        <span className="inline-flex items-center gap-1 rounded-lg border border-rose-300/35 bg-rose-500/15 px-2 py-0.5 text-[10px] font-extrabold text-rose-100">
+                          15 FS · Sticky Global Mult
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="mt-4 space-y-2 border-t border-white/10 pt-3">
+                      <div className="flex items-baseline justify-between rounded-xl border border-white/10 bg-black/55 px-3 py-2">
+                        <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">
+                          Cost (100×)
+                        </span>
+                        <span className="text-base font-black text-amber-200 tabular-nums">
+                          {formatCredits(featureBuyCost)}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={spinning || fsActive || featureBuyCost > balance}
+                        onClick={() => void handleFeatureBuy('standard')}
+                        className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-violet-400 via-fuchsia-400 to-rose-400 px-3.5 py-2.5 text-xs font-black text-slate-950 shadow-[0_0_18px_rgba(192,132,252,0.42)] transition hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        <Play className="h-3.5 w-3.5 fill-current" />
+                        Activate Practice Feature
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* CARD 3: SUPER / EPIC BONUS 250x */}
+                  <div className="relative flex flex-col justify-between overflow-hidden rounded-2xl border-2 border-amber-300/85 bg-gradient-to-b from-amber-500/24 via-rose-950/70 to-[#090c1a] p-4 shadow-[0_0_36px_rgba(251,191,36,0.28)]">
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-x-4 top-0 h-px bg-gradient-to-r from-transparent via-yellow-200 to-transparent"
+                    />
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-amber-300 to-yellow-400 px-2.5 py-0.5 text-[9.5px] font-black uppercase tracking-[0.15em] text-slate-950 shadow-[0_0_12px_rgba(251,191,36,0.5)]">
+                          <Crown className="h-3 w-3" />
+                          SUPER / EPIC BONUS
+                        </span>
+                        <span className="rounded-md border border-amber-300/40 bg-black/55 px-1.5 py-0.5 text-[10px] font-black text-amber-200 tabular-nums">
+                          250×
+                        </span>
+                      </div>
+                      <h3 className="mt-3 text-base font-black text-white">Sovereign Starlight Super</h3>
+                      <p className="mt-1 min-h-[34px] text-[11.5px] leading-snug text-slate-300">
+                        Lands 5 Princess Scatters + launches 15 Free Spins pre-charged at a 10× Sticky Multiplier!
+                      </p>
+
+                      {/* 5-Bolt Volatility Meter */}
+                      <div className="mt-3 flex items-center justify-between rounded-xl border border-amber-300/25 bg-black/45 px-2.5 py-1.5">
+                        <span className="text-[9.5px] font-black uppercase tracking-wider text-slate-400">
+                          Volatility
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="flex items-center gap-0.5" aria-label="5 of 5 volatility bolts">
+                            {[1, 2, 3, 4, 5].map((b) => (
+                              <Zap
+                                key={b}
+                                className="h-3 w-3 fill-amber-300 text-amber-300 drop-shadow-[0_0_6px_rgba(251,191,36,0.85)]"
+                              />
+                            ))}
+                          </span>
+                          <span className="text-[9.5px] font-black text-amber-200">EXTREME</span>
+                        </div>
+                      </div>
+
+                      <div className="mt-2.5 flex flex-wrap gap-1.5">
+                        <span className="inline-flex items-center gap-1 rounded-lg border border-amber-300/45 bg-amber-500/20 px-2 py-0.5 text-[10px] font-extrabold text-amber-100">
+                          <Sparkles className="h-2.5 w-2.5 text-amber-300" />
+                          5 Guaranteed Scatters
+                        </span>
+                        <span className="inline-flex items-center gap-1 rounded-lg border border-amber-300/50 bg-amber-400/20 px-2 py-0.5 text-[10px] font-extrabold text-yellow-100">
+                          <Star className="h-2.5 w-2.5 text-yellow-300" />
+                          {SUPER_FS_START_MULT}× Start Multiplier
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="mt-4 space-y-2 border-t border-white/10 pt-3">
+                      <div className="flex items-baseline justify-between rounded-xl border border-amber-300/25 bg-black/55 px-3 py-2">
+                        <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">
+                          Cost (250×)
+                        </span>
+                        <span className="text-base font-black text-amber-200 tabular-nums">
+                          {formatCredits(superFeatureBuyCost)}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={spinning || fsActive || superFeatureBuyCost > balance}
+                        onClick={() => void handleFeatureBuy('super')}
+                        className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-300 via-yellow-400 to-orange-400 px-3.5 py-2.5 text-xs font-black text-slate-950 shadow-[0_0_22px_rgba(251,191,36,0.5)] transition hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        <Play className="h-3.5 w-3.5 fill-current" />
+                        Activate Practice Feature
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <p className="mt-4 flex items-center gap-1.5 text-[11px] text-slate-400">
+                  <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                  Uses virtual GC practice credits only. No real money is wagered or paid out.
+                </p>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Celestial Paytable & Rules Modal */}
         <AnimatePresence>

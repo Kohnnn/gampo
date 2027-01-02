@@ -68,7 +68,6 @@ import type { BetResult, GameSlug } from '../../core/types'
 import { useWalletStore } from '../../core/walletStore'
 
 const GAME_SLUG = 'pulse-markets' as GameSlug
-const MAX_TICKETS_PER_ROUND = 8
 const SETTLE_COOLDOWN_MS = 2600
 const MAX_PRICE_POINTS = 1400
 const CROWD_TAPE_LIMIT = 14
@@ -867,8 +866,7 @@ export function PulseMarketsGame() {
     roundPhase === 'open' &&
     remainingSec > LOCKOUT_SECONDS &&
     parsedStake >= 1 &&
-    parsedStake <= balance &&
-    activeTickets.length < MAX_TICKETS_PER_ROUND
+    parsedStake <= balance
 
   // Buy YES / NO / BULLSEYE / BREAKOUT ticket
   const handleBuyTicket = useCallback(
@@ -879,15 +877,6 @@ export function PulseMarketsGame() {
           'slate',
           'ORDERBOOK LOCKED',
           'Final 3-second buzzer lock — next round opens in moments',
-          2200,
-        )
-        return
-      }
-      if (ticketsRef.current.length >= MAX_TICKETS_PER_ROUND) {
-        showBanner(
-          'slate',
-          `MAX ${MAX_TICKETS_PER_ROUND} TICKETS PER ROUND`,
-          'Cash out a live ticket or ride to the 00:00 buzzer',
           2200,
         )
         return
@@ -2260,7 +2249,7 @@ export function PulseMarketsGame() {
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-black uppercase tracking-wider text-white">
-                    Active Round Tickets ({activeTickets.length}/{MAX_TICKETS_PER_ROUND})
+                    Active Round Tickets ({activeTickets.length})
                   </span>
                   {totalOpenStake > 0 && (
                     <span className="rounded-md bg-white/5 px-2 py-0.5 font-mono text-[11px] font-bold text-slate-300">
@@ -2295,7 +2284,7 @@ export function PulseMarketsGame() {
                   </span>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div className="grid max-h-[300px] grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
                   {activeTickets.map((ticket) => {
                     const isBinary = ticket.kind === 'YES' || ticket.kind === 'NO'
                     const cashOutQuote = isBinary

@@ -300,6 +300,14 @@ type SpinState = {
   hasFlyingOrbs: boolean
   settleTime: number
   anticipationMoodSent: boolean
+  teaseCols: number[]
+  teaseTickTimer: number
+  teaseTickCount: number
+  teaseSparkTimer: number
+  teaseLandedHit: boolean
+  teaseFlashCol: number
+  teaseFlashAge: number
+  teaseFlashHit: boolean
   isReplay: boolean
 }
 
@@ -695,6 +703,38 @@ const MECHANIC_CALLOUT_META: Record<
 }
 
 const speedDurations: Record<SlotSpinSpeed, number> = { normal: 1.75, turbo: 0.72, instant: 0 }
+const TEASE_STAGGER_NORMAL = 0.46
+const TEASE_STAGGER_TURBO = 0.15
+
+function computeTeaseCols(template: SlotTemplate, result: SlotEvaluation): number[] {
+  const scatterIds = new Set(
+    template.symbols.filter((s) => s.kind === 'scatter').map((s) => s.id),
+  )
+  const teaseSet = new Set<number>()
+  if (scatterIds.size > 0) {
+    let seenScatters = 0
+    for (let col = 0; col < template.reels; col += 1) {
+      if (seenScatters >= 2) {
+        teaseSet.add(col)
+      }
+      const activeH = Math.min(
+        result.reelHeights?.[col] ?? template.rows,
+        result.grid[col]?.length ?? template.rows,
+      )
+      for (let row = 0; row < activeH; row += 1) {
+        if (scatterIds.has(result.grid[col]?.[row] ?? '')) {
+          seenScatters += 1
+        }
+      }
+    }
+  }
+  for (const col of result.anticipationReels ?? []) {
+    if (col >= 0 && col < template.reels) {
+      teaseSet.add(col)
+    }
+  }
+  return Array.from(teaseSet).sort((a, b) => a - b)
+}
 const ASSET_CACHE_BUST = '?v=293'
 const DUEL_FLIP_CYCLE = [2, 5, 10, 25, 3, 15, 50, 8] as const
 const MULTIPLIER_ORB_VALUES = [2, 5, 10, 25, 50] as const
@@ -4880,6 +4920,16 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     }
   }, [])
 
+  const triggerMascotTeasePulse = useCallback(
+    (mood: MascotMood = 'tease', revertAfterMs?: number) => {
+      pushMascotMood(mood, revertAfterMs)
+      setMascotHypeTick((t) => t + 1)
+    },
+    [pushMascotMood],
+  )
+  const triggerMascotTeasePulseRef = useRef(triggerMascotTeasePulse)
+  triggerMascotTeasePulseRef.current = triggerMascotTeasePulse
+
   useEffect(() => {
     setBackdropLoaded(false)
     setBackdropFailed(false)
@@ -5151,7 +5201,9 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     speed: SlotSpinSpeed,
     isReplay = false,
   ) => {
-    const anticipationExtra = speed === 'instant' ? 0 : result.anticipationReels.length * (speed === 'turbo' ? 0.18 : 0.42)
+    const teaseCols = computeTeaseCols(template, result)
+    const teaseStep = speed === 'instant' ? 0 : speed === 'turbo' ? TEASE_STAGGER_TURBO : TEASE_STAGGER_NORMAL
+    const anticipationExtra = teaseCols.length * teaseStep
     spinRef.current = {
       result,
       elapsed: 0,
@@ -5190,6 +5242,14 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       hasFlyingOrbs: false,
       settleTime: speedDurations[speed] + anticipationExtra,
       anticipationMoodSent: false,
+      teaseCols,
+      teaseTickTimer: 0,
+      teaseTickCount: 0,
+      teaseSparkTimer: 0,
+      teaseLandedHit: false,
+      teaseFlashCol: -1,
+      teaseFlashAge: 0,
+      teaseFlashHit: false,
       isReplay,
     }
     playSound('slotStart')
@@ -5238,6 +5298,8 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     }
 
     active.slammed = true
+    active.teaseFlashCol = -1
+    active.teaseFlashAge = 0
     for (let col = 0; col < active.stopped.length; col += 1) {
       if (!active.stopped[col]) {
         active.stopped[col] = true
@@ -5247,8 +5309,11 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     active.allStoppedAt = active.elapsed
     active.postStopElapsed = 0
     active.settleTime = active.elapsed
+    if (active.anticipationMoodSent) {
+      pushMascotMood('idle')
+    }
     playSound('slotSlam')
-  }, [skipOrDismissCelebration])
+  }, [pushMascotMood, skipOrDismissCelebration])
 
   useImperativeHandle(
     ref,
@@ -5472,7 +5537,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       const outerAlpha = 0.14 + pulse * 0.16
       const rimAlpha = 0.42 + pulse * 0.34
 
-      // Soft pulsing golden vignette edge glow around the stage perimeter
+      // Soft pulsing golden + electric cyan vignette edge glow around the stage perimeter
       anticipationVignette.rect(0, 0, width, edgeH)
       anticipationVignette.rect(0, height - edgeH, width, edgeH)
       anticipationVignette.rect(0, edgeH, edgeW, Math.max(0, height - edgeH * 2))
@@ -5481,8 +5546,8 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
 
       anticipationVignette.roundRect(3, 3, Math.max(8, width - 6), Math.max(8, height - 6), 14)
       anticipationVignette.stroke({ color: 0xffe57f, width: 3.5 + pulse * 2.5, alpha: rimAlpha })
-      anticipationVignette.roundRect(10, 10, Math.max(8, width - 20), Math.max(8, height - 20), 12)
-      anticipationVignette.stroke({ color: 0xffc83d, width: 1.8, alpha: rimAlpha * 0.55 })
+      anticipationVignette.roundRect(9, 9, Math.max(8, width - 18), Math.max(8, height - 18), 12)
+      anticipationVignette.stroke({ color: 0x38bdf8, width: 2.0 + pulse * 1.2, alpha: rimAlpha * 0.62 })
     }
 
     const initialEval = isSameTemplateRecovery
@@ -6521,6 +6586,80 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       g.stroke({ color: coreColor, width: 1.8, alpha: alpha * 0.96, cap: 'round', join: 'round' })
     }
 
+    const restoreAllReelBrightness = () => {
+      for (let col = 0; col < columnViews.length; col += 1) {
+        const colCells = columnViews[col]
+        if (!colCells) continue
+        for (let row = 0; row < colCells.length; row += 1) {
+          const cell = colCells[row]
+          if (cell.art.tint !== 0xffffff) cell.art.tint = 0xffffff
+          if (cell.panel.tint !== 0xffffff) cell.panel.tint = 0xffffff
+          if (cell.container.alpha !== 1) cell.container.alpha = 1
+        }
+      }
+    }
+
+    const spawnTeaseSparks = (col: number, tickSeed: number) => {
+      const ax = frameX + pad + col * (cellW + gap)
+      const ay = frameY + pad
+      const colH = frameH - pad * 2
+      for (let i = 0; i < 4; i += 1) {
+        const u1 = deterministicUnit(tickSeed * 19 + col * 31 + i * 13)
+        const u2 = deterministicUnit(tickSeed * 23 + col * 17 + i * 29)
+        const onLeftEdge = i % 2 === 0
+        const px = onLeftEdge
+          ? ax + (u1 - 0.35) * 10
+          : ax + cellW + (u1 - 0.65) * 10
+        const py = ay + colH * (0.28 + u2 * 0.72)
+        const spark = new Graphics()
+        const isCyan = (tickSeed + i) % 2 === 1
+        const color = isCyan ? 0x38bdf8 : 0xffd43b
+        const core = isCyan ? 0xe0f2fe : 0xfffbeb
+        const r = 2.4 + (i % 3) * 0.9
+        spark.poly([0, -r * 1.45, r * 0.75, 0, 0, r * 1.45, -r * 0.75, 0])
+        spark.fill({ color, alpha: 0.95 })
+        spark.circle(0, 0, r * 0.45)
+        spark.fill({ color: core, alpha: 0.98 })
+        spark.position.set(px, py)
+        particles.addChild(spark)
+        pushBurstParticle({
+          gfx: spark,
+          vx: (onLeftEdge ? -1 : 1) * (12 + u1 * 24),
+          vy: -(135 + u2 * 95),
+          life: 0,
+          maxLife: 0.42 + u1 * 0.22,
+          gravity: -50,
+        })
+      }
+    }
+
+    const spawnScatterTeaseHitBurst = (col: number, row: number, heights: number[]) => {
+      const pt = getCellCenter(col, row, heights)
+      // Dual golden + electric cyan expanding celebratory shockwave rings
+      for (let idx = 0; idx < 2; idx += 1) {
+        const ring = new Graphics()
+        const baseR = Math.max(20, cellW * (idx === 0 ? 0.34 : 0.24))
+        ring.circle(0, 0, baseR)
+        ring.stroke({
+          color: idx === 0 ? 0xffd43b : 0x38bdf8,
+          width: idx === 0 ? 4.4 : 2.8,
+          alpha: 0.96,
+        })
+        ring.position.set(pt.cx, pt.cy)
+        particles.addChild(ring)
+        pushBurstParticle({
+          gfx: ring,
+          vx: 0,
+          vy: 0,
+          life: 0,
+          maxLife: idx === 0 ? 0.38 : 0.30,
+          gravity: 0,
+          isRing: true,
+        })
+      }
+      spawnRadialSparks(pt.cx, pt.cy, 20, 0xffd43b, 0x38bdf8)
+    }
+
     const drawScatterAnticipation = (
       activeAnticipationCols: number[],
       primaryCol: number,
@@ -6528,38 +6667,74 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       heights: number[],
       stopped: boolean[],
       elapsed: number,
+      scatterIds: Set<string>,
+      teaseFlash?: { col: number; age: number; hit: boolean } | null,
     ) => {
       anticipationOverlay.clear()
-      const scatterSym = template.symbols.find((s) => s.kind === 'scatter')
 
-      if (activeAnticipationCols.length > 0) {
-        // Subtle theatrical dimming on already-stopped non-anticipation columns so spotlight beam pops
-        const antSet = new Set(activeAnticipationCols)
-        const ay = frameY + pad
-        const colH = frameH - pad * 2
-        for (let col = 0; col < template.reels; col += 1) {
-          if (antSet.has(col)) continue
-          const ax = frameX + pad + col * (cellW + gap)
-          anticipationOverlay.roundRect(ax, ay, cellW, colH, 10)
-          anticipationOverlay.fill({ color: 0x03060d, alpha: 0.28 })
+      const ay = frameY + pad
+      const colH = frameH - pad * 2
+
+      // Post-tease celebratory scatter hit flash OR clean near-miss exhale fade
+      if (teaseFlash && teaseFlash.col >= 0 && teaseFlash.col < template.reels) {
+        const maxAge = teaseFlash.hit ? 0.38 : 0.24
+        if (teaseFlash.age < maxAge) {
+          const u = teaseFlash.age / maxAge
+          const fade = 1 - u
+          const fx = frameX + pad + teaseFlash.col * (cellW + gap)
+          if (teaseFlash.hit) {
+            anticipationOverlay.roundRect(fx - 4, ay - 4, cellW + 8, colH + 8, 14)
+            anticipationOverlay.fill({ color: 0xfff3bf, alpha: 0.42 * fade })
+            anticipationOverlay.roundRect(fx - 6, ay - 6, cellW + 12, colH + 12, 16)
+            anticipationOverlay.stroke({ color: 0x38bdf8, width: 5.5 * fade + 1, alpha: 0.85 * fade })
+            anticipationOverlay.roundRect(fx - 2, ay - 2, cellW + 4, colH + 4, 13)
+            anticipationOverlay.stroke({ color: 0xffd43b, width: 3.5 * fade + 1, alpha: 0.96 * fade })
+          } else {
+            anticipationOverlay.roundRect(fx - 2, ay - 2, cellW + 4, colH + 4, 12)
+            anticipationOverlay.stroke({ color: 0x94a3b8, width: 2.2 * fade, alpha: 0.45 * fade })
+          }
         }
       }
 
-      if (scatterSym) {
-        const scatterPulse = 0.5 + 0.5 * Math.sin(elapsed * 14)
+      if (activeAnticipationCols.length > 0) {
+        // Selective spotlight dimming ONLY on non-scatter cells of already-stopped reels so landed scatters & teasing reel pop!
+        const antSet = new Set(activeAnticipationCols)
+        for (let col = 0; col < template.reels; col += 1) {
+          if (antSet.has(col) || !stopped[col]) continue
+          const activeH = Math.min(heights[col] ?? template.rows, grid[col]?.length ?? template.rows)
+          const dynH = getColumnCellHeight(col, heights)
+          const ax = frameX + pad + col * (cellW + gap)
+          for (let row = 0; row < activeH; row += 1) {
+            if (scatterIds.has(grid[col]?.[row] ?? '')) continue
+            const sy = frameY + pad + row * (dynH + gap)
+            anticipationOverlay.roundRect(ax + 1, sy + 1, cellW - 2, dynH - 2, 10)
+            anticipationOverlay.fill({ color: 0x030712, alpha: 0.28 })
+          }
+        }
+      }
+
+      // Luminous golden + cyan beacon frame on all landed scatter symbols during tease
+      if (scatterIds.size > 0 && activeAnticipationCols.length > 0) {
+        const scatterPulse = 0.5 + 0.5 * Math.sin(elapsed * 15)
         for (let col = 0; col < template.reels; col += 1) {
           if (!stopped[col]) continue
           const activeH = Math.min(heights[col] ?? template.rows, grid[col]?.length ?? template.rows)
           for (let row = 0; row < activeH; row += 1) {
-            if (grid[col]?.[row] === scatterSym.id) {
+            if (scatterIds.has(grid[col]?.[row] ?? '')) {
               const dynH = getColumnCellHeight(col, heights)
               const sx = frameX + pad + col * (cellW + gap)
               const sy = frameY + pad + row * (dynH + gap)
+              anticipationOverlay.roundRect(sx - 5, sy - 5, cellW + 10, dynH + 10, 14)
+              anticipationOverlay.stroke({
+                color: 0x38bdf8,
+                width: 4.5 + scatterPulse * 2,
+                alpha: 0.32 + scatterPulse * 0.32,
+              })
               anticipationOverlay.roundRect(sx - 2, sy - 2, cellW + 4, dynH + 4, 11)
               anticipationOverlay.stroke({
-                color: 0xffce00,
-                width: 3 + scatterPulse,
-                alpha: 0.65 + scatterPulse * 0.34,
+                color: 0xffd43b,
+                width: 3.2 + scatterPulse * 1.2,
+                alpha: 0.78 + scatterPulse * 0.22,
               })
             }
           }
@@ -6568,9 +6743,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
 
       if (activeAnticipationCols.length === 0) return
 
-      const ay = frameY + pad
-      const colH = frameH - pad * 2
-      const beatCycle = (elapsed * 2.6) % 1
+      const beatCycle = (elapsed * 2.8) % 1
       const heartbeat =
         beatCycle < 0.16
           ? Math.sin((beatCycle / 0.16) * Math.PI)
@@ -6578,36 +6751,77 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             ? Math.sin(((beatCycle - 0.24) / 0.18) * Math.PI) * 0.8
             : 0
       const pulse = 0.45 + heartbeat * 0.55
-      const boltTick = Math.floor(elapsed * 24)
+      const boltTick = Math.floor(elapsed * 26)
 
-      // Whole-frame heartbeat aura
+      // Whole-frame heartbeat aura (golden outer + subtle electric cyan inner)
       anticipationOverlay.roundRect(frameX - 4, frameY - 4, frameW + 8, frameH + 8, 16)
-      anticipationOverlay.stroke({ color: 0xffce00, width: 3.4 + heartbeat * 3.4, alpha: 0.26 + heartbeat * 0.48 })
+      anticipationOverlay.stroke({ color: 0xffce00, width: 3.4 + heartbeat * 3.4, alpha: 0.28 + heartbeat * 0.48 })
 
       for (const col of activeAnticipationCols) {
         const isPrimary = col === primaryCol
         const intensity = isPrimary ? 1 : 0.62
         const ax = frameX + pad + col * (cellW + gap)
 
-        // Bright pulsing vertical spotlight beam extending through the spinning reel
-        anticipationOverlay.rect(ax - 3, frameY - 26, cellW + 6, frameH + 52)
+        // Bright pulsing golden/cyan vertical spotlight energy beam around the teasing reel
+        anticipationOverlay.rect(ax - 5, frameY - 28, cellW + 10, frameH + 56)
+        anticipationOverlay.fill({ color: 0x38bdf8, alpha: (0.06 + pulse * 0.08) * intensity })
+        anticipationOverlay.rect(ax - 2, frameY - 24, cellW + 4, frameH + 48)
         anticipationOverlay.fill({ color: 0xffe57f, alpha: (0.09 + pulse * 0.11) * intensity })
-        anticipationOverlay.rect(ax + cellW * 0.18, frameY - 20, cellW * 0.64, frameH + 40)
+        anticipationOverlay.rect(ax + cellW * 0.18, frameY - 18, cellW * 0.64, frameH + 36)
         anticipationOverlay.fill({ color: 0xffffff, alpha: (0.06 + pulse * 0.08) * intensity })
 
-        anticipationOverlay.roundRect(ax - 6, ay - 6, cellW + 12, colH + 12, 16)
-        anticipationOverlay.stroke({ color: 0xffb700, width: 6.5, alpha: (0.24 + pulse * 0.36) * intensity })
+        // Layered pulsing cyan + molten gold vertical energy frame
+        anticipationOverlay.roundRect(ax - 8, ay - 8, cellW + 16, colH + 16, 17)
+        anticipationOverlay.stroke({ color: 0x38bdf8, width: 5.5 + pulse * 2.5, alpha: (0.24 + pulse * 0.34) * intensity })
 
-        anticipationOverlay.roundRect(ax - 2.5, ay - 2.5, cellW + 5, colH + 5, 13)
-        anticipationOverlay.stroke({ color: 0xffe97a, width: 3, alpha: (0.76 + pulse * 0.24) * intensity })
+        anticipationOverlay.roundRect(ax - 5, ay - 5, cellW + 10, colH + 10, 15)
+        anticipationOverlay.stroke({ color: 0xffb700, width: 5.2, alpha: (0.34 + pulse * 0.36) * intensity })
 
-        drawLightningBolt(anticipationOverlay, ax - 2, ay + 4, ax - 2, ay + colH - 4, boltTick + col * 13, 6.5, intensity)
-        drawLightningBolt(anticipationOverlay, ax + cellW + 2, ay + 4, ax + cellW + 2, ay + colH - 4, boltTick + col * 29 + 7, 6.5, intensity)
+        anticipationOverlay.roundRect(ax - 2, ay - 2, cellW + 4, colH + 4, 13)
+        anticipationOverlay.stroke({ color: 0xfff3bf, width: 2.6, alpha: (0.82 + pulse * 0.18) * intensity })
 
+        // Dual-tone electric edge lightning arcs (gold on left, cyan on right, shimmering)
+        drawLightningBolt(
+          anticipationOverlay,
+          ax - 2.5,
+          ay + 4,
+          ax - 2.5,
+          ay + colH - 4,
+          boltTick + col * 13,
+          6.8,
+          intensity,
+          0xffc800,
+          0xfffbe0,
+        )
+        drawLightningBolt(
+          anticipationOverlay,
+          ax + cellW + 2.5,
+          ay + 4,
+          ax + cellW + 2.5,
+          ay + colH - 4,
+          boltTick + col * 29 + 7,
+          6.8,
+          intensity,
+          0x38bdf8,
+          0xe0f2fe,
+        )
+
+        // Glowing top & bottom energy emitter bars
+        anticipationOverlay.roundRect(ax + 4, ay - 5, cellW - 8, 5, 3)
+        anticipationOverlay.fill({ color: 0x67e8f9, alpha: (0.65 + pulse * 0.35) * intensity })
+        anticipationOverlay.roundRect(ax + 4, ay + colH, cellW - 8, 5, 3)
+        anticipationOverlay.fill({ color: 0xffd43b, alpha: (0.7 + pulse * 0.3) * intensity })
+
+        // Rising upward golden & cyan shimmer waves (traveling bottom -> top)
         if (isPrimary) {
-          const sweepY = ay + ((elapsed * 340) % Math.max(12, colH - 18))
-          anticipationOverlay.roundRect(ax + 2, sweepY, cellW - 4, 16, 8)
-          anticipationOverlay.fill({ color: 0xffe57f, alpha: 0.28 + pulse * 0.2 })
+          const travelH = Math.max(16, colH - 18)
+          const riseGoldY = ay + colH - 18 - ((elapsed * 330) % travelH)
+          anticipationOverlay.roundRect(ax + 2, riseGoldY, cellW - 4, 15, 8)
+          anticipationOverlay.fill({ color: 0xffe57f, alpha: 0.28 + pulse * 0.22 })
+
+          const riseCyanY = ay + colH - 14 - (((elapsed * 330) + travelH * 0.5) % travelH)
+          anticipationOverlay.roundRect(ax + 4, riseCyanY, cellW - 8, 10, 6)
+          anticipationOverlay.fill({ color: 0x67e8f9, alpha: 0.24 + pulse * 0.18 })
         }
       }
     }
@@ -7833,6 +8047,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       coinLockProgress = 1,
       columnSquish?: number[],
       maxVisibleCoins?: number,
+      teaseActive = false,
     ) => {
       const winList = activeWinningCells ?? activeResult?.winningCells ?? []
       const winSet = new Set(winList.map(([x, y]) => `${x}:${y}`))
@@ -7885,13 +8100,15 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           } else {
             cell.container.scale.set(1, 1)
           }
-          cell.container.alpha = isPulseCell ? (cascadeVis?.pulseAlpha ?? 1) : 1
-
           const symbolId = column[rowIndex]
           const symbol = template.symbols.find((item) => item.id === symbolId) ?? template.symbols[rowIndex % template.symbols.length]
           cell.symbolKind = symbol.kind
           cell.isLiving = isLivingSymbol(symbol)
           cell.isImpact = isImpactSymbol(symbol)
+          const dimForTease = Boolean(teaseActive && isSpinning && stopped[columnIndex] && symbol.kind !== 'scatter')
+          cell.art.tint = dimForTease ? 0x7c879c : 0xffffff
+          cell.panel.tint = dimForTease ? 0x8d97ab : 0xffffff
+          cell.container.alpha = isPulseCell ? (cascadeVis?.pulseAlpha ?? 1) : dimForTease ? 0.62 : 1
           const highlight = !isSpinning && stopped.every(Boolean) && showSettledWinPulse && winSet.has(cellKey)
           const isExpandedCol = expandedSet.has(columnIndex)
 
@@ -8113,6 +8330,8 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           cell.landedAt = -1
           cell.container.scale.set(1, 1)
           cell.container.alpha = 1
+          cell.art.tint = 0xffffff
+          cell.panel.tint = 0xffffff
           cell.art.rotation = 0
           if (cell.baseArtScale > 0) {
             cell.art.scale.set(cell.baseArtScale, cell.baseArtScale)
@@ -8713,8 +8932,8 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         const duration = speedDurations[active.speed]
         const reelTop = frameY + pad
         const heights = getColumnHeights(active.result)
-        const anticipationSet = new Set(active.result.anticipationReels)
-        const scatterSym = template.symbols.find((s) => s.kind === 'scatter')
+        const anticipationSet = new Set(active.teaseCols)
+        const scatterIds = new Set(template.symbols.filter((s) => s.kind === 'scatter').map((s) => s.id))
         let allStopped = true
         let primaryAnticipationCol = -1
         const activeAnticipationCols: number[] = []
@@ -8724,9 +8943,10 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
 
         for (let column = 0; column < template.reels; column += 1) {
           const extraWait =
-            active.speed === 'instant'
+            active.speed === 'instant' || active.slammed
               ? 0
-              : active.result.anticipationReels.filter((c) => c <= column).length * (active.speed === 'turbo' ? 0.16 : 0.38)
+              : active.teaseCols.filter((c) => c <= column).length *
+                (active.speed === 'turbo' ? TEASE_STAGGER_TURBO : TEASE_STAGGER_NORMAL)
           const scheduledStopAt = active.speed === 'instant' ? 0 : duration * (0.54 + column * 0.095) + extraWait
           const wasStopped = active.stopped[column]
           if (!wasStopped && active.elapsed >= scheduledStopAt) {
@@ -8747,9 +8967,10 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             }
             if (!active.slammed) {
               const activeH = Math.min(heights[column] ?? template.rows, active.result.grid[column]?.length ?? template.rows)
-              const hasScatter = Boolean(
-                scatterSym && active.result.grid[column]?.slice(0, activeH).includes(scatterSym.id),
-              )
+              const colSlice = active.result.grid[column]?.slice(0, activeH) ?? []
+              const scatterRow = colSlice.findIndex((symId) => scatterIds.has(symId))
+              const hasScatter = scatterRow >= 0
+              const colPan = ((column / Math.max(1, template.reels - 1)) - 0.5) * 0.45
               if (hasScatter && !active.scatterSoundCols.has(column)) {
                 active.scatterSoundCols.add(column)
                 active.scatterSoundCount += 1
@@ -8757,14 +8978,34 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
                 playSound('slotScatter', {
                   step: active.scatterSoundCount - 1,
                   rate: scatterScaleRate,
-                  pan: ((column / Math.max(1, template.reels - 1)) - 0.5) * 0.45,
+                  pan: colPan,
                 })
-                const scatterRow = scatterSym
-                  ? active.result.grid[column]?.slice(0, activeH).indexOf(scatterSym.id) ?? 0
-                  : 0
                 aimMascotAtCellRef.current(column, Math.max(0, scatterRow), activeH)
+                if (anticipationSet.has(column)) {
+                  // Celebratory 3rd+ scatter landing flash & heroine hype reaction!
+                  active.teaseLandedHit = true
+                  active.teaseFlashCol = column
+                  active.teaseFlashAge = 0.001
+                  active.teaseFlashHit = true
+                  spawnScatterTeaseHitBurst(column, Math.max(0, scatterRow), heights)
+                  triggerCameraImpact(5.6, 0.26, 0, -1, 0.05)
+                  triggerMascotTeasePulseRef.current('celebrate', 1650)
+                }
               } else {
-                playSound('slotStop', { pan: ((column / Math.max(1, template.reels - 1)) - 0.5) * 0.45 })
+                playSound('slotStop', { pan: colPan })
+                if (
+                  anticipationSet.has(column) &&
+                  active.teaseCols.length > 0 &&
+                  column === active.teaseCols[active.teaseCols.length - 1] &&
+                  !active.teaseLandedHit
+                ) {
+                  // Clean near-miss sigh when the final teasing reel misses the 3rd scatter
+                  active.teaseFlashCol = column
+                  active.teaseFlashAge = 0.001
+                  active.teaseFlashHit = false
+                  playSound('tick', { rate: 0.68, volumeScale: 0.34, pan: colPan })
+                  pushMascotMood('near-miss', 1200)
+                }
               }
             }
           }
@@ -8794,13 +9035,16 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
               const prevStopped = column === 0 || active.stopped[column - 1]
               if (prevStopped && primaryAnticipationCol < 0) {
                 primaryAnticipationCol = column
-                if (!active.anticipationPlayedCols.has(column) && active.speed !== 'instant') {
+                if (!active.anticipationPlayedCols.has(column) && active.speed !== 'instant' && !active.slammed) {
                   active.anticipationPlayedCols.add(column)
+                  active.teaseTickTimer = 0
+                  active.teaseTickCount = 0
+                  active.teaseSparkTimer = 0
                   playSound('slotAnticipation')
-                }
-                if (!active.anticipationMoodSent && active.speed !== 'instant') {
+                  const activeH = heights[column] ?? template.rows
+                  aimMascotAtCellRef.current(column, Math.floor(activeH / 2), activeH)
+                  triggerMascotTeasePulseRef.current('tease')
                   active.anticipationMoodSent = true
-                  pushMascotMood('tease')
                 }
               }
               if (primaryAnticipationCol >= 0) {
@@ -8825,6 +9069,8 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
                 cell.container.position.set(cellW / 2, row * (dynH + gap) + dynH / 2)
                 cell.container.scale.set(1)
                 cell.container.alpha = 1
+                cell.art.tint = 0xffffff
+                cell.panel.tint = 0xffffff
                 const symbol = template.symbols[(cycle + row + column) % template.symbols.length]
                 cell.symbolKind = symbol.kind
                 cell.isLiving = isLivingSymbol(symbol)
@@ -8847,12 +9093,73 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           }
         }
 
+        // Advance post-tease landing flash timer cleanly
+        if (active.teaseFlashCol >= 0) {
+          active.teaseFlashAge += dt
+          if (active.teaseFlashAge >= (active.teaseFlashHit ? 0.38 : 0.24)) {
+            active.teaseFlashCol = -1
+            active.teaseFlashAge = 0
+          }
+        }
+
+        // Escalating tension tick cues (rate 1.15 -> 1.55) + rising golden/cyan sparks during TEASE MODE
+        if (
+          !allStopped &&
+          primaryAnticipationCol >= 0 &&
+          active.speed !== 'instant' &&
+          !active.slammed
+        ) {
+          const tickStep = active.speed === 'turbo' ? 0.065 : 0.105
+          active.teaseTickTimer += dt
+          if (active.teaseTickTimer >= tickStep) {
+            active.teaseTickTimer = 0
+            const teaseRate = Math.min(1.55, 1.15 + active.teaseTickCount * 0.055)
+            active.teaseTickCount += 1
+            playSound('tick', {
+              rate: teaseRate,
+              volumeScale: 0.52,
+              pan: ((primaryAnticipationCol / Math.max(1, template.reels - 1)) - 0.5) * 0.45,
+            })
+          }
+          if (!reducedMotionRef.current) {
+            const sparkStep = active.speed === 'turbo' ? 0.055 : 0.085
+            active.teaseSparkTimer += dt
+            if (active.teaseSparkTimer >= sparkStep) {
+              active.teaseSparkTimer = 0
+              spawnTeaseSparks(primaryAnticipationCol, Math.floor(active.elapsed * 30))
+            }
+          }
+        }
+
+        const teaseFlashSpec =
+          active.teaseFlashCol >= 0 && active.speed !== 'instant' && !active.slammed
+            ? { col: active.teaseFlashCol, age: active.teaseFlashAge, hit: active.teaseFlashHit }
+            : null
+
+        const isTeaseModeActive = Boolean(
+          !allStopped && activeAnticipationCols.length > 0 && !active.slammed && active.speed !== 'instant',
+        )
+
         if (allStopped) {
           if (active.allStoppedAt === null) {
             active.allStoppedAt = active.elapsed
           }
+          restoreAllReelBrightness()
           active.postStopElapsed += dt
-          anticipationOverlay.clear()
+          if (teaseFlashSpec) {
+            drawScatterAnticipation(
+              [],
+              -1,
+              active.result.grid,
+              heights,
+              active.stopped,
+              active.elapsed,
+              scatterIds,
+              teaseFlashSpec,
+            )
+          } else {
+            anticipationOverlay.clear()
+          }
           cameraTargetZoom = 1
           anticipationVignette.clear()
         } else {
@@ -8863,8 +9170,10 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             heights,
             active.stopped,
             active.elapsed,
+            scatterIds,
+            teaseFlashSpec,
           )
-          if (activeAnticipationCols.length > 0 && !reducedMotionRef.current) {
+          if (isTeaseModeActive && !reducedMotionRef.current) {
             cameraTargetZoom = 1.032
             drawAnticipationVignette(active.elapsed)
           } else {
@@ -9368,6 +9677,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             coinLockProgress,
             columnSquish,
             maxHoldCoins,
+            isTeaseModeActive,
           )
           const inBeat3Win = allStopped && active.result.totalPayout > 0 && active.postStopElapsed >= beat3Start
           animateLivingCells(
@@ -9460,6 +9770,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             col.position.y = reelTop
           })
           anticipationOverlay.clear()
+          restoreAllReelBrightness()
           lastSettledEval = active.result
           showSettledWinPulse =
             active.result.totalPayout > 0 ||
@@ -9815,9 +10126,11 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     mascotHypeCallout ??
     (isMascotWinMood
       ? getMascotCelebrateCallout(template.signatureMechanic)
-      : mascotRigState === 'near-miss'
-        ? 'SO CLOSE!'
-        : null)
+      : mascotRigState === 'tease'
+        ? 'SCATTER TEASE!'
+        : mascotRigState === 'near-miss'
+          ? 'SO CLOSE!'
+          : null)
 
   const renderLeftWingMechanicTower = () => {
     const sig = template.signatureMechanic

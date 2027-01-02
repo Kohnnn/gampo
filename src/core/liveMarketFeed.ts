@@ -511,6 +511,7 @@ export function useLiveMarketFeed(
     let reconnectProbeTimer: ReturnType<typeof globalThis.setTimeout> | null = null
 
     let candles: MarketCandle[] = seedState.candles.map((c) => ({ ...c }))
+    let hasRealCandles = false
     let currentPrice = seedState.price
     let prevPrice = seedState.prevPrice
     let open24hPrice = seedState.price
@@ -567,7 +568,23 @@ export function useLiveMarketFeed(
       forceCommit = false,
     ) => {
       if (disposed || !Number.isFinite(price) || price <= 0) return
-      prevPrice = currentPrice
+      const lastTip = candles[candles.length - 1]
+      const isCrossSourceJump =
+        source !== 'sim' &&
+        !hasRealCandles &&
+        lastTip &&
+        Math.abs(price - lastTip.close) / Math.max(price, 1e-9) > 0.02
+
+      if (isCrossSourceJump) {
+        // Re-anchor provisional fallback candles cleanly to the first live exchange price
+        // so a stale fallback quote (e.g. $88K) never creates a giant vertical spike against live price ($47K).
+        candles = buildFallbackCandles(assetId, price, 48)
+        prevPrice = price
+        open24hPrice = price
+        change24hPct = 0
+      } else {
+        prevPrice = currentPrice
+      }
       currentPrice = price
       tickCount += 1
       lastTickTs = time
@@ -607,7 +624,7 @@ export function useLiveMarketFeed(
         source,
       })
 
-      commitState(forceCommit || tickCount <= 2)
+      commitState(forceCommit || isCrossSourceJump || tickCount <= 2)
     }
 
     const clearWatchdog = () => {
@@ -839,6 +856,7 @@ export function useLiveMarketFeed(
       void fetchInitialSnapshot(meta, abortController.signal).then((snapshot) => {
         if (disposed) return
         if (snapshot) {
+          hasRealCandles = true
           candles = snapshot.candles
           open24hPrice = snapshot.open24hPrice
           if (status !== 'live-ws' || tickCount === 0) {
@@ -850,12 +868,15 @@ export function useLiveMarketFeed(
               sourceLabel = snapshot.sourceLabel
             }
           } else {
-            // Merge live tip into fresh historical candles
+            // Merge live tip into fresh historical candles only if price is coherent with exchange snapshot
             const tip = candles[candles.length - 1]
-            if (tip) {
+            if (tip && Math.abs(currentPrice - tip.close) / Math.max(tip.close, 1e-9) < 0.05) {
               tip.close = currentPrice
               if (currentPrice > tip.high) tip.high = currentPrice
               if (currentPrice < tip.low) tip.low = currentPrice
+            } else {
+              currentPrice = snapshot.price
+              prevPrice = snapshot.price
             }
             if (open24hPrice > 0) {
               change24hPct = ((currentPrice - open24hPrice) / open24hPrice) * 100

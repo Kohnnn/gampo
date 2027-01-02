@@ -65,6 +65,7 @@ export interface WalletState {
     favorites: GameSlug[]
     pinnedGames: GameSlug[]
     recentlyPlayed: GameSlug[]
+    dismissedIntros: string[]
     bestMultiplierByGame: Record<string, number>
     claimedMilestones: string[]
     sessionStatsStartedAt: number
@@ -89,6 +90,8 @@ export interface WalletState {
     toggleFavorite: (slug: GameSlug) => void
     togglePinnedGame: (slug: GameSlug) => void
     recordGameVisit: (slug: GameSlug) => void
+    setIntroDismissed: (slug: string, dismissed: boolean) => void
+    resetDismissedIntros: () => void
     claimMilestone: (milestoneId: string, reward: number, title?: string) => boolean
     resetSessionStats: () => void
     setAudioPrefs: (prefs: Partial<AudioPrefs>) => void
@@ -121,6 +124,8 @@ type PersistedWallet = Omit<WalletState,
     | 'toggleFavorite'
     | 'togglePinnedGame'
     | 'recordGameVisit'
+    | 'setIntroDismissed'
+    | 'resetDismissedIntros'
     | 'claimMilestone'
     | 'resetSessionStats'
     | 'setAudioPrefs'
@@ -164,6 +169,7 @@ const defaultWallet: PersistedWallet = {
     favorites: [],
     pinnedGames: [...DEFAULT_PINNED_GAMES],
     recentlyPlayed: [],
+    dismissedIntros: [],
     bestMultiplierByGame: {},
     claimedMilestones: [],
     sessionStatsStartedAt: 0,
@@ -286,6 +292,21 @@ function sanitizeDiscoveredSkinIds(raw: unknown): string[] {
     return out
 }
 
+function sanitizeDismissedIntros(raw: unknown): string[] {
+    if (!Array.isArray(raw)) return []
+    const seen = new Set<string>()
+    const out: string[] = []
+    for (const item of raw) {
+        if (typeof item !== 'string') continue
+        const trimmed = item.trim()
+        if (!trimmed || seen.has(trimmed)) continue
+        seen.add(trimmed)
+        out.push(trimmed)
+        if (out.length >= 256) break
+    }
+    return out
+}
+
 function sanitizeBestPullDrop(raw: unknown): CaseDrop | null {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
     const rec = raw as Partial<CaseDrop>
@@ -301,6 +322,7 @@ function loadWallet(): PersistedWallet {
         return {
             ...defaultWallet,
             pinnedGames: [...DEFAULT_PINNED_GAMES],
+            dismissedIntros: [],
             dailyCaseClaims: {},
             discoveredSkinIds: [],
         }
@@ -342,6 +364,7 @@ function loadWallet(): PersistedWallet {
         favorites: Array.isArray(stored.favorites) ? stored.favorites : [],
         pinnedGames: Array.isArray(stored.pinnedGames) ? stored.pinnedGames : [...DEFAULT_PINNED_GAMES],
         recentlyPlayed: Array.isArray(stored.recentlyPlayed) ? stored.recentlyPlayed.slice(0, 12) : [],
+        dismissedIntros: sanitizeDismissedIntros(stored.dismissedIntros),
         bestMultiplierByGame: stored.bestMultiplierByGame && typeof stored.bestMultiplierByGame === 'object' ? Object.fromEntries(Object.entries(stored.bestMultiplierByGame as Record<string, unknown>).filter(([,v]) => Number.isFinite(Number(v))).map(([k,v]) => [k, Number(v)])) : {},
         claimedMilestones: Array.isArray(stored.claimedMilestones) ? stored.claimedMilestones : [],
         sessionStatsStartedAt: finiteNonNegative(Number(stored.sessionStatsStartedAt))
@@ -522,6 +545,24 @@ export const walletStore = create<WalletState>((set, get) => ({
 
     recordGameVisit(slug) {
         set((state) => ({ recentlyPlayed: [slug, ...state.recentlyPlayed.filter((item) => item !== slug)].slice(0, 12) }))
+    },
+
+    setIntroDismissed(slug, dismissed) {
+        const key = typeof slug === 'string' ? slug.trim() : ''
+        if (!key) return
+        set((state) => {
+            const exists = state.dismissedIntros.includes(key)
+            if (dismissed) {
+                if (exists) return state
+                return { dismissedIntros: [...state.dismissedIntros, key].slice(-256) }
+            }
+            if (!exists) return state
+            return { dismissedIntros: state.dismissedIntros.filter((item) => item !== key) }
+        })
+    },
+
+    resetDismissedIntros() {
+        set({ dismissedIntros: [] })
     },
 
     claimMilestone(milestoneId, reward, title) {
@@ -832,6 +873,8 @@ walletStore.subscribe((state) => {
         toggleFavorite: _toggleFavorite,
         togglePinnedGame: _togglePinnedGame,
         recordGameVisit: _recordGameVisit,
+        setIntroDismissed: _setIntroDismissed,
+        resetDismissedIntros: _resetDismissedIntros,
         claimMilestone: _claimMilestone,
         resetSessionStats: _resetSessionStats,
         setAudioPrefs: _setAudioPrefs,
@@ -861,6 +904,8 @@ walletStore.subscribe((state) => {
     void _toggleFavorite
     void _togglePinnedGame
     void _recordGameVisit
+    void _setIntroDismissed
+    void _resetDismissedIntros
     void _claimMilestone
     void _resetSessionStats
     void _setAudioPrefs

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   BarChart3,
+  HelpCircle,
   Info,
   Maximize2,
   Minimize2,
@@ -22,6 +23,12 @@ import { audioEngine, bgmEngine, playSound } from '../core/audio'
 import type { BetResult, GameSlug, LedgerEntry } from '../core/types'
 import { BetDock } from './BetDock'
 import { FairnessModal } from './FairnessModal'
+import {
+  GameFeatureSplash,
+  type GameFeatureSplashPresentation,
+  type GameFeatureSplashTab,
+} from './GameFeatureSplash'
+import { GamesForYouStrip } from './GamesForYouStrip'
 import { LiveBetsTable } from './LiveBetsTable'
 import { LiveStatsModal } from './LiveStatsModal'
 
@@ -196,6 +203,13 @@ export function GameWorkspace({
   const [infoOpen, setInfoOpen] = useState(false)
   const [statsOpen, setStatsOpen] = useState(false)
   const [theater, setTheater] = useState(false)
+  const [splashOpen, setSplashOpen] = useState<boolean>(() => {
+    const dismissed = walletStore.getState().dismissedIntros
+    return !dismissed.includes(game) && !dismissed.includes(info.slug)
+  })
+  const [splashTab, setSplashTab] = useState<GameFeatureSplashTab>('guide')
+  const [splashPresentation, setSplashPresentation] =
+    useState<GameFeatureSplashPresentation>('stage')
   const [hypeChip, setHypeChip] = useState<HypeReaction | null>(null)
   const infoPopoverRef = useRef<HTMLDivElement>(null)
   const lastReactedRoundRef = useRef<{ slug: GameSlug; id: string; seeded: boolean }>({
@@ -277,6 +291,14 @@ export function GameWorkspace({
   }, [info.slug])
 
   useEffect(() => {
+    const dismissed = walletStore.getState().dismissedIntros
+    const alreadyDismissed = dismissed.includes(info.slug) || dismissed.includes(game)
+    setSplashTab('guide')
+    setSplashPresentation('stage')
+    setSplashOpen(!alreadyDismissed)
+  }, [game, info.slug])
+
+  useEffect(() => {
     if (!infoOpen) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setInfoOpen(false)
@@ -323,18 +345,42 @@ export function GameWorkspace({
     setStatsOpen((prev) => !prev)
   }, [])
 
+  const handleOpenGuide = useCallback((tab: GameFeatureSplashTab = 'guide') => {
+    playSound('click')
+    setSplashTab(tab)
+    setSplashPresentation('modal')
+    setSplashOpen(true)
+  }, [])
+
+  const handleRequestOpenGuide = useCallback((tab: GameFeatureSplashTab = 'guide') => {
+    setSplashTab(tab)
+    setSplashPresentation('modal')
+    setSplashOpen(true)
+  }, [])
+
+  const handleCloseSplash = useCallback(() => {
+    setSplashOpen(false)
+  }, [])
+
   return (
     <div
       data-workspace-skin={activeSkin}
       className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]"
     >
       <main
-        className={`mx-auto px-3 py-4 transition-[max-width] duration-200 sm:px-5 lg:px-6 ${
+        className={`mx-auto px-3 py-3 transition-[max-width] duration-200 sm:px-5 sm:py-4 lg:px-6 ${
           theater || hideBetDock ? 'max-w-[1440px]' : 'max-w-[1280px]'
         } ${theater ? '!max-w-none' : ''}`}
       >
-        {/* Single Unified Flush-Welded Split-Card Game Theater */}
-        <div className="gampo-glass overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] shadow-2xl">
+        {/* Single Unified Flush-Welded Split-Card Cinema Stage Cabinet */}
+        <div className="gampo-glass relative overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] shadow-[0_20px_54px_rgba(0,0,0,0.62)] ring-1 ring-white/[0.05]">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 z-20 h-[2px]"
+            style={{
+              background: `linear-gradient(90deg, transparent 4%, ${info.accent}99 50%, transparent 96%)`,
+            }}
+          />
           <div className="flex flex-col lg:flex-row">
             {/* Left 300px Flush BetDock Column (Stage-First order-2 on mobile/tablet, left order-1 on desktop) */}
             {!hideBetDock && (
@@ -363,11 +409,20 @@ export function GameWorkspace({
             {/* Right Huge Centered Dark Stage Canvas (Stage-First order-1 on mobile/tablet, right order-2 on desktop) */}
             <section
               aria-label={`${info.title} stage`}
-              className={`order-1 flex min-w-0 flex-1 items-center justify-center bg-[radial-gradient(circle_at_top,var(--bg-stage-glow),transparent_58%),var(--bg-canvas)] transition-[min-height] duration-200 lg:order-2 ${
-                hideBetDock ? 'p-2.5 sm:p-4 lg:p-5' : 'p-4 sm:p-6'
-              } ${theater ? 'min-h-[640px]' : 'min-h-[520px]'}`}
+              className={`relative order-1 flex min-w-0 flex-1 items-center justify-center overflow-hidden bg-[radial-gradient(circle_at_top,var(--bg-stage-glow),transparent_58%),var(--bg-canvas)] transition-[min-height] duration-200 lg:order-2 ${
+                hideBetDock ? 'p-2 sm:p-3.5 lg:p-4' : 'p-3.5 sm:p-5'
+              } ${theater ? 'min-h-[650px]' : 'min-h-[540px]'}`}
             >
               <div className="w-full">{children}</div>
+              <GameFeatureSplash
+                slug={game}
+                open={splashOpen}
+                onClose={handleCloseSplash}
+                onRequestOpen={handleRequestOpenGuide}
+                initialTab={splashTab}
+                currentStake={stake}
+                presentation={splashPresentation}
+              />
             </section>
           </div>
 
@@ -624,6 +679,18 @@ export function GameWorkspace({
 
               <span className="mx-0.5 h-4 w-px bg-[var(--border)]" aria-hidden="true" />
 
+              {/* Universal 3-Pillar Feature Splash & Dynamic Paytable Guide */}
+              <button
+                type="button"
+                onClick={() => handleOpenGuide('guide')}
+                aria-label="Open feature guide and paytable"
+                title="How to Play · Feature Guide & Paytable"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-2.5 text-xs font-bold text-[var(--text-secondary)] transition hover:border-amber-400/55 hover:bg-[var(--bg-surface-hover)] hover:text-amber-300"
+              >
+                <HelpCircle className="h-3.5 w-3.5" />
+                <span>Guide</span>
+              </button>
+
               {/* Quick Jump to Live Practice Feed below the fold */}
               <button
                 type="button"
@@ -657,8 +724,11 @@ export function GameWorkspace({
           </div>
         </div>
 
-        {/* Sleek Tabbed Live Practice Feed directly below the game frame */}
-        <div id="gampo-live-feed" className="mt-5 scroll-mt-20">
+        {/* Curated Related Games Discovery Carousel */}
+        <GamesForYouStrip currentGame={game} className="mt-4" />
+
+        {/* Sleek Tabbed Live Practice Feed directly below the discovery shelf */}
+        <div id="gampo-live-feed" className="mt-4 scroll-mt-20">
           <LiveBetsTable currentGame={game} />
         </div>
       </main>

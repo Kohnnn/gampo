@@ -1,5 +1,19 @@
-import { useMemo, useState } from 'react'
-import { ArrowLeft, Flame, Search, Sparkles, Star, X, Zap } from 'lucide-react'
+import { useMemo, useState, type CSSProperties, type MouseEvent } from 'react'
+import {
+  ArrowDownAZ,
+  ArrowLeft,
+  ArrowRight,
+  Flame,
+  Gem,
+  Play,
+  Search,
+  Sparkles,
+  Star,
+  WandSparkles,
+  X,
+  Zap,
+  type LucideIcon,
+} from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { catalog, type CatalogEntry } from '../core/catalog'
 import { playSound } from '../core/audio'
@@ -8,12 +22,19 @@ import {
   SLOT_TEMPLATES,
   type SlotSignatureMechanic,
   type SlotTemplate,
+  type SlotTemplateId,
   type SlotVolatility,
 } from '../engines/slot/slotTemplates'
+import {
+  getSimulatedPlayers,
+  resolveGameMaxWinValue,
+  VolatilityMiniBolts,
+} from '../ui/GamePortraitCard'
 import { PracticeJackpotBar } from '../ui/PracticeJackpotBar'
 
 type SignatureFilterId =
   | 'all'
+  | 'anime-slots'
   | 'hold-and-win'
   | 'duel-vs'
   | 'multiplier-orbs'
@@ -26,21 +47,111 @@ type SignatureFilterId =
 
 type VolatilityFilterId = 'all' | 'medium' | 'high' | 'extreme'
 
+type SlotSortId =
+  | 'popular'
+  | 'recommended'
+  | 'new'
+  | 'max-win'
+  | 'volatility'
+  | 'alpha'
+
+const ANIME_SLOT_SLUGS = new Set(['celestial-princess', 'moonlight-trinity'])
+
+const RECOMMENDED_SLOT_ORDER = [
+  'celestial-princess',
+  'moonlight-trinity',
+  'bonus-battles',
+  'wanted-revelation',
+  'gates-ascent',
+  'blue-samurai',
+  'phoenix-megaways',
+  'mansion-megaways',
+  'gummy-drops',
+  'vault-rush',
+  'tomeoflife',
+  'miko-spirit',
+  'iron-fist',
+  'ghostblade-strike',
+  'forge-anvil',
+  'storm-banner',
+  'mummy-cascade',
+  'scarab-spin',
+  'river-catcher',
+  'bass-bayou',
+  'dust-rail',
+  'coop-cluck',
+  'bassline-bonus',
+  'bars',
+  'slots',
+] as const
+
+const RECOMMENDED_SLOT_RANK = new Map<string, number>(
+  RECOMMENDED_SLOT_ORDER.map((slug, idx) => [slug, idx]),
+)
+
+const SPOTLIGHT_SLOT_DEFS: ReadonlyArray<{
+  slug: string
+  eyebrow: string
+  highlight: string
+  ctaTone: 'anime' | 'emerald' | 'gold'
+}> = [
+  {
+    slug: 'celestial-princess',
+    eyebrow: 'ANIME · 15,000×',
+    highlight: '6×5 scatter tumbles + 1,000× heart orbs',
+    ctaTone: 'anime',
+  },
+  {
+    slug: 'moonlight-trinity',
+    eyebrow: 'ANIME · 5×5 GRID',
+    highlight: '3 heroines cast spells into Trinity Spins',
+    ctaTone: 'anime',
+  },
+  {
+    slug: 'wanted-revelation',
+    eyebrow: 'DUEL VS · 100×',
+    highlight: 'Full-reel showdown wilds up to 100×',
+    ctaTone: 'gold',
+  },
+  {
+    slug: 'gates-ascent',
+    eyebrow: 'ORB ACCUMULATOR',
+    highlight: 'Pay-anywhere cascades + summit multipliers',
+    ctaTone: 'emerald',
+  },
+]
+
+const SORT_PILLS: ReadonlyArray<{
+  id: SlotSortId
+  label: string
+  icon: LucideIcon
+  accentClass: string
+}> = [
+  { id: 'popular', label: 'Popular', icon: Flame, accentClass: 'text-amber-400' },
+  { id: 'recommended', label: 'Recommended', icon: Sparkles, accentClass: 'text-[var(--accent-primary)]' },
+  { id: 'new', label: 'New Releases', icon: WandSparkles, accentClass: 'text-emerald-300' },
+  { id: 'max-win', label: 'Highest Max Win', icon: Zap, accentClass: 'text-amber-300' },
+  { id: 'volatility', label: 'Extreme Volatility', icon: Gem, accentClass: 'text-rose-400' },
+  { id: 'alpha', label: 'A–Z', icon: ArrowDownAZ, accentClass: 'text-sky-300' },
+]
+
 const SIGNATURE_FILTERS: ReadonlyArray<{
   id: SignatureFilterId
   label: string
   mechanics?: readonly SlotSignatureMechanic[]
+  slugs?: readonly string[]
 }> = [
   { id: 'all', label: 'All' },
+  { id: 'anime-slots', label: 'Anime Slots', slugs: ['celestial-princess', 'moonlight-trinity'] },
   { id: 'hold-and-win', label: 'Hold & Win', mechanics: ['hold-and-win'] },
   { id: 'duel-vs', label: 'Duel/VS', mechanics: ['duel-vs', 'thunder-sync'] },
-  { id: 'multiplier-orbs', label: 'Multiplier Orbs', mechanics: ['orb-accumulator'] },
+  { id: 'multiplier-orbs', label: 'Multiplier Orbs', mechanics: ['orb-accumulator'], slugs: ['celestial-princess'] },
   { id: 'xsplit-xnudge', label: 'xSplit/xNudge', mechanics: ['katana-xsplit', 'xnudge-express'] },
   { id: 'fisherman-trail', label: 'Fisherman Trail', mechanics: ['collector-trail'] },
   { id: 'book-expanding', label: 'Book Expanding', mechanics: ['book-expand'] },
   { id: 'megaways', label: 'Megaways', mechanics: ['megaways-tracker'] },
   { id: 'sticky-spots', label: 'Sticky Spots', mechanics: ['multiplier-spots', 'roaming-lanterns'] },
-  { id: 'charge-meter', label: 'Charge Meter', mechanics: ['charge-meter', 'sandstorm-chain'] },
+  { id: 'charge-meter', label: 'Charge Meter', mechanics: ['charge-meter', 'sandstorm-chain'], slugs: ['moonlight-trinity'] },
 ]
 
 const VOLATILITY_FILTERS: ReadonlyArray<{
@@ -54,10 +165,24 @@ const VOLATILITY_FILTERS: ReadonlyArray<{
   { id: 'extreme', label: 'Extreme', bolts: 5 },
 ]
 
+function resolveSlotTemplate(slug: string): SlotTemplate | undefined {
+  const key = (slug === 'tomeoflife' ? 'tome-of-life' : slug) as SlotTemplateId
+  return SLOT_TEMPLATES[key]
+}
+
 function resolveVolatilityBucket(volatility?: SlotVolatility): Exclude<VolatilityFilterId, 'all'> {
   if (volatility === 'Very High') return 'extreme'
   if (volatility === 'High') return 'high'
   return 'medium'
+}
+
+function volatilityRank(volatility?: SlotVolatility): number {
+  if (volatility === 'Very High') return 5
+  if (volatility === 'High') return 4
+  if (volatility === 'Med-High') return 3
+  if (volatility === 'Medium') return 2
+  if (volatility === 'Low') return 1
+  return 2
 }
 
 function volatilityBolts(volatility?: SlotVolatility): {
@@ -144,22 +269,46 @@ function SlotCabinetCard({
   eager?: boolean
 }) {
   const { game, template } = record
+  const favorited = walletStore((s) => s.favorites.includes(game.slug))
   const pinned = walletStore((s) => s.pinnedGames.includes(game.slug))
+  const reducedMotion = walletStore((s) => s.reducedMotion)
+  const toggleFavorite = walletStore((s) => s.toggleFavorite)
   const togglePinnedGame = walletStore((s) => s.togglePinnedGame)
   const [imgFailed, setImgFailed] = useState(false)
 
-  const badgeText = template?.mechanicBadge ?? game.mechanicLabel ?? 'MULTI-SLOT STUDIO'
+  const starred = favorited || pinned
+  const isNew = Boolean(game.isNew || game.badge === 'NEW')
+  const isAnime = ANIME_SLOT_SLUGS.has(game.slug)
+  const badgeText = isAnime
+    ? 'ANIME FLAGSHIP'
+    : template?.mechanicBadge ?? game.mechanicLabel ?? 'MULTI-SLOT STUDIO'
   const volatility = template?.volatility ?? game.volatility ?? 'Medium'
   const maxWin = template?.maxWin ?? game.maxWin ?? '5,000×'
   const accentHex = template?.atmosphere.accentHex ?? game.accent
+  const playingCount = getSimulatedPlayers(game.slug)
+
+  const handleToggleStar = (event: MouseEvent<HTMLButtonElement>) => {
+    event.preventDefault()
+    event.stopPropagation()
+    playSound('click')
+    if (starred) {
+      if (favorited) toggleFavorite(game.slug)
+      if (pinned) togglePinnedGame(game.slug)
+    } else {
+      if (!favorited) toggleFavorite(game.slug)
+      if (!pinned) togglePinnedGame(game.slug)
+    }
+  }
+
+  const cardStyle = { '--card-accent': accentHex } as CSSProperties
 
   return (
-    <article className="group flex flex-col">
+    <article className="group flex flex-col" style={cardStyle}>
       <Link
         to={game.route}
-        className="flex flex-1 flex-col overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] transition duration-200 hover:-translate-y-0.5 hover:border-[var(--card-hover-ring)] hover:shadow-[0_14px_28px_rgba(0,0,0,0.42)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
+        className="flex flex-1 flex-col overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] shadow-[0_6px_18px_rgba(0,0,0,0.34)] transition-all duration-200 ease-out hover:-translate-y-1.5 hover:border-[color-mix(in_srgb,var(--card-accent)_72%,white_15%)] hover:shadow-[0_18px_36px_rgba(0,0,0,0.56),0_0_0_1px_color-mix(in_srgb,var(--card-accent)_55%,transparent),0_0_24px_color-mix(in_srgb,var(--card-accent)_28%,transparent)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
       >
-        {/* 3:4 Artwork Frame with Mechanic Badge & Max Win Pill */}
+        {/* 3:4 Glossy Artwork Frame */}
         <div className="relative aspect-[3/4] w-full overflow-hidden bg-[var(--bg-surface)]">
           {!imgFailed ? (
             <img
@@ -167,7 +316,7 @@ function SlotCabinetCard({
               alt={`${game.title} cover`}
               loading={eager ? 'eager' : 'lazy'}
               onError={() => setImgFailed(true)}
-              className="h-full w-full object-cover transition-transform duration-300 ease-out group-hover:scale-105"
+              className="h-full w-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.06]"
             />
           ) : (
             <div
@@ -182,48 +331,63 @@ function SlotCabinetCard({
             </div>
           )}
 
-          {/* Top-left Signature Mechanic Badge */}
-          <div className="pointer-events-none absolute inset-x-2 top-2 flex items-start justify-between gap-1.5 pr-7">
-            <span
-              className="max-w-full truncate rounded-md border px-1.5 py-0.5 text-[9px] font-black tracking-wider uppercase backdrop-blur-md shadow-sm"
-              style={{
-                borderColor: `${accentHex}75`,
-                backgroundColor: 'rgba(10, 17, 26, 0.82)',
-                color: accentHex,
-              }}
-            >
-              {badgeText}
+          {/* Subtle top glossy studio sheen */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-1/3 bg-gradient-to-b from-white/[0.1] via-white/[0.02] to-transparent opacity-60 transition-opacity duration-300 group-hover:opacity-100"
+          />
+
+          {/* Top-left Sleek Foil Badge (NEW or Signature Mechanic) */}
+          <div className="pointer-events-none absolute inset-x-2 top-2 z-10 flex items-start gap-1.5 pr-7">
+            {isNew ? (
+              <span className="inline-flex shrink-0 items-center rounded-full border border-emerald-200/60 bg-gradient-to-r from-[#00e701] to-[#10b981] px-2 py-0.5 text-[9px] font-black tracking-[0.14em] text-[#031b08] uppercase shadow-[0_0_12px_rgba(0,231,1,0.48)]">
+                NEW
+              </span>
+            ) : (
+              <span
+                className="max-w-full truncate rounded-md border px-1.5 py-0.5 text-[9px] font-black tracking-wider uppercase shadow-sm backdrop-blur-md"
+                style={{
+                  borderColor: `${accentHex}75`,
+                  backgroundColor: 'rgba(10, 17, 26, 0.84)',
+                  color: accentHex,
+                }}
+              >
+                {badgeText}
+              </span>
+            )}
+          </div>
+
+          {/* Hover-only centered frosted-emerald PLAY pill */}
+          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-black/0 transition-colors duration-200 group-hover:bg-black/32">
+            <span className="inline-flex translate-y-2 scale-95 items-center gap-1.5 rounded-full border border-emerald-300/65 bg-[linear-gradient(135deg,rgba(0,231,1,0.28),rgba(16,185,129,0.22))] px-3.5 py-1.5 text-[11px] font-black tracking-[0.14em] text-white uppercase opacity-0 shadow-[0_8px_24px_rgba(0,231,1,0.34),inset_0_1px_0_rgba(255,255,255,0.3)] backdrop-blur-md transition-all duration-200 group-hover:translate-y-0 group-hover:scale-100 group-hover:opacity-100">
+              <Play className="h-3 w-3 fill-[var(--accent-primary)] text-[var(--accent-primary)]" />
+              PLAY
             </span>
           </div>
 
-          {/* Pin Star */}
+          {/* Top-right Favorite/Pin Star */}
           <button
             type="button"
-            aria-label={pinned ? `Unpin ${game.title}` : `Pin ${game.title}`}
-            title={pinned ? 'Unpin from sidebar' : 'Pin to sidebar'}
-            onClick={(event) => {
-              event.preventDefault()
-              event.stopPropagation()
-              playSound('click')
-              togglePinnedGame(game.slug)
-            }}
-            className={`absolute right-2 top-2 grid h-7 w-7 place-items-center rounded-lg border backdrop-blur-sm transition duration-200 ${
-              pinned
-                ? 'border-[var(--accent-gold)]/70 bg-black/75 text-[var(--accent-gold)] opacity-100'
-                : 'border-white/20 bg-black/60 text-white/80 opacity-0 hover:border-[var(--accent-gold)]/60 hover:text-[var(--accent-gold)] group-hover:opacity-100 focus:opacity-100'
+            aria-label={starred ? `Remove ${game.title} from favorites and pins` : `Favorite and pin ${game.title}`}
+            title={starred ? 'Remove favorite & pin' : 'Favorite & pin to sidebar'}
+            onClick={handleToggleStar}
+            className={`absolute right-2 top-2 z-20 grid h-7 w-7 place-items-center rounded-lg border backdrop-blur-md transition duration-200 ${
+              starred
+                ? 'border-[var(--accent-gold)]/75 bg-black/75 text-[var(--accent-gold)] opacity-100 shadow-[0_0_12px_rgba(245,166,35,0.3)]'
+                : 'border-white/20 bg-black/60 text-white/80 opacity-0 hover:border-[var(--accent-gold)]/65 hover:text-[var(--accent-gold)] group-hover:opacity-100 focus:opacity-100'
             }`}
           >
-            <Star className={`h-3.5 w-3.5 ${pinned ? 'fill-current' : ''}`} />
+            <Star className={`h-3.5 w-3.5 ${starred ? 'fill-current' : ''}`} />
           </button>
 
-          {/* Bottom subtle gradient with Max Win + RTP pills */}
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/45 to-transparent px-2.5 pb-2 pt-8">
-            <div className="flex items-center justify-between gap-1.5">
-              <span className="rounded bg-black/65 px-1.5 py-0.5 text-[10px] font-black text-amber-300 tabular-nums backdrop-blur-xs">
-                Max {maxWin}
+          {/* Bottom metallic Max Win foil pill + RTP pill */}
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/92 via-black/48 to-transparent px-2 pb-2 pt-8">
+            <div className="flex items-center justify-between gap-1">
+              <span className="rounded-full border border-amber-300/35 bg-[linear-gradient(135deg,rgba(12,17,26,0.88),rgba(28,36,48,0.78))] px-2 py-0.5 text-[9.5px] font-black tracking-wide text-amber-200 uppercase shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] backdrop-blur-xs tabular-nums">
+                MAX {maxWin}
               </span>
-              <span className="rounded bg-black/65 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300 tabular-nums backdrop-blur-xs">
-                {game.rtpPct.toFixed(1)}% RTP
+              <span className="rounded-full border border-emerald-400/25 bg-black/70 px-1.5 py-0.5 text-[9.5px] font-bold text-emerald-300 tabular-nums backdrop-blur-xs">
+                {game.rtpPct.toFixed(1)}%
               </span>
             </div>
           </div>
@@ -239,8 +403,17 @@ function SlotCabinetCard({
               {template?.mechanicLabel ?? game.mechanicLabel ?? game.subtitle}
             </p>
           </div>
-          <div className="border-t border-[var(--border)]/60 pt-1.5">
+          <div className="flex items-center justify-between gap-1.5 border-t border-[var(--border)]/60 pt-1.5">
             <VolatilityLightningMeter volatility={volatility} />
+            <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-semibold text-[var(--text-muted)] tabular-nums">
+              <span className="relative flex h-1.5 w-1.5 items-center justify-center" aria-hidden="true">
+                {!reducedMotion && (
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[var(--accent-primary)] opacity-45" />
+                )}
+                <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-[var(--accent-primary)]" />
+              </span>
+              {playingCount.toLocaleString('en-US')}
+            </span>
           </div>
         </div>
       </Link>
@@ -248,24 +421,140 @@ function SlotCabinetCard({
   )
 }
 
+function FeaturedStudioSpotlight({
+  recordsBySlug,
+}: {
+  recordsBySlug: Map<string, SlotCardRecord>
+}) {
+  const items = SPOTLIGHT_SLOT_DEFS.map((def) => ({
+    def,
+    record: recordsBySlug.get(def.slug),
+  })).filter(
+    (entry): entry is { def: (typeof SPOTLIGHT_SLOT_DEFS)[number]; record: SlotCardRecord } =>
+      Boolean(entry.record),
+  )
+
+  if (items.length === 0) return null
+
+  return (
+    <section
+      aria-label="Featured Studio Spotlight"
+      className="mt-5 overflow-hidden rounded-2xl border border-fuchsia-400/25 bg-[radial-gradient(ellipse_at_10%_0%,rgba(244,114,182,0.16),transparent_48%),radial-gradient(ellipse_at_55%_100%,rgba(0,231,1,0.1),transparent_52%),radial-gradient(ellipse_at_92%_10%,rgba(245,166,35,0.14),transparent_48%),var(--bg-panel)] p-4 shadow-[0_14px_38px_rgba(0,0,0,0.44)]"
+    >
+      <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/45 bg-amber-400/15 px-2.5 py-0.5 text-[10px] font-black tracking-[0.16em] text-amber-200 uppercase shadow-[0_0_12px_rgba(245,166,35,0.25)]">
+            <Sparkles className="h-3 w-3" />
+            Featured Studio Spotlight
+          </span>
+          <h2 className="text-sm font-black tracking-tight text-[var(--text-primary)] sm:text-base">
+            Top Popular Anime &amp; High-Volatility Cabinets
+          </h2>
+        </div>
+        <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
+          Instant launch · 100% Virtual GC
+        </span>
+      </div>
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {items.map(({ def, record }) => {
+          const { game, template } = record
+          const accent = template?.atmosphere.accentHex ?? game.accent
+          const volatility = template?.volatility ?? game.volatility ?? 'Very High'
+          const maxWin = template?.maxWin ?? game.maxWin ?? '10,000×'
+
+          return (
+            <Link
+              key={game.slug}
+              to={game.route}
+              style={{ '--card-accent': accent } as CSSProperties}
+              className="group relative flex min-w-0 items-stretch gap-3 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/92 p-2.5 transition-all duration-200 hover:-translate-y-1 hover:border-[color-mix(in_srgb,var(--card-accent)_70%,white_15%)] hover:shadow-[0_14px_30px_rgba(0,0,0,0.5),0_0_22px_color-mix(in_srgb,var(--card-accent)_26%,transparent)]"
+            >
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -right-10 -top-10 h-28 w-28 rounded-full opacity-25 blur-2xl transition-opacity duration-300 group-hover:opacity-45"
+                style={{ backgroundColor: accent }}
+              />
+
+              <div className="relative h-[116px] w-[86px] shrink-0 overflow-hidden rounded-lg border border-white/15 bg-[var(--bg-surface)]">
+                <img
+                  src={game.cover}
+                  alt={`${game.title} spotlight cover`}
+                  loading="eager"
+                  className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.06]"
+                />
+                <span className="absolute left-1 top-1 rounded-full bg-black/75 px-1.5 py-0.5 text-[8.5px] font-black text-amber-200 backdrop-blur-xs tabular-nums">
+                  {maxWin}
+                </span>
+              </div>
+
+              <div className="relative z-10 flex min-w-0 flex-1 flex-col justify-between py-0.5">
+                <div className="min-w-0">
+                  <span
+                    className="block truncate text-[9px] font-black tracking-[0.14em] uppercase"
+                    style={{ color: accent }}
+                  >
+                    {def.eyebrow}
+                  </span>
+                  <h3 className="mt-0.5 truncate text-sm font-black leading-tight text-[var(--text-primary)] transition-colors group-hover:text-white">
+                    {game.title}
+                  </h3>
+                  <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-[var(--text-secondary)]">
+                    {def.highlight}
+                  </p>
+                </div>
+
+                <div className="mt-2 flex items-center justify-between gap-2">
+                  <VolatilityMiniBolts volatility={volatility} />
+                  <span
+                    className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 text-[10px] font-black tracking-wide uppercase transition ${
+                      def.ctaTone === 'anime'
+                        ? 'bg-gradient-to-r from-fuchsia-500 to-purple-500 text-white shadow-[0_0_14px_rgba(217,70,239,0.35)] group-hover:brightness-110'
+                        : def.ctaTone === 'gold'
+                          ? 'bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 shadow-[0_0_14px_rgba(245,158,11,0.32)] group-hover:brightness-110'
+                          : 'gampo-cta-primary'
+                    }`}
+                  >
+                    <Play className="h-2.5 w-2.5 fill-current" />
+                    Play
+                  </span>
+                </div>
+              </div>
+            </Link>
+          )
+        })}
+      </div>
+    </section>
+  )
+}
+
 export function SlotsLobbyPage() {
   const [query, setQuery] = useState('')
   const [signatureFilter, setSignatureFilter] = useState<SignatureFilterId>('all')
   const [volatilityFilter, setVolatilityFilter] = useState<VolatilityFilterId>('all')
+  const [sortBy, setSortBy] = useState<SlotSortId>('popular')
 
   const allSlots = useMemo<SlotCardRecord[]>(() => {
-    const slotEntries = catalog.filter((g) => g.category === 'slots')
+    const slotEntries = catalog.filter(
+      (g) => g.category === 'slots' || g.slug === 'tomeoflife',
+    )
     const standalones = slotEntries.filter((g) => g.slug !== 'slots')
     const studio = slotEntries.filter((g) => g.slug === 'slots')
     return [...standalones, ...studio].map((game) => ({
       game,
-      template: SLOT_TEMPLATES[game.slug as keyof typeof SLOT_TEMPLATES],
+      template: resolveSlotTemplate(game.slug),
     }))
   }, [])
+
+  const recordsBySlug = useMemo(
+    () => new Map(allSlots.map((item) => [item.game.slug, item])),
+    [allSlots],
+  )
 
   const signatureCounts = useMemo(() => {
     const map: Record<SignatureFilterId, number> = {
       all: allSlots.length,
+      'anime-slots': 0,
       'hold-and-win': 0,
       'duel-vs': 0,
       'multiplier-orbs': 0,
@@ -278,9 +567,11 @@ export function SlotsLobbyPage() {
     }
     for (const item of allSlots) {
       const sig = item.template?.signatureMechanic
-      if (!sig) continue
       for (const f of SIGNATURE_FILTERS) {
-        if (f.mechanics && f.mechanics.includes(sig)) {
+        if (f.id === 'all') continue
+        const matchesSlug = Boolean(f.slugs && f.slugs.includes(item.game.slug))
+        const matchesMechanic = Boolean(sig && f.mechanics && f.mechanics.includes(sig))
+        if (matchesSlug || matchesMechanic) {
           map[f.id] += 1
         }
       }
@@ -306,9 +597,13 @@ export function SlotsLobbyPage() {
     const q = query.trim().toLowerCase()
     const activeSigDef = SIGNATURE_FILTERS.find((f) => f.id === signatureFilter)
 
-    return allSlots.filter(({ game, template }) => {
-      if (activeSigDef?.mechanics) {
-        if (!template || !activeSigDef.mechanics.includes(template.signatureMechanic)) {
+    const matching = allSlots.filter(({ game, template }) => {
+      if (activeSigDef && activeSigDef.id !== 'all') {
+        const matchesSlug = Boolean(activeSigDef.slugs && activeSigDef.slugs.includes(game.slug))
+        const matchesMechanic = Boolean(
+          template && activeSigDef.mechanics && activeSigDef.mechanics.includes(template.signatureMechanic),
+        )
+        if (!matchesSlug && !matchesMechanic) {
           return false
         }
       }
@@ -319,16 +614,53 @@ export function SlotsLobbyPage() {
       }
 
       if (!q) return true
-      return `${game.title} ${game.subtitle} ${template?.mechanicBadge ?? ''} ${template?.mechanicLabel ?? ''} ${template?.signatureMechanic ?? ''} ${game.mechanicLabel ?? ''} ${template?.volatility ?? game.volatility ?? ''} ${game.aliases.join(' ')}`
+      return `${game.title} ${game.subtitle} ${template?.mechanicBadge ?? ''} ${template?.mechanicLabel ?? ''} ${template?.signatureMechanic ?? ''} ${game.mechanicLabel ?? ''} ${template?.volatility ?? game.volatility ?? ''} ${ANIME_SLOT_SLUGS.has(game.slug) ? 'anime' : ''} ${game.aliases.join(' ')}`
         .toLowerCase()
         .includes(q)
     })
-  }, [allSlots, query, signatureFilter, volatilityFilter])
 
-  const hasActiveFilter = signatureFilter !== 'all' || volatilityFilter !== 'all' || query.trim() !== ''
+    return [...matching].sort((a, b) => {
+      if (sortBy === 'alpha') {
+        return a.game.title.localeCompare(b.game.title)
+      }
+      if (sortBy === 'max-win') {
+        const diff = resolveGameMaxWinValue(b.game) - resolveGameMaxWinValue(a.game)
+        if (diff !== 0) return diff
+        return getSimulatedPlayers(b.game.slug) - getSimulatedPlayers(a.game.slug)
+      }
+      if (sortBy === 'volatility') {
+        const volA = volatilityRank(a.template?.volatility ?? a.game.volatility)
+        const volB = volatilityRank(b.template?.volatility ?? b.game.volatility)
+        if (volB !== volA) return volB - volA
+        const maxDiff = resolveGameMaxWinValue(b.game) - resolveGameMaxWinValue(a.game)
+        if (maxDiff !== 0) return maxDiff
+        return getSimulatedPlayers(b.game.slug) - getSimulatedPlayers(a.game.slug)
+      }
+      if (sortBy === 'new') {
+        const newA = a.game.isNew || a.game.badge === 'NEW' ? 2 : a.game.slug === 'bonus-battles' ? 1 : 0
+        const newB = b.game.isNew || b.game.badge === 'NEW' ? 2 : b.game.slug === 'bonus-battles' ? 1 : 0
+        if (newB !== newA) return newB - newA
+        return getSimulatedPlayers(b.game.slug) - getSimulatedPlayers(a.game.slug)
+      }
+      if (sortBy === 'recommended') {
+        const rankA = RECOMMENDED_SLOT_RANK.get(a.game.slug) ?? 999
+        const rankB = RECOMMENDED_SLOT_RANK.get(b.game.slug) ?? 999
+        if (rankA !== rankB) return rankA - rankB
+        return getSimulatedPlayers(b.game.slug) - getSimulatedPlayers(a.game.slug)
+      }
+      // Default: popular
+      return getSimulatedPlayers(b.game.slug) - getSimulatedPlayers(a.game.slug)
+    })
+  }, [allSlots, query, signatureFilter, volatilityFilter, sortBy])
+
+  const hasActiveFilter =
+    signatureFilter !== 'all' ||
+    volatilityFilter !== 'all' ||
+    query.trim() !== '' ||
+    sortBy !== 'popular'
 
   return (
-    <main className="min-h-screen bg-[var(--bg-canvas)] px-4 py-6 text-[var(--text-primary)] sm:px-6 lg:px-8">
+    <main className="min-h-screen overflow-x-clip bg-[var(--bg-canvas)] px-4 py-6 text-[var(--text-primary)] sm:px-6 lg:px-8">
       <div className="mx-auto max-w-[1440px]">
         <Link
           to="/"
@@ -351,10 +683,17 @@ export function SlotsLobbyPage() {
               Slots Lobby
             </h1>
             <p className="mt-1.5 max-w-2xl text-sm text-[var(--text-secondary)]">
-              Launch any of our {allSlots.length} virtual practice-credit slot cabinets — filter by signature mechanic or volatility lightning tier.
+              Explore all {allSlots.length} virtual practice-credit slot cabinets — including Anime Flagships, Slot Bonus Battles, and all 21 signature PixiJS template slots.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
+            <Link
+              to="/bonus-battles"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-400/12 px-3.5 py-2 text-xs font-extrabold text-amber-200 transition hover:bg-amber-400/20"
+            >
+              Slot Bonus Battles
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
             <Link
               to="/slots"
               className="rounded-lg border border-[var(--accent-gold)]/40 bg-[var(--accent-gold)]/10 px-4 py-2 text-xs font-bold text-[var(--accent-gold)] transition hover:bg-[var(--accent-gold)]/20"
@@ -367,36 +706,40 @@ export function SlotsLobbyPage() {
           </div>
         </header>
 
-        {/* Signature Mechanic & Volatility Filter Deck */}
-        <div className="mt-5 space-y-3 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] p-3.5">
-          {/* Row 1: Signature Mechanic Pills */}
-          <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Filter slots by signature mechanic">
-              <span className="mr-1 text-[10px] font-black uppercase tracking-[0.16em] text-[var(--text-muted)]">
-                Mechanic
+        {/* Featured Studio Spotlight Top Banner Strip */}
+        <FeaturedStudioSpotlight recordsBySlug={recordsBySlug} />
+
+        {/* Discovery Sort Bar + Signature Mechanic & Volatility Filter Deck */}
+        <div className="mt-5 space-y-3 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] p-3.5 shadow-[var(--shadow-sm)]">
+          {/* Row 1: Discovery & Sort Bar + Search */}
+          <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+            <div
+              className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5"
+              role="group"
+              aria-label="Sort slot cabinets"
+            >
+              <span className="mr-1 shrink-0 text-[10px] font-black uppercase tracking-[0.16em] text-[var(--text-muted)]">
+                Sort
               </span>
-              {SIGNATURE_FILTERS.map((filter) => {
-                const active = signatureFilter === filter.id
+              {SORT_PILLS.map(({ id, label, icon: Icon, accentClass }) => {
+                const active = sortBy === id
                 return (
                   <button
-                    key={filter.id}
+                    key={id}
                     type="button"
-                    role="tab"
-                    aria-selected={active}
+                    aria-pressed={active}
                     onClick={() => {
                       playSound('click')
-                      setSignatureFilter(filter.id)
+                      setSortBy(id)
                     }}
-                    className={`rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
+                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-extrabold transition ${
                       active
-                        ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)] shadow-sm'
-                        : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
+                        ? 'border-[var(--accent-primary)]/60 bg-[var(--accent-primary)]/16 text-[var(--text-primary)] shadow-[0_0_14px_rgba(0,231,1,0.16)]'
+                        : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]'
                     }`}
                   >
-                    {filter.label}{' '}
-                    <span className={active ? 'opacity-80' : 'text-[var(--text-muted)]'}>
-                      ({signatureCounts[filter.id]})
-                    </span>
+                    <Icon className={`h-3.5 w-3.5 shrink-0 ${active ? 'text-[var(--accent-primary)]' : accentClass}`} />
+                    <span>{label}</span>
                   </button>
                 )
               })}
@@ -407,7 +750,7 @@ export function SlotsLobbyPage() {
               <input
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search slots or mechanics…"
+                placeholder="Search slots, anime, mechanics…"
                 aria-label="Search slots or mechanics"
                 className="min-w-0 flex-1 bg-transparent text-xs text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
               />
@@ -424,7 +767,50 @@ export function SlotsLobbyPage() {
             </label>
           </div>
 
-          {/* Row 2: Volatility Lightning Filter Pills */}
+          {/* Row 2: Signature Mechanic Pills */}
+          <div className="border-t border-[var(--border)]/60 pt-2.5">
+            <div
+              className="flex flex-wrap items-center gap-1.5"
+              role="tablist"
+              aria-label="Filter slots by signature mechanic"
+            >
+              <span className="mr-1 text-[10px] font-black uppercase tracking-[0.16em] text-[var(--text-muted)]">
+                Mechanic
+              </span>
+              {SIGNATURE_FILTERS.map((filter) => {
+                const active = signatureFilter === filter.id
+                const isAnimePill = filter.id === 'anime-slots'
+                return (
+                  <button
+                    key={filter.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => {
+                      playSound('click')
+                      setSignatureFilter(filter.id)
+                    }}
+                    className={`rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
+                      isAnimePill
+                        ? active
+                          ? 'bg-gradient-to-r from-fuchsia-500 to-purple-500 text-white shadow-[0_0_14px_rgba(217,70,239,0.32)]'
+                          : 'border border-fuchsia-400/35 bg-fuchsia-500/12 text-fuchsia-200 hover:border-fuchsia-300/60 hover:bg-fuchsia-500/20'
+                        : active
+                          ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)] shadow-sm'
+                          : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {filter.label}{' '}
+                    <span className={active ? 'opacity-85' : 'text-[var(--text-muted)]'}>
+                      ({signatureCounts[filter.id]})
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          {/* Row 3: Volatility Lightning Filter Pills */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)]/60 pt-2.5">
             <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter slots by volatility">
               <span className="mr-1 inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-[0.16em] text-[var(--text-muted)]">
@@ -483,6 +869,7 @@ export function SlotsLobbyPage() {
                 onClick={() => {
                   setSignatureFilter('all')
                   setVolatilityFilter('all')
+                  setSortBy('popular')
                   setQuery('')
                 }}
                 className="text-xs font-bold text-[var(--accent-secondary)] hover:text-[var(--text-primary)]"

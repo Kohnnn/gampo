@@ -47,7 +47,7 @@ const GAME_SLUG = 'leverage-arena' as GameSlug
 const CATALOG_BASE_RTP_PCT = getGame(GAME_SLUG).rtpPct
 const MAX_CANDLES = 60
 const TICKS_PER_CANDLE = 6
-const MAX_OPEN_POSITIONS = 3
+const MAX_CANVAS_POSITION_LINES = 6
 
 type FeedMode = 'hybrid' | 'live' | 'sim'
 type TradeDirection = 'LONG' | 'SHORT'
@@ -396,15 +396,23 @@ function resampleLiveCandles(
   const tf = TIMEFRAME_MAP[timeframe]
   const bucketMs = tf.bucketMs
   const out: Candle[] = []
+  const isCoherent = (p: number) =>
+    Number.isFinite(p) &&
+    p > 0 &&
+    (currentPrice <= 0 || Math.abs(p - currentPrice) / currentPrice <= 0.12)
+
+  const cleanBase = baseOneMinCandles.filter(
+    (c) => isCoherent(c.open) && isCoherent(c.high) && isCoherent(c.low) && isCoherent(c.close),
+  )
 
   if (timeframe === '1m') {
-    for (const c of baseOneMinCandles.slice(-MAX_CANDLES)) {
+    for (const c of cleanBase.slice(-MAX_CANDLES)) {
       out.push({ open: c.open, high: c.high, low: c.low, close: c.close, time: c.time })
     }
-  } else if (baseOneMinCandles.length > 0) {
+  } else if (cleanBase.length > 0) {
     const subCount = Math.max(2, Math.round(60_000 / bucketMs))
     const barsNeeded = Math.ceil(MAX_CANDLES / subCount) + 1
-    const tail = baseOneMinCandles.slice(-Math.min(baseOneMinCandles.length, Math.max(2, barsNeeded)))
+    const tail = cleanBase.slice(-Math.min(cleanBase.length, Math.max(2, barsNeeded)))
     for (const bar of tail) {
       const bull = bar.close >= bar.open
       const firstExtreme = bull ? bar.low : bar.high
@@ -434,6 +442,7 @@ function resampleLiveCandles(
   }
 
   for (const tk of liveTicks) {
+    if (!isCoherent(tk.price)) continue
     const bTime = Math.floor(tk.time / bucketMs) * bucketMs
     const tip = out[out.length - 1]
     if (!tip) {
@@ -1094,6 +1103,18 @@ export function LeverageArenaGame() {
     if (feedMode === 'sim') return
     if (liveFeed.assetId !== assetId) return
 
+    const prevAnchor = realAnchorPriceRef.current
+    const largeAnchorShift =
+      prevAnchor > 0 &&
+      Math.abs(liveFeed.price - prevAnchor) / Math.max(liveFeed.price, 1e-9) > 0.025
+
+    if (largeAnchorShift) {
+      liveTickBufferRef.current = []
+      hybridOffsetRef.current = 0
+      hybridVelRef.current = 0
+      yBoundsRef.current = null
+    }
+
     realAnchorPriceRef.current = liveFeed.price
     const effectivePrice =
       feedMode === 'hybrid' ? liveFeed.price * (1 + hybridOffsetRef.current) : liveFeed.price
@@ -1113,7 +1134,7 @@ export function LeverageArenaGame() {
         effectivePrice,
       )
     }
-    prevTickPriceRef.current = priceRef.current
+    prevTickPriceRef.current = largeAnchorShift ? effectivePrice : priceRef.current
     priceRef.current = effectivePrice
     setLivePrice(effectivePrice)
     setStreamMeta((prev) => ({ ...prev, tick: liveFeed.tickCount }))
@@ -1130,7 +1151,7 @@ export function LeverageArenaGame() {
 
   // HYBRID LIVE ~250ms deterministic nextFloat sub-second oscillator anchored to real live 1m Binance price
   useEffect(() => {
-    if (feedMode !== 'hybrid') return
+    if (feedMode !== 'hybrid' || liveFeed.status === 'connecting') return
     const timer = window.setInterval(() => {
       const anchor = realAnchorPriceRef.current
       if (!Number.isFinite(anchor) || anchor <= 0) return
@@ -1159,7 +1180,7 @@ export function LeverageArenaGame() {
     }, 250)
 
     return () => window.clearInterval(timer)
-  }, [applyMarketTickToChart, assetId, feedMode])
+  }, [applyMarketTickToChart, assetId, feedMode, liveFeed.status])
 
   // Reset chart Y-bounds & tick buffers cleanly whenever asset or feed mode switches
   useEffect(() => {
@@ -1814,7 +1835,8 @@ export function LeverageArenaGame() {
       }
 
       const showSlotPrefix = openList.length > 1
-      for (const pos of openList) {
+      const canvasPositions = openList.slice(-MAX_CANVAS_POSITION_LINES)
+      for (const pos of canvasPositions) {
         const prefix = showSlotPrefix ? `#${pos.slotNumber} ` : ''
         drawLevelLine(
           pos.entryPrice,
@@ -2156,16 +2178,6 @@ export function LeverageArenaGame() {
   )
 
   const openPosition = useCallback(() => {
-    if (positionsRef.current.length >= MAX_OPEN_POSITIONS) {
-      playSound('click')
-      showBanner(
-        'info',
-        `MAX ${MAX_OPEN_POSITIONS} ACTIVE POSITIONS`,
-        'Close an open position before adding another entry.',
-      )
-      return
-    }
-
     const liveBalance = walletStore.getState().balance
     const safeMargin = round2(Math.min(liveBalance, Math.max(1, margin)))
     if (safeMargin <= 0 || safeMargin > liveBalance || !placeStake(safeMargin, GAME_SLUG)) {
@@ -2187,7 +2199,7 @@ export function LeverageArenaGame() {
 
     const usedSlots = new Set(positionsRef.current.map((p) => p.slotNumber))
     let slotNumber = 1
-    while (usedSlots.has(slotNumber) && slotNumber <= MAX_OPEN_POSITIONS) {
+    while (usedSlots.has(slotNumber)) {
       slotNumber += 1
     }
 
@@ -2456,8 +2468,7 @@ export function LeverageArenaGame() {
   )
 
   const safeMargin = round2(Math.min(Math.max(1, margin), Math.max(1, balance)))
-  const canOpenMore =
-    positions.length < MAX_OPEN_POSITIONS && safeMargin >= 1 && safeMargin <= balance
+  const canOpenMore = safeMargin >= 1 && safeMargin <= balance
   const isLiveFeed = feedMode !== 'sim'
   const isHybridFeed = feedMode === 'hybrid'
   const headerChangePct = isLiveFeed ? liveFeed.change24hPct : simChangePct
@@ -2658,9 +2669,7 @@ export function LeverageArenaGame() {
                 <span className="font-bold text-[var(--text-secondary)]">Position Direction</span>
                 <span className="inline-flex items-center gap-1 font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
                   <Layers className="h-3 w-3 text-cyan-300" />
-                  <span>
-                    {positions.length}/{MAX_OPEN_POSITIONS} Open
-                  </span>
+                  <span>{positions.length} Open</span>
                 </span>
               </div>
               <div className="grid grid-cols-2 gap-2" role="group" aria-label="Trade direction">
@@ -3053,7 +3062,7 @@ export function LeverageArenaGame() {
               </div>
             </div>
 
-            {/* Primary Action Buttons: Open New Position (up to 3!) + Quick Close All when open */}
+            {/* Primary Action Buttons: Open Unlimited Positions + Quick Close All when open */}
             <div className="space-y-2">
               <motion.button
                 type="button"
@@ -3068,11 +3077,9 @@ export function LeverageArenaGame() {
               >
                 <Zap className="h-4 w-4 fill-current" />
                 <span className="truncate">
-                  {positions.length >= MAX_OPEN_POSITIONS
-                    ? `MAX ${MAX_OPEN_POSITIONS} POSITIONS OPEN`
-                    : `OPEN ${direction} ${leverage}× · ${formatCredits(safeMargin)}`}
+                  {`OPEN ${direction} ${leverage}× · ${formatCredits(safeMargin)}`}
                 </span>
-                {(!quickCloseOnSpace || positions.length === 0) && positions.length < MAX_OPEN_POSITIONS && (
+                {(!quickCloseOnSpace || positions.length === 0) && (
                   <kbd className="hidden rounded bg-black/20 px-1.5 py-0.5 font-mono text-[9.5px] font-black uppercase sm:inline">
                     Space
                   </kbd>
@@ -3322,7 +3329,7 @@ export function LeverageArenaGame() {
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
                       <span className="inline-flex items-center gap-1.5 font-black uppercase tracking-wider text-cyan-300">
                         <Layers className="h-3.5 w-3.5" />
-                        Active Positions ({positionSnapshots.length}/{MAX_OPEN_POSITIONS})
+                        Active Positions ({positionSnapshots.length})
                       </span>
                       <span className="text-[11px] font-bold text-slate-400 tabular-nums">
                         Margin {formatCredits(aggregateStats.totalMargin)}
@@ -3349,7 +3356,7 @@ export function LeverageArenaGame() {
                   </div>
 
                   {/* Individual Position Rows */}
-                  <div className="grid min-w-0 gap-2 md:grid-cols-2 xl:grid-cols-3">
+                  <div className="grid max-h-[260px] min-w-0 gap-2 overflow-y-auto pr-1 md:grid-cols-2 xl:grid-cols-3">
                     {positionSnapshots.map(({ pos, metrics }) => {
                       const inProfit = metrics.unrealizedPnl >= 0
                       const isLong = pos.direction === 'LONG'
@@ -3583,7 +3590,7 @@ export function LeverageArenaGame() {
               >
                 {tradeTape.length === 0 ? (
                   <span className="text-xs font-medium text-[var(--text-muted)]">
-                    Open up to 3 simultaneous LONG or SHORT positions (press Space to trade) to record closed Practice GC trades.
+                    Open unlimited simultaneous LONG or SHORT positions (press Space to trade) to record closed Practice GC trades.
                   </span>
                 ) : (
                   tradeTape.map((entry) => {

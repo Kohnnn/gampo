@@ -4,6 +4,7 @@ import {
   BookOpen,
   Flame,
   Grid3X3,
+  HelpCircle,
   Infinity as InfinityIcon,
   Maximize2,
   Minimize2,
@@ -586,7 +587,7 @@ export function SlotCinemaConsole({
                 type="button"
                 onClick={onOpenPaytable}
                 aria-label="Open rules and paytable"
-                className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-2 text-[10px] font-bold text-slate-200"
+                className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-1.5 text-[10px] font-bold text-slate-200"
               >
                 <BookOpen className="h-3.5 w-3.5 text-amber-300" />
                 <span>Info</span>
@@ -595,13 +596,25 @@ export function SlotCinemaConsole({
                 type="button"
                 onClick={() => {
                   playSound('click')
+                  document.dispatchEvent(new CustomEvent('gampo:open-guide', { detail: { tab: 'features' } }))
+                }}
+                aria-label="Open studio feature guide"
+                className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/12 px-1.5 text-[10px] font-bold text-sky-200"
+              >
+                <HelpCircle className="h-3.5 w-3.5 text-sky-300" />
+                <span>Guide</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  playSound('click')
                   setSwitcherOpen(true)
                 }}
                 aria-label="Open 21 slots quick switcher"
-                className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-2 text-[10px] font-bold text-slate-200"
+                className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-1.5 text-[10px] font-bold text-slate-200"
               >
                 <Grid3X3 className="h-3.5 w-3.5 text-sky-300" />
-                <span>21 Slots</span>
+                <span>Slots</span>
               </button>
               <button
                 type="button"
@@ -611,7 +624,7 @@ export function SlotCinemaConsole({
                   onToggleAnte()
                 }}
                 aria-pressed={ante}
-                className={`inline-flex h-7 min-w-0 items-center gap-1 rounded-lg border px-2 text-[10px] font-extrabold transition disabled:opacity-40 ${
+                className={`inline-flex h-7 min-w-0 items-center gap-0.5 rounded-lg border px-1.5 text-[10px] font-extrabold transition disabled:opacity-40 ${
                   ante
                     ? 'border-amber-400/75 bg-amber-400/20 text-amber-200'
                     : 'border-white/10 bg-white/[0.04] text-slate-300'
@@ -942,6 +955,20 @@ export function SlotCinemaConsole({
               >
                 <BookOpen className="h-3.5 w-3.5 text-amber-300" />
                 <span className="hidden sm:inline">Paytable</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  playSound('click')
+                  document.dispatchEvent(new CustomEvent('gampo:open-guide', { detail: { tab: 'features' } }))
+                }}
+                title="Studio Feature Guide"
+                aria-label="Open studio feature guide"
+                className="inline-flex h-8 items-center gap-1 rounded-xl border border-sky-400/35 bg-sky-500/12 px-2 text-[11px] font-bold text-sky-200 transition hover:border-sky-300/70 hover:bg-sky-400/22 hover:text-white"
+              >
+                <HelpCircle className="h-3.5 w-3.5 text-sky-300" />
+                <span className="hidden sm:inline">Guide</span>
               </button>
 
               <button

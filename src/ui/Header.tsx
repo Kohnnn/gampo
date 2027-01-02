@@ -364,7 +364,7 @@ export function Header({
         </div>
 
         {/* Center: Practice Wallet Pill + Odometer + Floating +GC Delta */}
-        <div className="relative flex min-w-0 shrink items-center">
+        <div className="relative flex shrink-0 items-center">
           <AnimatePresence>
             {deltaPopup && (
               <motion.span
@@ -412,7 +412,7 @@ export function Header({
               className="flex min-w-0 items-center gap-1.5 px-2 py-1.5 text-left transition hover:bg-[var(--bg-panel)] sm:gap-2 sm:px-3 sm:py-2"
             >
               <span
-                className={`truncate tabular-nums text-xs font-bold tracking-tight transition-colors sm:text-sm ${
+                className={`whitespace-nowrap tabular-nums text-xs font-bold tracking-tight transition-colors sm:text-sm ${
                   flash === 'up'
                     ? 'text-[var(--accent-primary)]'
                     : flash === 'down'
@@ -726,8 +726,8 @@ export function Header({
             {rainReady ? (
               <>
                 <span aria-hidden="true">🎁</span>
-                <span className="hidden sm:inline">Vault Drop +{PRACTICE_RAIN_GC} GC</span>
-                <span className="sm:hidden">+{PRACTICE_RAIN_GC}</span>
+                <span className="hidden 2xl:inline">Vault +{PRACTICE_RAIN_GC} GC</span>
+                <span className="2xl:hidden">+{PRACTICE_RAIN_GC}</span>
               </>
             ) : (
               <>

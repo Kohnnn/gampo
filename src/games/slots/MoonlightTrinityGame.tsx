@@ -6,10 +6,12 @@ import {
   Crown,
   Flame,
   Heart,
+  HelpCircle,
   Infinity as InfinityIcon,
   Moon,
   Pause,
   Play,
+  ShieldCheck,
   Sparkles,
   Square,
   Star,
@@ -44,7 +46,11 @@ const GRID_SIZE = 5
 const MAX_CASCADE_MULT = 20
 const MAX_WIN_MULT = 5_000
 const GRID_CLEAR_BONUS_MULT = 50
+const TRINITY_OVERDRIVE_BUY_MULT = 25
 const FEATURE_BUY_MULT = 80
+const SUPER_FEATURE_BUY_MULT = 180
+const SUPER_FS_START_MULT = 5
+const SUPER_FS_EXTRA_SPINS = 2
 const MAX_FS_SPINS_CAP = 20
 const BASE_GIRL_POWER_CHANCE = 0.48
 
@@ -84,6 +90,8 @@ interface PendingBonusTrigger {
   receipt: FairnessReceipt
   fromBuy: boolean
   clearBonusAwarded: boolean
+  startMult?: number
+  extraSpins?: number
 }
 
 interface AdaptiveStakeOption {
@@ -931,7 +939,22 @@ export function MoonlightTrinityGame() {
   }, [balance, stake])
 
   const featureBuyCost = useMemo(() => round2(stake * FEATURE_BUY_MULT), [stake])
+  const trinityBoostCost = useMemo(() => round2(stake * TRINITY_OVERDRIVE_BUY_MULT), [stake])
+  const superFeatureBuyCost = useMemo(() => round2(stake * SUPER_FEATURE_BUY_MULT), [stake])
+  const [featureBuyOpen, setFeatureBuyOpen] = useState(false)
   const currentHeroineSpec = HEROINES[fsActive ? fsHeroine : activeHeroine]
+
+  useEffect(() => {
+    if (!featureBuyOpen && !paytableOpen) return undefined
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setFeatureBuyOpen(false)
+        setPaytableOpen(false)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [featureBuyOpen, paytableOpen])
 
   // ---------------------------------------------------------------------------
   // Animated Gravity Cascade Loop (Match 3+ -> Spawn Center Wild -> Gravity Drop!)
@@ -1051,6 +1074,22 @@ export function MoonlightTrinityGame() {
           setBoard(cloneBoard(curBoard))
           return { board: curBoard, mult, meter, wonMult, steps, cleared: true }
         }
+        // Escalating near-clear anticipation audio + heroine hype when <= 8 tiles remain
+        let remainingNow = 0
+        for (let rr = 0; rr < GRID_SIZE; rr += 1) {
+          for (let cc = 0; cc < GRID_SIZE; cc += 1) {
+            if (curBoard[rr][cc]) remainingNow += 1
+          }
+        }
+        if (remainingNow > 0 && remainingNow <= 8) {
+          const teaseRate = Math.min(1.55, 1.15 + ((8 - remainingNow) / 7) * 0.4)
+          playSound('tick', { rate: teaseRate, volumeScale: 0.46 })
+          setHeroineCallout(
+            remainingNow <= 4
+              ? `Only ${remainingNow} tile${remainingNow === 1 ? '' : 's'} left — CLEAR THE GRID!`
+              : `Near Clear! ${remainingNow} tiles remaining!`,
+          )
+        }
       }
 
       const finalCheck = checkAndFinalizeClear(curBoard)
@@ -1124,9 +1163,11 @@ export function MoonlightTrinityGame() {
       setActiveHeroine(chosen)
 
       const spec = HEROINES[chosen]
-      let spinsLeft = spec.fsSpins
-      let totalAwarded = spec.fsSpins
-      let persistentMult = 1
+      const bonusStartMult = Math.max(1, trigger.startMult ?? 1)
+      const bonusExtraSpins = Math.max(0, trigger.extraSpins ?? 0)
+      let spinsLeft = Math.min(MAX_FS_SPINS_CAP, spec.fsSpins + bonusExtraSpins)
+      let totalAwarded = spinsLeft
+      let persistentMult = bonusStartMult
       let meter = 0
       let cumulativeGc = trigger.preBonusWonGc
       const maxCapGc = round2(MAX_WIN_MULT * trigger.baseStake)
@@ -1135,12 +1176,22 @@ export function MoonlightTrinityGame() {
       setFsSpinsLeft(spinsLeft)
       setFsTotalSpinsAwarded(totalAwarded)
       setFsTotalWonGc(cumulativeGc)
-      setCascadeMult(1)
+      setCascadeMult(persistentMult)
       setTrinityMeter(0)
-      setHeroineCallout(`${spec.name} Moonlight Free Spins Begin!`)
+      setHeroineCallout(
+        bonusStartMult > 1
+          ? `${spec.name} Lunar Eclipse Super · ${bonusStartMult}× Start!`
+          : `${spec.name} Moonlight Free Spins Begin!`,
+      )
       setFsOverlayBanner({
-        title: `${spec.name.toUpperCase()} MOONLIGHT FREE SPINS`,
-        subtitle: `${spec.fsSpins} Spins · ${spec.spellName} Guaranteed Every Non-Win · Persistent Multiplier up to 20×`,
+        title:
+          bonusStartMult > 1
+            ? `${spec.name.toUpperCase()} LUNAR ECLIPSE SUPER`
+            : `${spec.name.toUpperCase()} MOONLIGHT FREE SPINS`,
+        subtitle:
+          bonusStartMult > 1
+            ? `${spinsLeft} Spins · Starting at ${bonusStartMult}× Persistent Multiplier · Guaranteed ${spec.spellName}`
+            : `${spec.fsSpins} Spins · ${spec.spellName} Guaranteed Every Non-Win · Persistent Multiplier up to 20×`,
         accent: spec.accent,
       })
 
@@ -1328,34 +1379,47 @@ export function MoonlightTrinityGame() {
   // ---------------------------------------------------------------------------
   // Primary Base Spin (Match-3+ Gravity -> Girl Power -> Free Trinity Spin -> Grid Clear!)
   // ---------------------------------------------------------------------------
-  const executeBaseSpin = useCallback(async (fromAuto = false) => {
+  const executeBaseSpin = useCallback(async (fromAuto = false, boostTrinityOverdrive = false) => {
     if (spinning || fsActive || pendingBonus) return false
+    const spinCost = boostTrinityOverdrive ? round2(stake * TRINITY_OVERDRIVE_BUY_MULT) : stake
     const currentBalance = walletStore.getState().balance
-    if (stake <= 0 || stake > currentBalance) {
+    if (spinCost <= 0 || spinCost > currentBalance) {
       playSound('lose')
       setHeroineCallout('Lower your Stake or replenish Practice GC!')
       setAutoRemaining(0)
       return false
     }
 
-    if (!walletStore.getState().placeStake(stake, GAME_SLUG)) {
+    if (!walletStore.getState().placeStake(spinCost, GAME_SLUG)) {
       playSound('lose')
       return false
+    }
+
+    if (boostTrinityOverdrive) {
+      setFeatureBuyOpen(false)
+      setAutoRemaining(0)
+      autoStopRef.current = true
     }
 
     setSpinning(true)
     if (!fromAuto) setBigWin(null)
     setSpinWonGc(0)
     setCascadeMult(1)
-    setTrinityMeter(0)
+    setTrinityMeter(boostTrinityOverdrive ? 3 : 0)
     setTrinitySpinActive(false)
     setGridClearBanner(null)
 
-    const receipt = nextRoll('moonlight-trinity:base')
+    const receipt = nextRoll(
+      boostTrinityOverdrive ? 'moonlight-trinity:boost' : 'moonlight-trinity:base',
+    )
     const mods = oddsSlotWeightModifiers(oddsModeStore.getState().mode)
     const curHeroine = HEROINE_ORDER[heroineIdxRef.current % HEROINE_ORDER.length]
     setActiveHeroine(curHeroine)
-    setHeroineCallout(HEROINES[curHeroine].idleLine)
+    setHeroineCallout(
+      boostTrinityOverdrive
+        ? 'Trinity Overdrive Charged — All 3 Heroines Ready!'
+        : HEROINES[curHeroine].idleLine,
+    )
     playSound('slotStart')
 
     const startBoard = createFreshGrid(`mt:${receipt.nonce}:base`, mods.highPayBoost)
@@ -1366,16 +1430,16 @@ export function MoonlightTrinityGame() {
     let res = await runAnimatedCascades({
       startBoard,
       startMult: 1,
-      startMeter: 0,
+      startMeter: boostTrinityOverdrive ? 3 : 0,
       baseStake: stake,
-      chargeMeter: true,
+      chargeMeter: !boostTrinityOverdrive,
     })
     if (!mountedRef.current) return false
 
     let totalWinMult = res.wonMult
     let curBoard = res.board
     let curMult = res.mult
-    let curMeter = res.meter
+    let curMeter = boostTrinityOverdrive ? 3 : res.meter
     let cleared = res.cleared
 
     // On non-winning base spin: active Heroine randomly casts her Girl Power spell, then cycles!
@@ -1511,16 +1575,16 @@ export function MoonlightTrinityGame() {
 
       setPendingBonus({
         baseStake: stake,
-        entryCostGc: stake,
+        entryCostGc: spinCost,
         preBonusWonGc: preBonusGc,
         receipt,
-        fromBuy: false,
+        fromBuy: boostTrinityOverdrive,
         clearBonusAwarded: true,
       })
       return true
     }
 
-    // Settle Normal Base Spin
+    // Settle Normal Base Spin (or Trinity Overdrive Boost)
     const boostedMult =
       totalWinMult > 0
         ? Math.min(
@@ -1529,11 +1593,12 @@ export function MoonlightTrinityGame() {
           )
         : 0
     const payoutGc = round2(boostedMult * stake)
+    const roiMult = spinCost > 0 ? round2(payoutGc / spinCost) : 0
 
     walletStore.getState().creditReturn(payoutGc, GAME_SLUG, {
       peakMult: curMult,
       trinityTriggered: curMeter >= 3,
-      multiplier: boostedMult,
+      multiplier: roiMult,
       nonce: receipt.nonce,
     })
 
@@ -1544,11 +1609,11 @@ export function MoonlightTrinityGame() {
         {
           id: `mt-${Date.now().toString(36)}-${receipt.nonce}`,
           game: GAME_SLUG,
-          stake,
+          stake: spinCost,
           payout: payoutGc,
-          net: round2(payoutGc - stake),
-          multiplier: boostedMult,
-          won: payoutGc >= stake,
+          net: round2(payoutGc - spinCost),
+          multiplier: roiMult,
+          won: payoutGc >= spinCost,
           nonce: receipt.nonce,
           roll: receipt.roll,
           fairness: receipt,
@@ -1587,14 +1652,16 @@ export function MoonlightTrinityGame() {
   }, [animateSpellCast, fsActive, pendingBonus, runAnimatedCascades, sleep, spinning, stake, turboMode])
 
   // ---------------------------------------------------------------------------
-  // Feature Buy (80× Moonlight Free Spins Selector!)
+  // Feature Buy (25× Trinity Overdrive / 80× Standard / 180× Super Moonlight FS)
   // ---------------------------------------------------------------------------
-  const handleFeatureBuy = useCallback(() => {
+  const handleFeatureBuy = useCallback((tier: 'standard' | 'super' = 'standard') => {
     if (spinning || fsActive || pendingBonus) return
-    const cost = round2(stake * FEATURE_BUY_MULT)
+    const isSuper = tier === 'super'
+    const multCost = isSuper ? SUPER_FEATURE_BUY_MULT : FEATURE_BUY_MULT
+    const cost = round2(stake * multCost)
     if (cost <= 0 || cost > walletStore.getState().balance) {
       playSound('lose')
-      setHeroineCallout(`Need ${formatCompactGc(cost)} for 80× Moonlight Free Spins!`)
+      setHeroineCallout(`Need ${formatCompactGc(cost)} for ${multCost}× Moonlight Free Spins!`)
       return
     }
     if (!walletStore.getState().placeStake(cost, GAME_SLUG)) {
@@ -1602,11 +1669,12 @@ export function MoonlightTrinityGame() {
       return
     }
 
+    setFeatureBuyOpen(false)
     setAutoRemaining(0)
     autoStopRef.current = true
     setSpinning(true)
     setBigWin(null)
-    const receipt = nextRoll('moonlight-trinity:buy')
+    const receipt = nextRoll(isSuper ? 'moonlight-trinity:super-buy' : 'moonlight-trinity:buy')
     playSound('slotBonusIntro')
 
     setPendingBonus({
@@ -1616,6 +1684,8 @@ export function MoonlightTrinityGame() {
       receipt,
       fromBuy: true,
       clearBonusAwarded: false,
+      startMult: isSuper ? SUPER_FS_START_MULT : 1,
+      extraSpins: isSuper ? SUPER_FS_EXTRA_SPINS : 0,
     })
   }, [fsActive, pendingBonus, spinning, stake])
 
@@ -1659,7 +1729,7 @@ export function MoonlightTrinityGame() {
       autoStopRef.current = false
       void executeBaseSpin()
     },
-    !spinning && !fsActive && !pendingBonus && !paytableOpen && (!bigWin || isBigWinMidGame) && stake <= balance,
+    !spinning && !fsActive && !pendingBonus && !paytableOpen && !featureBuyOpen && (!bigWin || isBigWinMidGame) && stake <= balance,
   )
 
   // Remaining non-empty tiles count for visual grid-clear suspense!
@@ -1672,6 +1742,15 @@ export function MoonlightTrinityGame() {
     }
     return n
   }, [board])
+
+  const nearClearLevel: 'none' | 'warm' | 'hot' =
+    !spinning || Boolean(pendingBonus) || remainingTileCount <= 0
+      ? 'none'
+      : remainingTileCount <= 4
+        ? 'hot'
+        : remainingTileCount <= 8
+          ? 'warm'
+          : 'none'
 
   return (
     <GameWorkspace game={GAME_SLUG} hideBetDock results={results}>
@@ -1705,12 +1784,32 @@ export function MoonlightTrinityGame() {
         <div className="relative z-10 flex flex-col gap-3">
           {/* Top Header Bar */}
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-purple-300/30 bg-slate-950/65 px-3 py-2 backdrop-blur-md">
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-purple-300/50 bg-gradient-to-r from-rose-500/25 via-sky-500/25 to-purple-500/25 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-widest text-amber-100">
                 <Moon className="h-3 w-3 text-amber-300" />
                 Moonlight Trinity
               </span>
-              <span className="rounded-full border border-sky-400/35 bg-sky-500/15 px-2 py-0.5 text-[10px] font-extrabold text-sky-200">
+              {/* Crisp 5-Bolt Volatility Crest Badge */}
+              <span
+                title="4 of 5 Volatility — HIGH"
+                aria-label="Volatility 4 of 5 HIGH"
+                className="inline-flex items-center gap-1 rounded-full border border-purple-300/55 bg-gradient-to-r from-purple-500/20 via-fuchsia-500/20 to-amber-500/20 px-2 py-0.5 text-[9.5px] font-black uppercase tracking-wider text-purple-100 shadow-[0_0_12px_rgba(192,132,252,0.22)]"
+              >
+                <span className="inline-flex items-center gap-0.5" aria-hidden="true">
+                  {[1, 2, 3, 4, 5].map((b) => (
+                    <Zap
+                      key={b}
+                      className={`h-2.5 w-2.5 ${
+                        b <= 4
+                          ? 'fill-amber-300 text-amber-300 drop-shadow-[0_0_4px_rgba(251,191,36,0.75)]'
+                          : 'text-slate-600'
+                      }`}
+                    />
+                  ))}
+                </span>
+                <span>HIGH</span>
+              </span>
+              <span className="hidden rounded-full border border-sky-400/35 bg-sky-500/15 px-2 py-0.5 text-[10px] font-extrabold text-sky-200 sm:inline-flex">
                 5×5 Match-3+ Gravity · Clear Grid = 50× + FS
               </span>
               <span
@@ -1736,6 +1835,18 @@ export function MoonlightTrinityGame() {
               >
                 <BookOpen className="h-3.5 w-3.5" />
                 Paytable
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  playSound('click')
+                  document.dispatchEvent(new CustomEvent('gampo:open-guide', { detail: { tab: 'features' } }))
+                }}
+                aria-label="Open studio feature guide"
+                className="inline-flex items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-500/15 px-2.5 py-1 text-[11px] font-extrabold text-sky-100 transition hover:bg-sky-500/25"
+              >
+                <HelpCircle className="h-3.5 w-3.5 text-sky-300" />
+                Guide
               </button>
               <button
                 type="button"
@@ -1901,9 +2012,48 @@ export function MoonlightTrinityGame() {
 
               {/* 5×5 Moonlit Crystal Grid Container */}
               <div
-                className="relative mx-auto w-full max-w-[540px] overflow-hidden rounded-2xl border-2 bg-[radial-gradient(circle_at_50%_45%,rgba(168,85,247,0.16),transparent_68%),linear-gradient(180deg,rgba(10,14,38,0.94)_0%,rgba(22,12,48,0.96)_100%)] p-2 shadow-[0_14px_40px_rgba(0,0,0,0.6)] transition-colors duration-500 sm:p-3"
-                style={{ borderColor: `${currentHeroineSpec.accent}88` }}
+                className={`relative mx-auto w-full max-w-[540px] overflow-hidden rounded-2xl border-2 bg-[radial-gradient(circle_at_50%_45%,rgba(168,85,247,0.16),transparent_68%),linear-gradient(180deg,rgba(10,14,38,0.94)_0%,rgba(22,12,48,0.96)_100%)] p-2 transition-all duration-300 sm:p-3 ${
+                  nearClearLevel === 'hot'
+                    ? 'ring-2 ring-cyan-300/80 shadow-[inset_0_0_38px_rgba(250,204,21,0.28),0_0_38px_rgba(250,204,21,0.48),0_0_26px_rgba(56,189,248,0.45)]'
+                    : nearClearLevel === 'warm'
+                      ? 'ring-1 ring-amber-300/65 shadow-[inset_0_0_28px_rgba(250,204,21,0.2),0_0_28px_rgba(250,204,21,0.34)]'
+                      : 'shadow-[0_14px_40px_rgba(0,0,0,0.6)]'
+                }`}
+                style={{
+                  borderColor:
+                    nearClearLevel === 'hot'
+                      ? '#fde047'
+                      : nearClearLevel === 'warm'
+                        ? '#fbbf24'
+                        : `${currentHeroineSpec.accent}88`,
+                }}
               >
+                {/* Smooth Near-Clear Anticipation Glow during Tumbles */}
+                <AnimatePresence>
+                  {nearClearLevel !== 'none' && !spellBanner && !gridClearBanner && !fsOverlayBanner && (
+                    <motion.div
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      className="pointer-events-none absolute inset-0 z-20"
+                    >
+                      {!reducedMotion && (
+                        <motion.div
+                          aria-hidden="true"
+                          animate={{ opacity: [0.14, 0.34, 0.14] }}
+                          transition={{ duration: 0.72, repeat: Infinity, ease: 'easeInOut' }}
+                          className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_50%,rgba(56,189,248,0.18)_0%,rgba(250,204,21,0.22)_58%,transparent_86%)]"
+                        />
+                      )}
+                      <div className="flex justify-center pt-1.5">
+                        <span className="inline-flex items-center gap-1 rounded-full border border-amber-200/85 bg-slate-950/92 px-3 py-0.5 text-[10px] font-black uppercase tracking-[0.14em] text-amber-200 shadow-[0_0_18px_rgba(250,204,21,0.65)]">
+                          <Zap className="h-3 w-3 fill-amber-300 text-amber-300" />
+                          Near Clear · {remainingTileCount} Tile{remainingTileCount === 1 ? '' : 's'} Left for +50×
+                        </span>
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
                 {/* Particle Beam Flash on Heroine Spell Cast */}
                 <AnimatePresence>
                   {spellBanner && (
@@ -2007,9 +2157,11 @@ export function MoonlightTrinityGame() {
                                       ? 'z-10 border-amber-300 ring-2 ring-amber-200/80 shadow-[0_0_18px_rgba(250,204,21,0.75)]'
                                       : isSpelled
                                         ? 'z-20 border-white ring-2 ring-cyan-300 shadow-[0_0_20px_rgba(56,189,248,0.9)]'
-                                        : tile.id === 'wild'
-                                          ? 'border-amber-300/80 shadow-[0_0_14px_rgba(254,240,138,0.45)]'
-                                          : 'border-white/10'
+                                        : nearClearLevel === 'hot'
+                                          ? 'z-10 border-amber-200/90 ring-1 ring-cyan-300/75 shadow-[0_0_16px_rgba(250,204,21,0.55)]'
+                                          : tile.id === 'wild'
+                                            ? 'border-amber-300/80 shadow-[0_0_14px_rgba(254,240,138,0.45)]'
+                                            : 'border-white/10'
                                 }`}
                               >
                                 {(isMatched || isWildSpawn) && !reducedMotion && (
@@ -2082,7 +2234,9 @@ export function MoonlightTrinityGame() {
                           <Moon className="h-3 w-3" />
                           {pendingBonus.clearBonusAwarded
                             ? 'Grid Clear +50×! Choose Your Heroine'
-                            : 'Moonlight Free Spins · Choose Your Heroine'}
+                            : (pendingBonus.startMult ?? 1) > 1
+                              ? `Lunar Eclipse Super · ${pendingBonus.startMult}× Start + ${pendingBonus.extraSpins ?? 0} Extra Spins`
+                              : 'Moonlight Free Spins · Choose Your Heroine'}
                         </span>
                         <h3 className="mt-1 text-base font-black text-white sm:text-lg">
                           Select Your Moonlight Trinity Bonus Mode
@@ -2118,7 +2272,7 @@ export function MoonlightTrinityGame() {
                                 {spec.name}
                               </span>
                               <span className="mt-0.5 rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-black text-amber-200">
-                                {spec.fsSpins} Free Spins
+                                {Math.min(MAX_FS_SPINS_CAP, spec.fsSpins + (pendingBonus.extraSpins ?? 0))} Free Spins
                               </span>
                               <span className="mt-1 text-[10px] font-extrabold text-slate-200">
                                 {spec.spellName}
@@ -2235,19 +2389,22 @@ export function MoonlightTrinityGame() {
                 </div>
               </div>
 
-              {/* Feature Buy 80× Card (Desktop) */}
+              {/* Feature Buy Showcase Card (Desktop) */}
               <button
                 type="button"
-                disabled={spinning || fsActive || Boolean(pendingBonus) || featureBuyCost > balance}
-                onClick={handleFeatureBuy}
-                className="flex w-full items-center justify-between rounded-2xl border border-purple-300/60 bg-gradient-to-r from-rose-600/80 via-purple-600/80 to-sky-600/80 px-3.5 py-3 text-left text-white shadow-[0_0_24px_rgba(168,85,247,0.38)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
+                disabled={spinning || fsActive || Boolean(pendingBonus)}
+                onClick={() => {
+                  playSound('click')
+                  setFeatureBuyOpen(true)
+                }}
+                className="flex w-full items-center justify-between rounded-2xl border border-amber-300/65 bg-gradient-to-r from-rose-600/85 via-purple-600/85 to-sky-600/85 px-3.5 py-3 text-left text-white shadow-[0_0_24px_rgba(168,85,247,0.4)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <div className="min-w-0">
                   <span className="flex items-center gap-1 text-[10px] font-black uppercase tracking-wider text-amber-200">
-                    <Flame className="h-3.5 w-3.5" />
-                    Feature Buy · 80×
+                    <Sparkles className="h-3.5 w-3.5" />
+                    Studio Feature Buy · 3 Tiers
                   </span>
-                  <span className="block text-xs font-black">Moonlight Free Spins Selector</span>
+                  <span className="block text-xs font-black">25× · 80× · 180× Super</span>
                 </div>
                 <span className="shrink-0 rounded-lg bg-slate-950/65 px-2.5 py-1 text-xs font-black text-amber-200 tabular-nums">
                   {formatCompactGc(featureBuyCost)}
@@ -2286,12 +2443,15 @@ export function MoonlightTrinityGame() {
 
             <button
               type="button"
-              disabled={spinning || fsActive || Boolean(pendingBonus) || featureBuyCost > balance}
-              onClick={handleFeatureBuy}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-purple-300/60 bg-gradient-to-r from-rose-600/80 to-purple-600/80 px-3 py-1.5 text-[11px] font-black text-white disabled:opacity-45"
+              disabled={spinning || fsActive || Boolean(pendingBonus)}
+              onClick={() => {
+                playSound('click')
+                setFeatureBuyOpen(true)
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300/65 bg-gradient-to-r from-rose-600/85 via-purple-600/85 to-sky-600/80 px-3 py-1.5 text-[11px] font-black text-white disabled:opacity-45"
             >
-              <Flame className="h-3.5 w-3.5 text-amber-200" />
-              Buy FS 80× ({formatCompactGc(featureBuyCost)})
+              <Sparkles className="h-3.5 w-3.5 text-amber-200" />
+              Feature Buy ({formatCompactGc(trinityBoostCost)}+)
             </button>
           </div>
 
@@ -2452,6 +2612,282 @@ export function MoonlightTrinityGame() {
             </div>
           </div>
         </div>
+
+        {/* Ornate 3-Card Studio Feature Buy Showcase Modal */}
+        <AnimatePresence>
+          {featureBuyOpen && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Moonlight Trinity studio feature buy showcase"
+              className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/82 p-3 backdrop-blur-md sm:p-5"
+              onClick={() => setFeatureBuyOpen(false)}
+            >
+              <motion.div
+                initial={{ scale: 0.94, y: 12 }}
+                animate={{ scale: 1, y: 0 }}
+                exit={{ scale: 0.95, y: 8 }}
+                onClick={(e) => e.stopPropagation()}
+                className="relative max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-3xl border-2 border-purple-300/65 bg-gradient-to-b from-[#1e1447] via-[#11102d] to-[#080917] p-4 text-slate-100 shadow-[0_0_64px_rgba(168,85,247,0.28),0_28px_80px_rgba(0,0,0,0.85)] sm:p-6"
+              >
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-10 top-0 h-[2px] rounded-full bg-gradient-to-r from-transparent via-amber-300 to-transparent"
+                />
+
+                <div className="flex items-start justify-between gap-3 border-b border-white/10 pb-4">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1 rounded-full border border-purple-300/60 bg-purple-400/15 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-[0.2em] text-purple-200">
+                        <Sparkles className="h-3 w-3 text-amber-300" />
+                        Studio Feature Buy Showcase
+                      </span>
+                      <span className="rounded-full border border-emerald-400/35 bg-emerald-500/12 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-emerald-300">
+                        100% Virtual Practice GC
+                      </span>
+                    </div>
+                    <h2 className="mt-1.5 text-xl font-black text-white sm:text-2xl">
+                      Moonlight Trinity
+                    </h2>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-slate-300 tabular-nums">
+                      <span className="rounded-lg border border-white/10 bg-black/45 px-2.5 py-1">
+                        Base Stake: <strong className="text-white">{formatCredits(stake)}</strong>
+                      </span>
+                      <span className="rounded-lg border border-amber-300/30 bg-amber-500/10 px-2.5 py-1">
+                        Practice Balance: <strong className="text-amber-200">{formatCredits(balance)}</strong>
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setFeatureBuyOpen(false)}
+                    aria-label="Close feature buy showcase"
+                    className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-white/12 bg-white/5 text-slate-300 transition hover:bg-white/15 hover:text-white"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+
+                {/* 3 Side-by-Side Ornate Feature Buy Cards */}
+                <div className="mt-4 grid grid-cols-1 gap-3.5 md:grid-cols-3">
+                  {/* CARD 1: BOOST ANTE / TRINITY OVERDRIVE 25x */}
+                  <div className="relative flex flex-col justify-between overflow-hidden rounded-2xl border-2 border-cyan-400/50 bg-gradient-to-b from-sky-500/18 via-indigo-950/80 to-[#090c1a] p-4 shadow-[0_0_24px_rgba(56,189,248,0.16)]">
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-cyan-400 px-2.5 py-0.5 text-[9.5px] font-black uppercase tracking-[0.15em] text-slate-950">
+                          <Flame className="h-3 w-3" />
+                          BOOST ANTE
+                        </span>
+                        <span className="rounded-md border border-white/15 bg-black/50 px-1.5 py-0.5 text-[10px] font-black text-cyan-200 tabular-nums">
+                          25×
+                        </span>
+                      </div>
+                      <h3 className="mt-3 text-base font-black text-white">Trinity Overdrive Spin</h3>
+                      <p className="mt-1 min-h-[34px] text-[11.5px] leading-snug text-slate-300">
+                        Instant 3/3 charged grid firing Ruby, Sapphire &amp; Amethyst spells back-to-back!
+                      </p>
+
+                      {/* 5-Bolt Volatility Meter */}
+                      <div className="mt-3 flex items-center justify-between rounded-xl border border-white/10 bg-black/45 px-2.5 py-1.5">
+                        <span className="text-[9.5px] font-black uppercase tracking-wider text-slate-400">
+                          Volatility
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="flex items-center gap-0.5" aria-label="3 of 5 volatility bolts">
+                            {[1, 2, 3, 4, 5].map((b) => (
+                              <Zap
+                                key={b}
+                                className={`h-3 w-3 ${b <= 3 ? 'fill-cyan-300 text-cyan-300' : 'text-slate-700'}`}
+                              />
+                            ))}
+                          </span>
+                          <span className="text-[9.5px] font-black text-cyan-200">MED-HIGH</span>
+                        </div>
+                      </div>
+
+                      <div className="mt-2.5 flex flex-wrap gap-1.5">
+                        <span className="inline-flex items-center gap-1 rounded-lg border border-cyan-300/35 bg-cyan-500/15 px-2 py-0.5 text-[10px] font-extrabold text-cyan-100">
+                          <Wand2 className="h-2.5 w-2.5 text-cyan-300" />
+                          All 3 Heroine Spells
+                        </span>
+                        <span className="inline-flex items-center gap-1 rounded-lg border border-white/12 bg-white/[0.06] px-2 py-0.5 text-[10px] font-extrabold text-slate-100">
+                          Grid Clear = +50× + FS
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="mt-4 space-y-2 border-t border-white/10 pt-3">
+                      <div className="flex items-baseline justify-between rounded-xl border border-white/10 bg-black/55 px-3 py-2">
+                        <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">
+                          Cost (25×)
+                        </span>
+                        <span className="text-base font-black text-cyan-200 tabular-nums">
+                          {formatCredits(trinityBoostCost)}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={spinning || fsActive || Boolean(pendingBonus) || trinityBoostCost > balance}
+                        onClick={() => void executeBaseSpin(false, true)}
+                        className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-cyan-400 to-emerald-400 px-3.5 py-2.5 text-xs font-black text-slate-950 shadow-[0_0_16px_rgba(34,211,238,0.35)] transition hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        <Play className="h-3.5 w-3.5 fill-current" />
+                        Activate Practice Feature
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* CARD 2: STANDARD BONUS 80x */}
+                  <div className="relative flex flex-col justify-between overflow-hidden rounded-2xl border-2 border-violet-400/70 bg-gradient-to-b from-purple-500/22 via-indigo-950/80 to-[#090c1a] p-4 shadow-[0_0_28px_rgba(168,85,247,0.24)]">
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-violet-400 px-2.5 py-0.5 text-[9.5px] font-black uppercase tracking-[0.15em] text-slate-950">
+                          <Sparkles className="h-3 w-3" />
+                          STANDARD BONUS
+                        </span>
+                        <span className="rounded-md border border-white/15 bg-black/50 px-1.5 py-0.5 text-[10px] font-black text-amber-200 tabular-nums">
+                          80×
+                        </span>
+                      </div>
+                      <h3 className="mt-3 text-base font-black text-white">Moonlight Free Spins</h3>
+                      <p className="mt-1 min-h-[34px] text-[11.5px] leading-snug text-slate-300">
+                        Pick Ruby (4), Sapphire (5), or Amethyst (8) with guaranteed spells &amp; persistent mult!
+                      </p>
+
+                      {/* 5-Bolt Volatility Meter */}
+                      <div className="mt-3 flex items-center justify-between rounded-xl border border-white/10 bg-black/45 px-2.5 py-1.5">
+                        <span className="text-[9.5px] font-black uppercase tracking-wider text-slate-400">
+                          Volatility
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="flex items-center gap-0.5" aria-label="4 of 5 volatility bolts">
+                            {[1, 2, 3, 4, 5].map((b) => (
+                              <Zap
+                                key={b}
+                                className={`h-3 w-3 ${b <= 4 ? 'fill-violet-300 text-violet-300' : 'text-slate-700'}`}
+                              />
+                            ))}
+                          </span>
+                          <span className="text-[9.5px] font-black text-violet-200">HIGH</span>
+                        </div>
+                      </div>
+
+                      <div className="mt-2.5 flex flex-wrap gap-1.5">
+                        <span className="inline-flex items-center gap-1 rounded-lg border border-violet-300/40 bg-violet-500/18 px-2 py-0.5 text-[10px] font-extrabold text-violet-100">
+                          <Moon className="h-2.5 w-2.5 text-amber-300" />
+                          3-Heroine Selector
+                        </span>
+                        <span className="inline-flex items-center gap-1 rounded-lg border border-sky-300/35 bg-sky-500/15 px-2 py-0.5 text-[10px] font-extrabold text-sky-100">
+                          Persistent Mult → 20×
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="mt-4 space-y-2 border-t border-white/10 pt-3">
+                      <div className="flex items-baseline justify-between rounded-xl border border-white/10 bg-black/55 px-3 py-2">
+                        <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">
+                          Cost (80×)
+                        </span>
+                        <span className="text-base font-black text-amber-200 tabular-nums">
+                          {formatCredits(featureBuyCost)}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={spinning || fsActive || Boolean(pendingBonus) || featureBuyCost > balance}
+                        onClick={() => handleFeatureBuy('standard')}
+                        className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-violet-400 via-fuchsia-400 to-sky-400 px-3.5 py-2.5 text-xs font-black text-slate-950 shadow-[0_0_18px_rgba(192,132,252,0.42)] transition hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        <Play className="h-3.5 w-3.5 fill-current" />
+                        Activate Practice Feature
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* CARD 3: SUPER / EPIC BONUS 180x */}
+                  <div className="relative flex flex-col justify-between overflow-hidden rounded-2xl border-2 border-amber-300/85 bg-gradient-to-b from-amber-500/24 via-purple-950/75 to-[#090c1a] p-4 shadow-[0_0_36px_rgba(251,191,36,0.28)]">
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-x-4 top-0 h-px bg-gradient-to-r from-transparent via-yellow-200 to-transparent"
+                    />
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-amber-300 to-yellow-400 px-2.5 py-0.5 text-[9.5px] font-black uppercase tracking-[0.15em] text-slate-950 shadow-[0_0_12px_rgba(251,191,36,0.5)]">
+                          <Crown className="h-3 w-3" />
+                          SUPER / EPIC BONUS
+                        </span>
+                        <span className="rounded-md border border-amber-300/40 bg-black/55 px-1.5 py-0.5 text-[10px] font-black text-amber-200 tabular-nums">
+                          180×
+                        </span>
+                      </div>
+                      <h3 className="mt-3 text-base font-black text-white">Lunar Eclipse Super</h3>
+                      <p className="mt-1 min-h-[34px] text-[11.5px] leading-snug text-slate-300">
+                        Pick any Heroine starting at a {SUPER_FS_START_MULT}× Persistent Multiplier with +{SUPER_FS_EXTRA_SPINS} extra Free Spins!
+                      </p>
+
+                      {/* 5-Bolt Volatility Meter */}
+                      <div className="mt-3 flex items-center justify-between rounded-xl border border-amber-300/25 bg-black/45 px-2.5 py-1.5">
+                        <span className="text-[9.5px] font-black uppercase tracking-wider text-slate-400">
+                          Volatility
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="flex items-center gap-0.5" aria-label="5 of 5 volatility bolts">
+                            {[1, 2, 3, 4, 5].map((b) => (
+                              <Zap
+                                key={b}
+                                className="h-3 w-3 fill-amber-300 text-amber-300 drop-shadow-[0_0_6px_rgba(251,191,36,0.85)]"
+                              />
+                            ))}
+                          </span>
+                          <span className="text-[9.5px] font-black text-amber-200">EXTREME</span>
+                        </div>
+                      </div>
+
+                      <div className="mt-2.5 flex flex-wrap gap-1.5">
+                        <span className="inline-flex items-center gap-1 rounded-lg border border-amber-300/45 bg-amber-500/20 px-2 py-0.5 text-[10px] font-extrabold text-amber-100">
+                          <Star className="h-2.5 w-2.5 text-yellow-300" />
+                          {SUPER_FS_START_MULT}× Start Multiplier
+                        </span>
+                        <span className="inline-flex items-center gap-1 rounded-lg border border-amber-300/50 bg-amber-400/20 px-2 py-0.5 text-[10px] font-extrabold text-yellow-100">
+                          <Sparkles className="h-2.5 w-2.5 text-amber-300" />
+                          +{SUPER_FS_EXTRA_SPINS} Extra Spins
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="mt-4 space-y-2 border-t border-white/10 pt-3">
+                      <div className="flex items-baseline justify-between rounded-xl border border-amber-300/25 bg-black/55 px-3 py-2">
+                        <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">
+                          Cost (180×)
+                        </span>
+                        <span className="text-base font-black text-amber-200 tabular-nums">
+                          {formatCredits(superFeatureBuyCost)}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={spinning || fsActive || Boolean(pendingBonus) || superFeatureBuyCost > balance}
+                        onClick={() => handleFeatureBuy('super')}
+                        className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-300 via-yellow-400 to-orange-400 px-3.5 py-2.5 text-xs font-black text-slate-950 shadow-[0_0_22px_rgba(251,191,36,0.5)] transition hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        <Play className="h-3.5 w-3.5 fill-current" />
+                        Activate Practice Feature
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <p className="mt-4 flex items-center gap-1.5 text-[11px] text-slate-400">
+                  <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                  Uses virtual GC practice credits only. No real money is wagered or paid out.
+                </p>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Moonlight Trinity Paytable & Rules Modal */}
         <AnimatePresence>

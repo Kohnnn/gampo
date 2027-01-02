@@ -1,0 +1,208 @@
+import { existsSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { GAME_CATALOG } from '../catalog'
+import {
+  GAME_GUIDES,
+  getAllGameGuides,
+  getGameGuide,
+  type GuideVolatilityLabel,
+} from '../gameGuides'
+import { walletStore } from '../walletStore'
+import { SLOT_TEMPLATES, type SlotTemplateId } from '../../engines/slot/slotTemplates'
+import { getRelatedGames } from '../../ui/GamesForYouStrip'
+
+const VALID_VOLATILITY_LABELS = new Set<GuideVolatilityLabel>([
+  'Low',
+  'Medium',
+  'Med-High',
+  'High',
+  'Extreme',
+])
+
+const FLAGSHIP_VIGNETTE_SLUGS = [
+  'celestial-princess',
+  'moonlight-trinity',
+  'vault-rush',
+  'wanted-revelation',
+  'gates-ascent',
+  'blue-samurai',
+  'mansion-megaways',
+  'phoenix-megaways',
+] as const
+
+const FORBIDDEN_BRAND_PATTERNS: ReadonlyArray<RegExp> = [
+  /\b(rainbet|csgoroll|roobet|rollbit|bc\.game|shuffle\.com)\b/i,
+  /\b(hacksaw|pragmatic\s+play|paperclip\s+gaming|evolution\s+gaming|play'?n\s*go|nolimit\s+city)\b/i,
+  /\b(polymarket|kalshi|draftkings|fanduel|monopoly)\b/i,
+  /stake\s+(slate|originals|style)|stake-style|stake\/rainbet|stake\.com/i,
+]
+
+describe('core/gameGuides', () => {
+  it('covers all 75 games in GAME_CATALOG with 3 rich pillars, valid volatility, paytables, and controls', () => {
+    expect(GAME_CATALOG).toHaveLength(75)
+    const allGuides = getAllGameGuides()
+    expect(allGuides).toHaveLength(75)
+    expect(Object.keys(GAME_GUIDES)).toHaveLength(75)
+
+    for (const entry of GAME_CATALOG) {
+      const guide = getGameGuide(entry.slug)
+      expect(guide.slug).toBe(entry.slug)
+      expect(guide.title.trim().length).toBeGreaterThan(0)
+      expect(guide.studioSubtitle).toMatch(/^GAMPO\s+/)
+      expect(guide.backdropUrl.trim().length).toBeGreaterThan(0)
+      expect(guide.accentHex).toMatch(/^#[0-9a-fA-F]{6}$/)
+      expect(guide.secondaryHex).toMatch(/^#[0-9a-fA-F]{6}$/)
+      expect(guide.maxWin.trim().length).toBeGreaterThan(0)
+
+      expect([1, 2, 3, 4, 5]).toContain(guide.volatilityLevel)
+      expect(VALID_VOLATILITY_LABELS.has(guide.volatilityLabel)).toBe(true)
+
+      expect(guide.pillars).toHaveLength(3)
+      for (const pillar of guide.pillars) {
+        expect(pillar.title.trim().length).toBeGreaterThan(0)
+        expect(pillar.tag.trim().length).toBeGreaterThan(0)
+        expect(pillar.description.trim().length).toBeGreaterThan(10)
+        expect(pillar.visualUrl.trim().length).toBeGreaterThan(0)
+      }
+      expect(guide.pillars[2].maxWinHighlight?.trim().length).toBeGreaterThan(0)
+
+      expect(guide.paytableRows.length).toBeGreaterThan(0)
+      for (const row of guide.paytableRows) {
+        expect(row.label.trim().length).toBeGreaterThan(0)
+        expect(row.tiers.length).toBeGreaterThan(0)
+        for (const tier of row.tiers) {
+          expect(tier.label.trim().length).toBeGreaterThan(0)
+          expect(Number.isFinite(tier.multiplier)).toBe(true)
+          expect(tier.multiplier).toBeGreaterThan(0)
+        }
+      }
+
+      expect(guide.controls.length).toBeGreaterThan(0)
+      for (const ctrl of guide.controls) {
+        expect(ctrl.keys.trim().length).toBeGreaterThan(0)
+        expect(ctrl.action.trim().length).toBeGreaterThan(0)
+      }
+    }
+  })
+
+  it('wires all 21 SLOT_TEMPLATES with real backdrops, mascots, expanded wild art, and template paytables', () => {
+    const templateIds = Object.keys(SLOT_TEMPLATES) as SlotTemplateId[]
+    expect(templateIds).toHaveLength(21)
+
+    for (const templateId of templateIds) {
+      const lookupSlug = templateId === 'tome-of-life' ? 'tomeoflife' : templateId
+      const template = SLOT_TEMPLATES[templateId]
+      const guide = getGameGuide(lookupSlug)
+
+      expect(guide.backdropUrl).toBe(`/assets/games/slots/backdrops/${templateId}.webp`)
+      expect(guide.pillars[2].visualUrl).toBe(`/assets/games/slots/mascots/${templateId}.webp`)
+      expect(guide.pillars[2].isMascotPortrait).toBe(true)
+      expect(guide.pillars[2].maxWinHighlight).toBe(template.maxWin)
+
+      if (template.expandedWildAsset) {
+        expect(guide.pillars[1].visualUrl).toBe(template.expandedWildAsset)
+      }
+
+      expect(guide.paytableRows).toHaveLength(template.symbols.length)
+      const rowIcons = new Set(guide.paytableRows.map((row) => row.iconUrl))
+      for (const sym of template.symbols) {
+        expect(rowIcons.has(sym.asset)).toBe(true)
+      }
+    }
+
+    // Alias check for tome-of-life -> tomeoflife
+    expect(getGameGuide('tome-of-life')).toEqual(getGameGuide('tomeoflife'))
+  })
+
+  it('assigns flagship vignette URLs and anime jewel paytables cleanly', () => {
+    const publicDir = resolve(process.cwd(), 'public')
+    for (const slug of FLAGSHIP_VIGNETTE_SLUGS) {
+      const guide = getGameGuide(slug)
+      expect(guide.pillars[0].visualUrl).toBe(`/assets/games/slots/vignettes/${slug}-feature.webp`)
+      expect(guide.pillars[0].fallbackVisualUrl?.trim().length).toBeGreaterThan(0)
+      expect(
+        existsSync(resolve(publicDir, guide.pillars[0].visualUrl.replace(/^\//, ''))),
+        `Missing vignette asset on disk: ${guide.pillars[0].visualUrl}`,
+      ).toBe(true)
+    }
+
+    // Verify every guide's backdrop and pillar visual resolves to an existing asset under public/
+    for (const guide of getAllGameGuides()) {
+      expect(
+        existsSync(resolve(publicDir, guide.backdropUrl.replace(/^\//, ''))),
+        `Missing backdrop asset for ${guide.slug}: ${guide.backdropUrl}`,
+      ).toBe(true)
+      for (const pillar of guide.pillars) {
+        expect(
+          existsSync(resolve(publicDir, pillar.visualUrl.replace(/^\//, ''))),
+          `Missing pillar visual for ${guide.slug}: ${pillar.visualUrl}`,
+        ).toBe(true)
+      }
+    }
+
+    const celestial = getGameGuide('celestial-princess')
+    expect(celestial.pillars[2].visualUrl).toBe('/assets/games/slots/mascots/celestial-princess.webp')
+    expect(celestial.pillars[2].isMascotPortrait).toBe(true)
+    expect(celestial.paytableRows.some((r) => r.iconUrl === '/assets/games/slots/celestial/crown.webp')).toBe(true)
+    expect(celestial.paytableRows.some((r) => r.iconUrl === '/assets/games/slots/celestial/mult-heart.webp')).toBe(true)
+
+    const trinity = getGameGuide('moonlight-trinity')
+    expect(trinity.pillars[2].visualUrl).toBe('/assets/games/slots/mascots/trinity-ruby.webp')
+    expect(trinity.pillars[2].isMascotPortrait).toBe(true)
+    expect(trinity.paytableRows.some((r) => r.iconUrl === '/assets/games/slots/trinity/wild-moon.webp')).toBe(true)
+    expect(trinity.paytableRows.some((r) => r.iconUrl === '/assets/games/slots/trinity/ruby.webp')).toBe(true)
+  })
+
+  it('enforces strict GamPo brand hygiene with zero third-party casino names across all 75 guides', () => {
+    const violations: string[] = []
+
+    for (const guide of getAllGameGuides()) {
+      const serialized = JSON.stringify(guide)
+      for (const pattern of FORBIDDEN_BRAND_PATTERNS) {
+        if (pattern.test(serialized)) {
+          violations.push(`${guide.slug} matched ${pattern}`)
+        }
+      }
+    }
+
+    expect(violations).toEqual([])
+  })
+
+  it('deterministically recommends 8 related games excluding the current game', () => {
+    const first = getRelatedGames('celestial-princess', 8)
+    const second = getRelatedGames('celestial-princess', 8)
+
+    expect(first).toHaveLength(8)
+    expect(first.map((g) => g.slug)).toEqual(second.map((g) => g.slug))
+    expect(first.some((g) => g.slug === 'celestial-princess')).toBe(false)
+    expect(new Set(first.map((g) => g.slug)).size).toBe(8)
+    // Related slot titles should be prioritized first
+    expect(first[0].category).toBe('slots')
+  })
+})
+
+describe('core/walletStore dismissedIntros', () => {
+  beforeEach(() => {
+    walletStore.getState().resetDismissedIntros()
+  })
+
+  it('tracks dismissed intros per game slug and resets cleanly', () => {
+    expect(walletStore.getState().dismissedIntros).toEqual([])
+
+    walletStore.getState().setIntroDismissed('celestial-princess', true)
+    walletStore.getState().setIntroDismissed('celestial-princess', true)
+    walletStore.getState().setIntroDismissed('pulse-markets', true)
+
+    expect(walletStore.getState().dismissedIntros).toEqual([
+      'celestial-princess',
+      'pulse-markets',
+    ])
+
+    walletStore.getState().setIntroDismissed('celestial-princess', false)
+    expect(walletStore.getState().dismissedIntros).toEqual(['pulse-markets'])
+
+    walletStore.getState().resetDismissedIntros()
+    expect(walletStore.getState().dismissedIntros).toEqual([])
+  })
+})

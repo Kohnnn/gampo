@@ -2363,7 +2363,7 @@ export function StockMarketLiveGame() {
               </div>
               <p className="px-0.5 text-[9.5px] font-semibold text-slate-400">
                 {playStyle === 'compound'
-                  ? 'Evolution Mode: stake compounds round-to-round until Cash Out or Switch UP↔DOWN.'
+                  ? 'Evolution Mode: stake compounds round-to-round until Cash Out or Switch UP / DOWN.'
                   : 'Auto-Collect Mode: each candle settles directly back into your Practice GC bankroll.'}
               </p>
             </div>
@@ -2460,7 +2460,7 @@ export function StockMarketLiveGame() {
                       className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[#38bdf8]/40 bg-[#38bdf8]/12 px-2 py-0.5 font-black text-[#7dd3fc] transition hover:bg-[#38bdf8]/22 disabled:opacity-40"
                     >
                       <ArrowLeftRight className="h-3 w-3" />
-                      <span>Switch UP ↔ DOWN</span>
+                      <span>Switch UP / DOWN</span>
                     </button>
                   </div>
                 </div>
@@ -3063,36 +3063,36 @@ export function StockMarketLiveGame() {
                 </span>
               </div>
 
-              <div className="grid min-w-0 gap-1.5 sm:grid-cols-2 xl:grid-cols-5">
+              <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
                 {rankedFloorLeaders.map((leader, idx) => {
                   const isBull = leader.direction === 'UP'
                   return (
                     <div
                       key={leader.id}
-                      className={`flex min-w-0 items-center justify-between gap-2 rounded-xl border px-2.5 py-2 transition ${
+                      className={`flex min-w-0 items-center justify-between gap-2.5 rounded-xl border px-3 py-2 transition ${
                         leader.isPlayer
                           ? 'border-[#fde047]/70 bg-[#fde047]/12 shadow-[0_0_16px_rgba(253,224,71,0.16)]'
                           : 'border-[var(--border)] bg-[var(--bg-canvas)]/75'
                       }`}
                     >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
                           {idx === 0 ? (
-                            <Crown className="h-3 w-3 shrink-0 text-[#fde047]" />
+                            <Crown className="h-3.5 w-3.5 shrink-0 text-[#fde047]" />
                           ) : (
-                            <span className="font-mono text-[9.5px] font-black text-slate-500">
+                            <span className="shrink-0 font-mono text-[10px] font-black text-slate-400">
                               #{idx + 1}
                             </span>
                           )}
                           <span
-                            className={`truncate text-[11px] font-black ${
+                            className={`truncate text-xs font-black ${
                               leader.isPlayer ? 'text-[#fef08a]' : 'text-white'
                             }`}
                           >
                             {leader.handle}
                           </span>
                         </div>
-                        <div className="mt-0.5 flex items-center gap-1 text-[9.5px] font-extrabold">
+                        <div className="mt-0.5 flex items-center gap-1.5 whitespace-nowrap text-[10px] font-extrabold">
                           <span
                             className={isBull ? 'text-[#6ee7b7]' : 'text-[#fda4af]'}
                           >
@@ -3106,7 +3106,7 @@ export function StockMarketLiveGame() {
                         </div>
                       </div>
                       <span
-                        className={`shrink-0 font-mono text-[11px] font-black tabular-nums ${
+                        className={`shrink-0 font-mono text-xs font-black tabular-nums ${
                           leader.netRoiPct >= 0 ? 'text-[#10e87b]' : 'text-[#fb5672]'
                         }`}
                       >
