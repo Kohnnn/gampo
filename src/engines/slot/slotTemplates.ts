@@ -27,6 +27,8 @@ export const STANDALONE_SLOT_IDS = [
   'valkyrie-frost',
   'crimson-empress',
   'neon-siren-2099',
+  'astral-valkyrie',
+  'sakura-phantom',
 ] as const
 
 export type StandaloneSlotId = (typeof STANDALONE_SLOT_IDS)[number]
@@ -164,6 +166,8 @@ export type SlotUniqueTwistId =
   | 'frost-walking-vault'
   | 'empress-dragon-hold'
   | 'siren-overdrive-ways'
+  | 'astral-eclipse-frames'
+  | 'sakura-blood-moon-xways'
 
 export interface SlotUniqueEvent {
   twistId: SlotUniqueTwistId
@@ -321,6 +325,8 @@ const SLOT_BGM_THEMES: Record<SlotTemplateId, string> = {
   'valkyrie-frost': 'mythic',
   'crimson-empress': 'phoenix',
   'neon-siren-2099': 'cyber',
+  'astral-valkyrie': 'mythic',
+  'sakura-phantom': 'spirit',
   'tome-of-life': 'mummy',
 }
 
@@ -351,6 +357,8 @@ const SLOT_MECHANIC_SHORT_BADGES: Record<SlotTemplateId, string> = {
   'valkyrie-frost': 'FROST VAULT',
   'crimson-empress': 'DRAGON ORBS',
   'neon-siren-2099': 'OVERDRIVE WAYS',
+  'astral-valkyrie': 'ECLIPSE FRAMES',
+  'sakura-phantom': 'BLOOD MOON xWAYS',
   'tome-of-life': 'BOOK EXPAND',
 }
 
@@ -381,6 +389,8 @@ const SLOT_ENGINE_STYLES: Record<SlotTemplateId, SlotEngineStyle> = {
   'valkyrie-frost': 'slasher-5x4',
   'crimson-empress': 'fortune-3x3',
   'neon-siren-2099': 'megaways-6r',
+  'astral-valkyrie': 'slasher-5x4',
+  'sakura-phantom': 'megaways-6r',
   'tome-of-life': 'standard-5x3',
 }
 
@@ -523,6 +533,16 @@ const SLOT_UNIQUE_TWISTS: Record<
     badge: 'OVERDRIVE WAYS',
     desc: 'Cybernetic 6-reel Megaways paired with a 4-cell Overdrive Top Tracker unleash escalating neon cascades and synchronized multiplier surges up to 15,000×!',
   },
+  'astral-valkyrie': {
+    id: 'astral-eclipse-frames',
+    badge: 'COSMIC ECLIPSE FRAMES',
+    desc: 'Celestial Eclipse wilds glide across the 5×4 starlit citadel between spins, forging Cosmic Eclipse Frames that fuse and empower expanding wild multipliers up to 12,500×!',
+  },
+  'sakura-phantom': {
+    id: 'sakura-blood-moon-xways',
+    badge: 'BLOOD MOON xWAYS',
+    desc: 'Dynamic 6×4 Blood Moon xWays reels paired with a 4-cell Top Tracker unleash crimson blossom cascades and rising phantom multipliers up to 15,000×!',
+  },
 }
 
 function specialVisualSpec(cfg: TemplateConfig): {
@@ -532,17 +552,21 @@ function specialVisualSpec(cfg: TemplateConfig): {
   multiplier: { badgeText: string; glowColor: number; glowHex: string }
 } {
   const wildSpec =
-    cfg.signatureMechanic === 'duel-vs'
-      ? { badgeText: 'VS WILD', glowColor: 0xff8a00, glowHex: '#ff8a00' }
-      : cfg.signatureMechanic === 'katana-xsplit'
-        ? { badgeText: 'xSPLIT WILD', glowColor: 0x38bdf8, glowHex: '#38bdf8' }
-        : cfg.signatureMechanic === 'xnudge-express'
-          ? { badgeText: 'xNUDGE WILD', glowColor: 0xfbbf24, glowHex: '#fbbf24' }
-          : cfg.signatureMechanic === 'roaming-lanterns'
-            ? { badgeText: 'SPIRIT WILD', glowColor: 0xff6bb5, glowHex: '#ff6bb5' }
-            : cfg.signatureMechanic === 'collector-trail'
-              ? { badgeText: 'COLLECT WILD', glowColor: 0x2dd4bf, glowHex: '#2dd4bf' }
-              : { badgeText: 'WILD', glowColor: 0xffd700, glowHex: '#ffd700' }
+    cfg.id === 'astral-valkyrie'
+      ? { badgeText: 'ECLIPSE WILD', glowColor: 0x818cf8, glowHex: '#818cf8' }
+      : cfg.id === 'sakura-phantom'
+        ? { badgeText: 'PHANTOM WILD', glowColor: 0xf43f5e, glowHex: '#f43f5e' }
+        : cfg.signatureMechanic === 'duel-vs'
+          ? { badgeText: 'VS WILD', glowColor: 0xff8a00, glowHex: '#ff8a00' }
+          : cfg.signatureMechanic === 'katana-xsplit'
+            ? { badgeText: 'xSPLIT WILD', glowColor: 0x38bdf8, glowHex: '#38bdf8' }
+            : cfg.signatureMechanic === 'xnudge-express'
+              ? { badgeText: 'xNUDGE WILD', glowColor: 0xfbbf24, glowHex: '#fbbf24' }
+              : cfg.signatureMechanic === 'roaming-lanterns'
+                ? { badgeText: 'SPIRIT WILD', glowColor: 0xff6bb5, glowHex: '#ff6bb5' }
+                : cfg.signatureMechanic === 'collector-trail'
+                  ? { badgeText: 'COLLECT WILD', glowColor: 0x2dd4bf, glowHex: '#2dd4bf' }
+                  : { badgeText: 'WILD', glowColor: 0xffd700, glowHex: '#ffd700' }
 
   const scatterSpec =
     cfg.signatureMechanic === 'book-expand'
@@ -552,19 +576,23 @@ function specialVisualSpec(cfg: TemplateConfig): {
         : { badgeText: 'SCATTER', glowColor: 0xf43f5e, glowHex: '#f43f5e' }
 
   const bonusSpec =
-    cfg.id === 'crimson-empress'
-      ? { badgeText: 'DRAGON ORB', glowColor: 0xf43f5e, glowHex: '#f43f5e' }
-      : cfg.id === 'dragons-fortune'
-      ? { badgeText: 'PEARL COIN', glowColor: 0xf59e0b, glowHex: '#f59e0b' }
-      : cfg.signatureMechanic === 'hold-and-win'
-        ? { badgeText: 'VAULT COIN', glowColor: 0x10b981, glowHex: '#10b981' }
-      : cfg.id === 'mansion-megaways'
-        ? { badgeText: 'MYSTERY', glowColor: 0x10b981, glowHex: '#10b981' }
-        : cfg.id === 'coop-cluck'
-          ? { badgeText: 'GOLD EGG', glowColor: 0x10b981, glowHex: '#10b981' }
-          : cfg.signatureMechanic === 'collector-trail'
-            ? { badgeText: 'TROPHY COIN', glowColor: 0x10b981, glowHex: '#10b981' }
-            : { badgeText: 'BONUS', glowColor: 0x10b981, glowHex: '#10b981' }
+    cfg.id === 'astral-valkyrie'
+      ? { badgeText: 'ECLIPSE ORB', glowColor: 0xf59e0b, glowHex: '#f59e0b' }
+      : cfg.id === 'sakura-phantom'
+        ? { badgeText: 'BLOOD MOON', glowColor: 0xe11d48, glowHex: '#e11d48' }
+        : cfg.id === 'crimson-empress'
+          ? { badgeText: 'DRAGON ORB', glowColor: 0xf43f5e, glowHex: '#f43f5e' }
+          : cfg.id === 'dragons-fortune'
+            ? { badgeText: 'PEARL COIN', glowColor: 0xf59e0b, glowHex: '#f59e0b' }
+            : cfg.signatureMechanic === 'hold-and-win'
+              ? { badgeText: 'VAULT COIN', glowColor: 0x10b981, glowHex: '#10b981' }
+              : cfg.id === 'mansion-megaways'
+                ? { badgeText: 'MYSTERY', glowColor: 0x10b981, glowHex: '#10b981' }
+                : cfg.id === 'coop-cluck'
+                  ? { badgeText: 'GOLD EGG', glowColor: 0x10b981, glowHex: '#10b981' }
+                  : cfg.signatureMechanic === 'collector-trail'
+                    ? { badgeText: 'TROPHY COIN', glowColor: 0x10b981, glowHex: '#10b981' }
+                    : { badgeText: 'BONUS', glowColor: 0x10b981, glowHex: '#10b981' }
 
   const multiplierSpec =
     cfg.signatureMechanic === 'orb-accumulator'
@@ -1635,8 +1663,6 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     nominalRtpPct: 96.4,
     directory: 'dragon',
     prefix: 'dragons-fortune',
-    rankDirectory: 'forge',
-    rankPrefix: 'forge-anvil',
     symbolAssets: {
       hero: '/assets/games/slots/dragon/dragons-fortune-hero.webp',
       wild: '/assets/games/slots/dragon/dragons-fortune-hero.webp',
@@ -1697,8 +1723,6 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     nominalRtpPct: 96.4,
     directory: 'zeushades',
     prefix: 'zeus-vs-hades',
-    rankDirectory: 'olympus',
-    rankPrefix: 'gates-ascent',
     symbolAssets: {
       hero: '/assets/games/slots/zeushades/zeus-vs-hades-hero.webp',
       wild: '/assets/games/slots/zeushades/zeus-vs-hades-hero.webp',
@@ -1755,8 +1779,6 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     nominalRtpPct: 96.4,
     directory: 'kitsune',
     prefix: 'cyber-kitsune',
-    rankDirectory: 'cyber',
-    rankPrefix: 'blue-samurai',
     symbolAssets: {
       hero: '/assets/games/slots/kitsune/cyber-kitsune-hero.webp',
       wild: '/assets/games/slots/kitsune/cyber-kitsune-hero.webp',
@@ -1813,8 +1835,6 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     nominalRtpPct: 96.3,
     directory: 'frost',
     prefix: 'valkyrie-frost',
-    rankDirectory: 'mythic',
-    rankPrefix: 'storm-banner',
     symbolAssets: {
       hero: '/assets/games/slots/frost/valkyrie-frost-hero.webp',
       wild: '/assets/games/slots/frost/valkyrie-frost-hero.webp',
@@ -1871,8 +1891,6 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     nominalRtpPct: 96.4,
     directory: 'empress',
     prefix: 'crimson-empress',
-    rankDirectory: 'vault',
-    rankPrefix: 'vault-rush',
     symbolAssets: {
       hero: '/assets/games/slots/empress/crimson-empress-hero.webp',
       wild: '/assets/games/slots/empress/crimson-empress-wild.webp',
@@ -1932,8 +1950,6 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     nominalRtpPct: 96.5,
     directory: 'siren',
     prefix: 'neon-siren-2099',
-    rankDirectory: 'cyber',
-    rankPrefix: 'blue-samurai',
     symbolAssets: {
       hero: '/assets/games/slots/siren/neon-siren-2099-hero.webp',
       wild: '/assets/games/slots/siren/neon-siren-2099-wild.webp',
@@ -1954,6 +1970,121 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     premiumWeights: [15, 17, 11.5],
     premiumLabels: ['SIREN', 'CYBER VISOR', 'SYNTH CORE'],
     atmosphere: { surface: 0x101c34, surfaceDeep: 0x060a16, rim: 0x22d3ee, glow: 0xe879f9, highlight: 0xf5d0fe, accentHex: '#22d3ee' },
+  }),
+  'astral-valkyrie': createTemplate({
+    id: 'astral-valkyrie',
+    title: 'Astral Valkyrie',
+    subtitle: 'Cosmic Eclipse Frames & Starlit Roaming Wilds',
+    mechanicFamily: 'expanding-wilds',
+    mechanicLabel: 'Cosmic Eclipse Frames',
+    signatureMechanic: 'roaming-lanterns',
+    engineStyle: 'slasher-5x4',
+    mascotAsset: '/assets/games/slots/mascots/astral-valkyrie.webp',
+    mascotWinAsset: '/assets/games/slots/mascots/astral-valkyrie-win.webp',
+    expandedWildAsset: '/assets/games/slots/mascots/astral-valkyrie-wild-splash.webp',
+    backdropAsset: '/assets/games/slots/backdrops/astral-valkyrie.webp',
+    featureVignetteAsset: '/assets/games/slots/vignettes/astral-valkyrie-feature.webp',
+    mascotName: 'Celestia',
+    mascotTitle: 'Celestial Eclipse Valkyrie',
+    mascotDialogue: [
+      'Starlight aligns — Cosmic Eclipse Frames ignite!',
+      'Roaming astral wilds glide across the indigo heavens!',
+      'When golden eclipses converge, multipliers ascend!',
+      'Command the astral vault toward a 12,500× celestial sweep!',
+    ],
+    mascotCelebrateCallout: 'Cosmic Eclipse Alignment! Astral Triumph!',
+    cabinetTheme: 'olympus-marble',
+    ambientParticle: 'gold-dust',
+    mechanicBadge: 'COSMIC ECLIPSE FRAMES',
+    mechanicShortBadge: 'ECLIPSE FRAMES',
+    bgmTheme: 'mythic',
+    mechanicDescription: 'Celestial Eclipse wilds drift across the 5×4 astral citadel between spins, charging Cosmic Eclipse Frames that fuse and empower expanding wild multipliers up to 12,500×.',
+    featureBuyTiers: [
+      { id: 'boost', label: 'Eclipse Ante', subtitle: 'Elevated roaming astral wild & scatter drop rate', costMultiplier: 1.5, badge: '1.5× BOOST' },
+      { id: 'standard', label: 'Eclipse Free Spins', subtitle: '3 scatters + persistent Cosmic Eclipse Frames', costMultiplier: 100, guaranteedScatters: 3, badge: '100× BONUS' },
+      { id: 'super', label: 'Celestial Eclipse Super', subtitle: '4 scatters + 2 starting 2× Astral Eclipse Wilds', costMultiplier: 240, guaranteedScatters: 4, startMultiplier: 2, badge: '240× SUPER' },
+    ],
+    volatility: 'High',
+    maxWin: '12,500×',
+    nominalRtpPct: 96.4,
+    directory: 'astral',
+    prefix: 'astral-valkyrie',
+    symbolAssets: {
+      hero: '/assets/games/slots/astral/astral-valkyrie-hero.webp',
+      wild: '/assets/games/slots/astral/astral-valkyrie-wild.webp',
+      mid1: '/assets/games/slots/astral/astral-valkyrie-mid1.webp',
+      multiplier: '/assets/games/slots/astral/astral-valkyrie-mid1.webp',
+      mid2: '/assets/games/slots/astral/astral-valkyrie-mid2.webp',
+      scatter: '/assets/games/slots/astral/astral-valkyrie-bonus.webp',
+      bonus: '/assets/games/slots/astral/astral-valkyrie-bonus.webp',
+    },
+    reels: 5,
+    rows: 4,
+    freeSpinCount: 8,
+    duelMaxMultiplier: 25,
+    paytableScale: 3.45,
+    wildWeight: 0.23,
+    premiumLabels: ['CELESTIA', 'ASTRAL SPEAR', 'ECLIPSE CROWN'],
+    atmosphere: { surface: 0x161430, surfaceDeep: 0x070616, rim: 0x818cf8, glow: 0xf59e0b, highlight: 0xfef3c7, accentHex: '#818cf8' },
+  }),
+  'sakura-phantom': createTemplate({
+    id: 'sakura-phantom',
+    title: 'Sakura Phantom',
+    subtitle: 'Blood Moon xWays & Crimson Shrine Cascades',
+    mechanicFamily: 'megaways',
+    mechanicLabel: 'Blood Moon xWays',
+    signatureMechanic: 'megaways-tracker',
+    engineStyle: 'megaways-6r',
+    mascotAsset: '/assets/games/slots/mascots/sakura-phantom.webp',
+    mascotWinAsset: '/assets/games/slots/mascots/sakura-phantom-win.webp',
+    expandedWildAsset: '/assets/games/slots/mascots/sakura-phantom-wild-splash.webp',
+    backdropAsset: '/assets/games/slots/backdrops/sakura-phantom.webp',
+    featureVignetteAsset: '/assets/games/slots/vignettes/sakura-phantom-feature.webp',
+    mascotName: 'Kaguya',
+    mascotTitle: 'Blood Moon Shrine Phantom',
+    mascotDialogue: [
+      'Crimson petals fall beneath the Blood Moon torii!',
+      'Up to 4,096 phantom xWays awaken across the shrine!',
+      'Every blossom tumble sharpens the moonlit multiplier!',
+      'Step through the sakura mist toward a 15,000× surge!',
+    ],
+    mascotCelebrateCallout: 'Blood Moon Awakened! Phantom Blossom!',
+    cabinetTheme: 'dojo-torii',
+    ambientParticle: 'petals',
+    mechanicBadge: 'BLOOD MOON xWAYS',
+    mechanicShortBadge: 'BLOOD MOON xWAYS',
+    bgmTheme: 'spirit',
+    mechanicDescription: 'Dynamic 6×4 Blood Moon xWays reels (up to 4,096 ways) paired with a 4-cell Top Tracker reel ignite escalating crimson blossom cascade multipliers up to 15,000×.',
+    featureBuyTiers: [
+      { id: 'boost', label: 'Blood Moon Ante', subtitle: 'Elevated scatter & top-tracker phantom wilds', costMultiplier: 1.5, badge: '1.5× BOOST' },
+      { id: 'standard', label: 'Blood Moon Free Spins', subtitle: '3 scatters starting at 3× Blood Moon multiplier', costMultiplier: 80, guaranteedScatters: 3, startMultiplier: 3, badge: '80× BONUS' },
+      { id: 'super', label: 'Sakura Eclipse Super', subtitle: '4 scatters starting at 5× Blood Moon multiplier', costMultiplier: 200, guaranteedScatters: 4, startMultiplier: 5, badge: '200× SUPER' },
+    ],
+    volatility: 'Very High',
+    maxWin: '15,000×',
+    nominalRtpPct: 96.5,
+    directory: 'sakura',
+    prefix: 'sakura-phantom',
+    symbolAssets: {
+      hero: '/assets/games/slots/sakura/sakura-phantom-hero.webp',
+      wild: '/assets/games/slots/sakura/sakura-phantom-wild.webp',
+      mid1: '/assets/games/slots/sakura/sakura-phantom-mid1.webp',
+      multiplier: '/assets/games/slots/sakura/sakura-phantom-mid1.webp',
+      mid2: '/assets/games/slots/sakura/sakura-phantom-mid2.webp',
+      scatter: '/assets/games/slots/sakura/sakura-phantom-bonus.webp',
+      bonus: '/assets/games/slots/sakura/sakura-phantom-bonus.webp',
+    },
+    reels: 6,
+    rows: 4,
+    minRows: 2,
+    maxRows: 4,
+    freeSpinCount: 12,
+    paytableScale: 4.3,
+    wildWeight: 1.4,
+    rankWeights: [18, 18.5, 19.5, 20.5, 21.5],
+    premiumWeights: [15, 17, 11.5],
+    premiumLabels: ['KAGUYA', 'BLOOD FAN', 'SHRINE MASK'],
+    atmosphere: { surface: 0x2a0f1b, surfaceDeep: 0x11050b, rim: 0xfb7185, glow: 0xe11d48, highlight: 0xffe4e6, accentHex: '#fb7185' },
   }),
   'tome-of-life': createTemplate({
     id: 'tome-of-life',

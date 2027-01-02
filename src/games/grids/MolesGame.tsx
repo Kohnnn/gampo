@@ -392,6 +392,8 @@ export function MolesGame() {
       supportsAuto={false}
       expectedMultiplier={streakLadder[Math.min(streakLadder.length - 1, hits)]}
       results={results}
+      stake={stake}
+      onStakeChange={setStake}
       betDockChildren={
         <div className="space-y-2">
           <div className="flex items-center justify-between rounded-lg border border-amber-400/25 bg-[var(--bg-canvas)] px-3 py-2 text-xs">
@@ -593,6 +595,68 @@ export function MolesGame() {
         <p className="text-center text-xs font-semibold text-[var(--text-secondary)]" aria-live="polite">
           {message}
         </p>
+      </div>
+
+      {/* Sticky Mobile Thumb Action Bar (< md): Start Whacking / Collect Streak CTA */}
+      <div
+        data-mobile-thumb-bar="moles-actions"
+        className="sticky bottom-0 z-30 mt-2.5 flex items-center gap-2 rounded-2xl border-t border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.65)] backdrop-blur-md md:hidden"
+      >
+        {active && hits > 0 ? (
+          <button
+            type="button"
+            onClick={cashOut}
+            className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl border border-amber-300/80 bg-gradient-to-r from-[#00e701] via-[#22c55e] to-[#facc15] px-4 py-2 text-xs font-black uppercase tracking-wider text-[#041407] shadow-[0_0_24px_rgba(0,231,1,0.4)] active:scale-[0.98]"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <Trophy className="h-4 w-4 shrink-0" />
+              Collect · {formatMultiplier(multiplier)}
+            </span>
+            <span className="rounded-lg bg-black/20 px-2 py-0.5 tabular-nums">
+              {formatCredits(liveReturn)}
+            </span>
+          </button>
+        ) : active ? (
+          <div className="flex min-h-[44px] w-full items-center justify-between rounded-xl border border-amber-400/40 bg-amber-400/12 px-3.5 py-2 text-xs font-extrabold text-amber-200">
+            <span>Tap a glowing burrow</span>
+            <span className="tabular-nums text-[var(--accent-primary)]">
+              Next {formatMultiplier(streakLadder[0])}
+            </span>
+          </div>
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                playSound('click')
+                triggerHaptic('tap')
+                setStake((prev) => Math.max(1, round2(prev / 2)))
+              }}
+              className="flex min-h-[44px] shrink-0 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] px-3 py-2 text-xs font-black text-[var(--text-secondary)] active:scale-[0.97]"
+            >
+              ½
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                playSound('click')
+                triggerHaptic('tap')
+                setStake((prev) => round2(prev * 2))
+              }}
+              className="flex min-h-[44px] shrink-0 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] px-3 py-2 text-xs font-black text-[var(--text-secondary)] active:scale-[0.97]"
+            >
+              2×
+            </button>
+            <button
+              type="button"
+              onClick={() => start(readDockStake(stake))}
+              className="gampo-cta-primary flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-black uppercase tracking-wider active:scale-[0.98]"
+            >
+              <Zap className="h-4 w-4 shrink-0" />
+              <span className="truncate">Start Whacking · {formatCredits(stake)}</span>
+            </button>
+          </>
+        )}
       </div>
 
       <AnimeCutInOverlay payload={cutIn} onComplete={() => setCutIn(null)} reducedMotion={reducedMotion} />

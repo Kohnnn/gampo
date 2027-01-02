@@ -819,7 +819,7 @@ export function PlinkoGame() {
       onStakeChange={handleApplyStrategyStake}
       betDockChildren={dockChildren}
     >
-      <div className="mx-auto flex w-full max-w-4xl min-w-0 flex-col gap-2.5">
+      <div className="mx-auto flex w-full max-w-4xl min-w-0 flex-col gap-2.5 overflow-x-clip">
         {/* Top Harmonic Scale + In-Flight Barrage Telemetry Strip */}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)]/80 px-3 py-1.5">
           <div className="flex items-center gap-2 text-[11px] font-extrabold text-[var(--text-secondary)]">
@@ -1038,6 +1038,44 @@ export function PlinkoGame() {
             })}
           </div>
         </div>
+      </div>
+
+      {/* Sticky Mobile Thumb Action Bar (< md): Risk Toggle + Drop Balls CTA */}
+      <div
+        data-mobile-thumb-bar="plinko-actions"
+        className="sticky bottom-0 z-30 mt-2.5 flex flex-col gap-1.5 rounded-2xl border-t border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.65)] backdrop-blur-md md:hidden"
+      >
+        <div className="grid grid-cols-3 gap-1">
+          {RISKS.map((level) => (
+            <button
+              key={`mobile-plinko-risk-${level}`}
+              type="button"
+              disabled={lockBoardConfig}
+              onClick={() => {
+                playSound('click')
+                triggerHaptic('tap')
+                setRisk(level)
+              }}
+              className={`min-h-[34px] rounded-xl border px-2 py-1 text-[11px] font-black capitalize transition active:scale-[0.97] disabled:opacity-45 ${
+                risk === level
+                  ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
+                  : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
+              }`}
+            >
+              {level}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          onClick={() => launchDrop(readDockStake('plinko', strategyStake), false, balls)}
+          className="gampo-cta-primary flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-black uppercase tracking-wider active:scale-[0.98]"
+        >
+          <Zap className="h-4 w-4 shrink-0" />
+          <span className="truncate">
+            Drop {balls}× ({rows}R) · {formatCredits(round2(strategyStake * balls))}
+          </span>
+        </button>
       </div>
 
       <AutoStrategyPanel

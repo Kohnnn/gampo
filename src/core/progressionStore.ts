@@ -107,7 +107,7 @@ export const VIP_TIERS: readonly VipTierDef[] = [
     prestigeLevel: 0,
     perks: [
       '5% Uncapped Virtual Rakeback',
-      '500 GC Daily Practice Reload',
+      '500 GC Daily Virtual Reload',
       '250 GC Bronze Level-Up Chest',
     ],
   },
@@ -125,7 +125,7 @@ export const VIP_TIERS: readonly VipTierDef[] = [
     prestigeLevel: 0,
     perks: [
       '7.5% Uncapped Virtual Rakeback',
-      '1,000 GC Daily Practice Reload',
+      '1,000 GC Daily Virtual Reload',
       '1,000 GC Silver Level-Up Chest',
     ],
   },
@@ -143,7 +143,7 @@ export const VIP_TIERS: readonly VipTierDef[] = [
     prestigeLevel: 0,
     perks: [
       '10% Uncapped Virtual Rakeback',
-      '2,500 GC Daily Practice Reload',
+      '2,500 GC Daily Virtual Reload',
       '2,500 GC Gold Multiplier Chest',
     ],
   },
@@ -161,7 +161,7 @@ export const VIP_TIERS: readonly VipTierDef[] = [
     prestigeLevel: 0,
     perks: [
       '12% Uncapped Virtual Rakeback',
-      '5,000 GC Daily Practice Reload',
+      '5,000 GC Daily Virtual Reload',
       '7,500 GC Platinum I Chest',
     ],
   },
@@ -179,7 +179,7 @@ export const VIP_TIERS: readonly VipTierDef[] = [
     prestigeLevel: 0,
     perks: [
       '13% Uncapped Virtual Rakeback',
-      '7,500 GC Daily Practice Reload',
+      '7,500 GC Daily Virtual Reload',
       '15,000 GC Platinum II Chest',
     ],
   },
@@ -197,7 +197,7 @@ export const VIP_TIERS: readonly VipTierDef[] = [
     prestigeLevel: 0,
     perks: [
       '14% Uncapped Virtual Rakeback',
-      '12,000 GC Daily Practice Reload',
+      '12,000 GC Daily Virtual Reload',
       '30,000 GC Platinum III Chest',
     ],
   },
@@ -215,7 +215,7 @@ export const VIP_TIERS: readonly VipTierDef[] = [
     prestigeLevel: 0,
     perks: [
       '15% Uncapped Virtual Rakeback',
-      '20K GC Daily Practice Reload',
+      '20K GC Daily Virtual Reload',
       '50K GC Diamond I Crown Chest',
     ],
   },
@@ -233,7 +233,7 @@ export const VIP_TIERS: readonly VipTierDef[] = [
     prestigeLevel: 0,
     perks: [
       '16% Uncapped Virtual Rakeback',
-      '35K GC Daily Practice Reload',
+      '35K GC Daily Virtual Reload',
       '100K GC Diamond II Chest',
     ],
   },
@@ -251,7 +251,7 @@ export const VIP_TIERS: readonly VipTierDef[] = [
     prestigeLevel: 0,
     perks: [
       '17% Uncapped Virtual Rakeback',
-      '60K GC Daily Practice Reload',
+      '60K GC Daily Virtual Reload',
       '200K GC Diamond III Chest',
     ],
   },
@@ -269,7 +269,7 @@ export const VIP_TIERS: readonly VipTierDef[] = [
     prestigeLevel: 0,
     perks: [
       '18% Uncapped Virtual Rakeback',
-      '100K GC Daily Practice Reload',
+      '100K GC Daily Virtual Reload',
       '350K GC Diamond IV Chest',
     ],
   },
@@ -287,7 +287,7 @@ export const VIP_TIERS: readonly VipTierDef[] = [
     prestigeLevel: 0,
     perks: [
       '19% Uncapped Virtual Rakeback',
-      '175K GC Daily Practice Reload',
+      '175K GC Daily Virtual Reload',
       '750K GC Diamond V Chest',
     ],
   },
@@ -305,7 +305,7 @@ export const VIP_TIERS: readonly VipTierDef[] = [
     prestigeLevel: 0,
     perks: [
       '20% Uncapped Virtual Rakeback',
-      '250K GC Daily Practice Reload',
+      '250K GC Daily Virtual Reload',
       '1.5M GC Obsidian I Vault Chest',
     ],
   },
@@ -323,7 +323,7 @@ export const VIP_TIERS: readonly VipTierDef[] = [
     prestigeLevel: 0,
     perks: [
       '21% Uncapped Virtual Rakeback',
-      '400K GC Daily Practice Reload',
+      '400K GC Daily Virtual Reload',
       '3M GC Obsidian II Vault Chest',
     ],
   },
@@ -341,7 +341,7 @@ export const VIP_TIERS: readonly VipTierDef[] = [
     prestigeLevel: 0,
     perks: [
       '22% Uncapped Virtual Rakeback',
-      '650K GC Daily Practice Reload',
+      '650K GC Daily Virtual Reload',
       '6M GC Obsidian III Vault Chest',
     ],
   },
@@ -359,7 +359,7 @@ export const VIP_TIERS: readonly VipTierDef[] = [
     prestigeLevel: 0,
     perks: [
       '23% Uncapped Virtual Rakeback',
-      '1M GC Daily Practice Reload',
+      '1M GC Daily Virtual Reload',
       '12M GC Obsidian IV Vault Chest',
     ],
   },
@@ -377,7 +377,7 @@ export const VIP_TIERS: readonly VipTierDef[] = [
     prestigeLevel: 0,
     perks: [
       '24% Uncapped Virtual Rakeback',
-      '1.5M GC Daily Practice Reload',
+      '1.5M GC Daily Virtual Reload',
       '25M GC Obsidian V Crown Chest',
     ],
   },
@@ -412,7 +412,7 @@ export function getPrestigeTierDef(level: number): VipTierDef {
     prestigeLevel: n,
     perks: [
       '25% Apex Uncapped Virtual Rakeback',
-      `${formatCompactGc(dailyReloadGc)} Daily Practice Reload`,
+      `${formatCompactGc(dailyReloadGc)} Daily Virtual Reload`,
       `${formatCompactGc(levelUpBonusGc)} Prestige ★${n} Chest`,
     ],
   }
@@ -3595,7 +3595,7 @@ export const progressionStore = create<ProgressionState>((set, get) => ({
         ok: false,
         amountGc: 0,
         nextAvailableAt: now + remaining,
-        reason: 'Daily practice reload is cooling down.',
+        reason: 'Daily virtual reload is cooling down.',
       }
     }
 
@@ -3613,7 +3613,7 @@ export const progressionStore = create<ProgressionState>((set, get) => ({
       dailyReloadCount: state.dailyReloadCount + 1,
       totalRewardsClaimedGc: round2(state.totalRewardsClaimedGc + reloadAmount),
     })
-    pushRewardToast(`${tier.name} Daily Practice Reload`, reloadAmount, now)
+    pushRewardToast(`${tier.name} Daily Virtual Reload`, reloadAmount, now)
     return {
       ok: true,
       amountGc: reloadAmount,

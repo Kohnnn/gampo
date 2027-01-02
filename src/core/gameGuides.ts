@@ -98,6 +98,8 @@ const FLAGSHIP_VIGNETTE_SLUGS = new Set<string>([
   'valkyrie-frost',
   'crimson-empress',
   'neon-siren-2099',
+  'astral-valkyrie',
+  'sakura-phantom',
   'tome-of-life',
   'tomeoflife',
 ])
@@ -131,6 +133,8 @@ const TEMPLATE_BY_CATALOG_SLUG: Record<string, SlotTemplateId> = {
   'valkyrie-frost': 'valkyrie-frost',
   'crimson-empress': 'crimson-empress',
   'neon-siren-2099': 'neon-siren-2099',
+  'astral-valkyrie': 'astral-valkyrie' as SlotTemplateId,
+  'sakura-phantom': 'sakura-phantom' as SlotTemplateId,
 }
 
 function colorNumToHex(num: number): string {
@@ -167,7 +171,10 @@ interface SlotOverlaySpec {
   pillar3Description: string
 }
 
-const SLOT_GUIDE_OVERLAYS: Record<SlotTemplateId | 'crimson-empress' | 'neon-siren-2099', SlotOverlaySpec> = {
+const SLOT_GUIDE_OVERLAYS: Record<
+  SlotTemplateId | 'crimson-empress' | 'neon-siren-2099' | 'astral-valkyrie' | 'sakura-phantom',
+  SlotOverlaySpec
+> = {
   'vault-rush': {
     epicBonusStamp: 'VAULT DOOR PICK · 5,000×',
     pillar1Title: 'Hold & Win Vault Lock',
@@ -439,6 +446,28 @@ const SLOT_GUIDE_OVERLAYS: Record<SlotTemplateId | 'crimson-empress' | 'neon-sir
     pillar2Description: 'Consecutive cyber cascades amplify the live Overdrive multiplier with zero upper cap — starting at 3× in Standard Free Spins or 5× in Hyperdrive Super Spins.',
     pillar2Chips: ['3× / 5× START', 'TOP TRACKER', '12 SPINS'],
     pillar3Description: 'Plug into Sector 2099 with Sora-99 the Neon Cyber Siren as overdrive Megaways cascades surge up to 15,000×.',
+  },
+  'astral-valkyrie': {
+    studioSubtitle: 'GAMPO ANIME STUDIOS',
+    epicBonusStamp: 'ECLIPSE FRAMES · 12,500×',
+    pillar1Title: 'Cosmic Eclipse Frames',
+    pillar1Chips: ['5×4 REELS', 'STICKY FRAMES', '12,500×'],
+    pillar2Title: 'Eclipse Resonance Multiplier Wilds',
+    pillar2Tag: 'CELESTIAL FREE SPINS',
+    pillar2Description: 'Landed Starlight Wilds etch glowing Eclipse Frames across the 5×4 cosmos that charge additively and burst into stacked multiplier wild reels during Free Spins.',
+    pillar2Chips: ['FRAME ×', 'SOLAR BURST', '10 SPINS'],
+    pillar3Description: 'Ascend through the eclipse rift with Astraea the Astral Valkyrie as charged starlight frames converge toward a 12,500× celestial sweep.',
+  },
+  'sakura-phantom': {
+    studioSubtitle: 'GAMPO ANIME STUDIOS',
+    epicBonusStamp: 'BLOOD MOON xWAYS · 15,000×',
+    pillar1Title: 'Blood Moon xWays Expansion',
+    pillar1Chips: ['6×4 REELS', 'xWAYS SPLIT', '15,000×'],
+    pillar2Title: 'Crimson Petal Slash Multipliers',
+    pillar2Tag: 'PHANTOM SHRINE FREE SPINS',
+    pillar2Description: 'Blood Moon xWays symbols fracture reels into stacked ways-to-win columns while phantom katana slashes apply rising multipliers across consecutive Free Spins.',
+    pillar2Chips: ['xWAYS 2–4×', 'SLASH MULT', '12 SPINS'],
+    pillar3Description: 'Step beneath the scarlet moon with Kurenai the Sakura Phantom as xWays petal cascades carve paths up to 15,000×.',
   },
   'tome-of-life': {
     studioSubtitle: 'GAMPO ANIME STUDIOS',
@@ -2012,6 +2041,208 @@ function buildCustomBlueprints(): Record<string, (entry: CatalogEntry) => Custom
         { id: 'sbj-pp', label: 'Perfect Pairs Side Bet', badge: '25:1', accentHex: '#38bdf8', kind: 'tier', tiers: [{ label: 'Mixed', multiplier: 7, display: '6:1' }, { label: 'Colored', multiplier: 13, display: '12:1' }, { label: 'Perfect', multiplier: 26, display: '25:1' }] },
         { id: 'sbj-213', label: '21+3 Poker Side Bet', badge: '100:1', accentHex: '#f59e0b', kind: 'special', tiers: [{ label: 'Flush/Str', multiplier: 11, display: '5:1–10:1' }, { label: 'Str Flush', multiplier: 41, display: '40:1' }, { label: 'Suited Trips', multiplier: 101, display: '100:1' }] },
         { id: 'sbj-hot3', label: 'Hot 3 (2-Card + Dealer Upcard)', badge: '100:1 MAX', accentHex: '#ef4444', kind: 'special', tiers: [{ label: 'Total 20/21', multiplier: 5, display: '2:1–4:1' }, { label: 'Suited 21', multiplier: 21, display: '20:1' }, { label: 'Triple 7s', multiplier: 101, display: '100:1' }] },
+      ],
+    }),
+
+    'astral-valkyrie': (entry) => ({
+      studioSubtitle: 'GAMPO ANIME STUDIOS',
+      volatilityLevel: 5,
+      volatilityLabel: 'Extreme',
+      secondaryHex: '#38bdf8',
+      maxWin: '12,500×',
+      epicBonusStamp: 'ECLIPSE FRAMES · 12,500×',
+      backdropUrl: '/assets/games/slots/backdrops/astral-valkyrie.webp',
+      paytableMode: 'slot-grid',
+      pillars: [
+        {
+          title: 'Cosmic Eclipse Frames',
+          tag: '5×4 STARLIGHT FRAME GRID',
+          description: 'Landed Starlight Wilds etch glowing Cosmic Eclipse Frames across the 5×4 reel set that lock and level up multipliers with every repeat strike.',
+          visualUrl: '/assets/games/slots/vignettes/astral-valkyrie-feature.webp',
+          fallbackVisualUrl: '/assets/games/slots/astral/astral-valkyrie-hero.webp',
+          chips: ['5×4 REELS', 'STICKY FRAMES', '12,500×'],
+        },
+        {
+          title: 'Eclipse Resonance Free Spins',
+          tag: 'FULL-REEL SOLAR BURSTS',
+          description: 'Trigger 3+ Celestial Bonus orbs to enter Free Spins where all active Eclipse Frames persist and ignite into expanding multiplier wilds.',
+          visualUrl: '/assets/games/slots/mascots/astral-valkyrie-wild-splash.webp',
+          fallbackVisualUrl: '/assets/games/slots/astral/astral-valkyrie-wild.webp',
+          chips: ['FRAME ×', 'SOLAR BURST', '10 SPINS'],
+        },
+        {
+          title: 'Astraea · Astral Valkyrie',
+          tag: 'MAX WIN · 12,500×',
+          description: 'Ascend through the eclipse rift with Astraea as charged cosmic frames converge toward a 12,500× celestial sweep.',
+          visualUrl: '/assets/games/slots/mascots/astral-valkyrie.webp',
+          fallbackVisualUrl: entry.cover,
+          isMascotPortrait: true,
+          maxWinHighlight: '12,500×',
+          mascotName: 'Astraea',
+          mascotTitle: 'Astral Valkyrie',
+          chips: ['96.4% RTP', '12,500× CAP'],
+        },
+      ],
+      controls: [
+        { keys: 'Space', action: 'Spin 5×4 Cosmic Reels / Skip Count-Up' },
+        { keys: 'Turbo ⚡', action: 'Fast Starlight Drop & Frame Lock' },
+        { keys: 'Bonus Buy', action: 'Jump Straight Into Eclipse Free Spins' },
+        { keys: '? Guide', action: 'Open Astral Valkyrie Paytable & Frames Guide' },
+      ],
+      paytableRows: [
+        { id: 'av-wild', label: 'Eclipse Valkyrie Wild', badge: 'WILD ×', iconUrl: '/assets/games/slots/astral/astral-valkyrie-wild.webp', accentHex: '#c084fc', kind: 'special', tiers: [{ label: '3×', multiplier: 2.5 }, { label: '4×', multiplier: 10 }, { label: '5×', multiplier: 50 }], note: 'Etches or upgrades a Cosmic Eclipse Frame multiplier' },
+        { id: 'av-hero', label: 'Starlight Valkyrie Crest', iconUrl: '/assets/games/slots/astral/astral-valkyrie-hero.webp', accentHex: '#a855f7', kind: 'symbol', tiers: [{ label: '3×', multiplier: 2.0 }, { label: '4×', multiplier: 8.5 }, { label: '5×', multiplier: 40 }] },
+        { id: 'av-mid1', label: 'Astral Halberd Relic', iconUrl: '/assets/games/slots/astral/astral-valkyrie-mid1.webp', accentHex: '#38bdf8', kind: 'symbol', tiers: [{ label: '3×', multiplier: 1.4 }, { label: '4×', multiplier: 5.5 }, { label: '5×', multiplier: 24 }] },
+        { id: 'av-mid2', label: 'Celestial Compass', iconUrl: '/assets/games/slots/astral/astral-valkyrie-mid2.webp', accentHex: '#f5c451', kind: 'symbol', tiers: [{ label: '3×', multiplier: 1.1 }, { label: '4×', multiplier: 4.0 }, { label: '5×', multiplier: 18 }] },
+        { id: 'av-bonus', label: 'Solar Eclipse Scatter', badge: 'BONUS', iconUrl: '/assets/games/slots/astral/astral-valkyrie-bonus.webp', accentHex: '#fde047', kind: 'special', tiers: [{ label: '3×', multiplier: 3 }, { label: '4×', multiplier: 15 }, { label: '5×', multiplier: 100 }], note: '3+ unlocks Eclipse Resonance Free Spins up to 12,500×' },
+      ],
+    }),
+
+    'sakura-phantom': (entry) => ({
+      studioSubtitle: 'GAMPO ANIME STUDIOS',
+      volatilityLevel: 5,
+      volatilityLabel: 'Extreme',
+      secondaryHex: '#f472b6',
+      maxWin: '15,000×',
+      epicBonusStamp: 'BLOOD MOON xWAYS · 15,000×',
+      backdropUrl: '/assets/games/slots/backdrops/sakura-phantom.webp',
+      paytableMode: 'slot-grid',
+      pillars: [
+        {
+          title: 'Blood Moon xWays 6×4 Reels',
+          tag: 'EXPANDING WAYS ENGINE',
+          description: 'Blood Moon xWays icons split individual cells into 2 to 4 stacked matching symbols across 6×4 reels, multiplying active ways to win on every spin.',
+          visualUrl: '/assets/games/slots/vignettes/sakura-phantom-feature.webp',
+          fallbackVisualUrl: '/assets/games/slots/sakura/sakura-phantom-hero.webp',
+          chips: ['6×4 REELS', 'xWAYS SPLIT', '15,000×'],
+        },
+        {
+          title: 'Crimson Petal Slash Multipliers',
+          tag: 'PHANTOM SHRINE FREE SPINS',
+          description: 'Trigger 3+ Blood Moon Torii scatters to unleash phantom blade slashes that lock xWays heights and escalate win multipliers throughout Free Spins.',
+          visualUrl: '/assets/games/slots/mascots/sakura-phantom-wild-splash.webp',
+          fallbackVisualUrl: '/assets/games/slots/sakura/sakura-phantom-wild.webp',
+          chips: ['xWAYS 2–4×', 'SLASH MULT', '12 SPINS'],
+        },
+        {
+          title: 'Kurenai · Sakura Phantom',
+          tag: 'MAX WIN · 15,000×',
+          description: 'Step beneath the crimson moon with Kurenai as expanding xWays petal reels and phantom wild slashes surge up to 15,000×.',
+          visualUrl: '/assets/games/slots/mascots/sakura-phantom.webp',
+          fallbackVisualUrl: entry.cover,
+          isMascotPortrait: true,
+          maxWinHighlight: '15,000×',
+          mascotName: 'Kurenai',
+          mascotTitle: 'Sakura Phantom',
+          chips: ['96.5% RTP', '15,000× CAP'],
+        },
+      ],
+      controls: [
+        { keys: 'Space', action: 'Spin 6×4 xWays Reels / Fast Cascade' },
+        { keys: 'Turbo ⚡', action: 'Razor-Fast Petal Split Velocity' },
+        { keys: 'Bonus Buy', action: 'Launch Blood Moon Shrine Free Spins' },
+        { keys: '? Guide', action: 'Open Sakura Phantom Paytable & xWays Guide' },
+      ],
+      paytableRows: [
+        { id: 'sp-wild', label: 'Phantom Katana Wild', badge: 'WILD ×', iconUrl: '/assets/games/slots/sakura/sakura-phantom-wild.webp', accentHex: '#f43f5e', kind: 'special', tiers: [{ label: '3×', multiplier: 3.0 }, { label: '4×', multiplier: 12 }, { label: '5×', multiplier: 30 }, { label: '6×', multiplier: 65 }], note: 'Carves crimson slash multipliers across split ways' },
+        { id: 'sp-hero', label: 'Sakura Mask Emblem', iconUrl: '/assets/games/slots/sakura/sakura-phantom-hero.webp', accentHex: '#fb7185', kind: 'symbol', tiers: [{ label: '3×', multiplier: 2.2 }, { label: '4×', multiplier: 9.0 }, { label: '5×', multiplier: 22 }, { label: '6×', multiplier: 48 }] },
+        { id: 'sp-mid1', label: 'Blood Moon Fan', iconUrl: '/assets/games/slots/sakura/sakura-phantom-mid1.webp', accentHex: '#f472b6', kind: 'symbol', tiers: [{ label: '3×', multiplier: 1.5 }, { label: '4×', multiplier: 6.0 }, { label: '5×', multiplier: 15 }, { label: '6×', multiplier: 32 }] },
+        { id: 'sp-mid2', label: 'Crimson Lantern', iconUrl: '/assets/games/slots/sakura/sakura-phantom-mid2.webp', accentHex: '#fda4af', kind: 'symbol', tiers: [{ label: '3×', multiplier: 1.1 }, { label: '4×', multiplier: 4.2 }, { label: '5×', multiplier: 11 }, { label: '6×', multiplier: 24 }] },
+        { id: 'sp-bonus', label: 'Blood Moon Scatter', badge: 'xWAYS FS', iconUrl: '/assets/games/slots/sakura/sakura-phantom-bonus.webp', accentHex: '#fde047', kind: 'special', tiers: [{ label: '3×', multiplier: 3 }, { label: '4×', multiplier: 15 }, { label: '5×', multiplier: 50 }, { label: '6×', multiplier: 150 }], note: '3+ launches Blood Moon xWays Free Spins up to 15,000×' },
+      ],
+    }),
+
+    'metro-roll': (entry) => ({
+      studioSubtitle: 'GAMPO LIVE SHOWS',
+      volatilityLevel: 5,
+      volatilityLabel: 'Extreme',
+      secondaryHex: '#22d3ee',
+      maxWin: '2,500×',
+      epicBonusStamp: 'NEON CITY BOARD · 2,500×',
+      pillars: [
+        {
+          title: '54-Segment Neon Money Wheel',
+          tag: '1× · 2× · 5× · 10× · CHANCE',
+          description: 'Place Virtual GC chips across seven live wheel markets — instant number hits, 25:1 Chance multiplier carries (3×–10×), and 2-Roll or 4-Roll city triggers.',
+          visualUrl: entry.cover,
+          chips: ['54 SEGMENTS', 'CHANCE 10×', '96.3% RTP'],
+        },
+        {
+          title: '24-Tile Neon City Dice Bonus Board',
+          tag: '2 ROLLS · 4 ROLLS · PASS GO 2×',
+          description: 'Enter the glowing 7×7 perimeter city grid with twin dice — roll doubles for bonus rolls, build neon skyscrapers, double all properties on GO, and target Metro Citadel (500×).',
+          visualUrl: entry.cover,
+          chips: ['24 TILES', 'DOUBLES +1', 'GO 2× DOUBLE'],
+        },
+        {
+          title: '2,500× Neon Skyline Jackpot',
+          tag: 'MAX WIN · 2,500×',
+          description: 'Chain Chance wheel carry multipliers into a multi-lap 4-Roll Neon City bonus alongside the live studio host for towering payouts up to 2,500×.',
+          visualUrl: '/assets/games/hosts/host-gameshow-win.webp',
+          fallbackVisualUrl: entry.cover,
+          isMascotPortrait: true,
+          maxWinHighlight: '2,500×',
+          chips: ['4-ROLL BONUS', '2,500× CAP'],
+        },
+      ],
+      controls: [
+        { keys: 'Space', action: 'Spin Neon Wheel / Roll Twin Bonus Dice' },
+        { keys: 'Chip Tray', action: 'Place Virtual GC Chips on 1×, 2×, 5×, 10×, Chance, 2R, or 4R' },
+        { keys: 'Bonus Buy', action: 'Jump Straight Into 2-Roll or 4-Roll Neon City Board' },
+        { keys: '? Guide', action: 'Open Metro Roll Live Wheel & City Board Paytable' },
+      ],
+      paytableRows: [
+        { id: 'mr-num', label: 'Number Spots (1× / 2× / 5× / 10×)', badge: 'WHEEL', accentHex: '#38bdf8', kind: 'tier', tiers: [{ label: '1× / 2×', multiplier: 2, display: '1:1–2:1' }, { label: '5×', multiplier: 6, display: '5:1' }, { label: '10×', multiplier: 11, display: '10:1' }] },
+        { id: 'mr-chance', label: 'Chance Card Segment (2 Slices)', badge: '25:1 + BOOST', accentHex: '#f59e0b', kind: 'special', tiers: [{ label: 'Direct Hit', multiplier: 26, display: '25:1' }, { label: 'Next Carry', multiplier: 10, display: '3×–10×' }] },
+        { id: 'mr-rolls', label: '2 Rolls / 4 Rolls Neon City Bonus', badge: '24 TILES', accentHex: '#ec4899', kind: 'special', tiers: [{ label: '2 Rolls', multiplier: 150, display: '3 Slices' }, { label: '4 Rolls', multiplier: 500, display: '1 Slice · Citadel 500×' }] },
+        { id: 'mr-cap', label: 'Boosted Neon City Ceiling', badge: '2,500× MAX', accentHex: '#facc15', kind: 'special', tiers: [{ label: 'GO 2× + Carry', multiplier: 2500 }] },
+      ],
+    }),
+
+    'case-battles': (entry) => ({
+      studioSubtitle: 'GAMPO ORIGINALS',
+      volatilityLevel: 4,
+      volatilityLabel: 'High',
+      secondaryHex: '#f59e0b',
+      maxWin: '1,000×',
+      epicBonusStamp: 'PVP CS2 ARENA · 1,000×',
+      pillars: [
+        {
+          title: 'Multi-Lane CS2 Case Unboxings',
+          tag: '1v1 · 2v2 TEAMS · 4-WAY FFA',
+          description: 'Queue 1 to 6 CS2 Arena cases and watch synchronized PixiJS skin reels spin side-by-side against KestrelBot, ViperBot, and FrostBot.',
+          visualUrl: entry.cover,
+          chips: ['1v1 DUEL', '2v2 TEAMS', '4-WAY FFA'],
+        },
+        {
+          title: 'Standard, Crazy & Terminal Rules',
+          tag: 'THREE PVP BATTLE MODES',
+          description: 'Play Standard (highest total wins), Crazy (inverted lowest total sweeps), or Terminal (only the final case pull decides the whole pot).',
+          visualUrl: entry.cover,
+          chips: ['STANDARD', 'CRAZY LOW', 'TERMINAL'],
+        },
+        {
+          title: 'Winner-Takes-All Virtual GC Pot',
+          tag: 'MAX WIN · 1,000×',
+          description: 'Land Extraordinary Gold Knives or Covert rifles in 4-Way battles to sweep every contender’s combined Virtual GC unboxing pot up to 1,000×.',
+          visualUrl: '/assets/games/hosts/host-vault-win.webp',
+          fallbackVisualUrl: entry.cover,
+          isMascotPortrait: true,
+          maxWinHighlight: '1,000×',
+          chips: ['95.8% RTP', 'FULL POT SWEEP'],
+        },
+      ],
+      controls: [
+        { keys: 'Space', action: 'Launch Battle / Advance Next Case Round' },
+        { keys: 'Format & Mode', action: 'Switch 1v1, 2v2, 4-Way & Standard / Crazy / Terminal' },
+        { keys: 'Case Cart', action: 'Add or Clear 1–6 CS2 Arena Cases Before Starting' },
+        { keys: '? Guide', action: 'Open CS2 Case Battles Rules & Rarity Tiers' },
+      ],
+      paytableRows: [
+        { id: 'cb-low', label: 'Mil-Spec & Restricted Skin Pulls', badge: 'BASE', accentHex: '#4b69ff', kind: 'tier', tiers: [{ label: 'Mil-Spec', multiplier: 0.35, display: '0.35×' }, { label: 'Restricted', multiplier: 0.85, display: '0.85×' }] },
+        { id: 'cb-mid', label: 'Classified & Covert Rifle Drops', badge: 'COVERT', accentHex: '#eb4b4b', kind: 'tier', tiers: [{ label: 'Classified', multiplier: 2.0 }, { label: 'Covert', multiplier: 5.0 }] },
+        { id: 'cb-gold', label: 'Extraordinary Gold Knife / Gloves', badge: 'GOLD ★', accentHex: '#e4ae39', kind: 'special', tiers: [{ label: 'Rare Gold', multiplier: 25, display: '7×–250×' }] },
+        { id: 'cb-pot', label: '4-Way Multi-Round Pot Sweep', badge: '1,000× MAX', accentHex: '#00e701', kind: 'special', tiers: [{ label: 'Arena Ceiling', multiplier: 1000 }] },
       ],
     }),
 

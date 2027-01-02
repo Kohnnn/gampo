@@ -51,7 +51,7 @@ function stubDeterministicCrypto() {
   return () => vi.stubGlobal('crypto', originalCrypto)
 }
 
-describe('core/slotRtpCalibration (Strict commercial casino math across all 27 slots)', () => {
+describe('core/slotRtpCalibration (Strict commercial casino math across all 29 slots)', () => {
   it('defaults fresh oddsModeStore state to strict even when legacy lucky key exists', async () => {
     const map = new Map<string, string>([['gampo_v2_odds_mode', JSON.stringify('lucky')]])
     vi.stubGlobal('localStorage', {
@@ -81,24 +81,52 @@ describe('core/slotRtpCalibration (Strict commercial casino math across all 27 s
     expect(freshStore.getActiveOddsMode()).toBe('strict')
   })
 
-  it('wires all 27 SLOT_TEMPLATES mascotWinAsset, symbol sprites, and custom 10 rank WebPs on disk (31/31 win-pose parity)', () => {
-    expect(ALL_SLOT_IDS).toHaveLength(27)
+  it('wires all 29 SLOT_TEMPLATES mascotWinAsset, bespoke rank sprites (zero rankPrefix overrides), and custom 10 rank WebPs on disk (33/33 win-pose parity)', () => {
+    expect(STANDALONE_SLOT_IDS).toHaveLength(28)
+    expect(ALL_SLOT_IDS).toHaveLength(29)
     expect(ALL_SLOT_IDS).toContain('dragons-fortune')
     expect(ALL_SLOT_IDS).toContain('zeus-vs-hades')
     expect(ALL_SLOT_IDS).toContain('cyber-kitsune')
     expect(ALL_SLOT_IDS).toContain('valkyrie-frost')
     expect(ALL_SLOT_IDS).toContain('crimson-empress')
     expect(ALL_SLOT_IDS).toContain('neon-siren-2099')
+    expect(ALL_SLOT_IDS).toContain('astral-valkyrie')
+    expect(ALL_SLOT_IDS).toContain('sakura-phantom')
+
+    const templatesSource = readFileSync(
+      resolve(process.cwd(), 'src/engines/slot/slotTemplates.ts'),
+      'utf8',
+    )
+    expect(
+      /^\s*rankPrefix\s*:/m.test(templatesSource),
+      'No slot template should declare a rankPrefix override',
+    ).toBe(false)
+    expect(
+      /^\s*rankDirectory\s*:/m.test(templatesSource),
+      'No slot template should declare a rankDirectory override',
+    ).toBe(false)
+
+    let totalSpritesOnDisk = 0
     for (const slotId of ALL_SLOT_IDS) {
       const tpl = SLOT_TEMPLATES[slotId]
+      expect((tpl as { rankPrefix?: string }).rankPrefix).toBeUndefined()
       const expectedAsset = `/assets/games/slots/mascots/${slotId}-win.webp`
       expect(tpl.mascotWinAsset).toBe(expectedAsset)
       const diskPath = resolve(PUBLIC_DIR, expectedAsset.replace(/^\//, ''))
       expect(existsSync(diskPath), `Missing mascotWinAsset on disk for ${slotId}: ${expectedAsset}`).toBe(true)
 
       for (const sym of tpl.symbols) {
+        totalSpritesOnDisk += 1
         const symPath = resolve(PUBLIC_DIR, sym.asset.replace(/^\//, ''))
         expect(existsSync(symPath), `Missing symbol sprite on disk for ${slotId}/${sym.id}: ${sym.asset}`).toBe(true)
+      }
+      if (slotId !== 'tome-of-life') {
+        for (const rankLabel of ['A', 'K', 'Q', 'J', '10'] as const) {
+          const rankSym = tpl.symbols.find((s) => s.label === rankLabel)
+          expect(rankSym?.asset, `${slotId} rank ${rankLabel} must use its own bespoke rank WebP`).toMatch(
+            new RegExp(`/slot-rank-${slotId}-${rankLabel}\\.webp$`),
+          )
+        }
       }
       const optionalArt = [
         tpl.backdropAsset,
@@ -114,6 +142,7 @@ describe('core/slotRtpCalibration (Strict commercial casino math across all 27 s
         expect(existsSync(artPath), `Missing art asset on disk for ${slotId}: ${artUrl}`).toBe(true)
       }
     }
+    expect(totalSpritesOnDisk).toBe(29 * 12)
     // Verify retired CLIPPED_TEN_PREFIXES now render native custom 10 WebP sprites
     for (const unclippedId of ['vault-rush', 'phoenix-megaways', 'gummy-drops', 'bars'] as const) {
       const tenSym = SLOT_TEMPLATES[unclippedId].symbols.find((s) => s.label === '10')
@@ -126,7 +155,7 @@ describe('core/slotRtpCalibration (Strict commercial casino math across all 27 s
     }
   })
 
-  it('maintains authentic Strict base-game Monte Carlo RTP [0.45..0.82] and Hit Rate [0.15..0.40] across ALL 27 slots', () => {
+  it('maintains authentic Strict base-game Monte Carlo RTP [0.45..0.82] and Hit Rate [0.15..0.40] across ALL 29 slots', () => {
     const restoreCrypto = stubDeterministicCrypto()
     const spinsPerSlot = 1500
     const stake = 10
@@ -222,7 +251,7 @@ describe('core/slotRtpCalibration (Strict commercial casino math across all 27 s
     }
   }, 15_000)
 
-  it('strictly enforces hard template.maxWin cap even on extreme stacked super rolls across all 27 slots', () => {
+  it('strictly enforces hard template.maxWin cap even on extreme stacked super rolls across all 29 slots', () => {
     const restoreCrypto = stubDeterministicCrypto()
     try {
       for (const slotId of ALL_SLOT_IDS) {
@@ -272,6 +301,8 @@ describe('core/slotRtpCalibration (Strict commercial casino math across all 27 s
       'valkyrie-frost',
       'crimson-empress',
       'neon-siren-2099',
+      'astral-valkyrie',
+      'sakura-phantom',
     ]
 
     const countFreshWildsAndScatters = (

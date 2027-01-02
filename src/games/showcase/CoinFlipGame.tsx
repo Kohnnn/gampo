@@ -7,6 +7,7 @@ import { AnimeCutInOverlay, type AnimeCutInPayload } from '../../ui/AnimeCutInOv
 import { nextFloat, nextRoll } from '../../core/rng'
 import { formatCredits, round2 } from '../../core/format'
 import { playSound } from '../../core/audio'
+import { triggerHaptic } from '../../core/haptics'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { oddsModeStore, oddsPayoutMultiplier, oddsWinChance } from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
@@ -225,6 +226,7 @@ export function CoinFlipGame() {
   const [streak, setStreak] = useState(0)
   const [multiplier, setMultiplier] = useState(1)
   const [stake, setStake] = useState(0)
+  const [dockStake, setDockStake] = useState(10)
   const [flipHistory, setFlipHistory] = useState<CoinFace[]>([])
   const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [cutIn, setCutIn] = useState<AnimeCutInPayload | null>(null)
@@ -255,6 +257,7 @@ export function CoinFlipGame() {
     setSpinning(true)
     setRoundKey((value) => value + 1)
     playSound('flip')
+    triggerHaptic('spinKick')
   }, [choice, effectiveWinChance])
 
   const startRound = useCallback(
@@ -262,6 +265,7 @@ export function CoinFlipGame() {
       if (active || !placeStake(amount, 'coinflip')) return false
       setBigWin(null)
       lastStakeRef.current = amount
+      setDockStake(amount)
       autoModeRef.current = isAuto
       setStake(amount)
       setStreak(0)
@@ -301,6 +305,7 @@ export function CoinFlipGame() {
         setStreak(0)
         setMultiplier(1)
         playSound('lose')
+        triggerHaptic('tap')
         const receipt = nextRoll('coinflip')
         const result: BetResult = {
           id: `coinflip-${receipt.nonce}-${Date.now()}`,
@@ -331,6 +336,7 @@ export function CoinFlipGame() {
       setStreak(nextStreak)
       setMultiplier(nextMultiplier)
       playSound('win')
+      triggerHaptic('win')
 
       if (nextMultiplier >= 8) {
         setCutIn({
@@ -413,8 +419,10 @@ export function CoinFlipGame() {
     if (multiplier >= getBigWinThreshold('coinflip')) {
       setBigWin({ amount: payout, multiplier })
       playSound('bigwin')
+      triggerHaptic('bigWin')
     } else {
       playSound('cashout')
+      triggerHaptic('cashout')
     }
   }, [active, choice, creditReturn, landed, multiplier, stake, streak])
 
@@ -456,6 +464,11 @@ export function CoinFlipGame() {
       onCashOut={canCashOut ? cashOut : undefined}
       expectedMultiplier={active ? round2(multiplier * stepMultiplier) : stepMultiplier}
       results={results}
+      stake={dockStake}
+      onStakeChange={(val) => {
+        lastStakeRef.current = val
+        setDockStake(val)
+      }}
       betDockChildren={
         <div className="space-y-2">
           <span className="block text-[11px] font-semibold text-[var(--text-secondary)]">Pick Side</span>
@@ -618,6 +631,70 @@ export function CoinFlipGame() {
             Collect {multiplier.toFixed(2)}×
           </button>
         </div>
+      </div>
+
+      {/* Sticky Mobile Thumb Action Bar (< md): Side Toggle + Flip / Collect CTA */}
+      <div
+        data-mobile-thumb-bar="coinflip-actions"
+        className="sticky bottom-0 z-30 mt-2.5 flex items-center gap-2 rounded-2xl border-t border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.65)] backdrop-blur-md md:hidden"
+      >
+        {active ? (
+          <>
+            <button
+              type="button"
+              disabled={spinning || !landed}
+              onClick={flip}
+              className="gampo-cta-primary flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-black uppercase tracking-wider active:scale-[0.98] disabled:opacity-45"
+            >
+              <Sparkles className="h-4 w-4 shrink-0" />
+              <span className="truncate">{spinning ? 'Flipping…' : `Flip Again (${round2(multiplier * stepMultiplier).toFixed(2)}×)`}</span>
+            </button>
+            <button
+              type="button"
+              disabled={!canCashOut}
+              onClick={cashOut}
+              className="flex min-h-[44px] shrink-0 items-center justify-center rounded-xl border border-amber-300/80 bg-amber-400/20 px-3 py-2 text-xs font-black text-amber-200 active:scale-[0.97] disabled:opacity-40"
+            >
+              <span className="tabular-nums">Collect {multiplier.toFixed(2)}×</span>
+            </button>
+          </>
+        ) : (
+          <>
+            <div className="flex shrink-0 items-center gap-1">
+              {(['heads', 'tails'] as CoinFace[]).map((item) => (
+                <button
+                  key={`mobile-side-${item}`}
+                  type="button"
+                  onClick={() => {
+                    playSound('click')
+                    triggerHaptic('tap')
+                    setChoice(item)
+                    setFace(item)
+                  }}
+                  className={`min-h-[44px] rounded-xl border px-2.5 py-2 text-xs font-black uppercase transition active:scale-[0.97] ${
+                    choice === item
+                      ? item === 'heads'
+                        ? 'border-[#ffce00] bg-[#ffce00]/18 text-[#ffce00]'
+                        : 'border-[#22d3ee] bg-[#22d3ee]/18 text-[#67e8f9]'
+                      : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  {item === 'heads' ? 'H' : 'T'}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => onPlay(readDockStake('coinflip', dockStake))}
+              className="gampo-cta-primary flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-black uppercase tracking-wider active:scale-[0.98]"
+            >
+              <Sparkles className="h-4 w-4 shrink-0" />
+              <span className="truncate">
+                Flip {choice.toUpperCase()} · {formatCredits(dockStake)}
+              </span>
+            </button>
+          </>
+        )}
       </div>
 
       <AnimeCutInOverlay payload={cutIn} onComplete={() => setCutIn(null)} />

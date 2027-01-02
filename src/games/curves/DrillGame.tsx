@@ -133,6 +133,7 @@ export function DrillGame() {
   const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [cutIn, setCutIn] = useState<AnimeCutInPayload | null>(null)
   const [stake, setStake] = useState(0)
+  const [dockStake, setDockStake] = useState(10)
   const [roundNonce, setRoundNonce] = useState<number>()
   const [collapseDepth, setCollapseDepth] = useState(900)
   const [results, setResults] = useState<BetResult[]>([])
@@ -214,6 +215,7 @@ export function DrillGame() {
         Math.max(170, depthTarget * (baseFloor + fairness.roll * 0.28) - targetBias * depthTarget),
       )
       setStake(nextStake)
+      setDockStake(nextStake)
       setRoundNonce(fairness.nonce)
       setCollapseDepth(sampledCollapse)
       setDepth(0)
@@ -304,6 +306,8 @@ export function DrillGame() {
       supportsAuto={false}
       expectedMultiplier={active ? round2(multiplier) : 3.9}
       results={results}
+      stake={dockStake}
+      onStakeChange={setDockStake}
       betDockChildren={
         <div className="space-y-2.5">
           <label className="block text-[11px] font-semibold text-[var(--text-secondary)]">
@@ -675,6 +679,68 @@ export function DrillGame() {
             </motion.button>
           </aside>
         </div>
+      </div>
+
+      {/* Sticky Mobile Thumb Action Bar (< md): Depth Presets + Bore / Drill & Extract CTA */}
+      <div
+        data-mobile-thumb-bar="drill-actions"
+        className="sticky bottom-0 z-30 mt-2.5 flex flex-col gap-1.5 rounded-2xl border-t border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.65)] backdrop-blur-md md:hidden"
+      >
+        {active ? (
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={drill}
+              className="flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[var(--accent-gold)]/60 bg-[var(--accent-gold)]/15 px-3.5 py-2 text-xs font-black uppercase tracking-wider text-[var(--accent-gold)] active:scale-[0.97]"
+            >
+              <Zap className="h-3.5 w-3.5 shrink-0" />
+              <span>Drill</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => settle(true)}
+              className="flex min-h-[44px] min-w-0 flex-1 items-center justify-between gap-2 rounded-xl border border-amber-300/80 bg-gradient-to-r from-[#00e701] via-[#22c55e] to-[#facc15] px-3.5 py-2 text-xs font-black uppercase tracking-wider text-[#041407] shadow-[0_0_24px_rgba(0,231,1,0.38)] active:scale-[0.98]"
+            >
+              <span className="truncate">Extract {formatMultiplier(multiplier)}</span>
+              <span className="shrink-0 rounded-lg bg-black/20 px-2 py-0.5 tabular-nums">
+                {formatCredits(round2(stake * multiplier))}
+              </span>
+            </button>
+          </div>
+        ) : (
+          <>
+            <div className="grid grid-cols-3 gap-1">
+              {[450, 700, 1200].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => {
+                    playSound('click')
+                    triggerHaptic('tap')
+                    setDepthTarget(preset)
+                  }}
+                  className={`min-h-[34px] rounded-xl border px-2 py-1 text-[11px] font-black tabular-nums transition active:scale-[0.97] ${
+                    depthTarget === preset
+                      ? 'border-amber-400/70 bg-amber-400/18 text-amber-200'
+                      : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  {preset}m
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => startRound(readDockStake(dockStake))}
+              className="gampo-cta-primary flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-black uppercase tracking-wider active:scale-[0.98]"
+            >
+              <Gem className="h-4 w-4 shrink-0" />
+              <span className="truncate">
+                Launch Bore ({depthTarget}m) · {formatCredits(dockStake)}
+              </span>
+            </button>
+          </>
+        )}
       </div>
 
       <AnimeCutInOverlay payload={cutIn} onComplete={() => setCutIn(null)} reducedMotion={reducedMotion} />

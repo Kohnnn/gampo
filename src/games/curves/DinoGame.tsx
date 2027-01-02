@@ -65,6 +65,7 @@ export function DinoGame() {
   const [distance, setDistance] = useState(0)
   const [multiplier, setMultiplier] = useState(1)
   const [stake, setStake] = useState(0)
+  const [dockStake, setDockStake] = useState(10)
   const [roundNonce, setRoundNonce] = useState<number>()
   const [cashoutFlash, setCashoutFlash] = useState(false)
   const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
@@ -151,6 +152,7 @@ export function DinoGame() {
       setCutIn(null)
       const fairness = nextRoll('dino')
       setStake(nextStake)
+      setDockStake(nextStake)
       setRoundNonce(fairness.nonce)
       setRunning(true)
       setCrashed(false)
@@ -259,6 +261,8 @@ export function DinoGame() {
       supportsAuto={false}
       expectedMultiplier={running ? effectiveMultiplier : oddsPayoutMultiplier(2.5, 0.96, oddsMode)}
       results={results}
+      stake={dockStake}
+      onStakeChange={setDockStake}
       betDockChildren={
         <div className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)]/75 px-2.5 py-1.5 text-[10px] font-bold">
           <span className="inline-flex items-center gap-1.5 text-[var(--text-muted)]">
@@ -480,6 +484,45 @@ export function DinoGame() {
             </div>
           </aside>
         </div>
+      </div>
+
+      {/* Sticky Mobile Thumb Action Bar (< md): Jump / Cash Out or Launch Sprint CTA */}
+      <div
+        data-mobile-thumb-bar="dino-actions"
+        className="sticky bottom-0 z-30 mt-2.5 flex items-center gap-2 rounded-2xl border-t border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.65)] backdrop-blur-md md:hidden"
+      >
+        {running ? (
+          <>
+            <button
+              type="button"
+              disabled={jumping}
+              onClick={jump}
+              className="flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-cyan-400/60 bg-cyan-500/20 px-4 py-2 text-xs font-black uppercase tracking-wider text-cyan-100 active:scale-[0.97] disabled:opacity-45"
+            >
+              <Zap className="h-4 w-4 shrink-0" />
+              <span>{jumping ? 'Airborne' : 'Jump'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => settle(true)}
+              className="flex min-h-[44px] min-w-0 flex-1 items-center justify-between gap-2 rounded-xl border border-amber-300/80 bg-gradient-to-r from-[#00e701] via-[#22c55e] to-[#facc15] px-3.5 py-2 text-xs font-black uppercase tracking-wider text-[#041407] shadow-[0_0_24px_rgba(0,231,1,0.38)] active:scale-[0.98]"
+            >
+              <span className="truncate">Cash Out {formatMultiplier(effectiveMultiplier)}</span>
+              <span className="shrink-0 rounded-lg bg-black/20 px-2 py-0.5 tabular-nums">
+                {formatCredits(liveReturn)}
+              </span>
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            onClick={() => startRun(readDockStake(dockStake))}
+            className="gampo-cta-primary flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-black uppercase tracking-wider active:scale-[0.98]"
+          >
+            <Flame className="h-4 w-4 shrink-0" />
+            <span className="truncate">Launch Sprint · {formatCredits(dockStake)}</span>
+          </button>
+        )}
       </div>
 
       <AnimeCutInOverlay payload={cutIn} onComplete={() => setCutIn(null)} reducedMotion={reducedMotion} />

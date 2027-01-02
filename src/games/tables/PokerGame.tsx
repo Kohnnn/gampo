@@ -227,6 +227,10 @@ export function describePokerStrength(hero: readonly PokerCard[], board: readonl
   }
 }
 
+function formatSngTierName(name: string): string {
+  return name.replace(/\bPractice\b\s*/gi, '').replace(/\s+/g, ' ').trim()
+}
+
 function botActionBadgeTone(action: string): string {
   const upper = action.toUpperCase()
   if (upper.startsWith('FOLD')) return 'border-[#ed4163]/60 bg-[#ed4163]/20 text-[#ff8fa3]'
@@ -1250,6 +1254,68 @@ export function PokerGame() {
     [tournament],
   )
 
+  const sngBracketMeta = useMemo(() => {
+    if (!tournament) return null
+    const paidSpots = tournament.tier.payoutsGc.length
+    const alivePlayers = tournament.activePlayersCount
+    const totalTableChips = Math.max(
+      1,
+      tournament.seats.reduce((sum, s) => sum + (s.eliminated ? 0 : s.chips), 0),
+    )
+    const aliveSorted = tournament.seats
+      .filter((s) => !s.eliminated)
+      .sort((a, b) => b.chips - a.chips || (a.isHero ? -1 : b.isHero ? 1 : a.seatIndex - b.seatIndex))
+    const eliminatedSorted = tournament.seats
+      .filter((s) => s.eliminated)
+      .sort((a, b) => (a.finishRank ?? 6) - (b.finishRank ?? 6))
+
+    const contenders = [
+      ...aliveSorted.map((seat, idx) => ({
+        seat,
+        displayRank: idx + 1,
+        chipSharePct: Math.min(100, Math.max(2, Math.round((seat.chips / totalTableChips) * 100))),
+      })),
+      ...eliminatedSorted.map((seat) => ({
+        seat,
+        displayRank: seat.finishRank ?? 6,
+        chipSharePct: 0,
+      })),
+    ]
+
+    const heroEntry = contenders.find((c) => c.seat.isHero)
+    const heroRank = heroEntry ? heroEntry.displayRank : alivePlayers
+    const isBubbleStage = alivePlayers === paidSpots + 1 && !tournament.tournamentComplete
+    const isInTheMoney = alivePlayers <= paidSpots && !tournament.tournamentComplete
+    const isFinalTableSpotlight = alivePlayers <= 3 && !tournament.tournamentComplete
+    const isHeadsUpStage = alivePlayers === 2 && !tournament.tournamentComplete
+
+    const payouts = tournament.tier.payoutsGc
+    const nextPayJumpIndex =
+      alivePlayers >= 4 ? 2 : alivePlayers === 3 ? 1 : 0
+    const nextPayJumpDeltaGc =
+      alivePlayers >= 4
+        ? payouts[2]
+        : alivePlayers === 3
+          ? payouts[1] - payouts[2]
+          : alivePlayers === 2
+            ? payouts[0] - payouts[1]
+            : 0
+
+    return {
+      paidSpots,
+      alivePlayers,
+      totalSeats: tournament.seats.length,
+      contenders,
+      heroRank,
+      isBubbleStage,
+      isInTheMoney,
+      isFinalTableSpotlight,
+      isHeadsUpStage,
+      nextPayJumpIndex,
+      nextPayJumpDeltaGc,
+    }
+  }, [tournament])
+
   const sngHeroTurn = Boolean(
     tournament &&
       !tournament.heroFinished &&
@@ -1418,7 +1484,7 @@ export function PokerGame() {
       setCutIn({
         id: `poker-sng-champ-${tournament.tournamentId}`,
         title: '1ST PLACE CHAMPION!',
-        subtitle: `${tournament.tier.name} · ${formatCredits(prizeGc)}`,
+        subtitle: `${formatSngTierName(tournament.tier.name)} · ${formatCredits(prizeGc)}`,
         badge: '🏆 SNG CHAMPIONSHIP',
         mascotSrc: '/assets/games/hosts/host-poker-win.webp',
         accentHex: '#ffd54f',
@@ -1427,7 +1493,7 @@ export function PokerGame() {
       })
       setSngBigWinMeta({
         hitContext: '🏆 1ST PLACE SNG CHAMPION',
-        hitSubdetail: `${tournament.tier.name} · ${formatCredits(tournament.tier.prizePoolGc)} Pool`,
+        hitSubdetail: `${formatSngTierName(tournament.tier.name)} · ${formatCredits(tournament.tier.prizePoolGc)} Pool`,
       })
       setBigWin({ amount: prizeGc, multiplier: Math.max(3, mult) })
     } else if (prizeGc > 0) {
@@ -3083,7 +3149,7 @@ export function PokerGame() {
                                 {tier.speedLabel}
                               </span>
                               <h3 className="mt-1.5 text-sm font-black tracking-tight text-white">
-                                {tier.name}
+                                {formatSngTierName(tier.name)}
                               </h3>
                             </div>
                             <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-[#ffce00]/40 bg-[#ffce00]/12 text-[#ffd54f]">
@@ -3263,160 +3329,399 @@ export function PokerGame() {
                 aria-label="Live 6-Max Sit and Go Tournament Table"
                 className="space-y-3"
               >
-                {/* TOP CHAMPIONSHIP HUD BAR */}
-                <div className="min-w-0 space-y-2 rounded-2xl border border-[#ffce00]/40 bg-[var(--bg-panel)]/95 p-2 shadow-[0_12px_30px_rgba(0,0,0,0.38)] sm:space-y-2.5 sm:p-3">
-                  {/* Row 1: Dealer Host + Blind Level + Progress + Players Left + ICM + Leave */}
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <Live2DTableHost
-                      hostId="poker"
-                      mood={sngHostMood}
-                      callout={sngHostCallout}
-                      compact
-                      className="hidden sm:block sm:w-auto sm:max-w-[245px]"
-                    />
+                {/* CHAMPIONSHIP BRACKET & BLIND ESCALATOR HUD */}
+                {sngBracketMeta && (
+                  <div
+                    aria-label="Championship Bracket and Blind Escalator HUD"
+                    className={`min-w-0 max-w-full space-y-2.5 overflow-hidden rounded-2xl border bg-gradient-to-b from-[#0f202e]/98 via-[#0b1722]/98 to-[#08121b]/98 p-2.5 shadow-[0_14px_34px_rgba(0,0,0,0.45)] transition sm:p-3 ${
+                      sngBracketMeta.isBubbleStage
+                        ? 'border-amber-400/75 shadow-[0_0_26px_rgba(244,63,94,0.22)]'
+                        : sngBracketMeta.isHeadsUpStage
+                          ? 'border-[#ffce00]/80 shadow-[0_0_28px_rgba(255,206,0,0.24)]'
+                          : sngBracketMeta.isInTheMoney
+                            ? 'border-emerald-400/65 shadow-[0_0_22px_rgba(16,185,129,0.2)]'
+                            : 'border-[#ffce00]/40'
+                    }`}
+                  >
+                    {/* Row 1: Stage Spotlight + Hero Rank + Quick Stack/ICM + Leave */}
+                    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                      <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
+                        <Live2DTableHost
+                          hostId="poker"
+                          mood={sngHostMood}
+                          callout={sngHostCallout}
+                          compact
+                          className="hidden sm:block sm:w-auto sm:max-w-[220px]"
+                        />
 
-                    {/* Key Championship Metric Pills */}
-                    <div className="grid w-full grid-cols-2 gap-1.5 sm:flex sm:w-auto sm:flex-1 sm:flex-wrap sm:items-center sm:justify-end">
-                      {/* Blind & Ante Pill */}
-                      <div
-                        className={`min-w-0 rounded-xl border px-2.5 py-1.5 tabular-nums ${
-                          tournament.blindJustEscalated
-                            ? 'border-[#ffce00] bg-[#ffce00]/18 shadow-[0_0_16px_rgba(255,206,0,0.28)]'
-                            : 'border-[var(--border)] bg-[var(--bg-canvas)]'
-                        }`}
-                      >
-                        <p className="text-[9px] font-bold uppercase tracking-wider text-[#ffd54f]">
-                          L{sngLevel.level} Blinds &amp; Ante
-                        </p>
-                        <p className="truncate text-xs font-black text-white">
-                          {sngLevel.sb.toLocaleString('en-US')}/{sngLevel.bb.toLocaleString('en-US')} · A{sngLevel.ante}
-                        </p>
-                      </div>
-
-                      {/* Players Left */}
-                      <div className="min-w-0 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 py-1.5 tabular-nums">
-                        <p className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                          <Users className="h-3 w-3 text-[#7cc4ff]" />
-                          Players Left
-                        </p>
-                        <p className="text-xs font-black text-white">
-                          {tournament.activePlayersCount}/6{' '}
-                          <span className="text-[10px] font-bold text-[var(--text-secondary)]">
-                            · Top 3 Paid
+                        {/* Hero Current Rank Badge */}
+                        <div className="inline-flex items-center gap-1.5 rounded-xl border border-[#ffce00]/55 bg-[#ffce00]/14 px-2.5 py-1.5 tabular-nums">
+                          <Trophy className="h-3.5 w-3.5 shrink-0 text-[#ffce00]" />
+                          <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#ffd54f]">
+                            Rank
                           </span>
-                        </p>
-                      </div>
-
-                      {/* Hero BB Stack */}
-                      <div className="min-w-0 rounded-xl border border-[#00e701]/40 bg-[#00e701]/10 px-2.5 py-1.5 tabular-nums">
-                        <p className="text-[9px] font-bold uppercase tracking-wider text-[#5eff60]">
-                          Your Stack
-                        </p>
-                        <p className="truncate text-xs font-black text-white">
-                          {sngIcmEquity ? sngIcmEquity.heroBbStack.toFixed(1) : '0.0'} BB{' '}
-                          <span className="text-[10px] font-bold text-[#9cb6cf]">
-                            ({sngHeroSeat.chips.toLocaleString('en-US')})
-                          </span>
-                        </p>
-                      </div>
-
-                      {/* Live ICM Equity Pill */}
-                      {sngIcmEquity && (
-                        <div className="min-w-0 rounded-xl border border-[#ffce00]/45 bg-[#ffce00]/12 px-2.5 py-1.5 tabular-nums">
-                          <p className="text-[9px] font-bold uppercase tracking-wider text-[#ffd54f]">
-                            ICM Equity ({sngIcmEquity.heroPrizeSharePct.toFixed(1)}%)
-                          </p>
-                          <p className="truncate text-xs font-black text-white">
-                            ICM EV: {formatCredits(sngIcmEquity.heroGcEv)}
-                          </p>
+                          <strong className="text-xs font-black text-white">
+                            #{sngBracketMeta.heroRank} / {sngBracketMeta.totalSeats}
+                          </strong>
                         </div>
-                      )}
 
-                      {/* Leave / Forfeit Button */}
-                      {!tournament.heroFinished && (
-                        <div className="col-span-2 flex items-center justify-end sm:col-span-1">
-                          {sngForfeitConfirm ? (
-                            <div className="flex items-center gap-1 rounded-xl border border-[#ed4163]/70 bg-[#ed4163]/16 px-2 py-1">
-                              <span className="text-[10px] font-black text-[#ff9bb0]">Forfeit?</span>
+                        {/* Dynamic Pulsing BUBBLE! / IN THE MONEY / FINAL TABLE / HEADS-UP Spotlight */}
+                        {sngBracketMeta.isBubbleStage && (
+                          <motion.span
+                            animate={turboMode ? undefined : { scale: [1, 1.04, 1] }}
+                            transition={{ duration: 1.15, repeat: Infinity, ease: 'easeInOut' }}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400 bg-gradient-to-r from-[#ed4163]/40 via-[#f59e0b]/35 to-[#ed4163]/40 px-2.5 py-1.5 text-[10px] font-black uppercase tracking-wider text-[#fef08a] shadow-[0_0_20px_rgba(237,65,99,0.45)]"
+                          >
+                            <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                            <span>BUBBLE! · 1 AWAY FROM MONEY</span>
+                          </motion.span>
+                        )}
+
+                        {sngBracketMeta.isInTheMoney && (
+                          <span className="inline-flex items-center gap-1 rounded-xl border border-emerald-400/80 bg-emerald-500/20 px-2.5 py-1.5 text-[10px] font-black uppercase tracking-wider text-emerald-300 shadow-[0_0_16px_rgba(16,185,129,0.3)]">
+                            <Coins className="h-3.5 w-3.5 shrink-0" />
+                            <span>IN THE MONEY</span>
+                          </span>
+                        )}
+
+                        {sngBracketMeta.isFinalTableSpotlight && (
+                          <motion.span
+                            animate={turboMode ? undefined : { opacity: [0.88, 1, 0.88] }}
+                            transition={{ duration: 1.4, repeat: Infinity, ease: 'easeInOut' }}
+                            className="inline-flex items-center gap-1 rounded-xl border border-[#ffce00] bg-gradient-to-r from-[#ffce00]/30 to-amber-500/25 px-2.5 py-1.5 text-[10px] font-black uppercase tracking-wider text-[#fff3bf] shadow-[0_0_18px_rgba(255,206,0,0.4)]"
+                          >
+                            <Crown className="h-3.5 w-3.5 shrink-0 text-[#ffce00]" />
+                            <span>
+                              {sngBracketMeta.isHeadsUpStage
+                                ? 'FINAL TABLE · HEADS-UP'
+                                : 'FINAL TABLE · 3 LEFT'}
+                            </span>
+                          </motion.span>
+                        )}
+
+                        {!sngBracketMeta.isBubbleStage &&
+                          !sngBracketMeta.isInTheMoney &&
+                          !tournament.tournamentComplete && (
+                            <span className="inline-flex items-center gap-1 rounded-xl border border-sky-400/40 bg-sky-500/12 px-2.5 py-1.5 text-[10px] font-black uppercase tracking-wider text-sky-200 tabular-nums">
+                              <Users className="h-3.5 w-3.5 shrink-0 text-sky-300" />
+                              <span>
+                                {sngBracketMeta.alivePlayers}/{sngBracketMeta.totalSeats} ALIVE · TOP {sngBracketMeta.paidSpots} PAID
+                              </span>
+                            </span>
+                          )}
+                      </div>
+
+                      {/* Right Controls: Tier Pool + Leave/Forfeit */}
+                      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                        <span className="truncate rounded-xl border border-[#ffce00]/35 bg-[#ffce00]/10 px-2.5 py-1.5 text-[10px] font-black text-[#ffd54f] tabular-nums">
+                          {tournament.tier.shortName} · {formatCredits(tournament.tier.prizePoolGc)}
+                        </span>
+
+                        {!tournament.heroFinished && (
+                          <div className="flex items-center">
+                            {sngForfeitConfirm ? (
+                              <div className="flex items-center gap-1 rounded-xl border border-[#ed4163]/70 bg-[#ed4163]/16 px-2 py-1">
+                                <span className="text-[10px] font-black text-[#ff9bb0]">Forfeit?</span>
+                                <button
+                                  type="button"
+                                  onClick={handleTournamentForfeit}
+                                  className="rounded-lg bg-[#ed4163] px-2 py-1 text-[10px] font-black text-white"
+                                >
+                                  Yes
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setSngForfeitConfirm(false)}
+                                  className="rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] px-2 py-1 text-[10px] font-bold text-[var(--text-secondary)]"
+                                >
+                                  No
+                                </button>
+                              </div>
+                            ) : (
                               <button
                                 type="button"
-                                onClick={handleTournamentForfeit}
-                                className="rounded-lg bg-[#ed4163] px-2 py-1 text-[10px] font-black text-white"
+                                onClick={() => setSngForfeitConfirm(true)}
+                                title="Leave SNG (forfeits entry commit)"
+                                className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 py-1 text-[10px] font-extrabold text-[var(--text-muted)] transition hover:border-[#ed4163]/60 hover:text-[#ff9bb0]"
                               >
-                                Yes
+                                <LogOut className="h-3.5 w-3.5" />
+                                <span>Leave</span>
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => setSngForfeitConfirm(false)}
-                                className="rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] px-2 py-1 text-[10px] font-bold text-[var(--text-secondary)]"
-                              >
-                                No
-                              </button>
-                            </div>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => setSngForfeitConfirm(true)}
-                              title="Leave SNG (forfeits entry commit)"
-                              className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-[10px] font-extrabold text-[var(--text-muted)] transition hover:border-[#ed4163]/60 hover:text-[#ff9bb0]"
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Row 2: Visual Multi-Table / Player Elimination Bracket */}
+                    <div className="space-y-1.5 border-t border-white/10 pt-2">
+                      <div className="flex flex-wrap items-center justify-between gap-1 text-[9px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+                        <span className="inline-flex items-center gap-1 text-slate-300">
+                          <Layers className="h-3 w-3 text-[#7cc4ff]" />
+                          Championship Elimination Bracket
+                        </span>
+                        <span className="tabular-nums text-[#9cb6cf]">
+                          {sngBracketMeta.alivePlayers} Alive · {sngBracketMeta.totalSeats - sngBracketMeta.alivePlayers} Eliminated
+                        </span>
+                      </div>
+
+                      <div className="grid min-w-0 grid-cols-2 gap-1.5 min-[420px]:grid-cols-3 lg:grid-cols-6">
+                        {sngBracketMeta.contenders.map(({ seat, displayRank, chipSharePct }) => {
+                          const isElim = seat.eliminated
+                          const isHero = seat.isHero
+                          const isActing = tournament.activeSeatIndex === seat.seatIndex && !isElim
+                          const stackBb = round2(seat.chips / Math.max(1, sngLevel.bb))
+                          const inPaidZone = !isElim && displayRank <= sngBracketMeta.paidSpots
+
+                          return (
+                            <div
+                              key={`bracket-${seat.id}`}
+                              className={`relative min-w-0 overflow-hidden rounded-xl border px-2 py-1.5 transition tabular-nums ${
+                                isElim
+                                  ? 'border-white/8 bg-[#071018]/65 opacity-50'
+                                  : isHero
+                                    ? 'border-[#ffce00]/80 bg-gradient-to-br from-[#ffce00]/20 via-[#122634] to-[#0a1824] ring-1 ring-[#ffce00]/45 shadow-[0_0_16px_rgba(255,206,0,0.2)]'
+                                    : isActing
+                                      ? 'border-[#00e701]/75 bg-[#0a231c]/90 ring-1 ring-[#00e701]/40'
+                                      : 'border-white/14 bg-[var(--bg-canvas)]/90'
+                              }`}
                             >
-                              <LogOut className="h-3.5 w-3.5" />
-                              <span>Leave</span>
-                            </button>
+                              <div className="flex min-w-0 items-center justify-between gap-1">
+                                <span
+                                  className={`inline-flex shrink-0 items-center rounded-md px-1 py-0.5 text-[9px] font-black leading-none ${
+                                    isElim
+                                      ? 'bg-rose-500/20 text-rose-300'
+                                      : displayRank === 1
+                                        ? 'bg-[#ffce00] text-[#171204]'
+                                        : inPaidZone
+                                          ? 'bg-emerald-500/25 text-emerald-300'
+                                          : 'bg-white/10 text-slate-300'
+                                  }`}
+                                >
+                                  #{displayRank}
+                                </span>
+                                <span
+                                  className={`min-w-0 flex-1 truncate text-[10px] font-black ${
+                                    isElim
+                                      ? 'text-slate-400 line-through'
+                                      : isHero
+                                        ? 'text-[#fff3bf]'
+                                        : 'text-white'
+                                  }`}
+                                >
+                                  {isHero ? 'You (Hero)' : seat.name}
+                                </span>
+                                {!isElim && (
+                                  <span
+                                    aria-label={isActing ? 'Acting now' : 'Alive'}
+                                    className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                                      isActing
+                                        ? 'animate-ping bg-[#00e701]'
+                                        : isHero
+                                          ? 'bg-[#ffce00]'
+                                          : 'bg-emerald-400/80'
+                                    }`}
+                                  />
+                                )}
+                              </div>
+
+                              <div className="mt-1 flex items-center justify-between gap-1 text-[9px] font-bold">
+                                {isElim ? (
+                                  <span className="truncate font-black uppercase text-[#ff8fa3]">
+                                    OUT #{seat.finishRank ?? 6}
+                                  </span>
+                                ) : (
+                                  <>
+                                    <span className="truncate text-emerald-300">
+                                      {seat.allIn ? 'ALL-IN' : 'ALIVE'}
+                                    </span>
+                                    <span className="shrink-0 font-black text-white">
+                                      {stackBb.toFixed(1)} BB
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+
+                              {/* Chip Share Progress Bar */}
+                              {!isElim && (
+                                <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-black/45">
+                                  <div
+                                    className={`h-full rounded-full transition-all duration-300 ${
+                                      isHero
+                                        ? 'bg-gradient-to-r from-[#ffce00] to-amber-300'
+                                        : displayRank === 1
+                                          ? 'bg-emerald-400'
+                                          : 'bg-sky-400/80'
+                                    }`}
+                                    style={{ width: `${chipSharePct}%` }}
+                                  />
+                                </div>
+                              )}
+                            </div>
+                          )
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Row 3: 2-Col Animated ICM Payout Ladder + Live Blind & Ante Escalation Bar */}
+                    <div className="grid min-w-0 grid-cols-1 gap-2 border-t border-white/10 pt-2 lg:grid-cols-2">
+                      {/* Animated ICM Payout Ladder */}
+                      <div className="min-w-0 space-y-1.5 rounded-xl border border-white/10 bg-[var(--bg-canvas)]/80 p-2">
+                        <div className="flex flex-wrap items-center justify-between gap-1 text-[9px] font-black uppercase tracking-wider">
+                          <span className="inline-flex items-center gap-1 text-[#ffd54f]">
+                            <Award className="h-3 w-3 shrink-0" />
+                            ICM Payout Ladder
+                          </span>
+                          {sngIcmEquity && (
+                            <span className="truncate font-mono text-[10px] font-black text-[#5eff60] tabular-nums">
+                              ICM EV: {formatCredits(sngIcmEquity.heroGcEv)} ({sngIcmEquity.heroPrizeSharePct.toFixed(1)}%)
+                            </span>
                           )}
                         </div>
-                      )}
-                    </div>
-                  </div>
 
-                  {/* Row 2: Hands-to-Next-Level Progress Bar + Dramatic BUBBLE / HEADS-UP / ITM Badges */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)]/60 pt-2">
-                    <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                      <span className="shrink-0 text-[10px] font-black uppercase tracking-wider text-[var(--text-secondary)] tabular-nums">
-                        Hand #{tournament.handNumber}
-                      </span>
-                      <div className="h-2 min-w-[72px] flex-1 overflow-hidden rounded-full bg-[var(--bg-canvas)]">
-                        <div
-                          className="h-full rounded-full bg-gradient-to-r from-[#00e701] via-[#ffce00] to-[#f59e0b] transition-all duration-300"
-                          style={{
-                            width: sngNextLevel
-                              ? `${Math.min(100, Math.round((tournament.handsAtCurrentLevel / tournament.tier.handsPerLevel) * 100))}%`
-                              : '100%',
-                          }}
-                        />
+                        <div className="grid min-w-0 grid-cols-3 gap-1.5 tabular-nums">
+                          {([
+                            { idx: 0, place: '1st', pct: '50%', tone: 'text-[#ffce00]' },
+                            { idx: 1, place: '2nd', pct: '30%', tone: 'text-slate-200' },
+                            { idx: 2, place: '3rd', pct: '20%', tone: 'text-amber-300' },
+                          ] as const).map((rung) => {
+                            const prizeGc = tournament.tier.payoutsGc[rung.idx]
+                            const isNextJump =
+                              !tournament.tournamentComplete &&
+                              sngBracketMeta.nextPayJumpIndex === rung.idx
+                            const isLocked =
+                              !tournament.tournamentComplete &&
+                              ((rung.idx === 2 && sngBracketMeta.alivePlayers <= 3) ||
+                                (rung.idx === 1 && sngBracketMeta.alivePlayers <= 2))
+
+                            return (
+                              <motion.div
+                                key={`icm-rung-${rung.place}`}
+                                animate={
+                                  isNextJump && !turboMode
+                                    ? {
+                                        borderColor: [
+                                          'rgba(255,206,0,0.45)',
+                                          'rgba(255,206,0,0.95)',
+                                          'rgba(255,206,0,0.45)',
+                                        ],
+                                      }
+                                    : undefined
+                                }
+                                transition={{ duration: 1.6, repeat: Infinity, ease: 'easeInOut' }}
+                                className={`min-w-0 rounded-lg border px-1.5 py-1.5 text-center transition ${
+                                  isNextJump
+                                    ? 'border-[#ffce00] bg-gradient-to-b from-[#ffce00]/22 to-[#ffce00]/8 shadow-[0_0_14px_rgba(255,206,0,0.22)]'
+                                    : isLocked
+                                      ? 'border-emerald-400/50 bg-emerald-500/14'
+                                      : 'border-white/10 bg-[#07131d]/90'
+                                }`}
+                              >
+                                <div className="flex items-center justify-center gap-1">
+                                  <span className={`text-[10px] font-black ${rung.tone}`}>
+                                    {rung.place}
+                                  </span>
+                                  <span className="text-[8.5px] font-bold text-[var(--text-muted)]">
+                                    {rung.pct}
+                                  </span>
+                                </div>
+                                <p className="mt-0.5 truncate text-[11px] font-black text-white">
+                                  {formatCredits(prizeGc)}
+                                </p>
+                                <p
+                                  className={`mt-0.5 truncate text-[8px] font-black uppercase tracking-wider ${
+                                    isNextJump
+                                      ? 'text-[#ffce00]'
+                                      : isLocked
+                                        ? 'text-emerald-300'
+                                        : 'text-[var(--text-muted)]'
+                                  }`}
+                                >
+                                  {isNextJump
+                                    ? sngBracketMeta.nextPayJumpDeltaGc > 0
+                                      ? `NEXT +${formatCredits(sngBracketMeta.nextPayJumpDeltaGc)}`
+                                      : 'NEXT JUMP'
+                                    : isLocked
+                                      ? 'LOCKED'
+                                      : 'PAYOUT'}
+                                </p>
+                              </motion.div>
+                            )
+                          })}
+                        </div>
                       </div>
-                      <span className="shrink-0 text-[10px] font-bold text-[var(--text-muted)] tabular-nums">
-                        {sngNextLevel
-                          ? `${sngHandsUntilNext} ${sngHandsUntilNext === 1 ? 'hand' : 'hands'} → L${sngNextLevel.level} (${sngNextLevel.sb}/${sngNextLevel.bb} A${sngNextLevel.ante})`
-                          : 'MAX BLINDS (L8)'}
-                      </span>
-                    </div>
 
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="rounded-full border border-[#ffce00]/40 bg-[#ffce00]/10 px-2.5 py-0.5 text-[10px] font-black text-[#ffd54f] tabular-nums">
-                        {tournament.tier.shortName} · Pool {formatCredits(tournament.tier.prizePoolGc)}
-                      </span>
-                      {tournament.isBubble && (
-                        <span className="inline-flex animate-pulse items-center gap-1 rounded-full border border-[#f59e0b] bg-[#f59e0b]/22 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#fde68a] shadow-[0_0_14px_rgba(245,158,11,0.4)]">
-                          <ShieldAlert className="h-3.5 w-3.5" />
-                          BUBBLE ALERT · 4 LEFT
-                        </span>
-                      )}
-                      {tournament.inTheMoney && !tournament.isHeadsUp && !tournament.tournamentComplete && (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-[#00e701]/70 bg-[#00e701]/18 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#5eff60]">
-                          <Coins className="h-3 w-3" />
-                          IN THE MONEY · TOP 3
-                        </span>
-                      )}
-                      {tournament.isHeadsUp && !tournament.tournamentComplete && (
-                        <span className="inline-flex animate-pulse items-center gap-1 rounded-full border border-[#ffce00] bg-gradient-to-r from-[#ffce00]/28 to-[#00e701]/24 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#fff3bf] shadow-[0_0_16px_rgba(255,206,0,0.45)]">
-                          <Crown className="h-3.5 w-3.5 text-[#ffce00]" />
-                          HEADS-UP FINALE · 2 LEFT
-                        </span>
-                      )}
+                      {/* Live Blind & Ante Escalation Bar */}
+                      <div
+                        className={`min-w-0 space-y-1.5 rounded-xl border p-2 tabular-nums transition ${
+                          tournament.blindJustEscalated || (sngNextLevel && sngHandsUntilNext <= 1)
+                            ? 'border-amber-400/75 bg-amber-500/12 shadow-[0_0_16px_rgba(245,158,11,0.2)]'
+                            : 'border-white/10 bg-[var(--bg-canvas)]/80'
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-1 text-[9px] font-black uppercase tracking-wider">
+                          <span className="inline-flex items-center gap-1 text-[#ffd54f]">
+                            <Flame className="h-3 w-3 shrink-0 text-amber-400" />
+                            L{sngLevel.level} Blind &amp; Ante Escalator
+                          </span>
+                          <span className="text-[10px] font-black text-emerald-300">
+                            Stack: {sngIcmEquity ? sngIcmEquity.heroBbStack.toFixed(1) : '0.0'} BB
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-1 text-[11px]">
+                          <span className="font-black text-white">
+                            {sngLevel.sb.toLocaleString('en-US')}/{sngLevel.bb.toLocaleString('en-US')}{' '}
+                            <span className="text-amber-300">· Ante {sngLevel.ante}</span>
+                          </span>
+                          <span className="truncate text-[10px] font-bold text-[#9cb6cf]">
+                            {sngNextLevel
+                              ? `Next L${sngNextLevel.level}: ${sngNextLevel.sb}/${sngNextLevel.bb} A${sngNextLevel.ante}`
+                              : 'MAX LEVEL (L8)'}
+                          </span>
+                        </div>
+
+                        {/* Animated Escalation Bar + Hand Counter */}
+                        <div className="flex items-center gap-2">
+                          <div className="h-2.5 min-w-0 flex-1 overflow-hidden rounded-full border border-white/10 bg-[#050d14]">
+                            <motion.div
+                              initial={false}
+                              animate={{
+                                width: sngNextLevel
+                                  ? `${Math.min(
+                                      100,
+                                      Math.round(
+                                        (tournament.handsAtCurrentLevel /
+                                          Math.max(1, tournament.tier.handsPerLevel)) *
+                                          100,
+                                      ),
+                                    )}%`
+                                  : '100%',
+                              }}
+                              transition={{ duration: 0.35, ease: 'easeOut' }}
+                              className={`h-full rounded-full ${
+                                sngNextLevel && sngHandsUntilNext <= 1
+                                  ? 'bg-gradient-to-r from-amber-400 via-orange-500 to-rose-500'
+                                  : 'bg-gradient-to-r from-[#00e701] via-[#ffce00] to-amber-500'
+                              }`}
+                            />
+                          </div>
+                          <span
+                            className={`shrink-0 text-[10px] font-black ${
+                              sngNextLevel && sngHandsUntilNext <= 1
+                                ? 'text-amber-300'
+                                : 'text-[var(--text-secondary)]'
+                            }`}
+                          >
+                            {sngNextLevel
+                              ? `${sngHandsUntilNext}h left`
+                              : `Hand #${tournament.handNumber}`}
+                          </span>
+                        </div>
+                      </div>
                     </div>
                   </div>
-                </div>
+                )}
 
                 {/* 6-SEAT OVAL EMERALD FELT TOURNAMENT TABLE */}
                 <div className="relative overflow-hidden rounded-[26px] border-[3px] border-[#b98b3e]/80 bg-gradient-to-b from-[#4c2716] via-[#2e150c] to-[#1a0b06] p-1.5 shadow-[0_24px_60px_rgba(0,0,0,0.62),inset_0_2px_4px_rgba(255,215,128,0.28)] sm:rounded-[72px] sm:p-3 lg:rounded-[104px]">
@@ -4008,7 +4313,7 @@ export function PokerGame() {
                                   </div>
                                   <div>
                                     <p className="text-[10px] font-black uppercase tracking-wider text-[#ffd54f]">
-                                      {tournament.tier.name}
+                                      {formatSngTierName(tournament.tier.name)}
                                     </p>
                                     <h3 className="text-lg font-black text-white">
                                       {isChampion

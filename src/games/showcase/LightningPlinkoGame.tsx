@@ -1567,6 +1567,58 @@ export function LightningPlinkoGame() {
         </div>
       </div>
 
+      {/* Sticky Mobile Thumb Action Bar (< md): Risk Toggle + Burst Drop CTA */}
+      <div
+        data-mobile-thumb-bar="lightning-plinko-actions"
+        className="sticky bottom-0 z-30 mt-2.5 flex flex-col gap-1.5 rounded-2xl border-t border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.65)] backdrop-blur-md md:hidden"
+      >
+        <div className="grid grid-cols-3 gap-1">
+          {RISKS.map((level) => (
+            <button
+              key={`mobile-lp-risk-${level}`}
+              type="button"
+              disabled={lockBoardConfig}
+              onClick={() => {
+                playSound('click')
+                triggerHaptic('tap')
+                setRisk(level)
+              }}
+              className={`min-h-[34px] rounded-xl border px-2 py-1 text-[11px] font-black capitalize transition active:scale-[0.97] disabled:opacity-45 ${
+                risk === level
+                  ? 'border-amber-400/80 bg-amber-400/18 text-amber-200'
+                  : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
+              }`}
+            >
+              {level}
+            </button>
+          ))}
+        </div>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            disabled={lockBoardConfig}
+            onClick={() => {
+              triggerHaptic('tap')
+              reSparkBumpers()
+            }}
+            aria-label="Re-spark lightning pegs"
+            className="flex min-h-[44px] shrink-0 items-center justify-center rounded-xl border border-cyan-400/40 bg-cyan-500/12 px-3 py-2 text-xs font-extrabold text-cyan-200 active:scale-[0.97] disabled:opacity-40"
+          >
+            <RefreshCw className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => launchDrop(readDockStake(strategyStake), false, balls)}
+            className="gampo-cta-primary flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-black uppercase tracking-wider active:scale-[0.98]"
+          >
+            <Zap className="h-4 w-4 shrink-0" />
+            <span className="truncate">
+              Drop {balls}× · {formatCredits(round2(strategyStake * balls))}
+            </span>
+          </button>
+        </div>
+      </div>
+
       <AutoStrategyPanel
         game={GAME_SLUG}
         currentStake={strategyStake}

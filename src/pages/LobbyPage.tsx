@@ -64,6 +64,10 @@ type LobbyFilter =
 type LobbySort = 'popular' | 'max-win' | 'alpha'
 
 const RECOMMENDED_FLAGSHIP_SLUGS = [
+  'astral-valkyrie',
+  'sakura-phantom',
+  'metro-roll',
+  'case-battles',
   'crimson-empress',
   'neon-siren-2099',
   'lightning-plinko',
@@ -95,6 +99,7 @@ const RECOMMENDED_FLAGSHIP_RANK: ReadonlyMap<string, number> = new Map(
 )
 
 const LIVE_GAME_SHOW_SLUGS = [
+  'metro-roll',
   'lightning-plinko',
   'speed-blackjack',
   'craps-live',
@@ -137,6 +142,7 @@ const TRADING_PREDICTION_RANK: ReadonlyMap<string, number> = new Map(
 )
 
 const CS2_ARENA_SLUGS = [
+  'case-battles',
   'skin-roulette',
   'roll',
   'upgrader',
@@ -162,6 +168,10 @@ const ANIME_SLOT_RANK: ReadonlyMap<string, number> = new Map(
 )
 
 const NEW_FLAGSHIP_SLUGS = [
+  'astral-valkyrie',
+  'sakura-phantom',
+  'metro-roll',
+  'case-battles',
   'crimson-empress',
   'neon-siren-2099',
   'lightning-plinko',
@@ -546,6 +556,10 @@ interface BigHitEntry {
 }
 
 const SEEDED_BIG_HITS: readonly BigHitEntry[] = [
+  { id: 'seed-astral', slug: 'astral-valkyrie', player: 'Selene', multiplier: 625.0, payoutGc: 31_250, isPlayer: false, tag: 'ECLIPSE FRAME' },
+  { id: 'seed-sakura', slug: 'sakura-phantom', player: 'Yuki', multiplier: 940.0, payoutGc: 47_000, isPlayer: false, tag: 'BLOOD xWAYS' },
+  { id: 'seed-metroroll', slug: 'metro-roll', player: 'Midas', multiplier: 500.0, payoutGc: 25_000, isPlayer: false, tag: '4-ROLL CITADEL' },
+  { id: 'seed-casebattles', slug: 'case-battles', player: 'Kestrel', multiplier: 210.0, payoutGc: 21_000, isPlayer: false, tag: '4-WAY SWEEP' },
   { id: 'seed-empress', slug: 'crimson-empress', player: 'Kira', multiplier: 520.0, payoutGc: 26_000, isPlayer: false, tag: 'IMPERIAL WILD' },
   { id: 'seed-siren', slug: 'neon-siren-2099', player: 'Vexx', multiplier: 780.0, payoutGc: 39_000, isPlayer: false, tag: '2099 SURGE' },
   { id: 'seed-lplinko', slug: 'lightning-plinko', player: 'Volt', multiplier: 1250.0, payoutGc: 31_250, isPlayer: false, tag: '50× BUMPER' },
@@ -1145,9 +1159,7 @@ export function LobbyPage() {
 
   const csArena = useMemo(
     () =>
-      (['skin-roulette', 'roll', 'upgrader', 'cases', 'packs', 'clucknboom', 'diceduels'] as const)
-        .map((slug) => catalogBySlug[slug])
-        .filter(Boolean),
+      CS2_ARENA_SLUGS.map((slug) => catalogBySlug[slug]).filter(Boolean),
     [],
   )
 
@@ -1299,9 +1311,9 @@ export function LobbyPage() {
     if (filter === 'popular') return { title: 'Popular Right Now', subtitle: 'Ranked by active studio floor momentum', icon: Flame }
     if (filter === 'recommended') return { title: 'Recommended Slots & Flagships', subtitle: 'Curated showcase of GamPo standout titles', icon: Sparkles }
     if (filter === 'trading') return { title: 'Trading & Prediction', subtitle: 'Live tick charts, prediction markets & multiplier curves', icon: TrendingUp }
-    if (filter === 'cs2-arena') return { title: 'CS2 Arena', subtitle: 'Skin Roulette, cases, skin upgrader, 15-tile roll & PvP dice duels', icon: Package }
-    if (filter === 'live-shows') return { title: 'Live Game Shows', subtitle: 'Craps Live, Airship Ladders, studio wheels & interactive bonus stages', icon: Tv }
-    if (filter === 'slots') return { title: 'All Slot Cabinets', subtitle: 'Cyber Kitsune, Valkyrie Frost, Anime flagships, Bonus Battles & PixiJS slots', icon: Layers3 }
+    if (filter === 'cs2-arena') return { title: 'CS2 Arena', subtitle: 'Case Battles, Skin Roulette, cases, skin upgrader, 15-tile roll & PvP dice duels', icon: Package }
+    if (filter === 'live-shows') return { title: 'Live Game Shows', subtitle: 'Metro Roll Live, Lightning Plinko, Craps Live, Airship Ladders & studio wheels', icon: Tv }
+    if (filter === 'slots') return { title: 'All Slot Cabinets', subtitle: 'Astral Valkyrie, Sakura Phantom, Crimson Empress, Neon Siren 2099 & PixiJS slots', icon: Layers3 }
     if (filter === 'originals') return { title: 'GamPo Originals', subtitle: 'Provably fair probability labs & studio curves', icon: Dices }
     if (filter === 'tables') return { title: 'Live & Tables', subtitle: 'Classic floor card & wheel probability tables', icon: Crown }
     if (filter === 'arcade') return { title: 'Arcade Labs', subtitle: 'Skill-inspired physics boards & fast grid runs', icon: Gamepad2 }

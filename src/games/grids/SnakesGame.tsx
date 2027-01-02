@@ -291,6 +291,8 @@ export function SnakesGame() {
       supportsAuto={false}
       expectedMultiplier={effectiveMultipliers[Math.min(effectiveMultipliers.length - 1, position + 1)]}
       results={results}
+      stake={stake}
+      onStakeChange={setStake}
       betDockChildren={
         <div className="space-y-2">
           <div className="flex items-center justify-between rounded-lg border border-amber-400/25 bg-[var(--bg-canvas)] px-3 py-2 text-xs">
@@ -629,6 +631,68 @@ export function SnakesGame() {
         <p className="text-center text-xs font-semibold text-[var(--text-secondary)]" aria-live="polite">
           {message}
         </p>
+      </div>
+
+      {/* Sticky Mobile Thumb Action Bar (< md): Roll 2d6 / Collect / Enter Temple CTA */}
+      <div
+        data-mobile-thumb-bar="snakes-actions"
+        className="sticky bottom-0 z-30 mt-2.5 flex items-center gap-2 rounded-2xl border-t border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.65)] backdrop-blur-md md:hidden"
+      >
+        {active ? (
+          <>
+            <button
+              type="button"
+              onClick={rollDice}
+              className="gampo-cta-primary flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-black uppercase tracking-wider active:scale-[0.98]"
+            >
+              <Dices className="h-4 w-4 shrink-0" />
+              <span className="truncate">Roll 2d6 · Tile {position}/9</span>
+            </button>
+            {position > 0 && (
+              <button
+                type="button"
+                onClick={cashOut}
+                className="flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border border-amber-300/80 bg-amber-400/20 px-3 py-2 text-xs font-black text-amber-200 active:scale-[0.97]"
+              >
+                <Crown className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                <span className="tabular-nums">{formatCredits(liveReturn)}</span>
+              </button>
+            )}
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                playSound('click')
+                triggerHaptic('tap')
+                setStake((prev) => Math.max(1, round2(prev / 2)))
+              }}
+              className="flex min-h-[44px] shrink-0 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] px-3 py-2 text-xs font-black text-[var(--text-secondary)] active:scale-[0.97]"
+            >
+              ½
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                playSound('click')
+                triggerHaptic('tap')
+                setStake((prev) => round2(prev * 2))
+              }}
+              className="flex min-h-[44px] shrink-0 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] px-3 py-2 text-xs font-black text-[var(--text-secondary)] active:scale-[0.97]"
+            >
+              2×
+            </button>
+            <button
+              type="button"
+              onClick={() => start(readDockStake(stake))}
+              className="gampo-cta-primary flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-black uppercase tracking-wider active:scale-[0.98]"
+            >
+              <Dices className="h-4 w-4 shrink-0" />
+              <span className="truncate">Enter Temple · {formatCredits(stake)}</span>
+            </button>
+          </>
+        )}
       </div>
 
       <AnimeCutInOverlay payload={cutIn} onComplete={() => setCutIn(null)} reducedMotion={reducedMotion} />

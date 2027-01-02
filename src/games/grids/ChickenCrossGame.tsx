@@ -296,6 +296,8 @@ export function ChickenCrossGame() {
       supportsAuto={false}
       expectedMultiplier={nextMult}
       results={results}
+      stake={stake}
+      onStakeChange={setStake}
       betDockChildren={
         <div className="space-y-3">
           <div>
@@ -715,6 +717,71 @@ export function ChickenCrossGame() {
             </motion.button>
           )}
         </div>
+      </div>
+
+      {/* Sticky Mobile Thumb Action Bar (< md): Difficulty + Hop / Collect CTA */}
+      <div
+        data-mobile-thumb-bar="chickencross-actions"
+        className="sticky bottom-0 z-30 mt-2.5 flex flex-col gap-1.5 rounded-2xl border-t border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.65)] backdrop-blur-md md:hidden"
+      >
+        {active ? (
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={hop}
+              className="gampo-cta-primary flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-black uppercase tracking-wider active:scale-[0.98]"
+            >
+              <Footprints className="h-4 w-4 shrink-0" />
+              <span className="truncate">Hop ({formatMultiplier(nextMult)})</span>
+            </button>
+            {canCashOut && (
+              <button
+                type="button"
+                onClick={cashOut}
+                className="flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border border-amber-300/80 bg-gradient-to-r from-amber-400/25 to-emerald-500/25 px-3 py-2 text-xs font-black text-amber-200 active:scale-[0.97]"
+              >
+                <Coins className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                <span className="tabular-nums">{formatCredits(liveCollectPayout)}</span>
+              </button>
+            )}
+          </div>
+        ) : (
+          <>
+            <div className="grid grid-cols-4 gap-1">
+              {DIFFICULTY_LIST.map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  onClick={() => {
+                    playSound('click')
+                    triggerHaptic('tap')
+                    setDifficulty(item)
+                    setLaneIndex(-1)
+                    setBustLane(null)
+                    setMultiplier(1)
+                  }}
+                  className={`min-h-[34px] rounded-xl border px-1.5 py-1 text-[10px] font-black transition active:scale-[0.97] ${
+                    difficulty === item
+                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
+                      : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  {item}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => start(readDockStake(stake))}
+              className="gampo-cta-primary flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-black uppercase tracking-wider active:scale-[0.98]"
+            >
+              <Footprints className="h-4 w-4 shrink-0" />
+              <span className="truncate">
+                Cross ({difficulty}) · {formatCredits(stake)}
+              </span>
+            </button>
+          </>
+        )}
       </div>
 
       <AnimeCutInOverlay payload={cutIn} onComplete={() => setCutIn(null)} reducedMotion={reducedMotion} />

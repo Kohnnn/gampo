@@ -7,6 +7,7 @@ import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { AnimeCutInOverlay, type AnimeCutInPayload } from '../../ui/AnimeCutInOverlay'
 import { nextFloat, nextRoll } from '../../core/rng'
 import { playSound } from '../../core/audio'
+import { triggerHaptic } from '../../core/haptics'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { oddsBoostedRtp, oddsModeStore, oddsWinChance } from '../../core/oddsModeStore'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
@@ -222,6 +223,7 @@ export function FlipGame() {
   const [landed, setLanded] = useState(false)
   const [streak, setStreak] = useState(0)
   const [stake, setStake] = useState(0)
+  const [dockStake, setDockStake] = useState(10)
   const [streakHistory, setStreakHistory] = useState<CoinFace[]>([])
   const [sessionFlips, setSessionFlips] = useState<CoinFace[]>([])
   const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
@@ -253,6 +255,7 @@ export function FlipGame() {
       setSpinning(true)
       setRoundKey((k) => k + 1)
       playSound('flip')
+      triggerHaptic('spinKick')
     },
     [effectiveWinChance],
   )
@@ -262,6 +265,7 @@ export function FlipGame() {
       if (active || spinning || !placeStake(amount, 'flip')) return false
       setBigWin(null)
       lastStakeRef.current = amount
+      setDockStake(amount)
       autoModeRef.current = isAuto
       setStake(amount)
       setStreak(0)
@@ -303,6 +307,7 @@ export function FlipGame() {
         setActive(false)
         setStreak(0)
         playSound('lose')
+        triggerHaptic('tap')
         const receipt = nextRoll('flip')
         const result: BetResult = {
           id: `flip-${Date.now()}-${receipt.nonce}`,
@@ -333,6 +338,7 @@ export function FlipGame() {
       const mult = streakMultiplier(nextStreak, effectiveRtp)
       setStreak(nextStreak)
       playSound(nextStreak >= 3 ? 'bigwin' : 'win')
+      triggerHaptic(nextStreak >= 3 ? 'bigWin' : 'win')
 
       if (mult >= 8) {
         setCutIn({
@@ -416,8 +422,10 @@ export function FlipGame() {
     if (currentMultiplier >= getBigWinThreshold('flip')) {
       setBigWin({ amount: payout, multiplier: currentMultiplier })
       playSound('bigwin')
+      triggerHaptic('bigWin')
     } else {
       playSound('cashout')
+      triggerHaptic('cashout')
       if (currentMultiplier >= 3.9) {
         confetti({ particleCount: 85, spread: 70, origin: { y: 0.55 } })
       }
@@ -463,6 +471,11 @@ export function FlipGame() {
       onCashOut={canCashOut ? cashOut : undefined}
       expectedMultiplier={expectedMult}
       results={results}
+      stake={dockStake}
+      onStakeChange={(val) => {
+        lastStakeRef.current = val
+        setDockStake(val)
+      }}
       betDockChildren={
         <div className="space-y-2.5">
           <span className="block text-[11px] font-semibold text-[var(--text-secondary)]">Choose Side</span>
@@ -675,6 +688,88 @@ export function FlipGame() {
             ))
           )}
         </div>
+      </div>
+
+      {/* Sticky Mobile Thumb Action Bar (< md): Heads/Tails Toggle + Flip / Cash Out CTA */}
+      <div
+        data-mobile-thumb-bar="flip-actions"
+        className="sticky bottom-0 z-30 mt-2.5 flex items-center gap-1.5 rounded-2xl border-t border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.65)] backdrop-blur-md md:hidden"
+      >
+        {active ? (
+          <>
+            <button
+              type="button"
+              disabled={!canFlipAgain}
+              onClick={() => {
+                setChoice('heads')
+                triggerFlip('heads')
+              }}
+              className="flex min-h-[44px] flex-1 items-center justify-center rounded-xl border border-[var(--accent-gold)]/55 bg-[var(--accent-gold)]/15 px-2.5 py-2 text-xs font-black text-[var(--accent-gold)] active:scale-[0.97] disabled:opacity-40"
+            >
+              Heads
+            </button>
+            <button
+              type="button"
+              disabled={!canFlipAgain}
+              onClick={() => {
+                setChoice('tails')
+                triggerFlip('tails')
+              }}
+              className="flex min-h-[44px] flex-1 items-center justify-center rounded-xl border border-[#22d3ee]/60 bg-[#22d3ee]/15 px-2.5 py-2 text-xs font-black text-[#67e8f9] active:scale-[0.97] disabled:opacity-40"
+            >
+              Tails
+            </button>
+            <button
+              type="button"
+              disabled={!canCashOut}
+              onClick={cashOut}
+              className="gampo-cta-primary flex min-h-[44px] shrink-0 items-center justify-center gap-1 rounded-xl px-3 py-2 text-xs font-black active:scale-[0.98] disabled:opacity-40"
+            >
+              <Coins className="h-3.5 w-3.5 shrink-0" />
+              <span className="tabular-nums">
+                {canCashOut ? formatCredits(round2(stake * currentMultiplier)) : 'Collect'}
+              </span>
+            </button>
+          </>
+        ) : (
+          <>
+            <div className="flex shrink-0 items-center gap-1">
+              {(['heads', 'tails'] as CoinFace[]).map((side) => (
+                <button
+                  key={`mobile-flip-${side}`}
+                  type="button"
+                  disabled={spinning}
+                  onClick={() => {
+                    playSound('click')
+                    triggerHaptic('tap')
+                    setChoice(side)
+                    setFace(side)
+                  }}
+                  className={`min-h-[44px] rounded-xl border px-2.5 py-2 text-xs font-black uppercase transition active:scale-[0.97] disabled:opacity-45 ${
+                    choice === side
+                      ? side === 'heads'
+                        ? 'border-[#ffce00] bg-[#ffce00]/18 text-[#ffce00]'
+                        : 'border-[#22d3ee] bg-[#22d3ee]/18 text-[#67e8f9]'
+                      : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  {side === 'heads' ? 'H' : 'T'}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              disabled={spinning}
+              onClick={() => onPlay(readDockStake(dockStake))}
+              className="gampo-cta-primary flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-black uppercase tracking-wider active:scale-[0.98] disabled:opacity-45"
+            >
+              <Flame className="h-4 w-4 shrink-0" />
+              <span className="truncate">
+                Flip {choice.toUpperCase()} · {formatCredits(dockStake)}
+              </span>
+            </button>
+          </>
+        )}
       </div>
 
       <AnimeCutInOverlay payload={cutIn} onComplete={() => setCutIn(null)} />

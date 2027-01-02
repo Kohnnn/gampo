@@ -5,6 +5,7 @@ import type { BetResult } from '../../core/types'
 import { nextRoll } from '../../core/rng'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
 import { playSound } from '../../core/audio'
+import { triggerHaptic } from '../../core/haptics'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { oddsModeStore, oddsPayoutMultiplier } from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
@@ -75,6 +76,7 @@ export function SlideGame() {
   const turboMode = useWalletStore((state) => state.turboMode)
   const oddsMode = oddsModeStore((state) => state.mode)
   const [target, setTarget] = useState(2)
+  const [dockStake, setDockStake] = useState(10)
   const [round, setRound] = useState<ActiveRound | null>(null)
   const [settled, setSettled] = useState<{ won: boolean; multiplier: number } | null>(null)
   const [winStreak, setWinStreak] = useState(0)
@@ -153,8 +155,10 @@ export function SlideGame() {
       if (won && effectiveTarget >= getBigWinThreshold('slide')) {
         setBigWin({ amount: payout, multiplier: effectiveTarget })
         playSound('bigwin')
+        triggerHaptic('bigWin')
       } else {
         playSound(won ? 'win' : 'lose')
+        triggerHaptic(won ? 'win' : 'tap')
       }
 
       const resolver = autoResolveRef.current
@@ -178,6 +182,7 @@ export function SlideGame() {
       }
       setBigWin(null)
       lastStakeRef.current = safeStake
+      setDockStake(safeStake)
       const receipt = nextRoll('slide')
       const sampledMultiplier = sampledMultiplierFor(receipt.roll)
       const active: ActiveRound = {
@@ -191,6 +196,7 @@ export function SlideGame() {
       setSettled(null)
       setRound(active)
       playSound('spin')
+      triggerHaptic('spinKick')
       window.setTimeout(() => ribbonRef.current?.slide(active.outcomeIndex), 60)
       completionTimerRef.current = window.setTimeout(() => settleRound(), turboMode ? 1100 : 3400)
       return true
@@ -236,6 +242,11 @@ export function SlideGame() {
       activeRound={Boolean(round)}
       expectedMultiplier={oddsPayoutMultiplier(target, 0.97, oddsMode)}
       results={results}
+      stake={dockStake}
+      onStakeChange={(val) => {
+        lastStakeRef.current = val
+        setDockStake(val)
+      }}
       betDockChildren={
         <div className="space-y-2.5">
           <div className="flex items-center justify-between text-[11px]">
@@ -487,6 +498,45 @@ export function SlideGame() {
             </span>
           )}
         </div>
+      </div>
+
+      {/* Sticky Mobile Thumb Action Bar (< md): Quick Target Presets + Launch Slide CTA */}
+      <div
+        data-mobile-thumb-bar="slide-actions"
+        className="sticky bottom-0 z-30 mt-2.5 flex flex-col gap-1.5 rounded-2xl border-t border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.65)] backdrop-blur-md md:hidden"
+      >
+        <div className="grid grid-cols-4 gap-1">
+          {[2, 5, 10, 50].map((preset) => (
+            <button
+              key={`mobile-target-${preset}`}
+              type="button"
+              disabled={Boolean(round)}
+              onClick={() => {
+                playSound('click')
+                triggerHaptic('tap')
+                setTarget(preset)
+              }}
+              className={`min-h-[34px] rounded-xl border px-2 py-1 text-[11px] font-black tabular-nums transition active:scale-[0.97] disabled:opacity-45 ${
+                target === preset
+                  ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
+                  : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
+              }`}
+            >
+              {preset}×
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          disabled={Boolean(round)}
+          onClick={() => handlePlay(readDockStake('slide', dockStake))}
+          className="gampo-cta-primary flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-black uppercase tracking-wider active:scale-[0.98] disabled:opacity-45"
+        >
+          <Zap className="h-4 w-4 shrink-0" />
+          <span className="truncate">
+            {round ? 'Sliding…' : `Slide (${formatMultiplier(target)}) · ${formatCredits(dockStake)}`}
+          </span>
+        </button>
       </div>
 
       <AnimeCutInOverlay payload={cutIn} onComplete={() => setCutIn(null)} />

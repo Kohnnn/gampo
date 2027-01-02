@@ -54,13 +54,14 @@ const SpeedBlackjackGame = lazy(() =>
   import('./games/tables/SpeedBlackjackGame').then((m) => ({ default: m.SpeedBlackjackGame })),
 )
 
-// 9 Wheel & Ribbon Games (PixiWheelEngine + 15-Tile Roll + Crazy Showdown + Lightning Roulette + Wave 6 Live Wheels)
+// 10 Wheel & Ribbon Games (PixiWheelEngine + 15-Tile Roll + Crazy Showdown + Lightning Roulette + Wave 6/14 Live Wheels)
 const loadWheels = () => import('./games/wheels')
 const RouletteGame = lazyNamed(loadWheels, 'RouletteGame')
 const WheelGame = lazyNamed(loadWheels, 'WheelGame')
 const ColorPickGame = lazyNamed(loadWheels, 'ColorPickGame')
 const SlideGame = lazyNamed(loadWheels, 'SlideGame')
 const RollGame = lazyNamed(loadWheels, 'RollGame')
+const MetroRollLiveGame = lazyNamed(loadWheels, 'MetroRollLiveGame')
 const CrazyWheelGame = lazy(() => import('./games/wheels/CrazyWheelGame'))
 const LightningRouletteGame = lazy(() => import('./games/wheels/LightningRouletteGame'))
 const MetropolisTycoonGame = lazy(() =>
@@ -117,10 +118,11 @@ const CluckNBoomGame = lazyNamed(loadGrids, 'CluckNBoomGame')
 const MolesGame = lazyNamed(loadGrids, 'MolesGame')
 const LotteryGame = lazyNamed(loadGrids, 'LotteryGame')
 
-// 12 Showcase & Physics Games (PixiShowcasePhysicsEngine + Skin Upgrader + Banker's Vault + Wave 9 Live Shows)
+// 13 Showcase & Physics Games (PixiShowcasePhysicsEngine + Skin Upgrader + Banker's Vault + Wave 9/14 Live Shows & Case Battles)
 const loadShowcase = () => import('./games/showcase')
 const PlinkoGame = lazyNamed(loadShowcase, 'PlinkoGame')
 const CasesGame = lazyNamed(loadShowcase, 'CasesGame')
+const CaseBattlesGame = lazyNamed(loadShowcase, 'CaseBattlesGame')
 const UpgraderGame = lazyNamed(loadShowcase, 'UpgraderGame')
 const PacksGame = lazyNamed(loadShowcase, 'PacksGame')
 const CoinFlipGame = lazyNamed(loadShowcase, 'CoinFlipGame')
@@ -171,6 +173,8 @@ const STANDALONE_SLOT_ROUTES: ReadonlyArray<{ id: StandaloneSlotId; path: string
   { id: 'valkyrie-frost' as StandaloneSlotId, path: '/valkyrie-frost' },
   { id: 'crimson-empress' as StandaloneSlotId, path: '/crimson-empress' },
   { id: 'neon-siren-2099' as StandaloneSlotId, path: '/neon-siren-2099' },
+  { id: 'astral-valkyrie' as StandaloneSlotId, path: '/astral-valkyrie' },
+  { id: 'sakura-phantom' as StandaloneSlotId, path: '/sakura-phantom' },
 ]
 
 const SLOT_ROUTE_ALIASES: ReadonlyArray<{ path: string; target: string }> = [
@@ -191,6 +195,10 @@ const SLOT_ROUTE_ALIASES: ReadonlyArray<{ path: string; target: string }> = [
   { path: '/empress', target: '/crimson-empress' },
   { path: '/neonsiren', target: '/neon-siren-2099' },
   { path: '/siren-2099', target: '/neon-siren-2099' },
+  { path: '/astralvalkyrie', target: '/astral-valkyrie' },
+  { path: '/astral', target: '/astral-valkyrie' },
+  { path: '/sakuraphantom', target: '/sakura-phantom' },
+  { path: '/blood-moon', target: '/sakura-phantom' },
 ]
 
 export default function App() {
@@ -249,8 +257,12 @@ export default function App() {
           <Route path="/sky-blimp" element={<SkyBlimpLiveGame />} />
           <Route path="/skyblimp" element={<Navigate replace to="/sky-blimp" />} />
           <Route path="/cash-or-crash" element={<Navigate replace to="/sky-blimp" />} />
+          <Route path="/metro-roll" element={<MetroRollLiveGame />} />
+          <Route path="/metroroll" element={<Navigate replace to="/metro-roll" />} />
+          <Route path="/monopoly-live" element={<Navigate replace to="/metro-roll" />} />
+          <Route path="/metro-roll-live" element={<Navigate replace to="/metro-roll" />} />
 
-          {/* Slot Studio + Slot Bonus Battles + Wave 9 Anime Slots + Tome of Life + 20 Standalone Slot Titles + 7 V1 Aliases */}
+          {/* Slot Studio + Slot Bonus Battles + Wave 9 Anime Slots + Tome of Life + 28 Standalone Slot Titles + Route Aliases */}
           <Route path="/slots" element={<SlotsGame />} />
           <Route path="/slot-factory" element={<Navigate replace to="/slots" />} />
           <Route path="/bonus-battles" element={<BonusBattlesGame />} />
@@ -335,6 +347,10 @@ export default function App() {
           <Route path="/lightning-plinko" element={<LightningPlinkoGame />} />
           <Route path="/lightningplinko" element={<Navigate replace to="/lightning-plinko" />} />
           <Route path="/plinko-live" element={<Navigate replace to="/lightning-plinko" />} />
+          <Route path="/case-battles" element={<CaseBattlesGame />} />
+          <Route path="/casebattles" element={<Navigate replace to="/case-battles" />} />
+          <Route path="/cs2-battles" element={<Navigate replace to="/case-battles" />} />
+          <Route path="/cs2-case-battles" element={<Navigate replace to="/case-battles" />} />
 
           {/* 12 Meta / Analytics / Utility Pages */}
           <Route path="/missions" element={<MissionsPage />} />

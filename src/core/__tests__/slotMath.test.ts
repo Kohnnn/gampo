@@ -28,9 +28,9 @@ const PUBLIC_DIR = resolve(process.cwd(), 'public')
 describe('engines/slot/slotMath', () => {
   const templateIds = Object.keys(SLOT_TEMPLATES) as SlotTemplateId[]
 
-  it('registers all 24 standalone slot templates plus Tome of Life (25 total)', () => {
-    expect(STANDALONE_SLOT_IDS).toHaveLength(26)
-    expect(templateIds).toHaveLength(27)
+  it('registers all 28 standalone slot templates plus Tome of Life (29 total)', () => {
+    expect(STANDALONE_SLOT_IDS).toHaveLength(28)
+    expect(templateIds).toHaveLength(29)
     for (const id of STANDALONE_SLOT_IDS) {
       expect(SLOT_TEMPLATES[id]).toBeDefined()
     }
@@ -44,14 +44,17 @@ describe('engines/slot/slotMath', () => {
     )
     expect(SLOT_TEMPLATES['cyber-kitsune'].uniqueTwist).toBe('kitsune-nine-tail-slash')
     expect(SLOT_TEMPLATES['valkyrie-frost'].uniqueTwist).toBe('frost-walking-vault')
+    expect(SLOT_TEMPLATES['astral-valkyrie'].uniqueTwist).toBe('astral-eclipse-frames')
+    expect(SLOT_TEMPLATES['sakura-phantom'].uniqueTwist).toBe('sakura-blood-moon-xways')
   })
 
-  it('validates every symbol sprite URL across all 25 slot templates exists on disk with zero atlas strips', () => {
+  it('validates every symbol sprite URL across all 29 slot templates exists on disk with zero atlas strips and zero rankPrefix overrides', () => {
     const atlasStripPattern = /\/slot-rank-[^/]+(?<!-(?:A|K|Q|J|10))\.webp$/
     let totalSymbolsChecked = 0
 
     for (const templateId of templateIds) {
       const template = SLOT_TEMPLATES[templateId]
+      expect((template as { rankPrefix?: string }).rankPrefix).toBeUndefined()
       expect(template.symbols.length).toBeGreaterThanOrEqual(12)
       for (const sym of template.symbols) {
         totalSymbolsChecked += 1
@@ -59,9 +62,17 @@ describe('engines/slot/slotMath', () => {
         const diskPath = resolve(PUBLIC_DIR, sym.asset.replace(/^\//, ''))
         expect(existsSync(diskPath), `Missing sprite on disk for ${templateId}/${sym.id}: ${sym.asset}`).toBe(true)
       }
+      if (templateId !== 'tome-of-life') {
+        for (const rankLabel of ['A', 'K', 'Q', 'J', '10'] as const) {
+          const rankSym = template.symbols.find((s) => s.label === rankLabel)
+          expect(rankSym?.asset, `${templateId} must use dedicated ${rankLabel} rank WebP`).toMatch(
+            new RegExp(`/slot-rank-${templateId}-${rankLabel}\\.webp$`),
+          )
+        }
+      }
     }
 
-    expect(totalSymbolsChecked).toBe(27 * 12)
+    expect(totalSymbolsChecked).toBe(29 * 12)
   })
 
   it('maintains spin invariants across all 21 slot templates', () => {
@@ -433,6 +444,8 @@ describe('engines/slot/slotMath', () => {
       'valkyrie-frost': ['roaming-lanterns', 'olympus-marble', 'snow-sparks'],
       'crimson-empress': ['hold-and-win', 'phoenix-flame', 'gold-dust'],
       'neon-siren-2099': ['megaways-tracker', 'cyber-katana', 'neon-grid'],
+      'astral-valkyrie': ['roaming-lanterns', 'olympus-marble', 'gold-dust'],
+      'sakura-phantom': ['megaways-tracker', 'dojo-torii', 'petals'],
     }
 
     for (const id of templateIds) {
@@ -882,15 +895,38 @@ describe('engines/slot/slotMath', () => {
     expect(evalRes.uniqueEvent?.headline).toBe('SARCOPHAGUS RESCUE!')
   })
 
-  it('assigns 25 distinct uniqueTwist IDs, badges, and descriptions across all 25 templates', () => {
+  it('assigns 29 distinct uniqueTwist IDs, badges, and descriptions across all 29 templates', () => {
     const allTemplates = Object.values(SLOT_TEMPLATES)
-    expect(allTemplates).toHaveLength(27)
+    expect(allTemplates).toHaveLength(29)
     const uniqueTwists = new Set(allTemplates.map((t) => t.uniqueTwist))
-    expect(uniqueTwists.size).toBe(27)
+    expect(uniqueTwists.size).toBe(29)
     for (const tpl of allTemplates) {
       expect(tpl.uniqueTwistBadge.length).toBeGreaterThan(3)
       expect(tpl.uniqueTwistDesc.length).toBeGreaterThan(15)
     }
+  })
+
+  it('runs Astral Valkyrie roaming Eclipse Frames (5x4) and Sakura Phantom Blood Moon xWays (6x4 up to 4,096 ways) within maxWin caps', () => {
+    const astralSpin = spinSlot('astral-valkyrie', 10, {
+      freeSpin: true,
+      featureTier: 'super',
+    })
+    expect(astralSpin.signatureMechanic).toBe('roaming-lanterns')
+    expect(astralSpin.grid).toHaveLength(5)
+    expect(astralSpin.grid[0]).toHaveLength(4)
+    expect(astralSpin.roamingWilds!.length).toBeGreaterThanOrEqual(2)
+    expect(astralSpin.totalPayout).toBeLessThanOrEqual(10 * 12500)
+
+    const sakuraSpin = spinSlot('sakura-phantom', 10, {
+      freeSpin: true,
+    })
+    expect(sakuraSpin.signatureMechanic).toBe('megaways-tracker')
+    expect(sakuraSpin.grid).toHaveLength(6)
+    expect(sakuraSpin.grid[0]).toHaveLength(4)
+    expect(sakuraSpin.topTrackerRow).toHaveLength(4)
+    expect(sakuraSpin.waysToWin).toBeGreaterThanOrEqual(64)
+    expect(sakuraSpin.waysToWin).toBeLessThanOrEqual(4096)
+    expect(sakuraSpin.totalPayout).toBeLessThanOrEqual(10 * 15000)
   })
 
   it('triggers Cyber Kitsune 9-Tail Plasma Slash and Valkyrie Frost Walking Vault with strict additive caps', () => {

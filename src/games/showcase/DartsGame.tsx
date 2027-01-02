@@ -82,6 +82,7 @@ export function DartsGame() {
   )
 
   const [tierId, setTierId] = useState<(typeof tiers)[number]['id']>('med')
+  const [dockStake, setDockStake] = useState(10)
   const [throwing, setThrowing] = useState(false)
   const [hit, setHit] = useState<number | null>(null)
   const [hitOutcome, setHitOutcome] = useState<boolean | null>(null)
@@ -113,6 +114,7 @@ export function DartsGame() {
         return Promise.resolve({ profit: 0, won: false })
       }
       lastStakeRef.current = stake
+      setDockStake(stake)
       setBigWin(null)
       setCutIn(null)
       const success = nextFloat(`darts:${tier.id}:hit:${Date.now()}`) < tier.chance
@@ -214,6 +216,11 @@ export function DartsGame() {
       activeRound={throwing}
       expectedMultiplier={tier.multiplier}
       results={results}
+      stake={dockStake}
+      onStakeChange={(val) => {
+        lastStakeRef.current = val
+        setDockStake(val)
+      }}
       betDockChildren={
         <div className="space-y-2">
           <span className="block text-[11px] font-semibold text-[var(--text-secondary)]">Target Ring Difficulty</span>
@@ -521,6 +528,47 @@ export function DartsGame() {
             </span>
           </motion.div>
         </AnimatePresence>
+      </div>
+
+      {/* Sticky Mobile Thumb Action Bar (< md): Ring Difficulty + Throw Dart CTA */}
+      <div
+        data-mobile-thumb-bar="darts-actions"
+        className="sticky bottom-0 z-30 mt-2.5 flex flex-col gap-1.5 rounded-2xl border-t border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.65)] backdrop-blur-md md:hidden"
+      >
+        <div className="grid grid-cols-4 gap-1">
+          {effectiveTiers.map((item) => (
+            <button
+              key={`mobile-tier-${item.id}`}
+              type="button"
+              disabled={throwing}
+              onClick={() => {
+                setTierId(item.id)
+                setHit(null)
+                setHitOutcome(null)
+                playSound('click')
+                triggerHaptic('tap')
+              }}
+              className={`min-h-[34px] rounded-xl border px-1.5 py-1 text-[10px] font-black transition active:scale-[0.97] disabled:opacity-45 ${
+                tier.id === item.id
+                  ? 'border-amber-300 bg-amber-400/20 text-amber-200'
+                  : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          disabled={throwing}
+          onClick={() => onPlay(readDockStake(dockStake))}
+          className="gampo-cta-primary flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-black uppercase tracking-wider active:scale-[0.98] disabled:opacity-45"
+        >
+          <Target className="h-4 w-4 shrink-0" />
+          <span className="truncate">
+            {throwing ? 'In Flight…' : `Throw (${tier.multiplier.toFixed(2)}×) · ${formatCredits(dockStake)}`}
+          </span>
+        </button>
       </div>
 
       <AnimeCutInOverlay payload={cutIn} onComplete={() => setCutIn(null)} reducedMotion={reducedMotion} />

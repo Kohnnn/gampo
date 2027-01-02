@@ -146,6 +146,7 @@ export function PumpGame() {
   const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [cutIn, setCutIn] = useState<AnimeCutInPayload | null>(null)
   const [stake, setStake] = useState(0)
+  const [dockStake, setDockStake] = useState(10)
   const [roundNonce, setRoundNonce] = useState<number>()
   const [burstPoint, setBurstPoint] = useState(0.8)
   const [results, setResults] = useState<BetResult[]>([])
@@ -213,6 +214,7 @@ export function PumpGame() {
       const boostedFloor = Math.min(0.95, oddsWinChance(BURST_FLOOR[mode], oddsMode))
       const sampled = boostedFloor + fairness.roll * Math.max(0.03, 0.99 - boostedFloor)
       setStake(nextStake)
+      setDockStake(nextStake)
       setRoundNonce(fairness.nonce)
       setBurstPoint(sampled)
       setPressure(0.14)
@@ -317,6 +319,8 @@ export function PumpGame() {
       supportsAuto={false}
       expectedMultiplier={active ? round2(multiplier) : round2(1 + 0.5 * MULTIPLIER_SCALE[mode])}
       results={results}
+      stake={dockStake}
+      onStakeChange={setDockStake}
       betDockChildren={
         <div className="space-y-2">
           <span className="block text-[11px] font-semibold text-[var(--text-secondary)]">Difficulty</span>
@@ -770,6 +774,68 @@ export function PumpGame() {
             </div>
           </aside>
         </div>
+      </div>
+
+      {/* Sticky Mobile Thumb Action Bar (< md): Difficulty + Pump / Collect CTA */}
+      <div
+        data-mobile-thumb-bar="pump-actions"
+        className="sticky bottom-0 z-30 mt-2.5 flex flex-col gap-1.5 rounded-2xl border-t border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.65)] backdrop-blur-md md:hidden"
+      >
+        {active ? (
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={pump}
+              className="flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[var(--accent-gold)]/65 bg-[var(--accent-gold)]/15 px-3.5 py-2 text-xs font-black uppercase tracking-wider text-[var(--accent-gold)] active:scale-[0.97]"
+            >
+              <Flame className="h-3.5 w-3.5 shrink-0" />
+              <span>Pump</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => settle(true)}
+              className="flex min-h-[44px] min-w-0 flex-1 items-center justify-between gap-2 rounded-xl border border-amber-300/80 bg-gradient-to-r from-[#00e701] via-[#22c55e] to-[#facc15] px-3.5 py-2 text-xs font-black uppercase tracking-wider text-[#041407] shadow-[0_0_24px_rgba(0,231,1,0.38)] active:scale-[0.98]"
+            >
+              <span className="truncate">Collect {formatMultiplier(multiplier)}</span>
+              <span className="shrink-0 rounded-lg bg-black/20 px-2 py-0.5 tabular-nums">
+                {formatCredits(round2(stake * multiplier))}
+              </span>
+            </button>
+          </div>
+        ) : (
+          <>
+            <div className="grid grid-cols-4 gap-1">
+              {(['Easy', 'Medium', 'Hard', 'Expert'] as const).map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  onClick={() => {
+                    playSound('click')
+                    triggerHaptic('tap')
+                    setMode(item)
+                  }}
+                  className={`min-h-[34px] rounded-xl border px-1.5 py-1 text-[10px] font-black transition active:scale-[0.97] ${
+                    mode === item
+                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
+                      : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  {item}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => startRound(readDockStake(dockStake))}
+              className="gampo-cta-primary flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-black uppercase tracking-wider active:scale-[0.98]"
+            >
+              <Zap className="h-4 w-4 shrink-0" />
+              <span className="truncate">
+                Pressurize {mode} · {formatCredits(dockStake)}
+              </span>
+            </button>
+          </>
+        )}
       </div>
 
       <AnimeCutInOverlay payload={cutIn} onComplete={() => setCutIn(null)} reducedMotion={reducedMotion} />

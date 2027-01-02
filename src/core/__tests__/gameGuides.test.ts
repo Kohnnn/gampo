@@ -49,6 +49,8 @@ const FLAGSHIP_VIGNETTE_SLUGS = [
   'valkyrie-frost',
   'crimson-empress',
   'neon-siren-2099',
+  'astral-valkyrie',
+  'sakura-phantom',
   'tome-of-life',
 ] as const
 
@@ -60,11 +62,11 @@ const FORBIDDEN_BRAND_PATTERNS: ReadonlyArray<RegExp> = [
 ]
 
 describe('core/gameGuides', () => {
-  it('covers all 87 games in GAME_CATALOG with 3 rich pillars, valid volatility, paytables, and controls', () => {
-    expect(GAME_CATALOG).toHaveLength(87)
+  it('covers all 91 games in GAME_CATALOG with 3 rich pillars, valid volatility, paytables, and controls', () => {
+    expect(GAME_CATALOG).toHaveLength(91)
     const allGuides = getAllGameGuides()
-    expect(allGuides).toHaveLength(87)
-    expect(Object.keys(GAME_GUIDES)).toHaveLength(87)
+    expect(allGuides).toHaveLength(91)
+    expect(Object.keys(GAME_GUIDES)).toHaveLength(91)
 
     for (const entry of GAME_CATALOG) {
       const guide = getGameGuide(entry.slug)
@@ -107,9 +109,9 @@ describe('core/gameGuides', () => {
     }
   })
 
-  it('wires all 27 SLOT_TEMPLATES with real backdrops, mascots, expanded wild art, and template paytables', () => {
+  it('wires all 29 SLOT_TEMPLATES with real backdrops, mascots, expanded wild art, and template paytables', () => {
     const templateIds = Object.keys(SLOT_TEMPLATES) as SlotTemplateId[]
-    expect(templateIds).toHaveLength(27)
+    expect(templateIds).toHaveLength(29)
 
     for (const templateId of templateIds) {
       const lookupSlug = templateId === 'tome-of-life' ? 'tomeoflife' : templateId
@@ -252,9 +254,37 @@ describe('core/gameGuides', () => {
     expect(speedBlackjack.studioSubtitle).toBe('GAMPO VIP TABLES')
     expect(speedBlackjack.pillars[2].visualUrl).toBe('/assets/games/hosts/host-blackjack-win.webp')
     expect(speedBlackjack.paytableRows.length).toBeGreaterThanOrEqual(4)
+
+    const astralValkyrie = getGameGuide('astral-valkyrie')
+    expect(astralValkyrie.title).toBe('Astral Valkyrie')
+    expect(astralValkyrie.pillars[0].visualUrl).toBe('/assets/games/slots/vignettes/astral-valkyrie-feature.webp')
+    expect(astralValkyrie.pillars[2].visualUrl).toBe('/assets/games/slots/mascots/astral-valkyrie.webp')
+    expect(astralValkyrie.pillars[2].isMascotPortrait).toBe(true)
+    expect(astralValkyrie.maxWin).toBe('12,500×')
+
+    const sakuraPhantom = getGameGuide('sakura-phantom')
+    expect(sakuraPhantom.title).toBe('Sakura Phantom')
+    expect(sakuraPhantom.pillars[0].visualUrl).toBe('/assets/games/slots/vignettes/sakura-phantom-feature.webp')
+    expect(sakuraPhantom.pillars[2].visualUrl).toBe('/assets/games/slots/mascots/sakura-phantom.webp')
+    expect(sakuraPhantom.pillars[2].isMascotPortrait).toBe(true)
+    expect(sakuraPhantom.maxWin).toBe('15,000×')
+
+    const metroRoll = getGameGuide('metro-roll')
+    expect(metroRoll.title).toBe('Metro Roll Live')
+    expect(metroRoll.maxWin).toBe('2,500×')
+    expect(metroRoll.studioSubtitle).toBe('GAMPO LIVE SHOWS')
+    expect(metroRoll.pillars[2].visualUrl).toBe('/assets/games/hosts/host-gameshow-win.webp')
+    expect(metroRoll.paytableRows.length).toBeGreaterThanOrEqual(4)
+
+    const caseBattles = getGameGuide('case-battles')
+    expect(caseBattles.title).toBe('CS2 Case Battles Arena')
+    expect(caseBattles.maxWin).toBe('1,000×')
+    expect(caseBattles.studioSubtitle).toBe('GAMPO ORIGINALS')
+    expect(caseBattles.pillars[2].visualUrl).toBe('/assets/games/hosts/host-vault-win.webp')
+    expect(caseBattles.paytableRows.length).toBeGreaterThanOrEqual(4)
   })
 
-  it('enforces strict GamPo brand hygiene with zero third-party casino names across all 87 guides', () => {
+  it('enforces strict GamPo brand hygiene with zero third-party casino names across all 91 guides', () => {
     const violations: string[] = []
 
     for (const guide of getAllGameGuides()) {

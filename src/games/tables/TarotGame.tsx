@@ -19,6 +19,7 @@ import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { AnimeCutInOverlay, type AnimeCutInPayload } from '../../ui/AnimeCutInOverlay'
 import { shuffle } from '../../core/rng'
 import { playSound } from '../../core/audio'
+import { triggerHaptic } from '../../core/haptics'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { oddsModeStore, oddsPayoutMultiplier, type OddsMode } from '../../core/oddsModeStore'
 import { formatCredits, round2 } from '../../core/format'
@@ -95,6 +96,7 @@ export function TarotGame() {
   const [cards, setCards] = useState<ArcanaCard[]>([])
   const [revealed, setRevealed] = useState<boolean[]>([])
   const [stake, setStake] = useState(0)
+  const [dockStake, setDockStake] = useState(10)
   const [roundActive, setRoundActive] = useState(false)
   const [roundId, setRoundId] = useState(0)
   const [message, setMessage] = useState('Choose a 3-card or 5-card cosmic spread and deal')
@@ -160,8 +162,10 @@ export function TarotGame() {
     if (mult >= getBigWinThreshold('tarot')) {
       setBigWin({ amount: payout, multiplier: mult })
       playSound('bigwin')
+      triggerHaptic('bigWin')
     } else {
       playSound(mult > 0 ? 'win' : 'lose')
+      triggerHaptic(mult > 0 ? 'win' : 'tap')
     }
   }
 
@@ -172,12 +176,14 @@ export function TarotGame() {
     const nextCards = shuffle('tarot:draw', ARCANA_DECK).slice(0, count)
     settledRef.current = false
     setStake(amount)
+    setDockStake(amount)
     setCards(nextCards)
     setRevealed(Array.from({ length: count }, () => false))
     setRoundActive(true)
     setRoundId((v) => v + 1)
     setMessage('Tap individual cards to flip, or press Reveal All')
     playSound('deal')
+    triggerHaptic('spinKick')
   }
 
   const revealCard = (index: number) => {
@@ -186,6 +192,7 @@ export function TarotGame() {
     setRevealed(nextRevealed)
     const card = cards[index]
     playSound(card.radiant ? 'tick' : 'flip', { step: index + 1 })
+    triggerHaptic('tap')
 
     if (nextRevealed.every(Boolean)) {
       settleSpread(cards, stake, count)
@@ -199,6 +206,7 @@ export function TarotGame() {
 
   const revealAll = () => {
     if (!roundActive || cards.length === 0) return
+    triggerHaptic('tap')
     setRevealed(cards.map(() => true))
     settleSpread(cards, stake, count)
   }
@@ -240,6 +248,8 @@ export function TarotGame() {
       supportsAuto={false}
       expectedMultiplier={expectedMult}
       turboMode={turboMode}
+      stake={dockStake}
+      onStakeChange={setDockStake}
       betDockChildren={
         <div className="space-y-2">
           <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-amber-300/75">
@@ -566,6 +576,58 @@ export function TarotGame() {
             </div>
           ))}
         </div>
+      </div>
+
+      {/* Sticky Mobile Thumb Action Bar (< md): 3/5 Spread Toggle + Deal / Reveal All CTA */}
+      <div
+        data-mobile-thumb-bar="tarot-actions"
+        className="sticky bottom-0 z-30 mt-2.5 flex items-center gap-2 rounded-2xl border-t border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.65)] backdrop-blur-md md:hidden"
+      >
+        {roundActive ? (
+          <button
+            type="button"
+            onClick={revealAll}
+            className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-amber-300/80 bg-gradient-to-r from-amber-300 via-yellow-400 to-amber-300 px-4 py-2 text-xs font-black uppercase tracking-wider text-[#171204] shadow-[0_0_20px_rgba(251,191,36,0.45)] active:scale-[0.98]"
+          >
+            <Sparkles className="h-4 w-4 shrink-0" />
+            <span>Reveal All ({count - revealedCount} left)</span>
+          </button>
+        ) : (
+          <>
+            <div className="flex shrink-0 items-center gap-1">
+              {([3, 5] as const).map((size) => (
+                <button
+                  key={`mobile-spread-${size}`}
+                  type="button"
+                  onClick={() => {
+                    playSound('click')
+                    triggerHaptic('tap')
+                    setCount(size)
+                    setCards([])
+                    setRevealed([])
+                  }}
+                  className={`min-h-[44px] rounded-xl border px-2.5 py-2 text-xs font-black transition active:scale-[0.97] ${
+                    count === size
+                      ? 'border-amber-400/75 bg-amber-400/20 text-amber-300'
+                      : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  {size}C
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => draw(readDockStake(dockStake))}
+              className="gampo-cta-primary flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-black uppercase tracking-wider active:scale-[0.98]"
+            >
+              <Sparkles className="h-4 w-4 shrink-0" />
+              <span className="truncate">
+                Deal {count} Cards · {formatCredits(dockStake)}
+              </span>
+            </button>
+          </>
+        )}
       </div>
 
       <AnimeCutInOverlay payload={cutIn} onComplete={() => setCutIn(null)} />

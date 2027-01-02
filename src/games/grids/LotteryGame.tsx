@@ -6,6 +6,7 @@ import type { BetResult } from '../../core/types'
 import { nextRoll, shuffle } from '../../core/rng'
 import { formatCredits, round2 } from '../../core/format'
 import { playSound } from '../../core/audio'
+import { triggerHaptic } from '../../core/haptics'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { oddsModeStore, oddsPayoutMultiplier } from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
@@ -328,6 +329,7 @@ export function LotteryGame() {
           : 'Draw complete. Build a new ticket for the next studio draw.',
       )
       playSound(payout > 0 ? (multiplier >= bigWinThreshold ? 'bigwin' : 'win') : 'lose')
+      triggerHaptic(payout > 0 ? (multiplier >= bigWinThreshold ? 'bigWin' : 'win') : 'tap')
       const resolve = autoResolveRef.current
       if (resolve) {
         autoResolveRef.current = null
@@ -350,6 +352,7 @@ export function LotteryGame() {
 
   const toggleNumber = (number: number) => {
     if (active || drawing) return
+    triggerHaptic('tap')
     if (bonusMode) {
       setBonus((current) => (current === number ? null : number))
       return
@@ -366,6 +369,7 @@ export function LotteryGame() {
     setBonus(picks[6])
     setBonusMode(false)
     playSound('click')
+    triggerHaptic('tap')
   }
 
   const clearTicket = () => {
@@ -375,6 +379,7 @@ export function LotteryGame() {
     setWinBurst(null)
     setMessage('Ticket cleared. Choose six numbers and one bonus ball.')
     playSound('click')
+    triggerHaptic('tap')
   }
 
   const start = useCallback(
@@ -403,6 +408,7 @@ export function LotteryGame() {
       setDrawing(true)
       setMessage('Live ball blower in motion — balls revealing one by one.')
       playSound('spin')
+      triggerHaptic('spinKick')
       return true
     },
     [active, balance, bonus, drawing, placeStake, ticket],
@@ -438,6 +444,11 @@ export function LotteryGame() {
       onAutoTick={handleAutoTick}
       expectedMultiplier={oddsPayoutMultiplier(25, 0.95, oddsMode)}
       results={results}
+      stake={stake}
+      onStakeChange={(val) => {
+        lastStakeRef.current = val
+        setStake(val)
+      }}
       betDockChildren={
         <div className="space-y-2.5">
           <div className="flex items-center justify-between text-[11px]">
@@ -619,6 +630,48 @@ export function LotteryGame() {
         </div>
 
         <p className="text-center text-xs font-semibold text-[var(--text-secondary)]">{message}</p>
+      </div>
+
+      {/* Sticky Mobile Thumb Action Bar (< md): Quick Pick | Bonus | Draw CTA */}
+      <div
+        data-mobile-thumb-bar="lottery-actions"
+        className="sticky bottom-0 z-30 mt-2.5 flex items-center gap-1.5 rounded-2xl border-t border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.65)] backdrop-blur-md md:hidden"
+      >
+        <button
+          type="button"
+          disabled={active || drawing}
+          onClick={quickPick}
+          className="flex min-h-[44px] shrink-0 items-center justify-center rounded-xl border border-amber-400/45 bg-amber-400/15 px-3 py-2 text-xs font-extrabold text-amber-200 active:scale-[0.97] disabled:opacity-40"
+        >
+          Quick
+        </button>
+        <button
+          type="button"
+          disabled={active || drawing}
+          onClick={() => {
+            playSound('click')
+            triggerHaptic('tap')
+            setBonusMode((current) => !current)
+          }}
+          className={`flex min-h-[44px] shrink-0 items-center justify-center rounded-xl border px-2.5 py-2 text-xs font-extrabold active:scale-[0.97] disabled:opacity-40 ${
+            bonusMode
+              ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/20 text-[var(--accent-gold)]'
+              : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
+          }`}
+        >
+          B:{bonus ?? '—'}
+        </button>
+        <button
+          type="button"
+          disabled={active || drawing}
+          onClick={() => start(readDockStake(stake))}
+          className="gampo-cta-primary flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-black uppercase tracking-wider active:scale-[0.98] disabled:opacity-45"
+        >
+          <Sparkles className="h-4 w-4 shrink-0" />
+          <span className="truncate">
+            {drawing ? `Drawing ${revealedCount}/7` : `Draw (${ticket.length}/6) · ${formatCredits(stake)}`}
+          </span>
+        </button>
       </div>
 
       <AnimeCutInOverlay payload={cutIn} onComplete={() => setCutIn(null)} />

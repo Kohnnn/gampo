@@ -1438,6 +1438,95 @@ export function MinesGame() {
         </div>
       </div>
 
+      {/* Sticky Mobile Thumb Action Bar (< md): Mines Presets + Lucky Pick / Collect / Start CTA */}
+      <div
+        data-mobile-thumb-bar="mines-actions"
+        className="sticky bottom-0 z-30 mt-2.5 flex flex-col gap-1.5 rounded-2xl border-t border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.65)] backdrop-blur-md md:hidden"
+      >
+        {canCashOut ? (
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={patternSweeping}
+              onClick={() => {
+                triggerHaptic('tap')
+                pickRandomTile()
+              }}
+              className="flex min-h-[44px] shrink-0 items-center gap-1 rounded-xl border border-[#00e701]/45 bg-[#00e701]/14 px-3 py-2 text-xs font-extrabold text-[#86efac] active:scale-[0.97] disabled:opacity-40"
+            >
+              <Shuffle className="h-3.5 w-3.5" />
+              <span>Lucky</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => cashOut()}
+              className="flex min-h-[44px] min-w-0 flex-1 items-center justify-between gap-2 rounded-xl border border-amber-300/80 bg-gradient-to-r from-[#00e701] via-[#22c55e] to-[#facc15] px-3.5 py-2 text-xs font-black uppercase tracking-wider text-[#041407] shadow-[0_0_24px_rgba(0,231,1,0.4)] active:scale-[0.98]"
+            >
+              <span className="truncate">Collect {formatMultiplier(multiplier)}</span>
+              <span className="shrink-0 rounded-lg bg-black/20 px-2 py-0.5 tabular-nums">
+                {formatCredits(round2(roundStake * multiplier))}
+              </span>
+            </button>
+          </div>
+        ) : inRound ? (
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={patternSweeping}
+              onClick={() => {
+                triggerHaptic('tap')
+                pickRandomTile()
+              }}
+              className="flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border border-[#00e701]/50 bg-[#00e701]/18 px-3.5 py-2 text-xs font-black text-[#86efac] active:scale-[0.97] disabled:opacity-40"
+            >
+              <Shuffle className="h-3.5 w-3.5" />
+              <span>Lucky Pick</span>
+            </button>
+            <div className="flex min-h-[44px] min-w-0 flex-1 items-center justify-between rounded-xl border border-amber-400/35 bg-amber-400/10 px-3 py-2 text-xs font-extrabold text-amber-200">
+              <span className="truncate">Tap vault tile</span>
+              <span className="shrink-0 tabular-nums text-[var(--accent-primary)]">
+                {formatMultiplier(nextTileMultiplier)}
+              </span>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="grid grid-cols-4 gap-1">
+              {[1, 3, 5, Math.min(10, maxMines)]
+                .filter((val, idx, arr) => val <= maxMines && arr.indexOf(val) === idx)
+                .map((count) => (
+                  <button
+                    key={`mobile-mine-${count}`}
+                    type="button"
+                    onClick={() => {
+                      playSound('click')
+                      triggerHaptic('tap')
+                      setBombCount(count)
+                    }}
+                    className={`min-h-[34px] rounded-xl border px-2 py-1 text-[11px] font-black tabular-nums transition active:scale-[0.97] ${
+                      bombCount === count
+                        ? 'border-amber-400/75 bg-amber-400/20 text-amber-200'
+                        : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    {count} {count === 1 ? 'Mine' : 'Mines'}
+                  </button>
+                ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => { startRound(readDockStake(strategyStake)) }}
+              className="gampo-cta-primary flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-black uppercase tracking-wider active:scale-[0.98]"
+            >
+              <Sparkles className="h-4 w-4 shrink-0" />
+              <span className="truncate">
+                Play ({bombCount}M · {MINES_GRID_CONFIG[gridSize].label}) · {formatCredits(strategyStake)}
+              </span>
+            </button>
+          </>
+        )}
+      </div>
+
       <AutoStrategyPanel
         game="mines"
         currentStake={strategyStake}

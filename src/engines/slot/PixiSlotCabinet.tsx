@@ -11988,34 +11988,59 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
 
     if (sig === 'megaways-tracker') {
       const isNeonSiren = template.id === 'neon-siren-2099'
+      const isSakuraPhantom = template.id === 'sakura-phantom'
       const maxWaysCap =
         template.maxRows && template.maxRows < 6 ? Math.pow(template.maxRows, template.reels) : 117649
       return (
         <div className="space-y-1.5 text-center">
           <div
             className={`text-[10px] font-black uppercase tracking-wider ${
-              isNeonSiren ? 'text-cyan-200' : 'text-amber-200'
+              isNeonSiren ? 'text-cyan-200' : isSakuraPhantom ? 'text-rose-200' : 'text-amber-200'
             }`}
           >
-            {isNeonSiren ? 'OVERDRIVE WAYS' : 'ACTIVE WAYS'}
+            {isNeonSiren ? 'OVERDRIVE WAYS' : isSakuraPhantom ? 'BLOOD MOON xWAYS' : 'ACTIVE WAYS'}
           </div>
           <div
             className={`rounded-lg border bg-slate-950/75 px-2 py-1.5 font-black ${
-              isNeonSiren ? 'text-cyan-300' : 'text-amber-300'
+              isNeonSiren
+                ? 'text-cyan-300'
+                : isSakuraPhantom
+                  ? 'border-rose-400/35 text-rose-300'
+                  : 'text-amber-300'
             }`}
             style={{
-              borderColor: isNeonSiren ? 'rgba(232,121,249,0.45)' : `${accentHex}66`,
-              boxShadow: isNeonSiren ? '0 0 14px rgba(34,211,238,0.22)' : undefined,
+              borderColor: isNeonSiren
+                ? 'rgba(232,121,249,0.45)'
+                : isSakuraPhantom
+                  ? undefined
+                  : `${accentHex}66`,
+              boxShadow: isNeonSiren
+                ? '0 0 14px rgba(34,211,238,0.22)'
+                : isSakuraPhantom
+                  ? '0 0 14px rgba(244,63,94,0.24)'
+                  : undefined,
             }}
           >
             <div className="text-base leading-tight">{Math.max(64, hudTelemetry.waysToWin).toLocaleString()}</div>
-            <div className={`text-[9px] font-bold uppercase ${isNeonSiren ? 'text-fuchsia-300/85' : 'text-slate-400'}`}>
+            <div
+              className={`text-[9px] font-bold uppercase ${
+                isNeonSiren
+                  ? 'text-fuchsia-300/85'
+                  : isSakuraPhantom
+                    ? 'text-rose-300/85'
+                    : 'text-slate-400'
+              }`}
+            >
               Up to {maxWaysCap.toLocaleString()}
             </div>
           </div>
           <div className="flex items-center justify-between text-[10px] font-bold text-slate-300">
-            <span>{isNeonSiren ? 'Overdrive' : 'Cascade'}</span>
-            <span className={`font-black ${isNeonSiren ? 'text-fuchsia-300' : 'text-white'}`}>
+            <span>{isNeonSiren ? 'Overdrive' : isSakuraPhantom ? 'Blood Moon' : 'Cascade'}</span>
+            <span
+              className={`font-black ${
+                isNeonSiren ? 'text-fuchsia-300' : isSakuraPhantom ? 'text-rose-300' : 'text-white'
+              }`}
+            >
               {Math.max(1, hudTelemetry.cascadeMult)}×
             </span>
           </div>
@@ -12072,19 +12097,35 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
 
     if (sig === 'roaming-lanterns') {
       const isFrost = template.id === 'valkyrie-frost'
+      const isAstral = template.id === 'astral-valkyrie'
+      const headerTextClass = isAstral
+        ? 'text-indigo-200'
+        : isFrost
+          ? 'text-cyan-200'
+          : 'text-pink-200'
+      const boxBorderClass = isAstral
+        ? 'border-indigo-400/35'
+        : isFrost
+          ? 'border-cyan-400/25'
+          : 'border-pink-400/25'
+      const peakTextClass = isAstral
+        ? 'text-amber-300'
+        : isFrost
+          ? 'text-cyan-300'
+          : 'text-pink-300'
       return (
         <div className="space-y-1.5 text-center">
-          <div className={`text-[10px] font-black uppercase tracking-wider ${isFrost ? 'text-cyan-200' : 'text-pink-200'}`}>
-            {isFrost ? 'FROST WILDS' : 'LANTERNS'}
+          <div className={`text-[10px] font-black uppercase tracking-wider ${headerTextClass}`}>
+            {isAstral ? 'ECLIPSE FRAMES' : isFrost ? 'FROST WILDS' : 'LANTERNS'}
           </div>
           <div className="grid grid-cols-2 gap-1.5">
-            <div className={`rounded-lg border ${isFrost ? 'border-cyan-400/25' : 'border-pink-400/25'} bg-slate-950/65 px-1.5 py-1`}>
+            <div className={`rounded-lg border ${boxBorderClass} bg-slate-950/65 px-1.5 py-1`}>
               <div className="text-[9px] text-slate-400">Active</div>
               <div className="text-sm font-black text-white">{liveLanternCount}</div>
             </div>
-            <div className={`rounded-lg border ${isFrost ? 'border-cyan-400/25' : 'border-pink-400/25'} bg-slate-950/65 px-1.5 py-1`}>
+            <div className={`rounded-lg border ${boxBorderClass} bg-slate-950/65 px-1.5 py-1`}>
               <div className="text-[9px] text-slate-400">Peak</div>
-              <div className={`text-sm font-black ${isFrost ? 'text-cyan-300' : 'text-pink-300'}`}>{liveLanternPeak}×</div>
+              <div className={`text-sm font-black ${peakTextClass}`}>{liveLanternPeak}×</div>
             </div>
           </div>
         </div>
