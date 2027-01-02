@@ -727,7 +727,7 @@ export default function InsightsPage() {
             Player Analytics Observatory
           </p>
           <h1 className="mt-1.5 text-3xl font-black tracking-tight text-white">
-            Practice Insights & Telemetry
+            Analytics & Telemetry
           </h1>
           <p className="mt-1 text-sm text-[var(--text-secondary)]">
             Session EV vs realized luck curve, cumulative P&L telemetry, RTP breakdown, and your biggest virtual multipliers.
@@ -1002,13 +1002,13 @@ export default function InsightsPage() {
             <div className="flex h-52 flex-col items-center justify-center px-4 text-center">
               <LineChart className="h-7 w-7 text-[var(--text-muted)]" />
               <p className="mt-2 text-sm font-bold text-[var(--text-secondary)]">
-                Play practice rounds to plot Theoretical EV vs Realized Luck
+                Play rounds to plot Theoretical EV vs Realized Luck
               </p>
               <Link
                 to="/blackjack"
                 className="mt-3 rounded-lg bg-[#00e701] px-3.5 py-1.5 text-xs font-black text-[#04180b]"
               >
-                Start Practice Session
+                Start Session
               </Link>
             </div>
           ) : (
@@ -1310,11 +1310,11 @@ export default function InsightsPage() {
         )}
       </section>
 
-      {/* Interactive SVG Cumulative Practice P&L Curve */}
+      {/* Interactive SVG Cumulative P&L Curve */}
       <section className="rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-5 shadow-lg">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-lg font-black text-white">Cumulative Practice P&L Curve</h2>
+            <h2 className="text-lg font-black text-white">Cumulative P&L Curve</h2>
             <p className="text-xs text-[var(--text-secondary)]">
               Hover any round marker to inspect game, stake, return, and cumulative movement
             </p>
@@ -1345,7 +1345,7 @@ export default function InsightsPage() {
             <div className="flex h-52 flex-col items-center justify-center text-center">
               <TrendingUp className="h-7 w-7 text-[var(--text-muted)]" />
               <p className="mt-2 text-sm font-bold text-[var(--text-secondary)]">
-                Play a few practice rounds to plot your P&L curve
+                Play a few rounds to plot your P&L curve
               </p>
               <Link
                 to="/crash"
@@ -1359,7 +1359,7 @@ export default function InsightsPage() {
               viewBox={`0 0 ${chart.width} ${chart.height}`}
               className="block h-56 w-full"
               role="img"
-              aria-label="Interactive cumulative practice P&L chart"
+              aria-label="Interactive cumulative P&L chart"
               onMouseLeave={() => setHoveredIdx(null)}
             >
               <defs>
@@ -1513,7 +1513,7 @@ export default function InsightsPage() {
                 No winning hits recorded yet
               </p>
               <p className="mt-1 text-[11px] text-[var(--text-muted)]">
-                Your highest-multiplier practice returns will be immortalized here.
+                Your highest-multiplier returns will be immortalized here.
               </p>
             </div>
           ) : (

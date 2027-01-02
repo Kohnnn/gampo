@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { nextRoll, rotateSeeds } from '../rng'
 import {
+  allowsStickyWildBonusMode,
   chooseBookSpecialSymbol,
   createSlotGrid,
   evaluateSlot,
@@ -27,16 +28,23 @@ const PUBLIC_DIR = resolve(process.cwd(), 'public')
 describe('engines/slot/slotMath', () => {
   const templateIds = Object.keys(SLOT_TEMPLATES) as SlotTemplateId[]
 
-  it('registers all 21 standalone slot templates plus Tome of Life (22 total)', () => {
-    expect(STANDALONE_SLOT_IDS).toHaveLength(21)
-    expect(templateIds).toHaveLength(22)
+  it('registers all 22 standalone slot templates plus Tome of Life (23 total)', () => {
+    expect(STANDALONE_SLOT_IDS).toHaveLength(22)
+    expect(templateIds).toHaveLength(23)
     for (const id of STANDALONE_SLOT_IDS) {
       expect(SLOT_TEMPLATES[id]).toBeDefined()
     }
     expect(SLOT_TEMPLATES['tome-of-life']).toBeDefined()
+    expect(SLOT_TEMPLATES['zeus-vs-hades'].supportsRealmToggle).toBe(true)
+    expect(SLOT_TEMPLATES['zeus-vs-hades'].altBackdropAsset).toBe(
+      '/assets/games/slots/backdrops/zeus-vs-hades-hades.webp',
+    )
+    expect(SLOT_TEMPLATES['zeus-vs-hades'].altMascotAsset).toBe(
+      '/assets/games/slots/mascots/zeus-vs-hades-hades.webp',
+    )
   })
 
-  it('validates every symbol sprite URL across all 22 slot templates exists on disk with zero atlas strips', () => {
+  it('validates every symbol sprite URL across all 23 slot templates exists on disk with zero atlas strips', () => {
     const atlasStripPattern = /\/slot-rank-[^/]+(?<!-(?:A|K|Q|J|10))\.webp$/
     let totalSymbolsChecked = 0
 
@@ -51,7 +59,7 @@ describe('engines/slot/slotMath', () => {
       }
     }
 
-    expect(totalSymbolsChecked).toBe(22 * 12)
+    expect(totalSymbolsChecked).toBe(23 * 12)
   })
 
   it('maintains spin invariants across all 21 slot templates', () => {
@@ -418,6 +426,7 @@ describe('engines/slot/slotMath', () => {
       bars: ['vegas-wheel', 'vegas-chrome', 'neon-grid'],
       'mummy-cascade': ['sandstorm-chain', 'egypt-sandstone', 'sandstorm'],
       'dragons-fortune': ['hold-and-win', 'phoenix-flame', 'gold-dust'],
+      'zeus-vs-hades': ['duel-vs', 'olympus-marble', 'lightning-rain'],
     }
 
     for (const id of templateIds) {
@@ -867,15 +876,55 @@ describe('engines/slot/slotMath', () => {
     expect(evalRes.uniqueEvent?.headline).toBe('SARCOPHAGUS RESCUE!')
   })
 
-  it('assigns 22 distinct uniqueTwist IDs, badges, and descriptions across all 22 templates', () => {
+  it('assigns 23 distinct uniqueTwist IDs, badges, and descriptions across all 23 templates', () => {
     const allTemplates = Object.values(SLOT_TEMPLATES)
-    expect(allTemplates).toHaveLength(22)
+    expect(allTemplates).toHaveLength(23)
     const uniqueTwists = new Set(allTemplates.map((t) => t.uniqueTwist))
-    expect(uniqueTwists.size).toBe(22)
+    expect(uniqueTwists.size).toBe(23)
     for (const tpl of allTemplates) {
       expect(tpl.uniqueTwistBadge.length).toBeGreaterThan(3)
       expect(tpl.uniqueTwistDesc.length).toBeGreaterThan(15)
     }
+  })
+
+  it('runs Zeus vs Hades dual-realm Olympus & Hades duels with sticky bonus support and additive caps', () => {
+    const tpl = SLOT_TEMPLATES['zeus-vs-hades']
+    const ace = tpl.symbols.find((s) => s.label === 'A')!
+    const wild = tpl.symbols.find((s) => s.kind === 'wild')!
+    const jack = tpl.symbols.find((s) => s.label === 'J')!
+
+    const grid: SlotGrid = Array.from({ length: tpl.reels }, (_, col) =>
+      Array.from({ length: tpl.rows }, (_, row) => {
+        if (col === 1 && row === 2) return wild.id
+        if (col === 3 && row === 1) return wild.id
+        return row === 2 ? ace.id : jack.id
+      }),
+    )
+
+    const olympusEval = evaluateSlot('zeus-vs-hades', grid, 10, undefined, {
+      realmMode: 'olympus',
+      freeSpin: true,
+    })
+    expect(olympusEval.signatureMechanic).toBe('duel-vs')
+    expect(olympusEval.duelShowdowns).toHaveLength(2)
+    expect(olympusEval.uniqueEvent?.twistId).toBe('olympus-hades-realm')
+    expect(olympusEval.uniqueEvent?.headline).toMatch(/^OLYMPUS CLASH /)
+    expect(olympusEval.effectiveMultiplier).toBeLessThanOrEqual(50)
+    expect(olympusEval.totalPayout).toBeLessThanOrEqual(10 * 15000)
+
+    const hadesEval = evaluateSlot('zeus-vs-hades', grid, 10, undefined, {
+      realmMode: 'hades',
+      freeSpin: true,
+      featureTier: 'super',
+    })
+    expect(hadesEval.uniqueEvent?.twistId).toBe('olympus-hades-realm')
+    expect(hadesEval.uniqueEvent?.headline).toMatch(/^HADES INFERNO /)
+    expect(hadesEval.effectiveMultiplier).toBeLessThanOrEqual(100)
+    expect(hadesEval.totalPayout).toBeLessThanOrEqual(10 * 15000)
+
+    expect(allowsStickyWildBonusMode(undefined, undefined, 'zeus-vs-hades', 'hades')).toBe(true)
+    expect(allowsStickyWildBonusMode('hades-inferno')).toBe(true)
+    expect(allowsStickyWildBonusMode('olympus-clash')).toBe(true)
   })
 
   it('fires iron-fist ko-combo-uppercut (5x-250x) on koComboRound >= 2 or duel hit', () => {

@@ -59,6 +59,7 @@ type SlotSortId =
 const ANIME_SLOT_SLUGS = new Set(['celestial-princess', 'moonlight-trinity'])
 
 const HOT_SLOT_SLUGS = new Set([
+  'zeus-vs-hades',
   'dragons-fortune',
   'celestial-princess',
   'moonlight-trinity',
@@ -72,6 +73,7 @@ const HOT_SLOT_SLUGS = new Set([
 ])
 
 const RECOMMENDED_SLOT_ORDER = [
+  'zeus-vs-hades',
   'dragons-fortune',
   'celestial-princess',
   'moonlight-trinity',
@@ -111,6 +113,12 @@ const SPOTLIGHT_SLOT_DEFS: ReadonlyArray<{
   ctaTone: 'anime' | 'emerald' | 'gold'
 }> = [
   {
+    slug: 'zeus-vs-hades',
+    eyebrow: 'NEW · 15,000× DUEL',
+    highlight: 'Olympus vs Hades dual-realm expanding Wild battles up to 100×',
+    ctaTone: 'gold',
+  },
+  {
     slug: 'dragons-fortune',
     eyebrow: 'NEW · 12,000× PEARL',
     highlight: 'Imperial Hold & Respin + 10× Full-Board Dragon Bonus',
@@ -127,12 +135,6 @@ const SPOTLIGHT_SLOT_DEFS: ReadonlyArray<{
     eyebrow: 'ANIME · 5×5 GRID',
     highlight: '3 heroines cast spells into Trinity Spins',
     ctaTone: 'anime',
-  },
-  {
-    slug: 'wanted-revelation',
-    eyebrow: 'DUEL VS · 100×',
-    highlight: 'Full-reel showdown wilds up to 100×',
-    ctaTone: 'emerald',
   },
 ]
 
@@ -204,14 +206,21 @@ function resolveSlotTemplate(slug: string): SlotTemplate | undefined {
   return SLOT_TEMPLATES[key]
 }
 
-function resolveVolatilityBucket(volatility?: SlotVolatility): Exclude<VolatilityFilterId, 'all'> {
-  if (volatility === 'Very High') return 'extreme'
+type AnyVolatility = SlotVolatility | 'Extreme'
+
+function normalizeCatalogVolatility(volatility?: AnyVolatility): SlotVolatility {
+  if (volatility === 'Extreme') return 'Very High'
+  return volatility ?? 'Medium'
+}
+
+function resolveVolatilityBucket(volatility?: AnyVolatility): Exclude<VolatilityFilterId, 'all'> {
+  if (volatility === 'Very High' || volatility === 'Extreme') return 'extreme'
   if (volatility === 'High') return 'high'
   return 'medium'
 }
 
-function volatilityRank(volatility?: SlotVolatility): number {
-  if (volatility === 'Very High') return 5
+function volatilityRank(volatility?: AnyVolatility): number {
+  if (volatility === 'Very High' || volatility === 'Extreme') return 5
   if (volatility === 'High') return 4
   if (volatility === 'Med-High') return 3
   if (volatility === 'Medium') return 2
@@ -219,13 +228,13 @@ function volatilityRank(volatility?: SlotVolatility): number {
   return 2
 }
 
-function volatilityBolts(volatility?: SlotVolatility): {
+function volatilityBolts(volatility?: AnyVolatility): {
   bolts: number
   label: string
   activeClass: string
   textClass: string
 } {
-  if (volatility === 'Very High') {
+  if (volatility === 'Very High' || volatility === 'Extreme') {
     return {
       bolts: 5,
       label: 'Extreme',
@@ -265,7 +274,7 @@ function volatilityBolts(volatility?: SlotVolatility): {
   }
 }
 
-function VolatilityLightningMeter({ volatility }: { volatility?: SlotVolatility }) {
+function VolatilityLightningMeter({ volatility }: { volatility?: AnyVolatility }) {
   const meta = volatilityBolts(volatility)
   return (
     <div
@@ -334,7 +343,7 @@ function SlotCabinetCard({
   const badgeText = isAnime
     ? 'ANIME FLAGSHIP'
     : template?.mechanicBadge ?? game.mechanicLabel ?? 'MULTI-SLOT STUDIO'
-  const volatility = template?.volatility ?? game.volatility ?? 'Medium'
+  const volatility = normalizeCatalogVolatility(template?.volatility ?? game.volatility ?? 'Medium')
   const isHot = HOT_SLOT_SLUGS.has(game.slug) || game.rtpPct >= 96.4
   const isHighVol = volatility === 'High' || volatility === 'Very High'
   const featureBuySpec = resolveFeatureBuySpec(game, template)
@@ -540,7 +549,7 @@ function FeaturedStudioSpotlight({
         {items.map(({ def, record }) => {
           const { game, template } = record
           const accent = template?.atmosphere.accentHex ?? game.accent
-          const volatility = template?.volatility ?? game.volatility ?? 'Very High'
+          const volatility = normalizeCatalogVolatility(template?.volatility ?? game.volatility ?? 'Very High')
           const maxWin = template?.maxWin ?? game.maxWin ?? '10,000×'
 
           return (
@@ -899,7 +908,7 @@ export function SlotsLobbyPage() {
               Slots Lobby
             </h1>
             <p className="mt-1.5 max-w-2xl text-sm text-[var(--text-secondary)]">
-              Explore all {allSlots.length} Virtual GC slot cabinets — including Dragon&apos;s Fortune, Anime Flagships, Slot Bonus Battles, and all 22 signature PixiJS template slots.
+              Explore all {allSlots.length} Virtual GC slot cabinets — including Zeus vs Hades, Dragon&apos;s Fortune, Anime Flagships, Slot Bonus Battles, and all signature PixiJS template slots.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">

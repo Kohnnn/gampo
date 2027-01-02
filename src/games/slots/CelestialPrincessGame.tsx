@@ -307,18 +307,18 @@ const MULT_POOL_BASE: ReadonlyArray<readonly [number, number]> = [
 ]
 
 const MULT_POOL_FS: ReadonlyArray<readonly [number, number]> = [
-  [2, 305],
-  [3, 232],
-  [5, 176],
-  [8, 100],
-  [10, 66],
-  [15, 40],
+  [2, 310],
+  [3, 240],
+  [5, 185],
+  [8, 104],
+  [10, 68],
+  [15, 42],
   [25, 26],
-  [50, 15],
-  [100, 9.0],
-  [250, 4.8],
-  [500, 2.5],
-  [1000, 1.4],
+  [50, 14],
+  [100, 6.2],
+  [250, 2.4],
+  [500, 0.8],
+  [1000, 0.3],
 ]
 
 // Deterministic twilight starlight bokeh coordinates (ZERO non-deterministic RNG)
@@ -416,9 +416,9 @@ function buildWeights(
   scatterBoost: number,
   highPayBoost: number,
 ): ReadonlyArray<readonly [SymbolId, number]> {
-  const baseScat = isFs ? 1.55 : ante ? 2.34 : 1.90
+  const baseScat = isFs ? 1.50 : ante ? 2.34 : 1.90
   const scatW = baseScat * Math.min(1.18, Math.pow(scatterBoost, 0.35))
-  const multW = isFs ? 2.55 : 1.18
+  const multW = isFs ? 2.45 : 1.18
   const hp = Math.min(1.12, highPayBoost)
   return [
     ['sun-crown', 5.0 * hp],
@@ -641,6 +641,81 @@ function planCelestialSpin(params: {
     nextGlobalMult,
     finalWinMult: boostedMult,
     receipt,
+  }
+}
+
+export interface CelestialBonusSimResult {
+  costGc: number
+  payoutGc: number
+  returnRatio: number
+  winMult: number
+  spinsPlayed: number
+  finalGlobalMult: number
+  capped: boolean
+  maxWinMult: number
+}
+
+/**
+ * Pure deterministic simulation of a full Celestial Princess Feature-Buy bonus round
+ * (4 guaranteed Scatters -> 15 Free Spins with sticky Winged Heart Global Multiplier & retriggers).
+ */
+export function simulateCelestialBonusRound(
+  stake: number,
+  oddsMode: ReturnType<typeof oddsModeStore.getState>['mode'] = 'strict',
+  tier: 'standard' | 'super' = 'standard',
+): CelestialBonusSimResult {
+  const safeStake = round2(Math.max(0.01, stake))
+  const isSuper = tier === 'super'
+  const costGc = round2(safeStake * (isSuper ? SUPER_FEATURE_BUY_MULT : FEATURE_BUY_MULT))
+  const maxCapGc = round2(MAX_WIN_MULT * safeStake)
+
+  const triggerPlan = planCelestialSpin({
+    isFs: false,
+    ante: false,
+    globalMult: 0,
+    baseStake: safeStake,
+    forceScatters: isSuper ? 5 : 4,
+    oddsMode,
+  })
+
+  let cumulativeGc = Math.min(maxCapGc, round2(triggerPlan.finalWinMult * safeStake))
+  let spinsLeft = FREE_SPINS_START
+  let played = 0
+  let stickyGlobal = isSuper ? SUPER_FS_START_MULT : 0
+
+  while (spinsLeft > 0 && played < MAX_FS_SPINS_PLAYED && cumulativeGc < maxCapGc) {
+    spinsLeft -= 1
+    played += 1
+
+    const plan = planCelestialSpin({
+      isFs: true,
+      ante: false,
+      globalMult: stickyGlobal,
+      baseStake: safeStake,
+      oddsMode,
+    })
+
+    stickyGlobal = plan.nextGlobalMult
+    const spinWinGc = round2(plan.finalWinMult * safeStake)
+    cumulativeGc = Math.min(maxCapGc, round2(cumulativeGc + spinWinGc))
+
+    if (plan.scatterCount >= 3 && played + spinsLeft < MAX_FS_SPINS_PLAYED) {
+      spinsLeft += FREE_SPINS_RETRIGGER
+    }
+  }
+
+  const winMult = round2(cumulativeGc / safeStake)
+  const returnRatio = costGc > 0 ? round2(cumulativeGc / costGc) : 0
+
+  return {
+    costGc,
+    payoutGc: cumulativeGc,
+    returnRatio,
+    winMult,
+    spinsPlayed: played,
+    finalGlobalMult: stickyGlobal,
+    capped: cumulativeGc >= maxCapGc,
+    maxWinMult: MAX_WIN_MULT,
   }
 }
 
@@ -3786,7 +3861,7 @@ export function CelestialPrincessGame() {
                         className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-cyan-400 to-emerald-400 px-3.5 py-2.5 text-xs font-black text-slate-950 shadow-[0_0_16px_rgba(34,211,238,0.35)] transition hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         <Play className="h-3.5 w-3.5 fill-current" />
-                        Activate Practice Feature
+                        Activate Bonus Feature
                       </button>
                     </div>
                   </div>
@@ -3853,7 +3928,7 @@ export function CelestialPrincessGame() {
                         className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-violet-400 via-fuchsia-400 to-rose-400 px-3.5 py-2.5 text-xs font-black text-slate-950 shadow-[0_0_18px_rgba(192,132,252,0.42)] transition hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         <Play className="h-3.5 w-3.5 fill-current" />
-                        Activate Practice Feature
+                        Activate Bonus Feature
                       </button>
                     </div>
                   </div>
@@ -3925,7 +4000,7 @@ export function CelestialPrincessGame() {
                         className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-300 via-yellow-400 to-orange-400 px-3.5 py-2.5 text-xs font-black text-slate-950 shadow-[0_0_22px_rgba(251,191,36,0.5)] transition hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         <Play className="h-3.5 w-3.5 fill-current" />
-                        Activate Practice Feature
+                        Activate Bonus Feature
                       </button>
                     </div>
                   </div>
@@ -3933,7 +4008,7 @@ export function CelestialPrincessGame() {
 
                 <p className="mt-4 flex items-center gap-1.5 text-[11px] text-slate-400">
                   <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                  Uses virtual GC practice credits only. No real money is wagered or paid out.
+                  Uses virtual GC credits only. No real money is wagered or paid out.
                 </p>
               </motion.div>
             </motion.div>

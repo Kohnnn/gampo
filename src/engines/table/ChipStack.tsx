@@ -171,7 +171,7 @@ function Stack({
       transition={{ type: 'spring', stiffness: 320, damping: 22 }}
       className={`relative shrink-0 ${className ?? ''}`}
       style={{ width: spec.disk, height: stackHeight }}
-      aria-label={`${count} ${value} GC practice chips`}
+      aria-label={`${count} ${value} GC chips`}
     >
       {/* Ambient felt contact shadow */}
       <span
@@ -215,7 +215,7 @@ export function ChipStack({
       <div
         className={`flex flex-wrap items-end gap-2.5 ${className ?? ''}`}
         role="group"
-        aria-label="Practice credit chip values"
+        aria-label="Virtual GC chip values"
       >
         {VALUES.map((chip) => {
           const isSelected = selected && chip === value
@@ -230,7 +230,7 @@ export function ChipStack({
               }`}
               onClick={() => onSelect?.(chip)}
               aria-pressed={isSelected}
-              aria-label={`${chip} GC practice chip`}
+              aria-label={`${chip} GC chip`}
             >
               <ClayChipDisk value={chip} diameter={spec.disk} fontSize={spec.font} />
             </button>

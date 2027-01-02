@@ -415,7 +415,7 @@ export function TomeOfLifeGame() {
     autoTimerRef.current = setTimeout(() => {
       if (!autoActiveRef.current) return
       const ok = startPaidSpinRef.current(stake)
-      if (!ok) stopAutoSpin('Insufficient practice balance.')
+      if (!ok) stopAutoSpin('Insufficient balance.')
     }, delay)
   }, [stake, stopAutoSpin])
 
@@ -624,7 +624,7 @@ export function TomeOfLifeGame() {
       pushToast({
         id: `tome-balance-${Date.now()}`,
         title: 'Spin paused',
-        message: 'Practice balance is too low for that practice stake.',
+        message: 'Balance is too low for that bet.',
         tone: 'warning',
         createdAt: Date.now(),
       })
@@ -698,7 +698,7 @@ export function TomeOfLifeGame() {
     setAutoActive(true)
     setAutoRemaining(initialCount)
     const ok = startPaidSpin(stake)
-    if (!ok) stopAutoSpin('Insufficient practice balance.')
+    if (!ok) stopAutoSpin('Insufficient balance.')
   }, [freeSpinsLeft, preBonusOffer, spinning, stake, startPaidSpin, stopAutoSpin])
 
   const handleBuyTier = useCallback((tier: FeatureBuyTier) => {
@@ -939,7 +939,7 @@ export function TomeOfLifeGame() {
             subtitle: `${bonusPlayedRef.current} Free Spins · Peak ${formatMultiplier(peakMultRef.current)}`,
             detail: nextHuntEntry
               ? `Next queued bonus: ${nextHuntEntry.slotTitle}`
-              : 'All virtual GC practice-credit returns credited.',
+              : 'All virtual GC returns credited.',
             nextHuntEntry,
           },
           4800,
@@ -1484,7 +1484,7 @@ export function TomeOfLifeGame() {
           </div>
         </div>
 
-        {/* Live Practice Feed directly below */}
+        {/* Live Floor Feed directly below */}
         <div className="mt-5">
           <LiveBetsTable currentGame="tomeoflife" />
         </div>
@@ -1503,13 +1503,13 @@ export function TomeOfLifeGame() {
         game="tomeoflife"
       />
 
-      {/* Multi-Tier Practice Feature Buy Modal */}
+      {/* Multi-Tier Bonus Buy Modal */}
       {featureBuyOpen && (
         <div
           className="fixed inset-0 z-[70] grid place-items-center bg-black/75 p-4 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
-          aria-label="Tome of Life practice feature buy"
+          aria-label="Tome of Life bonus buy"
           onClick={() => setFeatureBuyOpen(false)}
         >
           <div
@@ -1519,7 +1519,7 @@ export function TomeOfLifeGame() {
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="text-[10px] font-black uppercase tracking-[.2em] text-violet-300">
-                  Practice Feature Buy · 100% GC Credits
+                  Bonus Buy · Virtual GC
                 </p>
                 <h3 className="mt-1 text-xl font-black text-[var(--text-primary)]">{template.title}</h3>
                 <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
@@ -1592,7 +1592,7 @@ export function TomeOfLifeGame() {
 
             <p className="mt-4 flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
               <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[var(--accent-primary)]" />
-              Uses virtual GC practice credits only. No real money is wagered or paid out.
+              Uses virtual GC credits only. No real money is wagered or paid out.
             </p>
           </div>
         </div>
@@ -1674,7 +1674,7 @@ export function TomeOfLifeGame() {
                     className="flex items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/70 px-3 py-2"
                   >
                     <img
-                      src={`${symbol.asset}?v=293`}
+                      src={`${symbol.asset}?v=2110`}
                       alt={symbol.label}
                       className="h-10 w-10 shrink-0 rounded-lg bg-black/40 object-contain p-0.5"
                     />
@@ -1701,7 +1701,7 @@ export function TomeOfLifeGame() {
 
             <div className="mt-4 rounded-xl border border-violet-400/25 bg-violet-500/10 p-3 text-xs leading-5 text-[var(--text-secondary)]">
               <BookOpen className="mr-1.5 inline h-3.5 w-3.5 text-violet-300" />
-              {template.rtpDisclosure} Virtual GC practice credits only.
+              {template.rtpDisclosure} Virtual GC credits only.
             </div>
           </div>
         </div>
@@ -1714,7 +1714,7 @@ export function TomeOfLifeGame() {
         gameSlug="tomeoflife"
         gameTitle={template.title}
         roundKey={bigWin?.id}
-        mascotUrl={`/assets/games/slots/mascots/${template.id}.webp?v=293`}
+        mascotUrl={`/assets/games/slots/mascots/${template.id}.webp?v=2110`}
         onClose={() => setBigWin(null)}
       />
     </div>

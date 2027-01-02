@@ -207,12 +207,12 @@ export function DinoGame() {
   const status = useMemo(
     () =>
       crashed
-        ? 'Laser impact! Place a new practice bet to sprint again.'
+        ? 'Laser impact! Place a new bet to sprint again.'
         : cashoutFlash
-          ? 'Sprint secured. Practice credits returned safely.'
+          ? 'Sprint secured. Virtual GC returned safely.'
           : running
             ? 'Cyber-dino live — press Space or click Jump over crimson lasers.'
-            : 'Place a practice bet in the dock to launch the cyber-dino sprint.',
+            : 'Place a bet in the dock to launch the cyber-dino sprint.',
     [cashoutFlash, crashed, running],
   )
 

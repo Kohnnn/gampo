@@ -59,9 +59,9 @@ const SUPER_FEATURE_BUY_MULT = 180
 const SUPER_FS_START_MULT = 5
 const SUPER_FS_EXTRA_SPINS = 2
 const MAX_FS_SPINS_CAP = 20
-// Calibrated disciplined Strict-mode cadence (~30.5% hit rate, ~96.4% total RTP)
+// Calibrated disciplined Strict-mode cadence (~30.5% hit rate, ~95.5% total RTP & ~0.88-0.96 Feature Buy return)
 const BASE_NATURAL_GRID_CHANCE = 0.36
-const FS_NATURAL_GRID_CHANCE = 0.24
+const FS_NATURAL_GRID_CHANCE = 0.08
 const BASE_GIRL_POWER_CHANCE = 0.14
 
 type HeroineId = 'ruby' | 'sapphire' | 'amethyst'
@@ -718,6 +718,206 @@ function applyHeroineSpell(params: {
       affectedCoords,
       beamColor: '#c084fc',
     },
+  }
+}
+
+function resolveMoonlightCascadesSync(params: {
+  startBoard: BoardGrid
+  startMult: number
+  startMeter: number
+  chargeMeter: boolean
+}): {
+  board: BoardGrid
+  mult: number
+  meter: number
+  wonMult: number
+  steps: number
+  cleared: boolean
+} {
+  let curBoard = cloneBoard(params.startBoard)
+  let mult = params.startMult
+  let meter = params.startMeter
+  let wonMult = 0
+  let steps = 0
+
+  while (steps < 25) {
+    const matches = findBoardMatches(curBoard)
+    if (matches.length === 0) break
+
+    steps += 1
+    const toClear = new Set<string>()
+    const toSpawnWild = new Set<string>()
+    let stepWinMult = 0
+    let meterAdded = 0
+
+    for (const m of matches) {
+      stepWinMult = round2(stepWinMult + m.baseMult * mult)
+      if (params.chargeMeter && (isHeroineSymbol(m.payKey as SymbolId) || m.payKey === 'mixed-heroine')) {
+        const segAdd = m.length === 5 ? 3 : m.length === 4 ? 2 : 1
+        meterAdded += segAdd
+      }
+      for (const cell of m.cells) {
+        toClear.add(`${cell.r},${cell.c}`)
+      }
+      if (m.length === 3 && m.payKey !== 'wild') {
+        const mid = m.cells[1]
+        if (curBoard[mid.r][mid.c]?.id !== 'wild') {
+          toSpawnWild.add(`${mid.r},${mid.c}`)
+        }
+      }
+    }
+
+    wonMult = round2(wonMult + stepWinMult)
+    if (meterAdded > 0) {
+      meter = Math.min(3, meter + meterAdded)
+    }
+
+    for (const coord of toClear) {
+      const [rStr, cStr] = coord.split(',')
+      const r = Number(rStr)
+      const c = Number(cStr)
+      curBoard[r][c] = toSpawnWild.has(coord)
+        ? { uid: nextTileUid(), id: 'wild' }
+        : null
+    }
+
+    curBoard = applyGravityNoRefill(curBoard)
+    mult = Math.min(MAX_CASCADE_MULT, mult + 1)
+
+    const clearCheck = checkAndFinalizeClear(curBoard)
+    if (clearCheck.cleared) {
+      return { board: clearCheck.board, mult, meter, wonMult, steps, cleared: true }
+    }
+  }
+
+  const finalCheck = checkAndFinalizeClear(curBoard)
+  return {
+    board: finalCheck.cleared ? finalCheck.board : curBoard,
+    mult,
+    meter,
+    wonMult,
+    steps,
+    cleared: finalCheck.cleared,
+  }
+}
+
+export interface MoonlightBonusSimResult {
+  costGc: number
+  payoutGc: number
+  returnRatio: number
+  winMult: number
+  spinsPlayed: number
+  finalCascadeMult: number
+  heroine: HeroineId
+  capped: boolean
+  maxWinMult: number
+}
+
+/**
+ * Pure deterministic simulation of a full Moonlight Trinity Feature-Buy bonus round
+ * (80× Standard / 180× Super with chosen heroine, guaranteed spells & persistent multiplier).
+ */
+export function simulateMoonlightBonusRound(
+  stake: number,
+  oddsMode: ReturnType<typeof oddsModeStore.getState>['mode'] = 'strict',
+  heroine: HeroineId = 'sapphire',
+  tier: 'standard' | 'super' = 'standard',
+): MoonlightBonusSimResult {
+  const safeStake = round2(Math.max(0.01, stake))
+  const isSuper = tier === 'super'
+  const costGc = round2(safeStake * (isSuper ? SUPER_FEATURE_BUY_MULT : FEATURE_BUY_MULT))
+  const maxCapGc = round2(MAX_WIN_MULT * safeStake)
+  const spec = HEROINES[heroine]
+  const receipt = nextRoll(isSuper ? 'moonlight-trinity:super-buy' : 'moonlight-trinity:buy')
+  const mods = oddsSlotWeightModifiers(oddsMode)
+
+  let spinsLeft = Math.min(MAX_FS_SPINS_CAP, spec.fsSpins + (isSuper ? SUPER_FS_EXTRA_SPINS : 0))
+  let totalAwarded = spinsLeft
+  let persistentMult = isSuper ? SUPER_FS_START_MULT : 1
+  let meter = 0
+  let cumulativeGc = 0
+  let spinIndex = 0
+
+  while (spinsLeft > 0 && cumulativeGc < maxCapGc) {
+    spinsLeft -= 1
+    spinIndex += 1
+
+    const fresh = createFreshGrid(
+      `mt:${receipt.nonce}:fs:${heroine}:${spinIndex}`,
+      mods.highPayBoost,
+      FS_NATURAL_GRID_CHANCE,
+    )
+
+    const res = resolveMoonlightCascadesSync({
+      startBoard: fresh,
+      startMult: persistentMult,
+      startMeter: meter,
+      chargeMeter: true,
+    })
+
+    let spinMultWon = res.wonMult
+    persistentMult = res.mult
+    meter = res.meter
+    let cleared = res.cleared
+
+    if (!cleared) {
+      const spellOut = applyHeroineSpell({
+        board: res.board,
+        heroine,
+        boosted: true,
+        scope: `mt:${receipt.nonce}:fs-spell:${spinIndex}`,
+      })
+      const postClear = checkAndFinalizeClear(spellOut.board)
+      if (postClear.cleared) {
+        cleared = true
+      } else {
+        const res2 = resolveMoonlightCascadesSync({
+          startBoard: spellOut.board,
+          startMult: persistentMult,
+          startMeter: meter,
+          chargeMeter: true,
+        })
+        spinMultWon = round2(spinMultWon + res2.wonMult)
+        persistentMult = res2.mult
+        meter = res2.meter
+        cleared = res2.cleared
+      }
+    }
+
+    if (cleared) {
+      spinMultWon = round2(spinMultWon + GRID_CLEAR_BONUS_MULT)
+    }
+
+    const boostedSpinMult =
+      spinMultWon > 0
+        ? oddsPayoutMultiplier(spinMultWon, BASE_RTP_PCT / 100, oddsMode)
+        : 0
+    const spinGc = round2(boostedSpinMult * safeStake)
+    cumulativeGc = Math.min(maxCapGc, round2(cumulativeGc + spinGc))
+
+    if (meter >= 3 && totalAwarded < MAX_FS_SPINS_CAP) {
+      const add = Math.min(spec.fsRetrigger, MAX_FS_SPINS_CAP - totalAwarded)
+      spinsLeft += add
+      totalAwarded += add
+      meter = 0
+    } else if (meter >= 3) {
+      meter = 0
+    }
+  }
+
+  const winMult = round2(cumulativeGc / safeStake)
+  const returnRatio = costGc > 0 ? round2(cumulativeGc / costGc) : 0
+
+  return {
+    costGc,
+    payoutGc: cumulativeGc,
+    returnRatio,
+    winMult,
+    spinsPlayed: spinIndex,
+    finalCascadeMult: persistentMult,
+    heroine,
+    capped: cumulativeGc >= maxCapGc,
+    maxWinMult: MAX_WIN_MULT,
   }
 }
 
@@ -3669,7 +3869,7 @@ export function MoonlightTrinityGame() {
                         className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-cyan-400 to-emerald-400 px-3.5 py-2.5 text-xs font-black text-slate-950 shadow-[0_0_16px_rgba(34,211,238,0.35)] transition hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         <Play className="h-3.5 w-3.5 fill-current" />
-                        Activate Practice Feature
+                        Activate Bonus Feature
                       </button>
                     </div>
                   </div>
@@ -3736,7 +3936,7 @@ export function MoonlightTrinityGame() {
                         className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-violet-400 via-fuchsia-400 to-sky-400 px-3.5 py-2.5 text-xs font-black text-slate-950 shadow-[0_0_18px_rgba(192,132,252,0.42)] transition hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         <Play className="h-3.5 w-3.5 fill-current" />
-                        Activate Practice Feature
+                        Activate Bonus Feature
                       </button>
                     </div>
                   </div>
@@ -3808,7 +4008,7 @@ export function MoonlightTrinityGame() {
                         className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-300 via-yellow-400 to-orange-400 px-3.5 py-2.5 text-xs font-black text-slate-950 shadow-[0_0_22px_rgba(251,191,36,0.5)] transition hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         <Play className="h-3.5 w-3.5 fill-current" />
-                        Activate Practice Feature
+                        Activate Bonus Feature
                       </button>
                     </div>
                   </div>
@@ -3816,7 +4016,7 @@ export function MoonlightTrinityGame() {
 
                 <p className="mt-4 flex items-center gap-1.5 text-[11px] text-slate-400">
                   <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                  Uses virtual GC practice credits only. No real money is wagered or paid out.
+                  Uses virtual GC credits only. No real money is wagered or paid out.
                 </p>
               </motion.div>
             </motion.div>

@@ -916,7 +916,7 @@ export function BonusHuntDrawer({
     playSound('click')
     const modeSuffix = replay.bonusMode ? ` [${replay.bonusMode}]` : ''
     const summaryText = [
-      `GamPo Practice Hit Card — ${replay.slotTitle}${modeSuffix}`,
+      `GamPo Hit Card — ${replay.slotTitle}${modeSuffix}`,
       `Multiplier: ${formatMultiplier(replay.totalMult)}`,
       `Win: ${formatCredits(replay.totalWinGc)} (Stake: ${formatCredits(replay.stakeGc)})`,
       `Seed: ${replay.seed} · 100% Virtual GC`,
@@ -2104,7 +2104,7 @@ export function BonusHuntDrawer({
 
         {/* Footer disclaimer */}
         <div className="border-t border-white/10 bg-black/35 px-4 py-2.5 text-[10px] text-slate-500">
-          100% virtual GC practice credits · Session stats &amp; Bonus Hunt queue persist locally.
+          100% Virtual GC · Session stats &amp; Bonus Hunt queue persist locally.
         </div>
       </aside>
     </div>

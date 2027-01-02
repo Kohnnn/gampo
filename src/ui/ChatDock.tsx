@@ -51,7 +51,7 @@ const SEED_MESSAGES: ChatMessage[] = [
     id: 'seed-1',
     user: 'Atlas',
     badge: 'Silver',
-    text: 'Testing 16-row Plinko variance with 10 GC practice stakes today.',
+    text: 'Testing 16-row Plinko variance with 10 GC stakes today.',
     tone: 'community',
     time: 'now',
   },
@@ -67,7 +67,7 @@ const SEED_MESSAGES: ChatMessage[] = [
     id: 'seed-3',
     user: 'Orion',
     badge: 'Bronze',
-    text: 'Landed a 6.40x practice hit on Mines after 4 safe gems!',
+    text: 'Landed a 6.40x hit on Mines after 4 safe gems!',
     tone: 'bigwin',
     time: 'now',
   },
@@ -75,9 +75,9 @@ const SEED_MESSAGES: ChatMessage[] = [
 
 const AMBIENT_CHAT: Array<{ user: string; badge: string; text: string }> = [
   { user: 'Nova', badge: 'Gold', text: 'Auto-betting 10 rounds on Dice at 2.00x target to compare variance.' },
-  { user: 'Sable', badge: 'Silver', text: 'Blackjack basic strategy really tightens the practice curve over 25 hands.' },
+  { user: 'Sable', badge: 'Silver', text: 'Blackjack basic strategy really tightens the variance curve over 25 hands.' },
   { user: 'Juno', badge: 'Platinum', text: 'Just verified my last Crash nonce in the Fairness modal — exact match.' },
-  { user: 'Kestrel', badge: 'Bronze', text: 'Parlay practice slip on the Sportsbook looks clean in Bet365 green.' },
+  { user: 'Kestrel', badge: 'Bronze', text: 'Parlay slip on the Sportsbook looks clean in Bet365 green.' },
   { user: 'Lyra', badge: 'Gold', text: 'Pinned Plinko, Crash, and Mines to the sidebar for fast switching.' },
 ]
 
@@ -208,7 +208,7 @@ function EquityCurveChart({ rounds }: { rounds: RoundSummary[] }) {
         viewBox={`0 0 ${width} ${height}`}
         className="h-36 w-full overflow-visible select-none"
         onMouseLeave={() => setHoverIdx(null)}
-        aria-label="Session practice profit and loss chart"
+        aria-label="Session profit and loss chart"
       >
         <defs>
           <linearGradient id="pnl-fill-pos" x1="0" y1="0" x2="0" y2="1">
@@ -290,7 +290,7 @@ function EquityCurveChart({ rounds }: { rounds: RoundSummary[] }) {
 
       {rounds.length === 0 && (
         <p className="mt-1 text-center text-[11px] text-[#7f94a8]">
-          Play a practice round to plot your live equity curve.
+          Play a round to plot your live equity curve.
         </p>
       )}
     </div>
@@ -329,10 +329,10 @@ export function ChatDock({
         const stake = prev && prev.kind === 'stake' ? Math.abs(prev.amount) : 0
         const mult = Number(entry.meta?.multiplier) || (stake > 0 ? entry.amount / stake : 0)
         if (mult >= 2 || entry.amount >= 100) {
-          const gameTitle = entry.game ? catalogBySlug[entry.game]?.title ?? entry.game : 'Practice Studio'
+          const gameTitle = entry.game ? catalogBySlug[entry.game]?.title ?? entry.game : 'GamPo Studio'
           newCallouts.push({
             id: `win-${entry.id}`,
-            user: 'Big Practice Hit',
+            user: 'Big Floor Hit',
             badge: mult >= 2 ? formatMultiplier(mult) : undefined,
             text: `You landed ${formatCredits(entry.amount)} on ${gameTitle}!`,
             tone: 'bigwin',
@@ -430,7 +430,7 @@ export function ChatDock({
       {
         id: 'first-round',
         title: 'First Round',
-        description: 'Complete your first practice round',
+        description: 'Complete your first round',
         reward: 100,
         current: Math.min(1, totalRounds),
         target: 1,
@@ -438,7 +438,7 @@ export function ChatDock({
       {
         id: 'ten-rounds',
         title: '10 Rounds',
-        description: 'Complete 10 practice rounds',
+        description: 'Complete 10 rounds',
         reward: 250,
         current: Math.min(10, totalRounds),
         target: 10,
@@ -446,7 +446,7 @@ export function ChatDock({
       {
         id: 'hit-5x',
         title: '5× Hit',
-        description: 'Land a 5.00× or higher practice multiplier',
+        description: 'Land a 5.00× or higher multiplier',
         reward: 300,
         current: Math.min(5, Number(maxMult.toFixed(2))),
         target: 5,
@@ -454,7 +454,7 @@ export function ChatDock({
       {
         id: 'hit-25x',
         title: '25× Hit',
-        description: 'Land a 25.00× or higher practice multiplier',
+        description: 'Land a 25.00× or higher multiplier',
         reward: 750,
         current: Math.min(25, Number(maxMult.toFixed(2))),
         target: 25,
@@ -462,7 +462,7 @@ export function ChatDock({
       {
         id: 'explorer',
         title: 'Explorer',
-        description: 'Try 3 different simulator games',
+        description: 'Try 3 different studio games',
         reward: 200,
         current: Math.min(3, uniqueGames),
         target: 3,
@@ -547,7 +547,7 @@ export function ChatDock({
       {tab === 'chat' && (
         <>
           <div className="border-b border-[var(--border)]/70 bg-[var(--bg-canvas)]/60 px-3.5 py-2 text-[11px] text-[var(--text-muted)]">
-            Simulated community room · Practice credits only
+            Community lounge · Virtual GC only
           </div>
           <div
             ref={listRef}
@@ -598,7 +598,7 @@ export function ChatDock({
                 onKeyDown={(event) => {
                   if (event.key === 'Enter') sendMessage()
                 }}
-                placeholder="Post to practice room…"
+                placeholder="Post to community chat…"
                 aria-label="Chat message"
                 className="min-w-0 flex-1 bg-transparent px-2 text-xs text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
               />
@@ -621,7 +621,7 @@ export function ChatDock({
           <div className="flex items-center justify-between">
             <div>
               <h3 className="text-sm font-bold text-[var(--text-primary)]">Live Session Stats</h3>
-              <p className="text-[11px] text-[var(--text-muted)]">Real-time practice PnL tracker</p>
+              <p className="text-[11px] text-[var(--text-muted)]">Real-time session PnL tracker</p>
             </div>
             <button
               type="button"
@@ -671,7 +671,7 @@ export function ChatDock({
           <EquityCurveChart rounds={sessionRounds} />
 
           <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-surface)]/60 p-3 text-[11px] leading-5 text-[var(--text-secondary)]">
-            Session stats track your simulated rounds in virtual <strong className="text-[var(--text-primary)]">GC</strong> practice credits. Resetting clears only this session curve.
+            Session stats track your rounds in virtual <strong className="text-[var(--text-primary)]">GC</strong> credits. Resetting clears only this session curve.
           </div>
         </div>
       )}
@@ -681,7 +681,7 @@ export function ChatDock({
         <div className="flex-1 space-y-3 overflow-y-auto p-3.5">
           <div className="flex items-center justify-between">
             <div>
-              <h3 className="text-sm font-bold text-[var(--text-primary)]">Practice Milestones</h3>
+              <h3 className="text-sm font-bold text-[var(--text-primary)]">Community Milestones</h3>
               <p className="text-[11px] text-[var(--text-muted)]">Unlock bonus virtual GC credits</p>
             </div>
             <Trophy className="h-4 w-4 text-[var(--accent-gold)]" />

@@ -5043,7 +5043,7 @@ export function CasesGame() {
             <div>
               <h2 className="flex items-center gap-2 text-base font-black text-white">
                 <Repeat className="h-4 w-4 text-fuchsia-400" />
-                Authentic CS2 Trade-Up Contract Simulator
+                CS2 Trade-Up Contract
               </h2>
               <p className="text-xs text-slate-400">
                 Collection-weighted odds & exact CS2 float scaling across 10-Skin Standard and
@@ -5469,7 +5469,7 @@ export function CasesGame() {
             <div>
               <h2 className="flex items-center gap-2 text-base font-black text-white">
                 <BarChart3 className="h-4 w-4 text-sky-400" />
-                Case ROI Calculator & Instant Bulk Simulator
+                Case ROI Calculator &amp; Bulk Dry-Run
               </h2>
               <p className="text-xs text-slate-400">
                 Inspect analytical EV across all {containersBundle.all.length} containers and run
@@ -6297,7 +6297,7 @@ export function CasesGame() {
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#2f4553]/80 bg-[#0b1822] px-2.5 py-1.5 md:px-3.5 md:py-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2 text-[11px] md:gap-3 md:text-xs">
             <span className="font-black tracking-tight text-white">
-              GamPo CS2 Simulator
+              GamPo CS2 Arena
             </span>
             <span className="hidden text-slate-500 sm:inline">·</span>
             <span className="text-slate-400">

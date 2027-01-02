@@ -209,12 +209,12 @@ export function DrillGame() {
   const status = useMemo(
     () =>
       burst
-        ? 'Cave-in detected! Start a new practice expedition.'
+        ? 'Cave-in detected! Start a new expedition.'
         : cashoutFlash
-          ? 'Core extraction complete. Practice credits returned safely.'
+          ? 'Core extraction complete. Virtual GC returned safely.'
           : active
             ? 'Auger boring deeper. Extract before the subterranean collapse point.'
-            : 'Select a depth target, place a practice bet, and bore into the strata.',
+            : 'Select a depth target, place a bet, and bore into the strata.',
     [active, burst, cashoutFlash],
   )
 

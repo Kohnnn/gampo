@@ -220,14 +220,14 @@ export function LiveBetsTable({ currentGame, maxRows = 12 }: LiveBetsTableProps 
 
   return (
     <section
-      aria-label="Live practice rounds feed"
+      aria-label="Live floor rounds feed"
       className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] shadow-[var(--shadow-sm)]"
     >
       {/* Header Tabs Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[var(--border)] bg-[var(--bg-panel)] px-3 py-2.5 sm:px-4">
         <div
           role="tablist"
-          aria-label="Practice rounds filter"
+          aria-label="Floor rounds filter"
           className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-[var(--bg-canvas)] p-1"
         >
           {TABS.map((item) => {
@@ -262,7 +262,7 @@ export function LiveBetsTable({ currentGame, maxRows = 12 }: LiveBetsTableProps 
         <div className="hidden items-center gap-1.5 text-[11px] font-medium text-[var(--text-muted)] md:flex">
           <span className="h-2 w-2 rounded-full bg-[var(--accent-primary)]" aria-hidden="true" />
           <Sparkles className="h-3.5 w-3.5 text-[var(--accent-gold)]" />
-          <span>Live Practice Feed · Virtual GC</span>
+          <span>Live Floor Feed · Virtual GC</span>
         </div>
       </div>
 
@@ -276,7 +276,7 @@ export function LiveBetsTable({ currentGame, maxRows = 12 }: LiveBetsTableProps 
               <th className="px-3 py-2.5">Time</th>
               <th className="px-3 py-2.5 text-right">Bet Amount</th>
               <th className="px-3 py-2.5 text-right">Multiplier</th>
-              <th className="px-4 py-2.5 text-right">Practice Payout</th>
+              <th className="px-4 py-2.5 text-right">Payout</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[var(--border)]/45">
@@ -284,8 +284,8 @@ export function LiveBetsTable({ currentGame, maxRows = 12 }: LiveBetsTableProps 
               <tr>
                 <td colSpan={6} className="px-4 py-10 text-center text-xs text-[var(--text-muted)]">
                   {tab === 'my'
-                    ? 'Complete a practice round to see your personal round history here.'
-                    : 'Waiting for practice rounds…'}
+                    ? 'Complete a round to see your personal round history here.'
+                    : 'Waiting for live floor rounds…'}
                 </td>
               </tr>
             ) : (

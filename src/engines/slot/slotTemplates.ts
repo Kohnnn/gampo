@@ -22,6 +22,7 @@ export const STANDALONE_SLOT_IDS = [
   'forge-anvil',
   'gummy-drops',
   'dragons-fortune',
+  'zeus-vs-hades',
 ] as const
 
 export type StandaloneSlotId = (typeof STANDALONE_SLOT_IDS)[number]
@@ -154,6 +155,7 @@ export type SlotUniqueTwistId =
   | 'sugar-bomb-detonator'
   | 'arcane-dual-chapter'
   | 'dragon-pearl-respin'
+  | 'olympus-hades-realm'
 
 export interface SlotUniqueEvent {
   twistId: SlotUniqueTwistId
@@ -199,12 +201,18 @@ export interface SlotTemplate {
   expandedWildAsset?: string
   /** Dedicated mascot portrait asset URL, when available. */
   mascotAsset?: string
+  /** Dedicated alternate-realm mascot portrait asset URL, when available. */
+  altMascotAsset?: string
   /** Dedicated expressive Win/Celebrate mascot sprite URL, when available. */
   mascotWinAsset?: string
   /** Dedicated widescreen backdrop asset URL, when available. */
   backdropAsset?: string
+  /** Dedicated alternate-realm widescreen backdrop asset URL, when available. */
+  altBackdropAsset?: string
   /** Dedicated feature vignette asset URL, when available. */
   featureVignetteAsset?: string
+  /** Enables dual-realm Olympus/Hades volatility & visual switching inside the slot cabinet. */
+  supportsRealmToggle?: boolean
   /** Explicit mechanical archetype tag differentiating GamPo slot engine families. */
   engineStyle?: SlotEngineStyle
   /** Optional mascot character name and stage role metadata. */
@@ -230,9 +238,12 @@ interface TemplateConfig {
   engineStyle?: SlotEngineStyle
   expandedWildAsset?: string
   mascotAsset?: string
+  altMascotAsset?: string
   mascotWinAsset?: string
   backdropAsset?: string
+  altBackdropAsset?: string
   featureVignetteAsset?: string
+  supportsRealmToggle?: boolean
   mascotName?: string
   mascotTitle?: string
   mascotDialogue?: readonly string[]
@@ -302,6 +313,7 @@ const SLOT_BGM_THEMES: Record<SlotTemplateId, string> = {
   'forge-anvil': 'forge',
   'gummy-drops': 'gummy',
   'dragons-fortune': 'phoenix',
+  'zeus-vs-hades': 'olympus',
   'tome-of-life': 'mummy',
 }
 
@@ -327,6 +339,7 @@ const SLOT_MECHANIC_SHORT_BADGES: Record<SlotTemplateId, string> = {
   'forge-anvil': 'FORGE METER',
   'gummy-drops': 'CANDY SPOTS',
   'dragons-fortune': 'HOLD & RESPIN',
+  'zeus-vs-hades': 'VS REALM',
   'tome-of-life': 'BOOK EXPAND',
 }
 
@@ -352,6 +365,7 @@ const SLOT_ENGINE_STYLES: Record<SlotTemplateId, SlotEngineStyle> = {
   'forge-anvil': 'slasher-5x4',
   'gummy-drops': 'tumble-6x5',
   'dragons-fortune': 'fortune-3x3',
+  'zeus-vs-hades': 'trinity-5x5',
   'tome-of-life': 'standard-5x3',
 }
 
@@ -468,6 +482,11 @@ const SLOT_UNIQUE_TWISTS: Record<
     id: 'dragon-pearl-respin',
     badge: 'DRAGON PEARL RESPIN',
     desc: 'Lock 3+ Imperial Dragon Pearls to trigger 3 Hold & Respin cycles with Collector, Doubler ×2, Payer, and Mini-to-Grand Pearls — fill the center 3×3 positions for a 10× Full-Board Fortune sweep!',
+  },
+  'zeus-vs-hades': {
+    id: 'olympus-hades-realm',
+    badge: 'OLYMPUS VS HADES',
+    desc: 'Toggle live between Olympus (higher duel cadence with balanced lightning multipliers) and Hades (extreme volcanic sticky wilds in Free Spins) — full-reel Zeus vs Hades clashes expand up to 100× toward 15,000×!',
   },
 }
 
@@ -667,9 +686,12 @@ function createTemplate(cfg: TemplateConfig): SlotTemplate {
     engineStyle: cfg.engineStyle ?? SLOT_ENGINE_STYLES[cfg.id],
     ...(cfg.expandedWildAsset ? { expandedWildAsset: cfg.expandedWildAsset } : {}),
     ...(cfg.mascotAsset ? { mascotAsset: cfg.mascotAsset } : {}),
+    ...(cfg.altMascotAsset ? { altMascotAsset: cfg.altMascotAsset } : {}),
     ...(cfg.mascotWinAsset ? { mascotWinAsset: cfg.mascotWinAsset } : {}),
     ...(cfg.backdropAsset ? { backdropAsset: cfg.backdropAsset } : {}),
+    ...(cfg.altBackdropAsset ? { altBackdropAsset: cfg.altBackdropAsset } : {}),
     ...(cfg.featureVignetteAsset ? { featureVignetteAsset: cfg.featureVignetteAsset } : {}),
+    ...(cfg.supportsRealmToggle ? { supportsRealmToggle: cfg.supportsRealmToggle } : {}),
     ...(cfg.mascotName ? { mascotName: cfg.mascotName } : {}),
     ...(cfg.mascotTitle ? { mascotTitle: cfg.mascotTitle } : {}),
     ...(cfg.mascotDialogue ? { mascotDialogue: cfg.mascotDialogue } : {}),
@@ -1598,6 +1620,65 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     multWeight: 1.5,
     premiumLabels: ['DRAGON', 'PEARL', 'INGOT'],
     atmosphere: { surface: 0x2b1210, surfaceDeep: 0x110606, rim: 0xf59e0b, glow: 0xef4444, highlight: 0xfef08a, accentHex: '#f59e0b' },
+  }),
+  'zeus-vs-hades': createTemplate({
+    id: 'zeus-vs-hades',
+    title: 'Zeus vs Hades',
+    subtitle: 'Dual-Realm Olympus & Hades Expanding Multiplier Wilds',
+    mechanicFamily: 'expanding-wilds',
+    mechanicLabel: 'Dual-Realm VS Wilds',
+    signatureMechanic: 'duel-vs',
+    engineStyle: 'trinity-5x5',
+    supportsRealmToggle: true,
+    mascotAsset: '/assets/games/slots/mascots/zeus-vs-hades.webp',
+    mascotWinAsset: '/assets/games/slots/mascots/zeus-vs-hades-win.webp',
+    altMascotAsset: '/assets/games/slots/mascots/zeus-vs-hades-hades.webp',
+    expandedWildAsset: '/assets/games/slots/mascots/zeus-vs-hades-wild-splash.webp',
+    backdropAsset: '/assets/games/slots/backdrops/zeus-vs-hades.webp',
+    altBackdropAsset: '/assets/games/slots/backdrops/zeus-vs-hades-hades.webp',
+    featureVignetteAsset: '/assets/games/slots/vignettes/zeus-vs-hades-feature.webp',
+    mascotName: 'Zeus & Hades',
+    mascotTitle: 'Twin Sovereigns of Myth',
+    mascotDialogue: [
+      'Choose your realm — Olympus lightning or Hades inferno!',
+      'Full-reel divine duels clash up to 100×!',
+      'Sticky underworld wilds ignite Free Spins!',
+      'Two gods collide for a 15,000× mythic triumph!',
+    ],
+    mascotCelebrateCallout: 'Divine Realm Clash! Supreme Victory!',
+    cabinetTheme: 'olympus-marble',
+    ambientParticle: 'lightning-rain',
+    mechanicBadge: 'DUAL-REALM VS 100×',
+    mechanicDescription: 'Toggle live between Olympus (higher duel cadence) and Hades (extreme volcanic sticky wilds). Expanding Wilds launch Zeus vs Hades clashes carrying 2×–100× multipliers up to 15,000×.',
+    featureBuyTiers: [
+      { id: 'boost', label: 'Realm Surge', subtitle: 'Elevated Zeus vs Hades duel & scatter cadence', costMultiplier: 1.5, badge: '1.5× BOOST' },
+      { id: 'standard', label: 'Gods of War Bonus', subtitle: '3 scatters + dual-realm expanding VS wilds', costMultiplier: 100, guaranteedScatters: 3, badge: '100× BONUS' },
+      { id: 'super', label: 'Inferno & Olympus Super', subtitle: '4 scatters + elevated 5×–100× sticky realm duels', costMultiplier: 250, guaranteedScatters: 4, startMultiplier: 2, badge: '250× SUPER' },
+    ],
+    volatility: 'Very High',
+    maxWin: '15,000×',
+    nominalRtpPct: 96.4,
+    directory: 'zeushades',
+    prefix: 'zeus-vs-hades',
+    rankDirectory: 'olympus',
+    rankPrefix: 'gates-ascent',
+    symbolAssets: {
+      hero: '/assets/games/slots/zeushades/zeus-vs-hades-hero.webp',
+      wild: '/assets/games/slots/zeushades/zeus-vs-hades-hero.webp',
+      mid1: '/assets/games/slots/zeushades/zeus-vs-hades-mid1.webp',
+      multiplier: '/assets/games/slots/zeushades/zeus-vs-hades-mid1.webp',
+      mid2: '/assets/games/slots/zeushades/zeus-vs-hades-mid2.webp',
+      scatter: '/assets/games/slots/zeushades/zeus-vs-hades-bonus.webp',
+      bonus: '/assets/games/slots/zeushades/zeus-vs-hades-bonus.webp',
+    },
+    reels: 5,
+    rows: 5,
+    freeSpinCount: 10,
+    duelMaxMultiplier: 100,
+    paytableScale: 1.46,
+    wildWeight: 0.8,
+    premiumLabels: ['ZEUS', 'TRIDENT', 'CERBERUS'],
+    atmosphere: { surface: 0x16243b, surfaceDeep: 0x090d1a, rim: 0x38bdf8, glow: 0xf97316, highlight: 0xfef08a, accentHex: '#38bdf8' },
   }),
   'tome-of-life': createTemplate({
     id: 'tome-of-life',

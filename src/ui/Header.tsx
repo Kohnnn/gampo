@@ -9,7 +9,9 @@ import {
   ChevronDown,
   Command,
   Crown,
+  Flame,
   Gift,
+  Grid3X3,
   Menu,
   MessageSquare,
   Plus,
@@ -20,12 +22,14 @@ import {
   ShieldCheck,
   Sparkles,
   Target,
+  Trophy,
   Vibrate,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react'
-import { GAME_CATALOG, findGameByRoute, getGame } from '../core/catalog'
+import { GAME_CATALOG, catalogBySlug, findGameByRoute, getGame, type CatalogEntry } from '../core/catalog'
+import { useBountyStore } from '../core/bountyStore'
 import { formatCredits } from '../core/format'
 import { STARTING_BALANCE, walletStore, type AppSkin } from '../core/walletStore'
 import {
@@ -123,6 +127,7 @@ export function Header({
   const soundMuted = walletStore((s) => s.soundMuted)
   const reducedMotion = walletStore((s) => s.reducedMotion)
   const history = walletStore((s) => s.history)
+  const recentlyPlayed = walletStore((s) => s.recentlyPlayed)
   const claimPracticeCredits = walletStore((s) => s.claimPracticeCredits)
   const resetBalance = walletStore((s) => s.resetBalance)
   const setAudioPrefs = walletStore((s) => s.setAudioPrefs)
@@ -208,7 +213,11 @@ export function Header({
     unlockedRelicsCount,
   ])
 
-  const totalVaultClaimables = readyQuests.length + (rainReady ? 1 : 0)
+  const claimableBounties = useBountyStore((s) => s.getClaimableCount())
+  const totalVaultClaimables = readyQuests.length + (rainReady ? 1 : 0) + claimableBounties
+
+  const [quickHopperOpen, setQuickHopperOpen] = useState(false)
+  const [quickHopperTab, setQuickHopperTab] = useState<'recent' | 'hot' | 'slots' | 'live' | 'cs2'>('hot')
 
   const prevBalanceRef = useRef(balance)
   const displayBalanceRef = useRef(balance)
@@ -304,7 +313,9 @@ export function Header({
         setSearchOpen(true)
         window.setTimeout(() => searchInputRef.current?.focus(), 0)
       } else if (event.key === 'Escape') {
-        if (vaultOpen) {
+        if (quickHopperOpen) {
+          setQuickHopperOpen(false)
+        } else if (vaultOpen) {
           setVaultOpen(false)
         } else if (oddsOpen) {
           setOddsOpen(false)
@@ -318,7 +329,7 @@ export function Header({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [oddsOpen, searchOpen, vaultOpen, walletOpen])
+  }, [oddsOpen, quickHopperOpen, searchOpen, vaultOpen, walletOpen])
 
   useEffect(() => {
     const onMouseDown = (event: MouseEvent) => {
@@ -349,6 +360,7 @@ export function Header({
     setSearchOpen(false)
     setOddsOpen(false)
     setVaultOpen(false)
+    setQuickHopperOpen(false)
     setActiveIndex(0)
   }, [location.pathname])
 
@@ -496,8 +508,73 @@ export function Header({
   const handleOpenMobileBrowse = () => {
     playSound('click')
     triggerHaptic('tap')
+    setQuickHopperOpen(false)
     document.dispatchEvent(new CustomEvent(MOBILE_BROWSE_OPEN_EVENT))
   }
+
+  const quickHopperGames = useMemo<CatalogEntry[]>(() => {
+    const hotSlugs = [
+      'sky-blimp',
+      'zeus-vs-hades',
+      'dragons-fortune',
+      'bac-bo',
+      'celestial-princess',
+      'crazy-wheel',
+      'crash',
+      'mines',
+      'pulse-markets',
+      'plinko',
+      'blackjack',
+      'aviator-jetx',
+    ]
+    const liveSlugs = new Set([
+      'sky-blimp',
+      'crazy-wheel',
+      'metropolis-tycoon',
+      'funky-disco',
+      'crazy-pachinko',
+      'mega-ball',
+      'bankers-vault',
+      'bac-bo',
+      'dragon-tiger',
+      'lightning-roulette',
+      'blackjack',
+      'roulette',
+      'baccarat',
+    ])
+    const cs2Slugs = new Set([
+      'cases',
+      'upgrader',
+      'roll',
+      'clucknboom',
+      'diceduels',
+      'packs',
+      'coinflip',
+    ])
+
+    if (quickHopperTab === 'recent') {
+      const recentEntries = recentlyPlayed
+        .map((slug) => catalogBySlug[slug])
+        .filter((g): g is CatalogEntry => Boolean(g))
+      if (recentEntries.length > 0) return recentEntries.slice(0, 12)
+      return hotSlugs
+        .map((slug) => catalogBySlug[slug])
+        .filter((g): g is CatalogEntry => Boolean(g))
+        .slice(0, 10)
+    }
+    if (quickHopperTab === 'hot') {
+      return hotSlugs
+        .map((slug) => catalogBySlug[slug])
+        .filter((g): g is CatalogEntry => Boolean(g))
+    }
+    if (quickHopperTab === 'slots') {
+      return GAME_CATALOG.filter((g) => g.category === 'slots').slice(0, 16)
+    }
+    if (quickHopperTab === 'live') {
+      return GAME_CATALOG.filter((g) => liveSlugs.has(g.slug) || g.category === 'tables').slice(0, 14)
+    }
+    return GAME_CATALOG.filter((g) => cs2Slugs.has(g.slug))
+  }, [quickHopperTab, recentlyPlayed])
 
   const handleOpenGuide = () => {
     playSound('click')
@@ -528,13 +605,26 @@ export function Header({
               </button>
               <button
                 type="button"
-                onClick={handleOpenMobileBrowse}
-                aria-label={`Switch game from ${activeGameTitle}`}
+                onClick={() => {
+                  playSound('click')
+                  triggerHaptic('tap')
+                  setQuickHopperOpen((prev) => !prev)
+                }}
+                aria-expanded={quickHopperOpen}
+                aria-label={`Quick switch game from ${activeGameTitle}`}
                 title="Quick switch game"
-                className="inline-flex h-8 min-w-0 max-w-full items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg-surface)] px-2.5 text-xs font-extrabold text-[var(--text-primary)] transition active:scale-[0.98]"
+                className={`inline-flex h-8 min-w-0 max-w-full items-center gap-1 rounded-full border px-2.5 text-xs font-extrabold text-[var(--text-primary)] transition active:scale-[0.98] ${
+                  quickHopperOpen
+                    ? 'border-[var(--accent-primary)]/70 bg-[var(--accent-primary)]/14'
+                    : 'border-[var(--border)] bg-[var(--bg-surface)]'
+                }`}
               >
                 <span className="truncate">{activeGameTitle}</span>
-                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+                <ChevronDown
+                  className={`h-3.5 w-3.5 shrink-0 text-[var(--text-muted)] transition-transform ${
+                    quickHopperOpen ? 'rotate-180 text-[var(--accent-primary)]' : ''
+                  }`}
+                />
               </button>
             </div>
 
@@ -1059,13 +1149,31 @@ export function Header({
                   : 'border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-white/25 hover:bg-[var(--bg-surface-hover)]'
               }`}
             >
-              <span aria-hidden="true" className="text-[13px] leading-none">
-                🎁
+              <span aria-hidden="true" className="relative inline-flex items-center text-[13px] leading-none">
+                <Trophy
+                  className={`h-3.5 w-3.5 shrink-0 ${
+                    claimableBounties > 0 || totalVaultClaimables > 0
+                      ? 'text-amber-300'
+                      : 'text-[var(--text-secondary)]'
+                  }`}
+                />
               </span>
               <span className="hidden whitespace-nowrap sm:inline">Vault</span>
               {totalVaultClaimables > 0 && (
                 <span className="rounded-full bg-amber-400/22 px-1.5 py-0.5 text-[10px] font-black leading-none text-amber-200 ring-1 ring-amber-400/45">
                   ({totalVaultClaimables})
+                </span>
+              )}
+              {claimableBounties > 0 && (
+                <span
+                  data-testid="bounties-claimable-dot"
+                  aria-label={`${claimableBounties} claimable bounties`}
+                  className="absolute -right-0.5 -top-0.5 flex h-2.5 w-2.5"
+                >
+                  {!reducedMotion && (
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-80" />
+                  )}
+                  <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-amber-400 ring-1 ring-[var(--bg-panel)]" />
                 </span>
               )}
             </button>
@@ -1122,6 +1230,31 @@ export function Header({
                     {rainReady ? `+${PRACTICE_RAIN_GC} GC` : rainCountdown}
                   </button>
                 </div>
+
+                {/* Ready Bounties Callout */}
+                {claimableBounties > 0 && (
+                  <Link
+                    to="/missions"
+                    onClick={() => {
+                      playSound('click')
+                      setVaultOpen(false)
+                    }}
+                    className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-amber-400/45 bg-amber-500/14 px-2.5 py-2 transition hover:bg-amber-500/22"
+                  >
+                    <div className="flex min-w-0 items-center gap-2">
+                      <Trophy className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                      <div className="min-w-0">
+                        <p className="truncate text-[11px] font-black text-amber-200">
+                          {claimableBounties} Bount{claimableBounties === 1 ? 'y' : 'ies'} Ready!
+                        </p>
+                        <p className="text-[10px] text-amber-100/75">
+                          Claim GC rewards in Live Challenges
+                        </p>
+                      </div>
+                    </div>
+                    <ArrowRight className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                  </Link>
+                )}
 
                 {/* Ready Quests */}
                 {readyQuests.length > 0 && (
@@ -1265,6 +1398,137 @@ export function Header({
         </div>
         </div>
       </header>
+
+      {/* 1-Tap Mobile Game Quick-Hopper Sheet (< md on playable game routes) */}
+      <AnimatePresence>
+        {isGameRoute && quickHopperOpen && (
+          <motion.div
+            key="mobile-quick-hopper-backdrop"
+            initial={reducedMotion ? { opacity: 1 } : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={reducedMotion ? { opacity: 0 } : { opacity: 0 }}
+            transition={{ duration: 0.14 }}
+            onClick={() => setQuickHopperOpen(false)}
+            className="fixed inset-x-0 bottom-0 top-11 z-[60] bg-black/68 backdrop-blur-xs md:hidden"
+          >
+            <motion.div
+              key="mobile-quick-hopper-sheet"
+              data-testid="mobile-quick-hopper"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Mobile game quick-hopper"
+              initial={reducedMotion ? { opacity: 1, y: 0 } : { opacity: 0.9, y: -14 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -12 }}
+              transition={{ duration: 0.16, ease: 'easeOut' }}
+              onClick={(e) => e.stopPropagation()}
+              className="mx-2 mt-1.5 overflow-x-clip rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)]/98 p-3 shadow-[0_18px_48px_rgba(0,0,0,0.72)] backdrop-blur-xl"
+            >
+              {/* Category Tabs: Recent | Hot | Slots | Live | CS2 */}
+              <div className="flex items-center justify-between gap-2">
+                <div
+                  role="tablist"
+                  aria-label="Quick-hopper categories"
+                  className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
+                >
+                  {(
+                    [
+                      { id: 'recent', label: 'Recent' },
+                      { id: 'hot', label: 'Hot' },
+                      { id: 'slots', label: 'Slots' },
+                      { id: 'live', label: 'Live' },
+                      { id: 'cs2', label: 'CS2' },
+                    ] as const
+                  ).map((tab) => {
+                    const active = quickHopperTab === tab.id
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => {
+                          playSound('click')
+                          triggerHaptic('tap')
+                          setQuickHopperTab(tab.id)
+                        }}
+                        className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-full border px-2.5 text-[11px] font-black transition ${
+                          active
+                            ? 'border-[var(--accent-primary)]/70 bg-[var(--accent-primary)]/18 text-[var(--accent-primary)]'
+                            : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
+                        }`}
+                      >
+                        {tab.id === 'hot' && <Flame className="h-3 w-3 text-amber-300" />}
+                        {tab.label}
+                      </button>
+                    )
+                  })}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setQuickHopperOpen(false)}
+                  aria-label="Close quick-hopper"
+                  className="grid h-7 w-7 shrink-0 place-items-center rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              {/* 1-Tap Game Pills Grid */}
+              <div className="mt-2.5 grid max-h-[44dvh] grid-cols-2 gap-1.5 overflow-y-auto pr-0.5">
+                {quickHopperGames.map((game) => {
+                  const isCurrent = location.pathname === game.route
+                  return (
+                    <button
+                      key={game.slug}
+                      type="button"
+                      onClick={() => {
+                        playSound('click')
+                        triggerHaptic('tap')
+                        setQuickHopperOpen(false)
+                        if (!isCurrent) navigate(game.route)
+                      }}
+                      className={`flex min-w-0 items-center gap-2 rounded-xl border p-1.5 text-left transition active:scale-[0.98] ${
+                        isCurrent
+                          ? 'border-[var(--accent-primary)]/70 bg-[var(--accent-primary)]/14'
+                          : 'border-[var(--border)] bg-[var(--bg-surface)] hover:border-white/25'
+                      }`}
+                    >
+                      <img
+                        src={game.cover}
+                        alt=""
+                        loading="lazy"
+                        className="h-9 w-7 shrink-0 rounded-md bg-[var(--bg-canvas)] object-cover"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-[11px] font-extrabold text-[var(--text-primary)]">
+                          {game.title}
+                        </p>
+                        <p className="truncate text-[9.5px] font-bold text-[var(--accent-primary)] tabular-nums">
+                          {game.maxWin ? `Max ${game.maxWin}` : `${game.rtpPct.toFixed(1)}% RTP`}
+                        </p>
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+
+              {/* Browse All 79 Games Trigger -> Opens Full MobileBrowseSheet */}
+              <div className="mt-2.5 border-t border-[var(--border)]/70 pt-2">
+                <button
+                  type="button"
+                  onClick={handleOpenMobileBrowse}
+                  className="flex h-9 w-full items-center justify-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] text-xs font-extrabold text-[var(--text-primary)] transition active:scale-[0.99] hover:border-[var(--accent-primary)]/50"
+                >
+                  <Grid3X3 className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+                  <span>Browse All {GAME_CATALOG.length} Games</span>
+                  <ArrowRight className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* GC Wallet Modal */}
       {walletOpen && (

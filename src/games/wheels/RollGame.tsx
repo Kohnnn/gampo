@@ -831,13 +831,13 @@ export function RollGame() {
                   }
                 >
                   {lastSummary.won
-                    ? `Practice Return +${formatCredits(lastSummary.totalReturn)}`
+                    ? `Return +${formatCredits(lastSummary.totalReturn)}`
                     : `Staked ${formatCredits(lastSummary.totalStake)} · No matching lane`}
                 </span>
               </span>
             ) : (
               <span className="text-[var(--text-secondary)]">
-                Click any lane below to stack multi-lane practice stakes, or press Space to spin.
+                Click any lane below to stack multi-lane bets, or press Space to spin.
               </span>
             )}
           </div>

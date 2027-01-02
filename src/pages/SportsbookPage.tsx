@@ -28,6 +28,7 @@ import {
   Zap,
 } from 'lucide-react'
 import { playSound } from '../core/audio'
+import { bountyStore } from '../core/bountyStore'
 import { formatCredits, formatMultiplier, round2 } from '../core/format'
 import { triggerHaptic } from '../core/haptics'
 import { formatCompactGc } from '../core/progressionStore'
@@ -200,88 +201,252 @@ function OddsPill({
 function LiveArenaRadar({
   fixture,
   sim,
+  kickoffSim,
+  kickoffBeatIdx,
 }: {
   fixture: SportsFixture
   sim: LiveFixtureSimState
+  kickoffSim?: MatchHighlightSimulation | null
+  kickoffBeatIdx?: number
 }) {
   const isCourt = fixture.sport === 'Basketball' || fixture.sport === 'Tennis'
   const isEsports = fixture.sport === 'Esports'
-  const surfaceGradient = isCourt
-    ? 'from-[#281b12] via-[#22160f] to-[#1a110c]'
-    : isEsports
-      ? 'from-[#11192c] via-[#0f1626] to-[#0b101d]'
-      : 'from-[#0d281a] via-[#0b2116] to-[#091b12]'
-  const lineStroke = isCourt ? 'rgba(245, 166, 35, 0.28)' : isEsports ? 'rgba(56, 189, 248, 0.28)' : 'rgba(0, 231, 1, 0.25)'
+
+  // Deterministic live xG & Shots on Target derived from scoreline, beat progression & possession
+  const stats = useMemo(() => {
+    const prog = Math.max(0.1, Math.min(1, sim.progress))
+    const possHome = Math.max(25, Math.min(75, Math.round(sim.possessionHome)))
+    const possAway = 100 - possHome
+
+    let homeChances = 0
+    let awayChances = 0
+    if (kickoffSim && typeof kickoffBeatIdx === 'number' && kickoffBeatIdx >= 0) {
+      const seen = kickoffSim.beats.slice(0, kickoffBeatIdx + 1)
+      for (const b of seen) {
+        if (b.attackerSide === 'home') {
+          homeChances += b.scored ? 1.5 : b.highlightTone === 'chance' ? 1 : 0.35
+        } else if (b.attackerSide === 'away') {
+          awayChances += b.scored ? 1.5 : b.highlightTone === 'chance' ? 1 : 0.35
+        }
+      }
+    }
+
+    const scoreScale = isCourt ? 0.04 : 0.42
+    const homeXg = round2(
+      Math.max(
+        0.08,
+        sim.homeScore * scoreScale + (possHome / 100) * prog * 1.15 + homeChances * 0.24,
+      ),
+    )
+    const awayXg = round2(
+      Math.max(
+        0.08,
+        sim.awayScore * scoreScale + (possAway / 100) * prog * 1.15 + awayChances * 0.24,
+      ),
+    )
+
+    const homeSot = Math.max(
+      sim.homeScore,
+      Math.round(sim.homeScore * (isCourt ? 0.35 : 1.4) + (possHome / 100) * prog * 5 + homeChances),
+    )
+    const awaySot = Math.max(
+      sim.awayScore,
+      Math.round(sim.awayScore * (isCourt ? 0.35 : 1.4) + (possAway / 100) * prog * 5 + awayChances),
+    )
+
+    return { homeXg, awayXg, homeSot, awaySot, possHome, possAway }
+  }, [isCourt, kickoffBeatIdx, kickoffSim, sim.awayScore, sim.homeScore, sim.possessionHome, sim.progress])
+
+  // Map 0..100 ball coordinates cleanly into the 400×150 SVG tactical pitch
+  const ballSvgX = Math.max(24, Math.min(376, 16 + (sim.ballX / 100) * 368))
+  const ballSvgY = Math.max(18, Math.min(132, 12 + (sim.ballY / 100) * 126))
+  const pressureBias =
+    sim.attackingSide === 'home'
+      ? Math.min(82, stats.possHome + 14)
+      : sim.attackingSide === 'away'
+        ? Math.max(18, stats.possHome - 14)
+        : stats.possHome
 
   return (
-    <div className="rounded-xl border border-[var(--border)] bg-[#0d1117] p-3">
+    <div
+      data-testid="sportsbook-xg-pitch"
+      className="rounded-xl border border-[#00e701]/25 bg-[#0a1410] p-3 shadow-inner"
+    >
       <div className="mb-2 flex items-center justify-between gap-2 text-[11px]">
         <span className="inline-flex items-center gap-1.5 font-extrabold uppercase tracking-wider text-[#00e701]">
           <Radio className="h-3.5 w-3.5 animate-pulse" />
-          Live Arena Radar
+          Live Pitch Momentum &amp; xG
         </span>
-        <span className="truncate font-mono text-[11px] font-bold text-[var(--text-secondary)]">
+        <span className="truncate rounded bg-black/50 px-2 py-0.5 font-mono text-[11px] font-bold text-[var(--text-secondary)]">
           {sim.clockDisplay}
         </span>
       </div>
 
-      {/* Animated Pitch / Court / Map SVG */}
-      <div className={`relative h-32 w-full overflow-hidden rounded-lg border border-white/10 bg-gradient-to-br ${surfaceGradient}`}>
-        <svg viewBox="0 0 320 128" className="h-full w-full" aria-hidden="true">
-          <rect x="10" y="8" width="300" height="112" rx="6" fill="none" stroke={lineStroke} strokeWidth="1.5" />
-          <line x1="160" y1="8" x2="160" y2="120" stroke={lineStroke} strokeWidth="1.2" strokeDasharray={isEsports ? '4 4' : undefined} />
-          <circle cx="160" cy="64" r="22" fill="none" stroke={lineStroke} strokeWidth="1.2" />
-          {!isEsports && (
-            <>
-              <rect x="10" y="34" width="38" height="60" fill="none" stroke={lineStroke} strokeWidth="1.2" />
-              <rect x="272" y="34" width="38" height="60" fill="none" stroke={lineStroke} strokeWidth="1.2" />
-            </>
+      {/* Responsive Tactical Pitch SVG (400×150) */}
+      <div className="relative w-full overflow-hidden rounded-lg border border-emerald-400/25 bg-[#092415]">
+        <svg
+          viewBox="0 0 400 150"
+          className="h-auto w-full"
+          role="img"
+          aria-label={`Live pitch momentum visualizer: ${fixture.homeTeam} vs ${fixture.awayTeam}`}
+        >
+          <defs>
+            <linearGradient id="sb-pitch-turf" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#0f3d23" />
+              <stop offset="50%" stopColor="#0c321c" />
+              <stop offset="100%" stopColor="#092615" />
+            </linearGradient>
+            <radialGradient id="sb-ball-glow" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="#00e701" stopOpacity="0.85" />
+              <stop offset="60%" stopColor="#00e701" stopOpacity="0.22" />
+              <stop offset="100%" stopColor="#00e701" stopOpacity="0" />
+            </radialGradient>
+            <linearGradient id="sb-attack-home" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor="#00e701" stopOpacity="0.02" />
+              <stop offset="100%" stopColor="#00e701" stopOpacity="0.22" />
+            </linearGradient>
+            <linearGradient id="sb-attack-away" x1="1" y1="0" x2="0" y2="0">
+              <stop offset="0%" stopColor="#fbbf24" stopOpacity="0.02" />
+              <stop offset="100%" stopColor="#fbbf24" stopOpacity="0.22" />
+            </linearGradient>
+          </defs>
+
+          {/* Turf + alternating stadium mowing stripes */}
+          <rect x="0" y="0" width="400" height="150" fill="url(#sb-pitch-turf)" />
+          {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
+            <rect
+              key={i}
+              x={i * 50}
+              y="0"
+              width="25"
+              height="150"
+              fill="rgba(255,255,255,0.028)"
+            />
+          ))}
+
+          {/* Attacking zone heat wash */}
+          {sim.attackingSide === 'home' && (
+            <rect x="200" y="10" width="186" height="130" fill="url(#sb-attack-home)" />
           )}
-          {isEsports && (
-            <>
-              <rect x="34" y="24" width="44" height="30" rx="4" fill="rgba(56,189,248,0.08)" stroke={lineStroke} strokeWidth="1" />
-              <rect x="242" y="74" width="44" height="30" rx="4" fill="rgba(245,166,35,0.08)" stroke={lineStroke} strokeWidth="1" />
-              <line x1="30" y1="108" x2="290" y2="20" stroke={lineStroke} strokeWidth="1" strokeDasharray="3 5" />
-            </>
+          {sim.attackingSide === 'away' && (
+            <rect x="14" y="10" width="186" height="130" fill="url(#sb-attack-away)" />
           )}
+
+          {/* Crisp green tactical pitch lines */}
+          <g fill="none" stroke="rgba(167, 243, 208, 0.45)" strokeWidth="1.4">
+            <rect x="14" y="10" width="372" height="130" rx="4" />
+            <line x1="200" y1="10" x2="200" y2="140" />
+            <circle cx="200" cy="75" r="24" />
+            <circle cx="200" cy="75" r="2.2" fill="rgba(167, 243, 208, 0.65)" />
+            {!isEsports ? (
+              <>
+                {/* Left 18-yard & 6-yard boxes */}
+                <rect x="14" y="34" width="52" height="82" />
+                <rect x="14" y="54" width="18" height="42" />
+                <path d="M 66 56 A 18 18 0 0 1 66 94" />
+                <circle cx="48" cy="75" r="1.6" fill="rgba(167, 243, 208, 0.6)" />
+                {/* Right 18-yard & 6-yard boxes */}
+                <rect x="334" y="34" width="52" height="82" />
+                <rect x="368" y="54" width="18" height="42" />
+                <path d="M 334 56 A 18 18 0 0 0 334 94" />
+                <circle cx="352" cy="75" r="1.6" fill="rgba(167, 243, 208, 0.6)" />
+              </>
+            ) : (
+              <>
+                <rect x="34" y="26" width="52" height="34" rx="4" fill="rgba(56,189,248,0.08)" />
+                <rect x="314" y="90" width="52" height="34" rx="4" fill="rgba(245,166,35,0.08)" />
+                <line x1="34" y1="126" x2="366" y2="24" strokeDasharray="4 4" />
+              </>
+            )}
+          </g>
+
+          {/* Animated momentum pass vector & live ball marker */}
+          <line
+            x1="200"
+            y1="75"
+            x2={ballSvgX}
+            y2={ballSvgY}
+            stroke={sim.attackingSide === 'away' ? '#fbbf24' : '#00e701'}
+            strokeOpacity="0.45"
+            strokeWidth="1.5"
+            strokeDasharray="4 3"
+          />
+          <motion.g
+            animate={{ x: ballSvgX, y: ballSvgY }}
+            transition={{ type: 'spring', stiffness: 120, damping: 18 }}
+          >
+            <circle cx="0" cy="0" r="16" fill="url(#sb-ball-glow)" />
+            <circle
+              cx="0"
+              cy="0"
+              r="5.5"
+              fill={sim.attackingSide === 'away' ? '#fbbf24' : '#00e701'}
+              stroke="#ffffff"
+              strokeWidth="1.8"
+            />
+          </motion.g>
         </svg>
 
-        {/* Attacking direction pulse */}
-        <motion.div
-          animate={{
-            left: `${sim.ballX}%`,
-            top: `${sim.ballY}%`,
-          }}
-          transition={{ type: 'spring', stiffness: 120, damping: 18 }}
-          className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2"
-        >
-          <span className="absolute -inset-3 rounded-full bg-[#00e701]/25 blur-sm" />
-          <span className="relative block h-3.5 w-3.5 rounded-full border-2 border-white bg-[#00e701] shadow-[0_0_12px_#00e701]" />
-        </motion.div>
-
         {/* Side Labels */}
-        <div className="pointer-events-none absolute inset-x-2 bottom-1.5 flex items-center justify-between text-[10px] font-bold text-white/75">
-          <span className="max-w-[44%] truncate rounded bg-black/55 px-1.5 py-0.5">{fixture.homeTeam}</span>
-          <span className="max-w-[44%] truncate rounded bg-black/55 px-1.5 py-0.5">{fixture.awayTeam}</span>
+        <div className="pointer-events-none absolute inset-x-2 bottom-1.5 flex items-center justify-between text-[10px] font-bold text-white/85">
+          <span className="max-w-[44%] truncate rounded bg-black/60 px-1.5 py-0.5 backdrop-blur-xs">
+            {fixture.homeTeam}
+          </span>
+          <span className="max-w-[44%] truncate rounded bg-black/60 px-1.5 py-0.5 backdrop-blur-xs">
+            {fixture.awayTeam}
+          </span>
+        </div>
+      </div>
+
+      {/* Home vs Away xG + Shots on Target Telemetry Grid */}
+      <div className="mt-2.5 grid grid-cols-2 gap-2">
+        <div className="rounded-lg border border-emerald-400/20 bg-[#0d1814] px-2.5 py-1.5">
+          <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+            <span>Expected Goals (xG)</span>
+            <span className="text-[#00e701]">LIVE</span>
+          </div>
+          <div className="mt-1 flex items-baseline justify-between font-mono text-sm font-black tabular-nums">
+            <span className="text-[#00e701]">{stats.homeXg.toFixed(2)}</span>
+            <span className="text-[10px] font-bold text-[var(--text-muted)]">vs</span>
+            <span className="text-amber-300">{stats.awayXg.toFixed(2)}</span>
+          </div>
+        </div>
+
+        <div className="rounded-lg border border-emerald-400/20 bg-[#0d1814] px-2.5 py-1.5">
+          <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+            <span>Shots on Target</span>
+            <span className="text-amber-300">SOT</span>
+          </div>
+          <div className="mt-1 flex items-baseline justify-between font-mono text-sm font-black tabular-nums">
+            <span className="text-[#00e701]">{stats.homeSot}</span>
+            <span className="text-[10px] font-bold text-[var(--text-muted)]">vs</span>
+            <span className="text-amber-300">{stats.awaySot}</span>
+          </div>
         </div>
       </div>
 
       {/* Play-by-play ticker */}
-      <div className="mt-2.5 flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[#151b23] px-2.5 py-1.5 text-xs text-[var(--text-secondary)]">
+      <div className="mt-2 flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[#151b23] px-2.5 py-1.5 text-xs text-[var(--text-secondary)]">
         <Activity className="h-3.5 w-3.5 shrink-0 text-[#00e701]" />
         <span className="truncate">{sim.playByPlay}</span>
       </div>
 
-      {/* Possession & Momentum */}
+      {/* Possession & Attacking Pressure Bar + Momentum Wave */}
       <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
         <div>
-          <div className="mb-1 flex justify-between text-[10px] font-bold text-[var(--text-muted)]">
-            <span>Control {sim.possessionHome}%</span>
-            <span>{100 - sim.possessionHome}%</span>
+          <div className="mb-1 flex justify-between text-[10px] font-bold text-[var(--text-muted)] tabular-nums">
+            <span>Possession &amp; Pressure {stats.possHome}%</span>
+            <span>{stats.possAway}%</span>
           </div>
           <div className="flex h-2 overflow-hidden rounded-full bg-[#1c2430]">
-            <div className="bg-[#00e701] transition-all duration-500" style={{ width: `${sim.possessionHome}%` }} />
-            <div className="bg-amber-400 transition-all duration-500" style={{ width: `${100 - sim.possessionHome}%` }} />
+            <div
+              className="bg-gradient-to-r from-[#00e701] to-emerald-400 transition-all duration-500"
+              style={{ width: `${pressureBias}%` }}
+            />
+            <div
+              className="bg-gradient-to-r from-amber-400 to-orange-400 transition-all duration-500"
+              style={{ width: `${100 - pressureBias}%` }}
+            />
           </div>
         </div>
 
@@ -612,8 +777,13 @@ function MatchCenterDrawer({
             </div>
           </div>
 
-          {/* Animated Live Radar */}
-          <LiveArenaRadar fixture={fixture} sim={theaterSim} />
+          {/* Animated Live Pitch Momentum & xG Visualizer */}
+          <LiveArenaRadar
+            fixture={fixture}
+            sim={theaterSim}
+            kickoffSim={kickoffSim}
+            kickoffBeatIdx={kickoffBeatIdx}
+          />
 
           {/* Instant Virtual Kickoff Theater Controls + 8-Beat Reel + Match Ticket Settlement */}
           <div className="space-y-2.5 rounded-xl border border-[#00e701]/30 bg-gradient-to-b from-[#0f1f18] to-[#0d1117] p-3">
@@ -1153,6 +1323,106 @@ export default function SportsbookPage() {
   // Ticket Interactions
   // ============================================================================
 
+  const recordSportsbookParlayBounty = useCallback((ticket: SportsbookTicket) => {
+    if (ticket.mode === 'parlay' && ticket.outcome === 'won' && ticket.legs.length >= 3) {
+      bountyStore.getState().recordBountyProgress('sportsbook', {
+        parlayLegsWon: ticket.legs.length,
+      })
+    }
+  }, [])
+
+  const applyParlayPreset = useCallback(
+    (preset: 'favorites' | 'underdogs' | 'over25') => {
+      const pool = filteredFixtures.length >= 3 ? filteredFixtures : fixtures
+      if (pool.length === 0) return
+
+      const toSlipPick = (fixture: SportsFixture, selection: MarketSelection): SlipPick => ({
+        selectionId: selection.id,
+        fixtureId: fixture.id,
+        sport: fixture.sport,
+        league: fixture.league,
+        fixtureLabel: `${fixture.homeTeam} vs ${fixture.awayTeam}`,
+        marketKind: selection.marketKind,
+        marketTitle: selection.marketTitle,
+        side: selection.side,
+        label: selection.label,
+        shortLabel: selection.shortLabel,
+        lockedOdds: liveSims[fixture.id]?.quotes[selection.id]?.odds ?? selection.odds,
+        isEstimated: selection.isEstimated,
+        bookmaker: selection.bookmaker,
+      })
+
+      let chosen: SlipPick[] = []
+      let presetLabel = ''
+
+      if (preset === 'favorites') {
+        presetLabel = '3-Leg Favorites'
+        const candidates = pool
+          .map((fix) => {
+            const best = [...fix.markets.moneyline]
+              .filter((m) => m.side === 'home' || m.side === 'away')
+              .map((m) => ({
+                sel: m,
+                odds: liveSims[fix.id]?.quotes[m.id]?.odds ?? m.odds,
+              }))
+              .sort((a, b) => a.odds - b.odds)[0]
+            return best ? { fix, sel: best.sel, odds: best.odds } : null
+          })
+          .filter((x): x is { fix: SportsFixture; sel: MarketSelection; odds: number } => Boolean(x))
+          .sort((a, b) => a.odds - b.odds)
+          .slice(0, 3)
+        chosen = candidates.map((c) => toSlipPick(c.fix, c.sel))
+      } else if (preset === 'underdogs') {
+        presetLabel = 'Underdog Lotto'
+        const candidates = pool
+          .map((fix) => {
+            const best = [...fix.markets.moneyline]
+              .filter((m) => m.side === 'home' || m.side === 'away')
+              .map((m) => ({
+                sel: m,
+                odds: liveSims[fix.id]?.quotes[m.id]?.odds ?? m.odds,
+              }))
+              .sort((a, b) => b.odds - a.odds)[0]
+            return best ? { fix, sel: best.sel, odds: best.odds } : null
+          })
+          .filter((x): x is { fix: SportsFixture; sel: MarketSelection; odds: number } => Boolean(x))
+          .sort((a, b) => b.odds - a.odds)
+          .slice(0, 3)
+        chosen = candidates.map((c) => toSlipPick(c.fix, c.sel))
+      } else {
+        presetLabel = 'Over 2.5 Goals'
+        const soccerFirst = [
+          ...pool.filter((f) => f.sport === 'Soccer'),
+          ...pool.filter((f) => f.sport !== 'Soccer'),
+        ]
+        const seenFixtures = new Set<string>()
+        for (const fix of soccerFirst) {
+          if (chosen.length >= 3) break
+          if (seenFixtures.has(fix.id)) continue
+          const overSel = fix.markets.total.find((t) => t.side === 'over') ?? fix.markets.total[0]
+          if (!overSel) continue
+          seenFixtures.add(fix.id)
+          chosen.push(toSlipPick(fix, overSel))
+        }
+      }
+
+      if (chosen.length === 0) return
+      replacePicks(chosen)
+      if (chosen.length >= 2) {
+        setSlipMode('parlay')
+      }
+      setSlipTab('slip')
+      setPendingOddsConfirm(null)
+      playSound('chip')
+      triggerHaptic('win')
+      setNotice({
+        text: `Loaded ${presetLabel} (${chosen.length} legs · ${computeParlayBoost(chosen.length).label ?? 'Parlay Ready'})`,
+        tone: 'win',
+      })
+    },
+    [filteredFixtures, fixtures, liveSims, replacePicks, setSlipMode],
+  )
+
   const handleToggleSelection = useCallback(
     (fixture: SportsFixture, selection: MarketSelection) => {
       const liveOdds = liveSims[fixture.id]?.quotes[selection.id]?.odds ?? selection.odds
@@ -1271,6 +1541,7 @@ export default function SportsbookPage() {
     for (const open of debitedTickets) {
       const outcome = settleTicket(open)
       settledBatch.push(outcome.ticket)
+      recordSportsbookParlayBounty(outcome.ticket)
       if (outcome.ticket.payout > 0) {
         totalReturned = round2(totalReturned + outcome.ticket.payout)
         const mult = round2(outcome.ticket.payout / Math.max(1, open.stake))
@@ -1347,6 +1618,7 @@ export default function SportsbookPage() {
 
   const handleSettleOpen = (ticket: SportsbookTicket) => {
     const res = settleTicket(ticket)
+    recordSportsbookParlayBounty(res.ticket)
     if (res.ticket.payout > 0) {
       const mult = round2(res.ticket.payout / Math.max(1, ticket.stake))
       creditReturn(res.ticket.payout, 'guess', {
@@ -1380,6 +1652,7 @@ export default function SportsbookPage() {
       let totalPayout = 0
       for (const ticket of matching) {
         const res = settleTicket(ticket)
+        recordSportsbookParlayBounty(res.ticket)
         if (res.ticket.payout > 0) {
           totalPayout = round2(totalPayout + res.ticket.payout)
           creditReturn(res.ticket.payout, 'guess', {
@@ -1409,7 +1682,7 @@ export default function SportsbookPage() {
       }
       return { settledCount: matching.length, totalPayout }
     },
-    [creditReturn, markTicketSettled, openTickets],
+    [creditReturn, markTicketSettled, openTickets, recordSportsbookParlayBounty],
   )
 
   const handleCashoutOpenForFixture = useCallback(
@@ -1453,7 +1726,7 @@ export default function SportsbookPage() {
       }
       return { cashedCount, totalCredited }
     },
-    [creditReturn, markTicketSettled, openTickets],
+    [creditReturn, markTicketSettled, openTickets, recordSportsbookParlayBounty],
   )
 
   const handleSettleAllOpen = () => {
@@ -1461,6 +1734,7 @@ export default function SportsbookPage() {
     let totalWon = 0
     for (const t of openTickets) {
       const res = settleTicket(t)
+      recordSportsbookParlayBounty(res.ticket)
       if (res.ticket.payout > 0) {
         totalWon = round2(totalWon + res.ticket.payout)
         creditReturn(res.ticket.payout, 'guess', {
@@ -1654,6 +1928,46 @@ export default function SportsbookPage() {
                 </p>
               </div>
             )}
+
+            {/* 1-Tap Parlay Combo Presets */}
+            <div
+              data-testid="sportsbook-parlay-presets"
+              className="rounded-lg border border-amber-400/25 bg-[#0d1117]/90 p-2"
+            >
+              <div className="mb-1.5 flex items-center justify-between text-[10px] font-black uppercase tracking-wider">
+                <span className="inline-flex items-center gap-1 text-amber-300">
+                  <Zap className="h-3 w-3" />
+                  1-Tap Parlay Combos
+                </span>
+                <span className="text-[#00e701]">+5% Boost</span>
+              </div>
+              <div className="grid grid-cols-3 gap-1">
+                <button
+                  type="button"
+                  disabled={fixtures.length < 2}
+                  onClick={() => applyParlayPreset('favorites')}
+                  className="rounded-md border border-[#00e701]/35 bg-[#00e701]/10 px-1.5 py-1.5 text-[10px] font-extrabold text-[#9effa0] transition hover:bg-[#00e701]/20 disabled:opacity-40"
+                >
+                  3-Leg Favorites
+                </button>
+                <button
+                  type="button"
+                  disabled={fixtures.length < 2}
+                  onClick={() => applyParlayPreset('underdogs')}
+                  className="rounded-md border border-amber-400/35 bg-amber-500/10 px-1.5 py-1.5 text-[10px] font-extrabold text-amber-200 transition hover:bg-amber-500/20 disabled:opacity-40"
+                >
+                  Underdog Lotto
+                </button>
+                <button
+                  type="button"
+                  disabled={fixtures.length < 2}
+                  onClick={() => applyParlayPreset('over25')}
+                  className="rounded-md border border-sky-400/35 bg-sky-500/10 px-1.5 py-1.5 text-[10px] font-extrabold text-sky-200 transition hover:bg-sky-500/20 disabled:opacity-40"
+                >
+                  Over 2.5 Goals
+                </button>
+              </div>
+            </div>
 
             {/* Selections List */}
             {picks.length === 0 ? (
@@ -2252,6 +2566,37 @@ export default function SportsbookPage() {
               </button>
             )}
           </div>
+        </div>
+        {/* Quick 1-Tap Parlay Combo Strip in Fixtures Bar */}
+        <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-[var(--border)]/60 pt-2.5">
+          <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider text-amber-300">
+            <Sparkles className="h-3 w-3" />
+            Quick 3-Leg Parlays:
+          </span>
+          <button
+            type="button"
+            disabled={fixtures.length < 2}
+            onClick={() => applyParlayPreset('favorites')}
+            className="rounded-full border border-[#00e701]/40 bg-[#00e701]/10 px-2.5 py-1 text-[11px] font-extrabold text-[#9effa0] transition hover:bg-[#00e701]/20 disabled:opacity-40"
+          >
+            3-Leg Favorites
+          </button>
+          <button
+            type="button"
+            disabled={fixtures.length < 2}
+            onClick={() => applyParlayPreset('underdogs')}
+            className="rounded-full border border-amber-400/40 bg-amber-500/10 px-2.5 py-1 text-[11px] font-extrabold text-amber-200 transition hover:bg-amber-500/20 disabled:opacity-40"
+          >
+            Underdog Lotto
+          </button>
+          <button
+            type="button"
+            disabled={fixtures.length < 2}
+            onClick={() => applyParlayPreset('over25')}
+            className="rounded-full border border-sky-400/40 bg-sky-500/10 px-2.5 py-1 text-[11px] font-extrabold text-sky-200 transition hover:bg-sky-500/20 disabled:opacity-40"
+          >
+            Over 2.5 Goals
+          </button>
         </div>
       </section>
 

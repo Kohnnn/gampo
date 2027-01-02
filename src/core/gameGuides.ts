@@ -93,6 +93,7 @@ const FLAGSHIP_VIGNETTE_SLUGS = new Set<string>([
   'forge-anvil',
   'gummy-drops',
   'dragons-fortune',
+  'zeus-vs-hades',
   'tome-of-life',
   'tomeoflife',
 ])
@@ -121,6 +122,7 @@ const TEMPLATE_BY_CATALOG_SLUG: Record<string, SlotTemplateId> = {
   'forge-anvil': 'forge-anvil',
   'gummy-drops': 'gummy-drops',
   'dragons-fortune': 'dragons-fortune',
+  'zeus-vs-hades': 'zeus-vs-hades',
 }
 
 function colorNumToHex(num: number): string {
@@ -374,6 +376,17 @@ const SLOT_GUIDE_OVERLAYS: Record<SlotTemplateId, SlotOverlaySpec> = {
     pillar2Description: 'Lock 3+ Golden Dragon Pearls to trigger 3 Respins where Collector, ×2 Doubler, Payer, and Mini-to-Grand Pearls reset the counter on every drop.',
     pillar2Chips: ['COLLECTOR', '×2 DOUBLER', 'GRAND PEARL'],
     pillar3Description: 'Ride alongside Ryuko the Imperial Dragon Empress as blazing pearl grids ignite Full-Board Fortune sweeps up to 12,000×.',
+  },
+  'zeus-vs-hades': {
+    studioSubtitle: 'GAMPO ANIME STUDIOS',
+    epicBonusStamp: 'DUAL REALM · 15,000×',
+    pillar1Title: 'Olympus vs Hades Realm Toggle',
+    pillar1Chips: ['OLYMPUS', 'HADES', '100× VS'],
+    pillar2Title: 'Expanding Gods of War Duels',
+    pillar2Tag: 'STICKY INFERNO WILDS',
+    pillar2Description: 'Switch realms anytime — Olympus delivers frequent thunder duels while Hades unleashes extreme volcanic sticky wilds up to 100× across Free Spins.',
+    pillar2Chips: ['×2–×100 VS', 'STICKY FS', '100× BUY'],
+    pillar3Description: 'Command Zeus and Hades across 5×5 mythic reels as full-column expanding wild clashes surge up to 15,000×.',
   },
   'tome-of-life': {
     studioSubtitle: 'GAMPO ANIME STUDIOS',
@@ -1607,6 +1620,53 @@ function buildCustomBlueprints(): Record<string, (entry: CatalogEntry) => Custom
         { id: 'bb-tie-mid', label: 'Tie on 6, 7, or 8', badge: '4:1', accentHex: '#10b981', kind: 'tier', tiers: [{ label: 'Total Return', multiplier: 5.0, display: '4:1 (5.0×)' }] },
         { id: 'bb-tie-hi', label: 'Tie on 4, 5, 9, or 10', badge: '6:1–10:1', accentHex: '#f59e0b', kind: 'special', tiers: [{ label: '5 or 9', multiplier: 7.0, display: '6:1 (7.0×)' }, { label: '4 or 10', multiplier: 11.0, display: '10:1 (11.0×)' }] },
         { id: 'bb-tie-ext', label: 'Tie on 3 / 11 or 2 / 12', badge: '88× MAX', accentHex: '#ef4444', kind: 'special', tiers: [{ label: '3 or 11', multiplier: 26.0, display: '25:1 (26.0×)' }, { label: '2 or 12', multiplier: 89.0, display: '88:1 (88×)' }] },
+      ],
+    }),
+
+    'sky-blimp': (entry) => ({
+      studioSubtitle: 'GAMPO LIVE SHOWS',
+      volatilityLevel: 5,
+      volatilityLabel: 'Extreme',
+      secondaryHex: '#f59e0b',
+      maxWin: '50,000×',
+      epicBonusStamp: '20-RUNG LADDER · 50,000×',
+      pillars: [
+        {
+          title: '20-Rung Green Ball Ladder',
+          tag: '28-BALL AIRSHIP HOPPER',
+          description: 'Ascend a glowing 20-rung skyship ladder with every green ball drawn from the 28-ball neon hopper — lock in gains or climb higher after every reveal.',
+          visualUrl: entry.cover,
+          chips: ['19 GREEN', '8 RED', '99.5% RTP'],
+        },
+        {
+          title: 'Golden Shield & Half Cash Out',
+          tag: 'CONTINUE · TAKE HALF · TAKE ALL',
+          description: 'Draw the rare Blue Shield ball to survive your next red hit and upgrade the entire payout ladder, or bank 50% Half Cash Out while riding the rest to the clouds.',
+          visualUrl: entry.cover,
+          chips: ['SHIELD SAVE', 'TAKE HALF', 'TAKE ALL'],
+        },
+        {
+          title: 'Sky Blimp Altitude Summit',
+          tag: 'MAX WIN · 50,000×',
+          description: 'Ride the golden blimp alongside the live studio host all the way to Rung 20 for a soaring 50,000× shielded summit payout.',
+          visualUrl: '/assets/games/hosts/host-gameshow-win.webp',
+          fallbackVisualUrl: entry.cover,
+          isMascotPortrait: true,
+          maxWinHighlight: '50,000×',
+          chips: ['RUNG 20', '50,000× CAP'],
+        },
+      ],
+      controls: [
+        { keys: 'Space', action: 'Board Flight / Continue Next Draw' },
+        { keys: 'Take Half', action: 'Bank 50% Now & Keep Climbing' },
+        { keys: 'Take All', action: 'Settle Full Altitude Multiplier' },
+        { keys: '? Guide', action: 'Open Sky Blimp Ladder & Odds Guide' },
+      ],
+      paytableRows: [
+        { id: 'sb-early', label: 'Lower Altitude (Rungs 1–5)', badge: 'CLIMB', accentHex: '#22c55e', kind: 'tier', tiers: [{ label: 'Rung 1', multiplier: 1.2 }, { label: 'Rung 3', multiplier: 2.0 }, { label: 'Rung 5', multiplier: 3.5 }] },
+        { id: 'sb-mid', label: 'Cloudline (Rungs 6–12)', badge: 'HIGH', accentHex: '#38bdf8', kind: 'tier', tiers: [{ label: 'Rung 8', multiplier: 11.5 }, { label: 'Rung 10', multiplier: 28 }, { label: 'Rung 12', multiplier: 75 }] },
+        { id: 'sb-upper', label: 'Stratosphere (Rungs 13–19)', badge: 'BOOSTED', accentHex: '#f59e0b', kind: 'special', tiers: [{ label: 'Rung 15', multiplier: 400 }, { label: 'Rung 18', multiplier: 3500 }, { label: 'Rung 19', multiplier: 9000 }] },
+        { id: 'sb-summit', label: 'Rung 20 Summit (Standard / Shielded)', badge: '50,000× MAX', accentHex: '#f43f5e', kind: 'special', tiers: [{ label: 'Standard', multiplier: 18000 }, { label: 'Shielded', multiplier: 50000 }] },
       ],
     }),
 

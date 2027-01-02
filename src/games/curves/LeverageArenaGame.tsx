@@ -2326,7 +2326,7 @@ export function LeverageArenaGame() {
         <div className="grid min-w-0 gap-3 lg:grid-cols-[324px_minmax(0,1fr)] lg:items-start">
           {/* LEFT: Desktop Trading Cockpit (100% intact on lg+; mobile uses Sticky Dual Thumb Trigger Bar + Controls Drawer) */}
           <section
-            aria-label="Practice leverage trading cockpit"
+            aria-label="Leverage trading cockpit"
             className="hidden min-w-0 flex-col gap-2.5 rounded-2xl border border-[var(--border)] bg-[var(--bg-surface)] p-3 shadow-[0_14px_34px_rgba(0,0,0,0.4)] lg:order-1 lg:flex"
           >
             {/* Direction Toggle: LONG ▲ / SHORT ▼ */}
@@ -2374,11 +2374,11 @@ export function LeverageArenaGame() {
               </div>
             </div>
 
-            {/* Practice Margin (GC) + Adaptive Quick Chips */}
+            {/* Margin (GC) + Adaptive Quick Chips */}
             <div>
               <div className="mb-1.5 flex items-center justify-between text-[11px]">
                 <label htmlFor="leverage-margin-input" className="font-bold text-[var(--text-secondary)]">
-                  Practice Margin (GC)
+                  Margin (GC)
                 </label>
                 <span className="inline-flex items-center gap-1 font-semibold text-[var(--text-muted)] tabular-nums">
                   <strong className="text-[var(--text-primary)]">{formatCompactCredits(balance)}</strong>
@@ -2676,7 +2676,7 @@ export function LeverageArenaGame() {
             {/* Next Position Order Summary Preview */}
             <div className="space-y-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 px-3 py-2.5 text-[11px]">
               <div className="flex items-center justify-between">
-                <span className="text-[var(--text-muted)]">Practice Size</span>
+                <span className="text-[var(--text-muted)]">Position Size</span>
                 <span className="font-extrabold text-white tabular-nums">
                   {formatCompactCredits(previewLevels.notionalGc)}
                 </span>
@@ -3235,7 +3235,7 @@ export function LeverageArenaGame() {
             <div className="order-5 flex flex-col gap-2 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-black uppercase tracking-wider text-[var(--text-secondary)]">
-                  Recent Practice Trade Tape
+                  Recent Trade Tape
                 </span>
                 <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 truncate font-mono text-[10px] font-semibold text-[var(--text-muted)]">
                   <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#00e701]" />
@@ -3331,7 +3331,7 @@ export function LeverageArenaGame() {
                       min={1}
                       max={Math.max(1, balance)}
                       step="any"
-                      aria-label="Mobile practice margin in GC"
+                      aria-label="Mobile margin in GC"
                       value={margin}
                       onChange={(e) => changeMargin(Number(e.target.value))}
                       className="min-w-0 flex-1 bg-transparent px-2.5 py-1.5 text-xs font-extrabold text-white outline-none tabular-nums"

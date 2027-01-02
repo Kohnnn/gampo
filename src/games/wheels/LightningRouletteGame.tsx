@@ -818,7 +818,7 @@ export function LightningRouletteGame() {
       setBets(roundBets)
     }
     if (!placeStake(roundStake, GAME_SLUG)) {
-      setTableMessage('Practice balance does not cover this table stake.')
+      setTableMessage('Balance does not cover this table stake.')
       playSound('lose')
       return
     }
@@ -2013,7 +2013,7 @@ export function LightningRouletteGame() {
                     </h2>
                     <p className="mt-1 max-w-sm text-xs text-[var(--text-secondary)]">
                       Uncover 3 matching vault multipliers across the 3×3 brushed foil grid to win up to{' '}
-                      <strong className="text-[#fde047]">1,000×</strong> practice credits instantly.
+                      <strong className="text-[#fde047]">1,000×</strong> virtual GC instantly.
                     </p>
                     <button
                       type="button"
@@ -2022,7 +2022,7 @@ export function LightningRouletteGame() {
                       className="stake-cta-primary mt-5 inline-flex items-center gap-2 rounded-xl px-6 py-3 text-sm font-black uppercase tracking-wide"
                     >
                       <Sparkles className="h-4 w-4" />
-                      <span>Mint Practice Scratcher · {selectedTier.cost.toLocaleString('en-US')} GC</span>
+                      <span>Mint Scratcher · {selectedTier.cost.toLocaleString('en-US')} GC</span>
                     </button>
                   </div>
                 )}

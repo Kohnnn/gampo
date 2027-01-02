@@ -2918,13 +2918,13 @@ export function MetropolisTycoonGame() {
                   </div>
                 </div>
 
-                {/* Bonus Preview & Direct 3D Board Practice Strip */}
+                {/* Bonus Preview & Direct 3D Board Strip */}
                 <div className="rounded-xl border border-emerald-400/30 bg-emerald-950/25 p-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="min-w-0">
                       <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider text-emerald-300">
                         <Building2 className="h-3.5 w-3.5" />
-                        Direct 3D City Board Practice
+                        Direct 3D City Board
                       </span>
                       <p className="text-[10.5px] font-semibold text-slate-400">
                         Jump straight onto the 24-tile Isometric City Board (Free Preview or Live GC)

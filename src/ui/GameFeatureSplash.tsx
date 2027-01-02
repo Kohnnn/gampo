@@ -1043,7 +1043,7 @@ export function GameFeatureSplash({
                       ))}
                     </div>
 
-                    {/* Controls + Practice Odds RTP Breakdown */}
+                    {/* Controls + Odds RTP Breakdown */}
                     <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
                       {/* Keyboard & Quick Controls */}
                       <div className="rounded-xl border border-white/10 bg-black/40 p-3">
@@ -1068,12 +1068,12 @@ export function GameFeatureSplash({
                         </div>
                       </div>
 
-                      {/* Practice Odds Mode RTP Breakdown */}
+                      {/* Odds Mode RTP Breakdown */}
                       <div className="rounded-xl border border-white/10 bg-black/40 p-3">
                         <div className="mb-2 flex items-center justify-between gap-2">
                           <div className="flex items-center gap-1.5 text-[11px] font-extrabold tracking-[0.12em] text-slate-300 uppercase">
                             <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-                            <span>Practice Odds Modes · RTP</span>
+                            <span>Odds Modes · RTP</span>
                           </div>
                           <span className="text-[10px] text-slate-400">
                             Base {guide.rtpPct.toFixed(1)}%
@@ -1117,7 +1117,7 @@ export function GameFeatureSplash({
                           })}
                         </div>
                         <p className="mt-2 text-[10px] leading-relaxed text-slate-400">
-                          {guide.probabilitySummary} Virtual practice credits (GC) only — no real money is wagered or paid out.
+                          {guide.probabilitySummary} Virtual GC only — no real money is wagered or paid out.
                         </p>
                       </div>
                     </div>

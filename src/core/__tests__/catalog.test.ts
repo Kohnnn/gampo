@@ -39,13 +39,13 @@ function collectSourceFiles(targetPath: string, excludeBasenames = new Set<strin
 }
 
 describe('core/catalog', () => {
-  it('contains all 77 unique catalog titles covering all 55 core GAME_SLUGS, all 21 standalone slots, and Bac Bo Live', () => {
-    expect(GAME_CATALOG).toHaveLength(77)
+  it('contains all 79 unique catalog titles covering all 55 core GAME_SLUGS, all 22 standalone slots, Bac Bo Live, and Sky Blimp Live', () => {
+    expect(GAME_CATALOG).toHaveLength(79)
     expect(GAME_SLUGS).toHaveLength(55)
-    expect(STANDALONE_SLOT_IDS).toHaveLength(21)
+    expect(STANDALONE_SLOT_IDS).toHaveLength(22)
 
     const slugs = GAME_CATALOG.map((entry) => entry.slug)
-    expect(new Set(slugs).size).toBe(77)
+    expect(new Set(slugs).size).toBe(79)
 
     for (const coreSlug of GAME_SLUGS) {
       expect(catalogBySlug[coreSlug]).toBeDefined()
@@ -261,6 +261,30 @@ describe('core/catalog', () => {
     expect(bacBo.isNew).toBe(true)
     expect(bacBo.recommended).toBe(true)
     expect(findGameByRoute('/bac-bo')?.slug).toBe('bac-bo')
+
+    const zeusHades = catalogBySlug['zeus-vs-hades']
+    expect(zeusHades).toBeDefined()
+    expect(zeusHades.title).toBe('Zeus vs Hades: Inferno & Olympus')
+    expect(zeusHades.category).toBe('slots')
+    expect(zeusHades.engine).toBe('slot')
+    expect(zeusHades.route).toBe('/zeus-vs-hades')
+    expect(zeusHades.cover).toBe('/assets/games/covers/zeus-vs-hades.png')
+    expect(zeusHades.rtpPct).toBe(96.4)
+    expect(zeusHades.maxWin).toBe('15,000×')
+    expect(zeusHades.isNew).toBe(true)
+    expect(zeusHades.recommended).toBe(true)
+    expect(findGameByRoute('/zeus-vs-hades')?.slug).toBe('zeus-vs-hades')
+
+    const skyBlimp = catalogBySlug['sky-blimp']
+    expect(skyBlimp).toBeDefined()
+    expect(skyBlimp.title).toBe('Sky Blimp Live')
+    expect(skyBlimp.category).toBe('originals')
+    expect(skyBlimp.route).toBe('/sky-blimp')
+    expect(skyBlimp.cover).toBe('/assets/games/covers/sky-blimp.png')
+    expect(skyBlimp.maxWin).toBe('50,000×')
+    expect(skyBlimp.isNew).toBe(true)
+    expect(skyBlimp.recommended).toBe(true)
+    expect(findGameByRoute('/sky-blimp')?.slug).toBe('sky-blimp')
   })
 
   it('has unique valid routes and resolves routes and aliases via findGameByRoute', () => {
@@ -298,11 +322,11 @@ describe('core/catalog', () => {
     }
   })
 
-  it('verifies all 77 dedicated PNG covers in catalog.ts and all 22 widescreen slot backdrops exist on disk under public/', () => {
+  it('verifies all 79 dedicated PNG covers in catalog.ts and all 23 widescreen slot backdrops exist on disk under public/', () => {
     const dedicatedEntries = GAME_CATALOG.filter((entry) =>
       entry.cover.startsWith('/assets/games/covers/'),
     )
-    expect(dedicatedEntries).toHaveLength(77)
+    expect(dedicatedEntries).toHaveLength(79)
 
     for (const entry of dedicatedEntries) {
       const diskPath = resolve(PUBLIC_DIR, entry.cover.replace(/^\//, ''))
@@ -318,7 +342,7 @@ describe('core/catalog', () => {
     }
   })
 
-  it('verifies every cover across all 77 catalog titles exists on disk under public/', () => {
+  it('verifies every cover across all 79 catalog titles exists on disk under public/', () => {
     for (const entry of GAME_CATALOG) {
       const diskPath = resolve(PUBLIC_DIR, entry.cover.replace(/^\//, ''))
       expect(existsSync(diskPath), `Missing cover for ${entry.slug}: ${entry.cover}`).toBe(true)

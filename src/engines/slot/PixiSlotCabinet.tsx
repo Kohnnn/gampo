@@ -67,6 +67,10 @@ export interface PixiSlotCabinetProps {
   } | null
   /** Optional active unique mechanic event docked cleanly inside the left side-panel below the mechanic HUD card. */
   activeUniqueEvent?: SlotUniqueEvent | null
+  /** Optional Dual-Realm mode for Zeus vs Hades ('olympus' = High Vol sapphire-gold, 'hades' = Extreme Vol crimson-gold). */
+  realmMode?: 'olympus' | 'hades'
+  onRealmModeChange?: (mode: 'olympus' | 'hades') => void
+  realmToggleDisabled?: boolean
   onSpinComplete?: (result: SlotEvaluation) => void
   onRequestSpin?: () => void
   onWinCountUp?: (currentGc: number) => void
@@ -95,6 +99,9 @@ type ExtendedSlotSymbol = SlotSymbolDefinition & {
 type ExtendedSlotTemplate = SlotTemplate & {
   expandedWildAsset?: string
   mascotWinAsset?: string
+  altBackdropAsset?: string
+  altMascotAsset?: string
+  supportsRealmToggle?: boolean
 }
 
 const RANK_LABELS = new Set(['10', 'J', 'Q', 'K', 'A'])
@@ -764,7 +771,7 @@ function computeTeaseCols(template: SlotTemplate, result: SlotEvaluation): numbe
   }
   return Array.from(teaseSet).sort((a, b) => a - b)
 }
-const ASSET_CACHE_BUST = '?v=2100'
+const ASSET_CACHE_BUST = '?v=2110'
 const DUEL_FLIP_CYCLE = [2, 5, 10, 25, 3, 15, 50, 8] as const
 const MULTIPLIER_ORB_VALUES = [2, 5, 10, 25, 50] as const
 const VEGAS_WHEEL_WEDGES = [2, 3, 5, 8, 10, 15, 25] as const
@@ -4677,6 +4684,9 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
   winStreak = 0,
   freeSpinLevelProgress = null,
   activeUniqueEvent = null,
+  realmMode = 'olympus',
+  onRealmModeChange,
+  realmToggleDisabled = false,
   onSpinComplete,
   onRequestSpin,
   onWinCountUp,
@@ -4721,10 +4731,27 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
 
   const template = getSlotTemplate(templateId)
   const extTemplate = template as ExtendedSlotTemplate
+  const supportsRealmToggle = Boolean(extTemplate.supportsRealmToggle)
+  const activeRealm: 'olympus' | 'hades' = supportsRealmToggle && realmMode === 'hades' ? 'hades' : 'olympus'
+  const realmModeRef = useRef<'olympus' | 'hades'>(activeRealm)
+  realmModeRef.current = activeRealm
   const themeSpec = CABINET_THEME_STYLES[template.cabinetTheme] ?? CABINET_THEME_STYLES['vault-steel']
-  const backdropUrl = withAssetVersion(`/assets/games/slots/backdrops/${template.id}.webp`)
-  const mascotUrl = withAssetVersion(`/assets/games/slots/mascots/${template.id}.webp`)
-  const mascotWinUrl = extTemplate.mascotWinAsset ? withAssetVersion(extTemplate.mascotWinAsset) : undefined
+  const backdropUrl = withAssetVersion(
+    supportsRealmToggle && activeRealm === 'hades' && extTemplate.altBackdropAsset
+      ? extTemplate.altBackdropAsset
+      : `/assets/games/slots/backdrops/${template.id}.webp`,
+  )
+  const mascotUrl = withAssetVersion(
+    supportsRealmToggle && activeRealm === 'hades' && extTemplate.altMascotAsset
+      ? extTemplate.altMascotAsset
+      : `/assets/games/slots/mascots/${template.id}.webp`,
+  )
+  const mascotWinUrl =
+    supportsRealmToggle && activeRealm === 'hades'
+      ? undefined
+      : extTemplate.mascotWinAsset
+        ? withAssetVersion(extTemplate.mascotWinAsset)
+        : undefined
   const isHoldAndWinActive = Boolean(holdAndWinState?.active || holdAndWinState?.triggered)
   const isBonusMode = freeSpins > 0 || isHoldAndWinActive
 
@@ -5021,7 +5048,13 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
   useEffect(() => {
     setBackdropLoaded(false)
     setBackdropFailed(false)
+  }, [backdropUrl])
+
+  useEffect(() => {
     setMascotFailed(false)
+  }, [mascotUrl])
+
+  useEffect(() => {
     setHudTelemetry(defaultTelemetryForTemplate(template))
     setCelebration(null)
     setCutInPayload(null)
@@ -5040,7 +5073,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       preservedActiveSpinRef.current = null
     }
     clearAttackAndCallout()
-  }, [backdropUrl, clearAttackAndCallout, template])
+  }, [clearAttackAndCallout, template])
 
   useEffect(() => {
     if (isBonusMode && !prevBonusModeRef.current) {
@@ -5375,9 +5408,12 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     setCutInPayload(null)
     clearAttackAndCallout()
     const speed = requestedSpeed ?? speedRef.current
-    const result = spinSlot(template.id, stakeRef.current, options)
+    const spinOpts = supportsRealmToggle
+      ? ({ ...options, realmMode: (options as (SpinSlotOptions & { realmMode?: 'olympus' | 'hades' }) | undefined)?.realmMode ?? realmModeRef.current } as SpinSlotOptions)
+      : options
+    const result = spinSlot(template.id, stakeRef.current, spinOpts)
     launchEvaluationSpin(result, speed, false)
-  }, [clearAttackAndCallout, launchEvaluationSpin, template.id])
+  }, [clearAttackAndCallout, launchEvaluationSpin, supportsRealmToggle, template.id])
 
   const playReplayInternal = useCallback((evaluation: SlotEvaluation, requestedSpeed?: SlotSpinSpeed) => {
     const app = appRef.current
@@ -11600,8 +11636,16 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
 
   const shimmerCols = template.reels
   const shimmerRows = Math.min(template.rows, 5)
-  const accentHex = template.atmosphere.accentHex
-  const mascotSecondaryHex = hexColor(template.atmosphere.highlight)
+  const accentHex = supportsRealmToggle
+    ? activeRealm === 'hades'
+      ? '#ef4444'
+      : '#38bdf8'
+    : template.atmosphere.accentHex
+  const mascotSecondaryHex = supportsRealmToggle
+    ? activeRealm === 'hades'
+      ? '#f59e0b'
+      : '#fbcd5b'
+    : hexColor(template.atmosphere.highlight)
   const beat4Skin = getBeat4ThemeSkin(template.id)
 
   const mascotRigState: MascotChoreographyState = mascotAttacking ? 'attack' : mascotMood
@@ -12088,6 +12132,76 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         style={{ background: CINEMA_VIGNETTE }}
       />
 
+      {/* Dual-Realm Atmospheric Accent Wash (Olympus sapphire-gold vs Hades molten crimson-gold) */}
+      {supportsRealmToggle && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 transition-all duration-500"
+          style={{
+            background:
+              activeRealm === 'hades'
+                ? 'radial-gradient(ellipse at 50% 25%, rgba(239, 68, 68, 0.24) 0%, rgba(245, 158, 11, 0.10) 48%, rgba(18, 4, 6, 0.42) 100%)'
+                : 'radial-gradient(ellipse at 50% 25%, rgba(56, 189, 248, 0.22) 0%, rgba(251, 205, 91, 0.10) 48%, rgba(6, 12, 26, 0.36) 100%)',
+          }}
+        />
+      )}
+
+      {/* Dual-Realm Mode Selector Pill (Olympus High Vol | Hades Extreme Vol) */}
+      {supportsRealmToggle && !isBonusMode && onRealmModeChange && (
+        <div
+          data-realm-toggle="true"
+          onClick={(e) => e.stopPropagation()}
+          className="pointer-events-auto absolute left-1/2 top-11 z-[25] -translate-x-1/2 md:top-2.5"
+        >
+          <div
+            role="group"
+            aria-label="Choose Olympus or Hades realm volatility"
+            className="inline-flex items-center gap-0.5 rounded-full border border-white/20 bg-[#070b16]/90 p-0.5 shadow-[0_8px_28px_rgba(0,0,0,0.68)] backdrop-blur-md"
+          >
+            <button
+              type="button"
+              disabled={realmToggleDisabled || isBonusMode}
+              aria-pressed={activeRealm === 'olympus'}
+              onClick={(e) => {
+                e.stopPropagation()
+                if (activeRealm === 'olympus') return
+                playSound('click')
+                triggerHaptic('tap')
+                onRealmModeChange('olympus')
+              }}
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[9.5px] font-black uppercase tracking-wider transition disabled:cursor-not-allowed disabled:opacity-50 sm:px-3 sm:text-[10px] ${
+                activeRealm === 'olympus'
+                  ? 'bg-gradient-to-r from-sky-400 via-cyan-300 to-amber-300 text-slate-950 shadow-[0_0_16px_rgba(56,189,248,0.65)]'
+                  : 'text-slate-300 hover:text-sky-200'
+              }`}
+            >
+              <span>⚡ OLYMPUS</span>
+              <span className="hidden opacity-80 sm:inline">(High Vol)</span>
+            </button>
+            <button
+              type="button"
+              disabled={realmToggleDisabled || isBonusMode}
+              aria-pressed={activeRealm === 'hades'}
+              onClick={(e) => {
+                e.stopPropagation()
+                if (activeRealm === 'hades') return
+                playSound('click')
+                triggerHaptic('tap')
+                onRealmModeChange('hades')
+              }}
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[9.5px] font-black uppercase tracking-wider transition disabled:cursor-not-allowed disabled:opacity-50 sm:px-3 sm:text-[10px] ${
+                activeRealm === 'hades'
+                  ? 'bg-gradient-to-r from-rose-500 via-red-500 to-amber-400 text-white shadow-[0_0_18px_rgba(239,68,68,0.72)]'
+                  : 'text-slate-300 hover:text-rose-200'
+              }`}
+            >
+              <span>🔥 HADES</span>
+              <span className="hidden opacity-85 sm:inline">(Extreme Vol)</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Full Bonus Stage Dramatic Lighting Transformation */}
       {isBonusMode && (
         <div
@@ -12409,7 +12523,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             )}
           </div>
 
-          {/* Subtle bottom-left practice-credit & max-win chip */}
+          {/* Subtle bottom-left Virtual GC & max-win chip */}
           <div className="rounded-xl border border-white/10 bg-slate-950/70 px-2.5 py-1.5 text-center backdrop-blur-sm">
             <div className="text-[9px] font-black uppercase tracking-wider text-slate-300">
               MAX WIN · <span style={{ color: accentHex }}>{template.maxWin}</span>

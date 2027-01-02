@@ -51,7 +51,7 @@ function stubDeterministicCrypto() {
   return () => vi.stubGlobal('crypto', originalCrypto)
 }
 
-describe('core/slotRtpCalibration (Strict commercial casino math across all 22 slots)', () => {
+describe('core/slotRtpCalibration (Strict commercial casino math across all 23 slots)', () => {
   it('defaults fresh oddsModeStore state to strict even when legacy lucky key exists', async () => {
     const map = new Map<string, string>([['gampo_v2_odds_mode', JSON.stringify('lucky')]])
     vi.stubGlobal('localStorage', {
@@ -81,9 +81,10 @@ describe('core/slotRtpCalibration (Strict commercial casino math across all 22 s
     expect(freshStore.getActiveOddsMode()).toBe('strict')
   })
 
-  it('wires all 22 SLOT_TEMPLATES mascotWinAsset paths plus 4 anime heroines (26/26 parity) and verifies every file exists on disk', () => {
-    expect(ALL_SLOT_IDS).toHaveLength(22)
+  it('wires all 23 SLOT_TEMPLATES mascotWinAsset paths plus 4 anime heroines (27/27 parity) and verifies every file exists on disk', () => {
+    expect(ALL_SLOT_IDS).toHaveLength(23)
     expect(ALL_SLOT_IDS).toContain('dragons-fortune')
+    expect(ALL_SLOT_IDS).toContain('zeus-vs-hades')
     for (const slotId of ALL_SLOT_IDS) {
       const expectedAsset = `/assets/games/slots/mascots/${slotId}-win.webp`
       expect(SLOT_TEMPLATES[slotId].mascotWinAsset).toBe(expectedAsset)
@@ -96,7 +97,7 @@ describe('core/slotRtpCalibration (Strict commercial casino math across all 22 s
     }
   })
 
-  it('maintains authentic Strict base-game Monte Carlo RTP [0.45..0.82] and Hit Rate [0.15..0.40] across ALL 22 slots', () => {
+  it('maintains authentic Strict base-game Monte Carlo RTP [0.45..0.82] and Hit Rate [0.15..0.40] across ALL 23 slots', () => {
     const restoreCrypto = stubDeterministicCrypto()
     const spinsPerSlot = 1500
     const stake = 10
@@ -163,7 +164,7 @@ describe('core/slotRtpCalibration (Strict commercial casino math across all 22 s
           `${slotId} Strict Second-Chance Rescue rate (${((secondChanceRescueCount / spinsPerSlot) * 100).toFixed(2)}%) must stay < 1%`,
         ).toBeLessThan(0.01)
 
-        if (slotId === 'iron-fist' || slotId === 'wanted-revelation') {
+        if (slotId === 'iron-fist' || slotId === 'wanted-revelation' || slotId === 'zeus-vs-hades') {
           const fourReelRate = fourReelDuelCount / spinsPerSlot
           expect(
             fourReelRate,
@@ -192,7 +193,7 @@ describe('core/slotRtpCalibration (Strict commercial casino math across all 22 s
     }
   }, 15_000)
 
-  it('strictly enforces hard template.maxWin cap even on extreme stacked super rolls across all 22 slots', () => {
+  it('strictly enforces hard template.maxWin cap even on extreme stacked super rolls across all 23 slots', () => {
     const restoreCrypto = stubDeterministicCrypto()
     try {
       for (const slotId of ALL_SLOT_IDS) {
@@ -484,6 +485,110 @@ describe('core/slotRtpCalibration (Strict commercial casino math across all 22 s
       reportLines.push(
         `dragons-fortune[Hold&Win]: avgReturn=${(hwRatio * 100).toFixed(1)}% (avg=${(hwSum / roundsPerSlot / stake).toFixed(1)}x vs 80x buy), max=${(hwMax / stake).toFixed(1)}x / cap=${parseSlotMaxWin(dragonTpl.maxWin)}x`,
       )
+
+      // Dedicated dual-realm bonus-round Monte Carlo calibration for zeus-vs-hades (Olympus & Hades modes, 200 rounds each)
+      const zvhTpl = SLOT_TEMPLATES['zeus-vs-hades']
+      const zvhStandardTier = zvhTpl.featureBuyTiers.find((t) => t.id === 'standard')!
+      const zvhBuyCost = stake * zvhStandardTier.costMultiplier
+      const zvhMaxWinMult = parseSlotMaxWin(zvhTpl.maxWin)
+      const zvhRoundCap = Number((stake * zvhMaxWinMult).toFixed(2))
+
+      for (const realmMode of ['olympus', 'hades'] as const) {
+        rotateSeeds(`bonus-mc-calibration-zeus-vs-hades-${realmMode}`)
+        let realmSum = 0
+        let realmMax = 0
+        let realmBreaches = 0
+
+        for (let round = 0; round < roundsPerSlot; round += 1) {
+          let roundPayout = 0
+          let hitCap = false
+
+          const triggerEval = spinSlot('zeus-vs-hades', stake, {
+            oddsMode: 'strict',
+            featureTier: 'standard',
+            realmMode,
+            guaranteedScatters: zvhStandardTier.guaranteedScatters ?? 3,
+            persistentMultiplier: zvhStandardTier.startMultiplier ?? 1,
+          })
+
+          const trigClamp = clampBonusPayout(roundPayout, triggerEval.totalPayout, zvhRoundCap)
+          roundPayout = trigClamp.nextRoundPayout
+          hitCap = trigClamp.hitCap
+
+          let freeRemaining = hitCap
+            ? 0
+            : triggerEval.freeSpinsAwarded > 0
+              ? triggerEval.freeSpinsAwarded
+              : zvhTpl.freeSpinCount
+          let globalMult = Math.max(1, zvhStandardTier.startMultiplier ?? 1)
+          let fsLevel = 1
+          let fsCollected = 0
+          let stickyWildReels: number[] = []
+          let spinGuard = 0
+
+          while (freeRemaining > 0 && !hitCap && spinGuard < 60) {
+            spinGuard += 1
+            const fsEval = spinSlot('zeus-vs-hades', stake, {
+              oddsMode: 'strict',
+              freeSpin: true,
+              featureTier: 'standard',
+              realmMode,
+              persistentMultiplier: globalMult,
+              stickyWildReels,
+            })
+
+            const fsClamp = clampBonusPayout(roundPayout, fsEval.totalPayout, zvhRoundCap)
+            roundPayout = fsClamp.nextRoundPayout
+            hitCap = fsClamp.hitCap
+
+            const freshCount = countFreshWildsAndScatters(
+              fsEval.grid,
+              'zeus-vs-hades',
+              fsEval.reelHeights,
+              stickyWildReels,
+              fsEval.expandedWildReels,
+            )
+            fsCollected += freshCount
+            let levelUpExtra = 0
+            let levelUpMult = 0
+            if (fsLevel < SLOT_FS_LEVEL_MAX && fsCollected >= SLOT_FS_LEVEL_TARGET) {
+              fsLevel = Math.min(SLOT_FS_LEVEL_MAX, fsLevel + 1)
+              fsCollected = fsLevel >= SLOT_FS_LEVEL_MAX ? SLOT_FS_LEVEL_TARGET : fsCollected % SLOT_FS_LEVEL_TARGET
+              levelUpExtra = SLOT_FS_LEVEL_EXTRA_SPINS
+              levelUpMult = 1
+            } else if (fsLevel >= SLOT_FS_LEVEL_MAX) {
+              fsCollected = SLOT_FS_LEVEL_TARGET
+            }
+
+            const multStep = fsClamp.effectivePayout >= stake * SLOT_FS_MULT_STEP_MIN_RATIO ? 1 : 0
+            globalMult = Math.min(SLOT_FS_GLOBAL_MULT_CAP, globalMult + multStep + levelUpMult)
+
+            if (allowsStickyWildBonusMode(undefined, undefined, 'zeus-vs-hades', realmMode)) {
+              const cap = stickyWildReelCap('standard')
+              stickyWildReels = Array.from(new Set([...stickyWildReels, ...fsEval.expandedWildReels])).slice(0, cap)
+            } else {
+              stickyWildReels = []
+            }
+
+            freeRemaining = hitCap ? 0 : freeRemaining - 1 + fsEval.freeSpinsAwarded + levelUpExtra
+          }
+
+          if (roundPayout > zvhRoundCap) realmBreaches += 1
+          if (roundPayout > realmMax) realmMax = roundPayout
+          realmSum += roundPayout
+        }
+
+        const avgRealmPayout = realmSum / roundsPerSlot
+        const realmReturnRatio = avgRealmPayout / zvhBuyCost
+        const realmMaxMult = realmMax / stake
+        reportLines.push(
+          `zeus-vs-hades[${realmMode}]: avgReturn=${(realmReturnRatio * 100).toFixed(1)}% (avg=${(avgRealmPayout / stake).toFixed(1)}x vs ${zvhStandardTier.costMultiplier}x buy), max=${realmMaxMult.toFixed(1)}x / cap=${zvhMaxWinMult}x, breaches=${realmBreaches}`,
+        )
+
+        expect(realmBreaches, `zeus-vs-hades[${realmMode}] had ${realmBreaches} maxWin cap breaches`).toBe(0)
+        expect(realmMaxMult).toBeLessThanOrEqual(zvhMaxWinMult)
+      }
+
       console.log('[Bonus Monte Carlo Calibration]\n' + reportLines.join('\n'))
 
       for (const line of reportLines) {
@@ -497,7 +602,7 @@ describe('core/slotRtpCalibration (Strict commercial casino math across all 22 s
     }
   }, 20_000)
 
-  it('uses bumped ASSET_CACHE_BUST (?v=2100) with zero stale ?v=293 references across slot/host UI files', () => {
+  it('uses bumped ASSET_CACHE_BUST (?v=2100 or ?v=2110) with zero stale ?v=293 references across slot/host UI files', () => {
     const root = process.cwd()
     const files = [
       'src/engines/slot/PixiSlotCabinet.tsx',
@@ -508,7 +613,12 @@ describe('core/slotRtpCalibration (Strict commercial casino math across all 22 s
     for (const relPath of files) {
       const src = readFileSync(resolve(root, relPath), 'utf8')
       expect(src, `Stale ?v=293 found in ${relPath}`).not.toContain('?v=293')
-      expect(src, `Expected ?v=2100 cache-bust in ${relPath}`).toContain('?v=2100')
+      expect(
+        src.includes('?v=2110') || src.includes('?v=2100'),
+        `Expected ?v=2100 or ?v=2110 cache-bust in ${relPath}`,
+      ).toBe(true)
     }
+    const overlaySrc = readFileSync(resolve(root, 'src/ui/BigWinOverlay.tsx'), 'utf8')
+    expect(overlaySrc).toContain('?v=2110')
   })
 })

@@ -31,6 +31,7 @@ import {
   type AutoSpinConfig,
 } from '../../ui/SlotCinemaConsole'
 import { bgmEngine, playSound } from '../../core/audio'
+import { bountyStore } from '../../core/bountyStore'
 import {
   bonusHuntStore,
   useBonusHuntStore,
@@ -213,7 +214,7 @@ type VegasWheelStageState = {
   seed: string
 }
 
-const ASSET_CACHE_BUST = '?v=2100'
+const ASSET_CACHE_BUST = '?v=2110'
 const FS_LEVEL_MAX = SLOT_FS_LEVEL_MAX
 const FS_LEVEL_TARGET = SLOT_FS_LEVEL_TARGET
 const FS_LEVEL_EXTRA_SPINS = SLOT_FS_LEVEL_EXTRA_SPINS
@@ -230,6 +231,7 @@ function volatilityBoltsForSlot(volatility: string): number {
     case 'High':
       return 4
     case 'Very High':
+    case 'Extreme':
       return 5
     default:
       return 4
@@ -573,6 +575,9 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
   )
 
   const [templateId, setTemplateId] = useState<SlotTemplateId>(resolvedInitial)
+  const [realmMode, setRealmMode] = useState<'olympus' | 'hades'>('olympus')
+  const realmModeRef = useRef<'olympus' | 'hades'>('olympus')
+  realmModeRef.current = realmMode
   const [instantMode, setInstantMode] = useState(false)
   const [ante, setAnte] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -649,6 +654,17 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
   }, [speed])
 
   const template = slotTemplates[templateId]
+  const extTemplate = template as typeof template & {
+    supportsRealmToggle?: boolean
+    altBackdropAsset?: string
+    altMascotAsset?: string
+  }
+  const supportsRealmToggle = Boolean(extTemplate.supportsRealmToggle)
+  const activeAccentHex = supportsRealmToggle
+    ? realmMode === 'hades'
+      ? '#ef4444'
+      : '#38bdf8'
+    : template.atmosphere.accentHex
   const liveRtpPct = oddsBoostedRtp(template.nominalRtpPct, oddsMode)
   const workspaceGame = (standalone ? templateId : 'slots') as GameSlug
   const guideSlug = (templateId === 'tome-of-life' ? 'tomeoflife' : templateId) as GameSlug
@@ -783,6 +799,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     setCollectorTrailStep(0)
     setGlobalOrbMult(0)
     setRoamingWilds(null)
+    setRealmMode('olympus')
     setLastEvaluation(null)
     setLastWin(0)
     setWinStreak(0)
@@ -924,7 +941,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
   const startFreeSpin = useCallback(() => {
     const pending = pendingRef.current
     if (!pending || pending.freeRemaining <= 0) return
-    cabinetRef.current?.spin(speedRef.current, {
+    const freeSpinOptions: SpinSlotOptions & { realmMode?: 'olympus' | 'hades' } = {
       freeSpin: true,
       featureTier: pending.featureTier,
       persistentMultiplier: pending.globalMultiplier,
@@ -937,8 +954,10 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
       koComboRound: templateId === 'iron-fist' ? koComboRoundRef.current : undefined,
       selectedCarBonus: pending.selectedCarBonus,
       lockedSyncCols: pending.lockedSyncCols,
-    })
-  }, [templateId])
+      realmMode: supportsRealmToggle ? realmModeRef.current : undefined,
+    }
+    cabinetRef.current?.spin(speedRef.current, freeSpinOptions)
+  }, [supportsRealmToggle, templateId])
 
   const startPaidSpinRef = useRef<(betStake: number, options?: { tier?: FeatureBuyTier }) => boolean>(() => false)
 
@@ -1037,6 +1056,11 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
       stakeGc: pending.roundDebit,
       winGc: pending.roundPayout,
     })
+
+    const roundMult = pending.stake > 0 ? round2(pending.roundPayout / pending.stake) : 0
+    if (roundMult >= 10) {
+      bountyStore.getState().recordBountyProgress(template.id, { multiplier: roundMult })
+    }
 
     // Auto-record Replay Hall entry for >= 20x hits
     const modeLabel = pending.wantedMode
@@ -1876,6 +1900,11 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     })
     addResult(clampedEval, freeSpin ? 0 : pending.stake, freeSpin)
 
+    const spinMult = pending.stake > 0 ? round2(payout / pending.stake) : evaluation.effectiveMultiplier
+    if (spinMult >= 10) {
+      bountyStore.getState().recordBountyProgress(template.id, { multiplier: spinMult })
+    }
+
     // Update live signature mechanic HUD states
     if (evaluation.multiplierSpots) setActiveSpots(evaluation.multiplierSpots)
     if (evaluation.collectorTrail) setCollectorTrailStep(evaluation.collectorTrail.trailStep)
@@ -2345,17 +2374,21 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     setGlobalMult(startMult)
     setBusy(true)
     queue(() => {
-      const spinOptions: SpinSlotOptions & { drySpinStreak?: number } = {
+      const spinOptions: SpinSlotOptions & {
+        drySpinStreak?: number
+        realmMode?: 'olympus' | 'hades'
+      } = {
         featureTier: activeTierId,
         guaranteedScatters: options?.wantedMode ? (options.wantedMode === 'dead-mans-hand' ? 4 : 3) : (tier?.guaranteedScatters ?? 0),
         persistentMultiplier: startMult,
         drySpinStreak: drySpinStreakRef.current,
         koComboRound: templateId === 'iron-fist' ? koComboRoundRef.current : undefined,
+        realmMode: supportsRealmToggle ? realmModeRef.current : undefined,
       }
       cabinetRef.current?.spin(speedRef.current, spinOptions)
     })
     return true
-  }, [activeReplay, ante, busy, clearBanner, deadMansHand, placeStake, preBonusOffer, pushToast, queue, template.featureBuyTiers, templateId, vaultDoorPick, vegasWheel, workspaceGame])
+  }, [activeReplay, ante, busy, clearBanner, deadMansHand, placeStake, preBonusOffer, pushToast, queue, supportsRealmToggle, template.featureBuyTiers, templateId, vaultDoorPick, vegasWheel, workspaceGame])
 
   useEffect(() => {
     startPaidSpinRef.current = startPaidSpin
@@ -2442,7 +2475,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     setAutoActive(true)
     setAutoRemaining(initialCount)
     const ok = startPaidSpin(stake)
-    if (!ok) stopAutoSpin('Insufficient practice balance.')
+    if (!ok) stopAutoSpin('Insufficient Virtual GC balance.')
   }, [activeReplay, busy, deadMansHand, freeSpins, preBonusOffer, stake, startPaidSpin, stopAutoSpin, vaultDoorPick, vegasWheel])
 
   const handleBuyTier = useCallback((tier: FeatureBuyTier) => {
@@ -2829,8 +2862,8 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
             isFullscreen ? 'flex h-screen flex-col justify-between rounded-none border-0' : ''
           }`}
           style={{
-            borderColor: `${template.atmosphere.accentHex}48`,
-            boxShadow: `0 0 64px ${template.atmosphere.accentHex}24`,
+            borderColor: `${activeAccentHex}48`,
+            boxShadow: `0 0 64px ${activeAccentHex}24`,
           }}
         >
           {/* 16:9 Full-Width Stage — Strict 100dvh above-the-fold fit across 1366×768, 1440×900, 1920×1080 & mobile */}
@@ -2855,6 +2888,9 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
               stake={stake}
               spinSpeed={speed}
               freeSpins={freeSpins}
+              realmMode={supportsRealmToggle ? realmMode : undefined}
+              onRealmModeChange={supportsRealmToggle ? setRealmMode : undefined}
+              realmToggleDisabled={busy || freeSpins > 0 || Boolean(preBonusOffer) || Boolean(holdAndWinLive)}
               activeUniqueEvent={
                 !preBonusOffer && !deadMansHand && !vaultDoorPick && !vegasWheel
                   ? activeUniqueEvent
@@ -3524,7 +3560,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
           {/* Seamless Docked Bottom AAA Slot Cinema Console */}
           <SlotCinemaConsole
             currentSlotId={templateId}
-            accentHex={template.atmosphere.accentHex}
+            accentHex={activeAccentHex}
             balance={balance}
             lastWin={lastWin}
             winPulseKey={winPulseKey}
@@ -3607,7 +3643,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
           </div>
         )}
 
-        {/* Curated Related Games For You + Live Practice Feed */}
+        {/* Curated Related Games For You + Live Feed */}
         <GamesForYouStrip currentGame={guideSlug} />
         <div className="mt-5">
           <LiveBetsTable currentGame={workspaceGame} />
@@ -3646,7 +3682,11 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
         multiplier={bigWin?.multiplier}
         gameSlug={template.id}
         gameTitle={template.title}
-        mascotUrl={`/assets/games/slots/mascots/${template.id}.webp${ASSET_CACHE_BUST}`}
+        mascotUrl={
+          supportsRealmToggle && realmMode === 'hades' && extTemplate.altMascotAsset
+            ? `${extTemplate.altMascotAsset}${ASSET_CACHE_BUST}`
+            : `/assets/games/slots/mascots/${template.id}.webp${ASSET_CACHE_BUST}`
+        }
         isMidGame={autoActive || (freeSpins > 0 && !bigWin?.isBonusFinale)}
         hitContext={bigWin?.hitContext}
         hitSubdetail={bigWin?.hitSubdetail}

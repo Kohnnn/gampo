@@ -179,6 +179,7 @@ export interface SpinSlotOptions {
   selectedCarBonus?: 'engine-wilds' | 'gold-car-mult' | 'safe-sticky'
   lockedSyncCols?: [number, number]
   chapterMode?: 'radiant-bloom' | 'blood-moon'
+  realmMode?: 'olympus' | 'hades'
   secondChanceRescue?: boolean
 }
 
@@ -207,6 +208,7 @@ export interface EvaluateSlotOptions {
   selectedCarBonus?: 'engine-wilds' | 'gold-car-mult' | 'safe-sticky'
   lockedSyncCols?: [number, number]
   chapterMode?: 'radiant-bloom' | 'blood-moon'
+  realmMode?: 'olympus' | 'hades'
   secondChanceRescue?: boolean
 }
 
@@ -486,10 +488,21 @@ export function clampBonusPayout(
 export function allowsStickyWildBonusMode(
   wantedMode?: string,
   selectedCarBonus?: string,
+  templateId?: string,
+  realmMode?: 'olympus' | 'hades',
 ): boolean {
+  if (templateId === 'zeus-vs-hades') {
+    return (
+      realmMode === 'hades' ||
+      wantedMode === 'hades-inferno' ||
+      wantedMode === 'olympus-clash'
+    )
+  }
   return (
     wantedMode === 'train-robbery' ||
     wantedMode === 'dead-mans-hand' ||
+    wantedMode === 'hades-inferno' ||
+    wantedMode === 'olympus-clash' ||
     selectedCarBonus === 'safe-sticky'
   )
 }
@@ -520,6 +533,8 @@ function secondChanceRescueHeadline(templateId: SlotTemplateId): string {
       return 'SHOGUN BLADE RESCUE!'
     case 'bassline-bonus':
       return 'NOVA ENCORE RESCUE!'
+    case 'zeus-vs-hades':
+      return 'OLYMPUS THUNDER RESCUE!'
     default:
       return 'MASCOT SECOND-CHANCE RESCUE!'
   }
@@ -554,6 +569,12 @@ const DUEL_FIGHTERS_ARENA: ReadonlyArray<[string, string]> = [
   ['TITAN', 'STRIKER'],
   ['BRAWLER', 'CHAMPION'],
   ['IRONCLAD', 'KNOCKOUT'],
+]
+
+const DUEL_FIGHTERS_MYTHIC: ReadonlyArray<[string, string]> = [
+  ['ZEUS', 'HADES'],
+  ['OLYMPUS', 'UNDERWORLD'],
+  ['THUNDERBOLT', 'HELLFIRE'],
 ]
 
 function orbColorForValue(value: number): string {
@@ -1134,10 +1155,44 @@ export function createSlotGrid(templateId: SlotTemplateId | string, options?: Sp
       symbols[c][r] = scatterSym.id
     }
   }
+  // Zeus vs Hades dual-realm cadence tuning:
+  // - Olympus: slightly higher duel cadence with balanced lightning multipliers
+  // - Hades: rarer wild triggers with sticky inferno duel reels in Free Spins (higher variance)
+  if (template.id === 'zeus-vs-hades' && wildSym) {
+    const realm = options?.realmMode ?? 'olympus'
+    if (realm === 'hades') {
+      const trimRate = options?.freeSpin ? 0.56 : 0.28
+      for (let c = 0; c < template.reels; c++) {
+        const activeH = Math.min(reelHeights[c] ?? template.rows, symbols[c].length)
+        for (let r = 0; r < activeH; r++) {
+          if (symbols[c][r] === wildSym.id && nextFloat(`slot:${template.id}:hades-trim:${c}:${r}`) < trimRate) {
+            symbols[c][r] = meta.firstRegular.id
+          }
+        }
+      }
+    } else if (!options?.freeSpin && realm === 'olympus') {
+      const hasWild = symbols.some((col) => col.includes(wildSym.id))
+      if (!hasWild && nextFloat(`slot:${template.id}:olympus-base-spark`) < 0.012) {
+        const pickCol = 1 + nextInt(`slot:${template.id}:olympus-base-col`, Math.max(1, template.reels - 2))
+        const activeH = Math.max(1, reelHeights[pickCol] ?? template.rows)
+        const pickRow = nextInt(`slot:${template.id}:olympus-base-row`, activeH)
+        if (symbols[pickCol][pickRow] !== scatterSym?.id) {
+          symbols[pickCol][pickRow] = wildSym.id
+        }
+      }
+    }
+  }
+
   // Free Spins elevated signature mechanic frequency (does NOT affect base-game Strict RTP)
   if (options?.freeSpin && wildSym && template.signatureMechanic === 'duel-vs') {
-    const duelBoostChance = options.featureTier === 'super' ? 0.5 : 0.42
-    if (nextFloat(`slot:${template.id}:fs-duel-boost`) < duelBoostChance) {
+    const isZeusHades = template.id === 'zeus-vs-hades'
+    const isHadesRealm = isZeusHades && options.realmMode === 'hades'
+    const duelBoostChance = isHadesRealm
+      ? (options.featureTier === 'super' ? 0.12 : 0.05)
+      : isZeusHades
+        ? (options.featureTier === 'super' ? 0.58 : 0.54)
+        : (options.featureTier === 'super' ? 0.5 : 0.42)
+    if (duelBoostChance > 0 && nextFloat(`slot:${template.id}:fs-duel-boost`) < duelBoostChance) {
       const stickySet = new Set(options.stickyWildReels ?? [])
       const openCols = Array.from({ length: template.reels }, (_, c) => c).filter(
         (c) => !stickySet.has(c) && !symbols[c].includes(wildSym.id),
@@ -1585,10 +1640,17 @@ export function evaluateSlot(
 
         if (template.signatureMechanic === 'duel-vs') {
           const isHigh = (template.duelMaxMultiplier ?? 25) >= 100
+          const isZeusHades = template.id === 'zeus-vs-hades'
+          const isHadesRealm = isZeusHades && options?.realmMode === 'hades'
           const pool = isHigh
             ? (isSuper ? DUEL_POOL_HIGH_SUPER : isFreeSpin ? DUEL_POOL_HIGH : DUEL_POOL_HIGH_BASE)
             : (isSuper ? DUEL_POOL_ARENA_SUPER : isFreeSpin ? DUEL_POOL_ARENA : DUEL_POOL_ARENA_BASE)
-          const skew = isSuper ? 3.4 : isFreeSpin ? (isHigh ? 3.8 : 3.6) : (isHigh ? 4.4 : 4.3)
+          const baseSkew = isSuper ? 3.4 : isFreeSpin ? (isHigh ? 3.8 : 3.6) : (isHigh ? 4.4 : 4.3)
+          const skew = isHadesRealm
+            ? (isFreeSpin ? (isSuper ? 3.5 : 4.25) : 4.1)
+            : isZeusHades
+              ? (isFreeSpin ? 3.55 : 4.5)
+              : baseSkew
           const leftRoll = nextFloat(`slot:${template.id}:duel-left:${col}`)
           const rightRoll = nextFloat(`slot:${template.id}:duel-right:${col}`)
           const leftMult = pool[Math.min(pool.length - 1, Math.floor(Math.pow(leftRoll, skew) * pool.length))]
@@ -1596,7 +1658,11 @@ export function evaluateSlot(
           const winnerSide: 'left' | 'right' =
             nextFloat(`slot:${template.id}:duel-winner:${col}`) < 0.5 ? 'left' : 'right'
           const winningMult = winnerSide === 'left' ? leftMult : rightMult
-          const fighters = isHigh ? DUEL_FIGHTERS_WESTERN : DUEL_FIGHTERS_ARENA
+          const fighters = isZeusHades
+            ? DUEL_FIGHTERS_MYTHIC
+            : isHigh
+              ? DUEL_FIGHTERS_WESTERN
+              : DUEL_FIGHTERS_ARENA
           const pair = fighters[col % fighters.length]
           duelShowdowns!.push({
             column: col,
@@ -2690,6 +2756,17 @@ export function evaluateSlot(
         affectedCells: duelShowdowns.map((d) => [d.column, 2]),
         accentHex: template.atmosphere.accentHex,
       }
+    } else if (template.id === 'zeus-vs-hades' && duelShowdowns && duelShowdowns.length > 0) {
+      const peakDuel = Math.max(...duelShowdowns.map((d) => d.winningMult))
+      const isHades = options?.realmMode === 'hades'
+      uniqueEvent = {
+        twistId: 'olympus-hades-realm',
+        headline: isHades ? `HADES INFERNO ${peakDuel}×!` : `OLYMPUS CLASH ${peakDuel}×!`,
+        detail: `${duelShowdowns.length} ${isHades ? 'Underworld Inferno' : 'Mount Olympus'} VS reel${duelShowdowns.length > 1 ? 's' : ''} locked!`,
+        bonusMultiplier: peakDuel,
+        affectedCells: duelShowdowns.map((d) => [d.column, 2]),
+        accentHex: isHades ? '#f97316' : '#38bdf8',
+      }
     } else if (template.id === 'gates-ascent' && multiplierOrbs && multiplierOrbs.length > 0) {
       const orbSum = multiplierOrbs.reduce((s, o) => s + o.value, 0)
       uniqueEvent = {
@@ -2993,6 +3070,7 @@ export function spinSlot(
     selectedCarBonus: options?.selectedCarBonus,
     lockedSyncCols: options?.lockedSyncCols,
     chapterMode: options?.chapterMode,
+    realmMode: options?.realmMode,
     secondChanceRescue: options?.secondChanceRescue,
   })
 }

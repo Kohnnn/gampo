@@ -19,6 +19,8 @@ export default defineConfig({
           if (!id.includes('/node_modules/')) return undefined
           if (id.includes('/pixi.js/')) return 'pixi'
           if (id.includes('/framer-motion/')) return 'motion'
+          if (id.includes('/lucide-react/')) return 'icons-vendor'
+          if (id.includes('/zustand/')) return 'state-vendor'
           if (/(react|react-dom|react-router|react-router-dom|scheduler|@remix-run\/router)/.test(id)) return 'react-vendor'
           return undefined
         },

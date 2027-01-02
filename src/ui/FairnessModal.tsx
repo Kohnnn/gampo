@@ -57,7 +57,7 @@ export function FairnessModal({ open, onClose, game = 'gampo', nonce }: Fairness
         </div>
 
         <div className="space-y-4 p-5">
-          {/* Active Practice Odds Mode Disclosure */}
+          {/* Active Odds Mode Disclosure */}
           <div
             className="rounded-xl border bg-[var(--bg-canvas)] p-3.5"
             style={{ borderColor: `${modeCfg.accentHex}55` }}
@@ -65,7 +65,7 @@ export function FairnessModal({ open, onClose, game = 'gampo', nonce }: Fairness
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-[0.14em] text-[var(--text-secondary)]">
                 <Sparkles className="h-3.5 w-3.5" style={{ color: modeCfg.accentHex }} />
-                Active Practice Odds Mode
+                Active Odds Mode
               </span>
               <span
                 className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-black"
@@ -109,11 +109,11 @@ export function FairnessModal({ open, onClose, game = 'gampo', nonce }: Fairness
               </div>
             </div>
             <p className="mt-2 text-[11px] leading-relaxed text-[var(--text-muted)]">
-              Transparent math disclosure: practice rolls remain 100% deterministic from your seed + nonce;{' '}
+              Transparent math disclosure: rolls remain 100% deterministic from your seed + nonce;{' '}
               <strong className="text-[var(--text-secondary)]">{modeCfg.shortLabel}</strong> applies{' '}
               {modeCfg.id === 'strict'
                 ? 'pure unmodified casino house-edge multipliers (1.00×)'
-                : `a capped virtual practice lift (RTP ≤ ${(modeCfg.maxRtp * 100).toFixed(1)}%, slot bonus cadence ~${slotMods.bonusCadenceTarget} spins)`}
+                : `a capped virtual GC lift (RTP ≤ ${(modeCfg.maxRtp * 100).toFixed(1)}%, slot bonus cadence ~${slotMods.bonusCadenceTarget} spins)`}
               .
             </p>
           </div>

@@ -62,6 +62,9 @@ const MetropolisTycoonGame = lazy(() =>
 const FunkyDiscoGame = lazy(() =>
   import('./games/wheels/FunkyDiscoGame').then((m) => ({ default: m.FunkyDiscoGame })),
 )
+const SkyBlimpLiveGame = lazy(() =>
+  import('./games/wheels/SkyBlimpLiveGame').then((m) => ({ default: m.SkyBlimpLiveGame })),
+)
 
 // 5 Slot Studios + 20 Standalone Slot Titles (PixiSlotEngine + Slot Bonus Battles + Wave 9 Anime Slots)
 const loadSlots = () => import('./games/slots')
@@ -150,6 +153,7 @@ const STANDALONE_SLOT_ROUTES: ReadonlyArray<{ id: StandaloneSlotId; path: string
   { id: 'forge-anvil', path: '/forge-anvil' },
   { id: 'gummy-drops', path: '/gummy-drops' },
   { id: 'dragons-fortune', path: '/dragons-fortune' },
+  { id: 'zeus-vs-hades', path: '/zeus-vs-hades' },
 ]
 
 const SLOT_ROUTE_ALIASES: ReadonlyArray<{ path: string; target: string }> = [
@@ -162,6 +166,8 @@ const SLOT_ROUTE_ALIASES: ReadonlyArray<{ path: string; target: string }> = [
   { path: '/forge-of-the-anvil', target: '/forge-anvil' },
   { path: '/dragonsfortune', target: '/dragons-fortune' },
   { path: '/dragon-fortune', target: '/dragons-fortune' },
+  { path: '/zeusvshades', target: '/zeus-vs-hades' },
+  { path: '/zeus-hades', target: '/zeus-vs-hades' },
 ]
 
 export default function App() {
@@ -212,6 +218,9 @@ export default function App() {
           <Route path="/funky-disco" element={<FunkyDiscoGame />} />
           <Route path="/funkydisco" element={<Navigate replace to="/funky-disco" />} />
           <Route path="/disco-64" element={<Navigate replace to="/funky-disco" />} />
+          <Route path="/sky-blimp" element={<SkyBlimpLiveGame />} />
+          <Route path="/skyblimp" element={<Navigate replace to="/sky-blimp" />} />
+          <Route path="/cash-or-crash" element={<Navigate replace to="/sky-blimp" />} />
 
           {/* Slot Studio + Slot Bonus Battles + Wave 9 Anime Slots + Tome of Life + 20 Standalone Slot Titles + 7 V1 Aliases */}
           <Route path="/slots" element={<SlotsGame />} />

@@ -44,6 +44,7 @@ const FLAGSHIP_VIGNETTE_SLUGS = [
   'forge-anvil',
   'gummy-drops',
   'dragons-fortune',
+  'zeus-vs-hades',
   'tome-of-life',
 ] as const
 
@@ -55,11 +56,11 @@ const FORBIDDEN_BRAND_PATTERNS: ReadonlyArray<RegExp> = [
 ]
 
 describe('core/gameGuides', () => {
-  it('covers all 77 games in GAME_CATALOG with 3 rich pillars, valid volatility, paytables, and controls', () => {
-    expect(GAME_CATALOG).toHaveLength(77)
+  it('covers all 79 games in GAME_CATALOG with 3 rich pillars, valid volatility, paytables, and controls', () => {
+    expect(GAME_CATALOG).toHaveLength(79)
     const allGuides = getAllGameGuides()
-    expect(allGuides).toHaveLength(77)
-    expect(Object.keys(GAME_GUIDES)).toHaveLength(77)
+    expect(allGuides).toHaveLength(79)
+    expect(Object.keys(GAME_GUIDES)).toHaveLength(79)
 
     for (const entry of GAME_CATALOG) {
       const guide = getGameGuide(entry.slug)
@@ -102,9 +103,9 @@ describe('core/gameGuides', () => {
     }
   })
 
-  it('wires all 22 SLOT_TEMPLATES with real backdrops, mascots, expanded wild art, and template paytables', () => {
+  it('wires all 23 SLOT_TEMPLATES with real backdrops, mascots, expanded wild art, and template paytables', () => {
     const templateIds = Object.keys(SLOT_TEMPLATES) as SlotTemplateId[]
-    expect(templateIds).toHaveLength(22)
+    expect(templateIds).toHaveLength(23)
 
     for (const templateId of templateIds) {
       const lookupSlug = templateId === 'tome-of-life' ? 'tomeoflife' : templateId
@@ -181,9 +182,23 @@ describe('core/gameGuides', () => {
     expect(bacBo.studioSubtitle).toBe('GAMPO VIP TABLES')
     expect(bacBo.pillars).toHaveLength(3)
     expect(bacBo.paytableRows.length).toBeGreaterThanOrEqual(4)
+
+    const zeusHades = getGameGuide('zeus-vs-hades')
+    expect(zeusHades.pillars[0].visualUrl).toBe('/assets/games/slots/vignettes/zeus-vs-hades-feature.webp')
+    expect(zeusHades.pillars[2].visualUrl).toBe('/assets/games/slots/mascots/zeus-vs-hades.webp')
+    expect(zeusHades.pillars[2].isMascotPortrait).toBe(true)
+    expect(zeusHades.maxWin).toBe('15,000×')
+
+    const skyBlimp = getGameGuide('sky-blimp')
+    expect(skyBlimp.title).toBe('Sky Blimp Live')
+    expect(skyBlimp.maxWin).toBe('50,000×')
+    expect(skyBlimp.studioSubtitle).toBe('GAMPO LIVE SHOWS')
+    expect(skyBlimp.pillars).toHaveLength(3)
+    expect(skyBlimp.pillars[2].visualUrl).toBe('/assets/games/hosts/host-gameshow-win.webp')
+    expect(skyBlimp.paytableRows.length).toBeGreaterThanOrEqual(4)
   })
 
-  it('enforces strict GamPo brand hygiene with zero third-party casino names across all 77 guides', () => {
+  it('enforces strict GamPo brand hygiene with zero third-party casino names across all 79 guides', () => {
     const violations: string[] = []
 
     for (const guide of getAllGameGuides()) {

@@ -31,6 +31,8 @@ import {
 import { GAME_CATALOG, catalogBySlug, type CatalogEntry } from '../core/catalog'
 import { formatCredits } from '../core/format'
 import { playSound } from '../core/audio'
+import { useBountyStore, type LiveBounty } from '../core/bountyStore'
+import { triggerHaptic } from '../core/haptics'
 import { walletStore } from '../core/walletStore'
 import {
   GamePortraitCard,
@@ -61,6 +63,8 @@ type LobbyFilter =
 type LobbySort = 'popular' | 'max-win' | 'alpha'
 
 const RECOMMENDED_FLAGSHIP_SLUGS = [
+  'zeus-vs-hades',
+  'sky-blimp',
   'dragons-fortune',
   'bac-bo',
   'pulse-markets',
@@ -82,6 +86,7 @@ const RECOMMENDED_FLAGSHIP_RANK: ReadonlyMap<string, number> = new Map(
 )
 
 const LIVE_GAME_SHOW_SLUGS = [
+  'sky-blimp',
   'bac-bo',
   'pulse-markets',
   'crazy-pachinko',
@@ -144,6 +149,8 @@ const ANIME_SLOT_RANK: ReadonlyMap<string, number> = new Map(
 )
 
 const NEW_FLAGSHIP_SLUGS = [
+  'zeus-vs-hades',
+  'sky-blimp',
   'dragons-fortune',
   'bac-bo',
   'pulse-markets',
@@ -515,6 +522,8 @@ interface BigHitEntry {
 }
 
 const SEEDED_BIG_HITS: readonly BigHitEntry[] = [
+  { id: 'seed-zeus', slug: 'zeus-vs-hades', player: 'Ares', multiplier: 500.0, payoutGc: 25_000, isPlayer: false, tag: '100× DUEL' },
+  { id: 'seed-blimp', slug: 'sky-blimp', player: 'Aero', multiplier: 128.0, payoutGc: 12_800, isPlayer: false, tag: '12 RUNGS' },
   { id: 'seed-dragons', slug: 'dragons-fortune', player: 'Ryuko', multiplier: 888.0, payoutGc: 44_400, isPlayer: false, tag: 'GRAND PEARL' },
   { id: 'seed-bacbo', slug: 'bac-bo', player: 'Renzo', multiplier: 88.0, payoutGc: 8_800, isPlayer: false, tag: '88× TIE' },
   { id: 'seed-pulse', slug: 'pulse-markets', player: 'Kuroha', multiplier: 18.4, payoutGc: 9_200, isPlayer: false, tag: '10× MOON' },
@@ -841,6 +850,194 @@ function AnimeSlotsSpotlight({ games }: { games: CatalogEntry[] }) {
             </div>
           </Link>
         ))}
+      </div>
+    </section>
+  )
+}
+
+function resolveBountyRoute(bounty: LiveBounty): string {
+  if (bounty.gameSlug === 'sportsbook') return '/sportsbook'
+  const entry = catalogBySlug[bounty.gameSlug]
+  if (entry) return entry.route
+  return `/${bounty.gameSlug}`
+}
+
+function LiveBountiesStrip() {
+  const bounties = useBountyStore((s) => s.bounties)
+  const claimBounty = useBountyStore((s) => s.claimBounty)
+  const pushToast = walletStore((s) => s.pushToast)
+  const railRef = useRef<HTMLDivElement>(null)
+
+  const claimableCount = useMemo(
+    () => bounties.filter((b) => b.completed && !b.claimed).length,
+    [bounties],
+  )
+  const completedCount = useMemo(
+    () => bounties.filter((b) => b.completed).length,
+    [bounties],
+  )
+
+  const handleClaim = (bounty: LiveBounty) => {
+    const res = claimBounty(bounty.id)
+    if (!res.ok) return
+    playSound('bigwin')
+    triggerHaptic('bigWin')
+    pushToast({
+      id: `bounty-claim-${bounty.id}-${Date.now()}`,
+      title: 'Bounty Claimed!',
+      message: `${bounty.title} · +${formatCredits(res.rewardGc)} & +${res.rewardXp} XP`,
+      tone: 'success',
+      createdAt: Date.now(),
+    })
+  }
+
+  const scrollRail = (dir: -1 | 1) => {
+    const rail = railRef.current
+    if (!rail) return
+    rail.scrollBy({ left: dir * 320, behavior: 'smooth' })
+  }
+
+  return (
+    <section
+      data-testid="live-bounties-strip"
+      aria-label="Live Cross-Game Bounties"
+      className="mt-4 overflow-hidden rounded-2xl border border-amber-400/30 bg-[radial-gradient(ellipse_at_10%_0%,rgba(245,166,35,0.12),transparent_48%),radial-gradient(ellipse_at_90%_100%,rgba(0,231,1,0.1),transparent_52%),var(--bg-panel)]/95 p-3 shadow-[var(--shadow-sm)] sm:p-3.5"
+    >
+      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/50 bg-amber-400/18 px-2.5 py-0.5 text-[10px] font-black tracking-[0.15em] text-amber-200 uppercase">
+            <Trophy className="h-3 w-3 text-amber-300" />
+            Beat the Target
+          </span>
+          <h2 className="text-sm font-black tracking-tight text-[var(--text-primary)] sm:text-base">
+            Live Cross-Game Bounties
+          </h2>
+          <span className="rounded-md bg-[var(--bg-canvas)]/90 px-2 py-0.5 text-[10px] font-bold text-[var(--text-secondary)] tabular-nums">
+            {completedCount}/{bounties.length} Cleared
+          </span>
+          {claimableCount > 0 && (
+            <span className="inline-flex animate-pulse items-center gap-1 rounded-full bg-[#00e701] px-2 py-0.5 text-[10px] font-black text-[#041d08] tabular-nums">
+              <Zap className="h-2.5 w-2.5 fill-current" />
+              {claimableCount} Ready to Claim
+            </span>
+          )}
+        </div>
+
+        <div className="hidden items-center gap-1 sm:flex">
+          <button
+            type="button"
+            onClick={() => scrollRail(-1)}
+            aria-label="Scroll bounties left"
+            className="grid h-7 w-7 place-items-center rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] transition hover:border-amber-300/50 hover:text-white"
+          >
+            <ChevronLeft className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => scrollRail(1)}
+            aria-label="Scroll bounties right"
+            className="grid h-7 w-7 place-items-center rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] transition hover:border-amber-300/50 hover:text-white"
+          >
+            <ChevronRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+
+      <div
+        ref={railRef}
+        className="no-scrollbar flex snap-x snap-mandatory items-stretch gap-2.5 overflow-x-auto pb-1"
+      >
+        {bounties.map((bounty) => {
+          const pct = Math.min(100, Math.round((bounty.progress / Math.max(1, bounty.target)) * 100))
+          const claimable = bounty.completed && !bounty.claimed
+          const route = resolveBountyRoute(bounty)
+
+          return (
+            <div
+              key={bounty.id}
+              data-bounty-id={bounty.id}
+              className={`flex w-[244px] shrink-0 snap-start flex-col justify-between rounded-xl border p-2.5 transition ${
+                claimable
+                  ? 'border-[#00e701]/70 bg-[linear-gradient(135deg,rgba(0,231,1,0.14),rgba(245,158,11,0.08))] shadow-[0_0_18px_rgba(0,231,1,0.18)]'
+                  : bounty.claimed
+                    ? 'border-[var(--border)]/60 bg-[var(--bg-canvas)]/60 opacity-75'
+                    : 'border-[var(--border)] bg-[var(--bg-canvas)]/90 hover:border-amber-400/45'
+              }`}
+            >
+              <div>
+                <div className="flex items-center justify-between gap-1.5">
+                  <Link
+                    to={route}
+                    onClick={() => playSound('click')}
+                    className="inline-flex max-w-[132px] items-center gap-1 truncate rounded-full border border-white/12 bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-extrabold text-[var(--text-secondary)] transition hover:border-[var(--accent-primary)]/50 hover:text-[var(--accent-primary)]"
+                  >
+                    <Play className="h-2.5 w-2.5 shrink-0 fill-current text-[var(--accent-primary)]" />
+                    <span className="truncate">{bounty.gameLabel}</span>
+                  </Link>
+                  <span className="shrink-0 rounded-md border border-amber-400/35 bg-amber-400/15 px-1.5 py-0.5 font-mono text-[10px] font-black text-amber-300 tabular-nums">
+                    +{bounty.rewardGc.toLocaleString('en-US')} GC
+                  </span>
+                </div>
+
+                <h3 className="mt-1.5 truncate text-xs font-black text-[var(--text-primary)]">
+                  {bounty.title}
+                </h3>
+                <p className="mt-0.5 line-clamp-1 text-[10.5px] text-[var(--text-muted)]">
+                  {bounty.targetDesc}
+                </p>
+              </div>
+
+              <div className="mt-2.5 space-y-1.5">
+                <div className="flex items-center justify-between text-[10px] font-bold tabular-nums">
+                  <span className="text-[var(--text-muted)]">
+                    {bounty.progress}/{bounty.target}
+                  </span>
+                  <span className={bounty.completed ? 'text-[#00e701]' : 'text-[var(--text-secondary)]'}>
+                    {pct}%
+                  </span>
+                </div>
+                <div className="h-1.5 overflow-hidden rounded-full bg-[var(--bg-surface)]">
+                  <div
+                    className={`h-full rounded-full transition-all duration-300 ${
+                      bounty.claimed
+                        ? 'bg-emerald-500/60'
+                        : bounty.completed
+                          ? 'bg-gradient-to-r from-[#00e701] to-amber-300'
+                          : 'bg-gradient-to-r from-amber-400 to-emerald-400'
+                    }`}
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+
+                <div className="pt-0.5">
+                  {claimable ? (
+                    <button
+                      type="button"
+                      onClick={() => handleClaim(bounty)}
+                      className="gampo-cta-primary flex w-full items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-black uppercase tracking-wide active:scale-[0.98]"
+                    >
+                      <Sparkles className="h-3 w-3" />
+                      Claim +{bounty.rewardGc.toLocaleString('en-US')} GC
+                    </button>
+                  ) : bounty.claimed ? (
+                    <span className="flex w-full items-center justify-center gap-1 rounded-lg border border-emerald-400/30 bg-emerald-500/10 py-1 text-[10px] font-extrabold text-emerald-300 uppercase">
+                      Claimed
+                    </span>
+                  ) : (
+                    <Link
+                      to={route}
+                      onClick={() => playSound('click')}
+                      className="flex w-full items-center justify-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] py-1 text-[10.5px] font-bold text-[var(--text-secondary)] transition hover:border-[var(--accent-primary)]/50 hover:text-[var(--accent-primary)]"
+                    >
+                      <span>Hunt Target</span>
+                      <ArrowRight className="h-3 w-3" />
+                    </Link>
+                  )}
+                </div>
+              </div>
+            </div>
+          )
+        })}
       </div>
     </section>
   )
@@ -1330,13 +1527,20 @@ export function LobbyPage() {
           )}
         </section>
 
+        {/* ================= DESKTOP (md+) TOP LIVE TICKER & JACKPOTS ================= */}
+        <div className="hidden md:block">
+          {/* 1. Compact Live Wins Thumbnail Strip */}
+          <LiveWinsTicker />
+
+          {/* 1b. Luxury 4-Tier Progressive Live Jackpots Bar */}
+          <PracticeJackpotBar compact className="mt-4" />
+        </div>
+
+        {/* 1c. Live Cross-Game Bounties ("Beat the Target") Strip (visible across desktop & mobile) */}
+        <LiveBountiesStrip />
+
         {/* ================= DESKTOP (md+) RICH LOBBY (100% INTACT) ================= */}
         <div className="hidden md:block">
-        {/* 1. Compact Live Wins Thumbnail Strip */}
-        <LiveWinsTicker />
-
-        {/* 1b. Luxury 4-Tier Progressive Live Jackpots Bar */}
-        <PracticeJackpotBar compact className="mt-4" />
 
         {/* 2. Top Quick Discovery Filter & Sort Bar */}
         <section

@@ -996,7 +996,7 @@ export function SkinInspectModal({
               />
             </div>
 
-            {/* Practice Credit Value Strip */}
+            {/* Virtual GC Valuation Strip */}
             <div className="relative z-10 mt-2 flex flex-wrap items-center justify-center gap-2.5 rounded-xl border border-white/10 bg-black/55 px-3.5 py-2 backdrop-blur-md sm:gap-3 sm:px-4">
               <div className="flex items-center gap-1.5">
                 <Tag className="h-3.5 w-3.5 text-[var(--accent-primary)]" />

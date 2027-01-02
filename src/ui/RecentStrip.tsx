@@ -7,7 +7,7 @@ export function RecentStrip({ results = [] }: { results?: BetResult[] }) {
     <section className="rounded-2xl border border-[#2f4553] bg-[#1a2c38] p-3.5">
       <div className="mb-2.5 flex items-center gap-2 text-[11px] font-bold tracking-wider text-[#7f94a8] uppercase">
         <History className="h-3.5 w-3.5 text-[#1475e1]" />
-        Recent Practice Rounds
+        Recent Rounds
       </div>
       {results.length > 0 ? (
         <div className="flex gap-2 overflow-x-auto pb-1">
@@ -37,7 +37,7 @@ export function RecentStrip({ results = [] }: { results?: BetResult[] }) {
           ))}
         </div>
       ) : (
-        <p className="text-xs text-[#7f94a8]">Your recent practice rounds will appear here.</p>
+        <p className="text-xs text-[#7f94a8]">Your recent rounds will appear here.</p>
       )}
     </section>
   )

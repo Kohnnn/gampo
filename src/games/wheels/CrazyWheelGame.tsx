@@ -2481,7 +2481,7 @@ export function CrazyWheelGame() {
                   {/* Adaptive High-Roller Chip Tray & Quick Pills */}
                   <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 p-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Adaptive practice chip tray">
+                      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Adaptive chip tray">
                         {adaptiveChips.map((chip) => {
                           const active = selectedChip === chip.value
                           return (
@@ -2555,7 +2555,7 @@ export function CrazyWheelGame() {
                   {/* Primary Spin CTA */}
                   <div className="flex flex-wrap items-center justify-between gap-2.5">
                     <div className="text-xs font-semibold text-slate-400 tabular-nums">
-                      Balance: <strong className="text-white">{formatCredits(balance)}</strong> · Virtual GC Practice
+                      Balance: <strong className="text-white">{formatCredits(balance)}</strong> · Virtual GC
                     </div>
                     <button
                       type="button"

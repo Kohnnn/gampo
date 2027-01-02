@@ -673,7 +673,7 @@ export function SlotCinemaConsole({
                   playSound('click')
                   setSwitcherOpen(true)
                 }}
-                aria-label="Open 21 slots quick switcher"
+                aria-label="Open 23 slots quick switcher"
                 className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-1.5 text-[10px] font-bold text-slate-200"
               >
                 <Grid3X3 className="h-3.5 w-3.5 text-sky-300" />
@@ -1064,7 +1064,7 @@ export function SlotCinemaConsole({
 
         {/* DESKTOP / TABLET FULL CINEMA CONSOLE (>= 640px) */}
         <div className="hidden flex-col gap-1.5 sm:flex xl:flex-row xl:items-center xl:justify-between xl:gap-2">
-          {/* LEFT CONTROLS: Rules, Audio/BGM, Bonus Hunt, 22 Slots, Fullscreen */}
+          {/* LEFT CONTROLS: Rules, Audio/BGM, Bonus Hunt, 23 Slots, Fullscreen */}
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-1 xl:justify-start">
             <div className="flex items-center gap-1">
               <button
@@ -1159,12 +1159,12 @@ export function SlotCinemaConsole({
                   playSound('click')
                   setSwitcherOpen(true)
                 }}
-                title="Switch between all 21 slots"
-                aria-label="Open 21 slots quick switcher"
+                title="Switch between all 23 slots"
+                aria-label="Open 23 slots quick switcher"
                 className="inline-flex h-8 items-center gap-1 rounded-xl border border-white/10 bg-white/[0.04] px-2 text-[11px] font-bold text-slate-200 transition hover:border-sky-400/45 hover:bg-sky-500/10 hover:text-sky-200"
               >
                 <Grid3X3 className="h-3.5 w-3.5 text-sky-300" />
-                <span className="hidden sm:inline">22 Slots</span>
+                <span className="hidden sm:inline">23 Slots</span>
               </button>
 
               {onToggleFullscreen && (
@@ -1590,13 +1590,13 @@ export function SlotCinemaConsole({
         </div>
       </div>
 
-      {/* 21 SLOTS QUICK-SWITCHER DRAWER */}
+      {/* 23 SLOTS QUICK-SWITCHER DRAWER */}
       {switcherOpen && (
         <div
           className="fixed inset-0 z-[75] flex justify-start bg-black/70 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
-          aria-label="21 slots quick switcher"
+          aria-label="23 slots quick switcher"
           onClick={() => setSwitcherOpen(false)}
         >
           <aside
@@ -1620,7 +1620,7 @@ export function SlotCinemaConsole({
                     {oddsCfg.shortLabel} Odds
                   </span>
                 </div>
-                <h2 className="text-base font-black text-white">All 22 Slots</h2>
+                <h2 className="text-base font-black text-white">All 23 Slots</h2>
               </div>
               <button
                 type="button"
@@ -1639,7 +1639,7 @@ export function SlotCinemaConsole({
                   type="text"
                   value={switcherQuery}
                   onChange={(e) => setSwitcherQuery(e.target.value)}
-                  placeholder="Search 21 slots or mechanics..."
+                  placeholder="Search 23 slots or mechanics..."
                   className="w-full bg-transparent text-xs text-white placeholder:text-slate-500 outline-none"
                 />
               </div>

@@ -136,7 +136,8 @@ const THEATRICAL_CREST_ORDER: readonly TheatricalCrestTier[] = [
 ]
 const MAX_WIN_MULTIPLIER_THRESHOLD = 500
 
-// All 26 slot mascots that ship dedicated celebratory `-win.webp` artwork (100% 26/26 parity)
+// All 27 slot mascots that ship dedicated celebratory `-win.webp` artwork (100% 27/27 parity)
+const ASSET_CACHE_BUST = '?v=2110'
 const KNOWN_WIN_POSE_MASCOT_SLUGS = new Set<string>([
   'bars',
   'bass-bayou',
@@ -164,13 +165,14 @@ const KNOWN_WIN_POSE_MASCOT_SLUGS = new Set<string>([
   'trinity-sapphire',
   'vault-rush',
   'wanted-revelation',
+  'zeus-vs-hades',
 ])
 
 function resolveMascotCandidates(rawUrl: string | null): { primary: string | null; fallback: string | null } {
   if (!rawUrl) return { primary: null, fallback: null }
   const trimmed = rawUrl.trim()
   if (!trimmed) return { primary: null, fallback: null }
-  const withVersion = trimmed.includes('?') ? trimmed : `${trimmed}?v=2100`
+  const withVersion = trimmed.includes('?') ? trimmed : `${trimmed}${ASSET_CACHE_BUST}`
   const qIndex = withVersion.indexOf('?')
   const pathPart = qIndex >= 0 ? withVersion.slice(0, qIndex) : withVersion
   const queryPart = qIndex >= 0 ? withVersion.slice(qIndex) : ''
@@ -379,6 +381,9 @@ const GAME_SHOW_SUBTITLES: Record<string, string> = {
   'bonus-battles': 'BONUS BATTLE ARENA SWEEP',
   bonusbattles: 'BONUS BATTLE ARENA SWEEP',
   'slot-bonus-battles': 'BONUS BATTLE ARENA SWEEP',
+  'sky-blimp': 'SKY BLIMP ALTITUDE SHOW',
+  skyblimp: 'SKY BLIMP ALTITUDE SHOW',
+  'sky-blimp-live': 'SKY BLIMP ALTITUDE SHOW',
 }
 
 const TRADING_SUBTITLES: Record<string, string> = {
@@ -440,8 +445,9 @@ function hexToRgba(hex: string, alpha: number): string {
 export function resolveGameWinSkin(gameSlug?: string): GameWinSkin {
   const slug = (gameSlug ?? '').trim().toLowerCase()
 
-  // 1. TV Game Show Broadcast Studio (9 live show titles)
+  // 1. TV Game Show Broadcast Studio (10 live show titles)
   if (Object.prototype.hasOwnProperty.call(GAME_SHOW_SUBTITLES, slug)) {
+    const isSkyBlimp = slug === 'sky-blimp' || slug === 'skyblimp' || slug === 'sky-blimp-live'
     return {
       id: 'game-show-studio',
       headerPill: 'ON AIR · LIVE STUDIO HIT',
@@ -457,6 +463,7 @@ export function resolveGameWinSkin(gameSlug?: string): GameWinSkin {
       glowColor: 'rgba(56, 189, 248, 0.62)',
       gemHex: '#e879f9',
       accentHex: '#38bdf8',
+      ...(isSkyBlimp ? { defaultMascotUrl: '/assets/games/hosts/host-gameshow-win.webp' } : {}),
       particleStyle: 'studio-spotlight',
     }
   }
@@ -541,6 +548,27 @@ export function resolveGameWinSkin(gameSlug?: string): GameWinSkin {
       gemHex: '#38bdf8',
       accentHex: '#38bdf8',
       defaultMascotUrl: '/assets/games/slots/mascots/gates-ascent.webp',
+      particleStyle: 'olympus-lightning',
+    }
+  }
+  if (slug === 'zeus-vs-hades' || slug === 'zeusvshades' || slug === 'zeus-hades') {
+    const tpl = SLOT_TEMPLATES['zeus-vs-hades']
+    return {
+      id: 'olympus-thunder',
+      headerPill: 'ZEUS VS HADES REALM CLASH',
+      showSubtitle: tpl.mechanicShortBadge,
+      badgeLabel: 'REALM VS DUEL',
+      ringGradient: 'linear-gradient(135deg, #38bdf8 0%, #fde047 50%, #f97316 100%)',
+      cardBg:
+        'radial-gradient(ellipse at 50% 0%, rgba(56, 189, 248, 0.30) 0%, rgba(249, 115, 22, 0.16) 40%, rgba(10, 14, 30, 0.97) 70%)',
+      barGradient: 'linear-gradient(90deg, #0284c7 0%, #38bdf8 46%, #f97316 100%)',
+      sunbeamColor: '#38bdf8',
+      shockwaveColor: '#38bdf8',
+      secondaryShockwaveColor: '#f97316',
+      glowColor: 'rgba(56, 189, 248, 0.66)',
+      gemHex: '#38bdf8',
+      accentHex: '#38bdf8',
+      defaultMascotUrl: '/assets/games/slots/mascots/zeus-vs-hades-win.webp',
       particleStyle: 'olympus-lightning',
     }
   }
