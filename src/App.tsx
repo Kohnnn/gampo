@@ -1,15 +1,8 @@
-import { Suspense, lazy, type ComponentType } from 'react'
+import { Suspense, lazy } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { CasinoShell } from './ui/CasinoShell'
 import { HotkeyCheatsheetModal } from './ui/HotkeyCheatsheetModal'
 import type { StandaloneSlotId } from './engines/slot/slotTemplates'
-
-function lazyNamed<T extends Record<string, unknown>, K extends keyof T>(
-  loader: () => Promise<T>,
-  key: K,
-) {
-  return lazy(async () => ({ default: (await loader())[key] as ComponentType<any> }))
-}
 
 // Pages
 const LobbyPage = lazy(() => import('./pages/LobbyPage'))
@@ -31,16 +24,31 @@ const ActivityPage = lazy(() => import('./pages/ActivityPage'))
 const SettingsPage = lazy(() => import('./pages/SettingsPage'))
 const ProfilePage = lazy(() => import('./pages/ProfilePage'))
 
-// 9 Table & Card Games (PixiTableEngine + Dragon Tiger VIP)
-const loadTables = () => import('./games/tables')
-const BlackjackGame = lazyNamed(loadTables, 'BlackjackGame')
-const BaccaratGame = lazyNamed(loadTables, 'BaccaratGame')
-const PokerGame = lazyNamed(loadTables, 'PokerGame')
-const CasinoWarGame = lazyNamed(loadTables, 'CasinoWarGame')
-const VideoPokerGame = lazyNamed(loadTables, 'VideoPokerGame')
-const HiloGame = lazyNamed(loadTables, 'HiloGame')
-const SicBoGame = lazyNamed(loadTables, 'SicBoGame')
-const TarotGame = lazyNamed(loadTables, 'TarotGame')
+// Table & Card Games (direct per-file dynamic imports — zero barrel megachunks)
+const BlackjackGame = lazy(() =>
+  import('./games/tables/BlackjackGame').then((m) => ({ default: m.BlackjackGame })),
+)
+const BaccaratGame = lazy(() =>
+  import('./games/tables/BaccaratGame').then((m) => ({ default: m.BaccaratGame })),
+)
+const PokerGame = lazy(() =>
+  import('./games/tables/PokerGame').then((m) => ({ default: m.PokerGame })),
+)
+const CasinoWarGame = lazy(() =>
+  import('./games/tables/CasinoWarGame').then((m) => ({ default: m.CasinoWarGame })),
+)
+const VideoPokerGame = lazy(() =>
+  import('./games/tables/VideoPokerGame').then((m) => ({ default: m.VideoPokerGame })),
+)
+const HiloGame = lazy(() =>
+  import('./games/tables/HiloGame').then((m) => ({ default: m.HiloGame })),
+)
+const SicBoGame = lazy(() =>
+  import('./games/tables/SicBoGame').then((m) => ({ default: m.SicBoGame })),
+)
+const TarotGame = lazy(() =>
+  import('./games/tables/TarotGame').then((m) => ({ default: m.TarotGame })),
+)
 const DragonTigerGame = lazy(() =>
   import('./games/tables/DragonTigerGame').then((m) => ({ default: m.DragonTigerGame })),
 )
@@ -53,15 +61,32 @@ const CrapsLiveGame = lazy(() =>
 const SpeedBlackjackGame = lazy(() =>
   import('./games/tables/SpeedBlackjackGame').then((m) => ({ default: m.SpeedBlackjackGame })),
 )
+const LightningDiceGame = lazy(() =>
+  import('./games/tables/LightningDiceGame').then((m) => ({ default: m.LightningDiceGame })),
+)
+const UltimateHoldemGame = lazy(() =>
+  import('./games/tables/UltimateHoldemGame').then((m) => ({ default: m.UltimateHoldemGame })),
+)
 
-// 10 Wheel & Ribbon Games (PixiWheelEngine + 15-Tile Roll + Crazy Showdown + Lightning Roulette + Wave 6/14 Live Wheels)
-const loadWheels = () => import('./games/wheels')
-const RouletteGame = lazyNamed(loadWheels, 'RouletteGame')
-const WheelGame = lazyNamed(loadWheels, 'WheelGame')
-const ColorPickGame = lazyNamed(loadWheels, 'ColorPickGame')
-const SlideGame = lazyNamed(loadWheels, 'SlideGame')
-const RollGame = lazyNamed(loadWheels, 'RollGame')
-const MetroRollLiveGame = lazyNamed(loadWheels, 'MetroRollLiveGame')
+// Wheel & Ribbon Games (direct per-file dynamic imports)
+const RouletteGame = lazy(() =>
+  import('./games/wheels/RouletteGame').then((m) => ({ default: m.RouletteGame })),
+)
+const WheelGame = lazy(() =>
+  import('./games/wheels/WheelGame').then((m) => ({ default: m.WheelGame })),
+)
+const ColorPickGame = lazy(() =>
+  import('./games/wheels/ColorPickGame').then((m) => ({ default: m.ColorPickGame })),
+)
+const SlideGame = lazy(() =>
+  import('./games/wheels/SlideGame').then((m) => ({ default: m.SlideGame })),
+)
+const RollGame = lazy(() =>
+  import('./games/wheels/RollGame').then((m) => ({ default: m.RollGame })),
+)
+const MetroRollLiveGame = lazy(() =>
+  import('./games/wheels/MetroRollLiveGame').then((m) => ({ default: m.MetroRollLiveGame })),
+)
 const CrazyWheelGame = lazy(() => import('./games/wheels/CrazyWheelGame'))
 const LightningRouletteGame = lazy(() => import('./games/wheels/LightningRouletteGame'))
 const MetropolisTycoonGame = lazy(() =>
@@ -74,10 +99,13 @@ const SkyBlimpLiveGame = lazy(() =>
   import('./games/wheels/SkyBlimpLiveGame').then((m) => ({ default: m.SkyBlimpLiveGame })),
 )
 
-// 5 Slot Studios + 20 Standalone Slot Titles (PixiSlotEngine + Slot Bonus Battles + Wave 9 Anime Slots)
-const loadSlots = () => import('./games/slots')
-const SlotsGame = lazyNamed(loadSlots, 'SlotsGame')
-const TomeOfLifeGame = lazyNamed(loadSlots, 'TomeOfLifeGame')
+// Slot Studios + 30 Standalone Slot Titles (direct per-file dynamic imports)
+const SlotsGame = lazy(() =>
+  import('./games/slots/SlotsGame').then((m) => ({ default: m.SlotsGame })),
+)
+const TomeOfLifeGame = lazy(() =>
+  import('./games/slots/TomeOfLifeGame').then((m) => ({ default: m.TomeOfLifeGame })),
+)
 const BonusBattlesGame = lazy(() => import('./games/slots/BonusBattlesGame'))
 const CelestialPrincessGame = lazy(() =>
   import('./games/slots/CelestialPrincessGame').then((m) => ({ default: m.CelestialPrincessGame })),
@@ -86,15 +114,28 @@ const MoonlightTrinityGame = lazy(() =>
   import('./games/slots/MoonlightTrinityGame').then((m) => ({ default: m.MoonlightTrinityGame })),
 )
 
-// 10 Curve & Runner Games (PixiCurveEngine + PvP Dice Duels + 1000× Leverage Arena + Aviator JetX Pro + Stock Market Live)
-const loadCurves = () => import('./games/curves')
-const CrashGame = lazyNamed(loadCurves, 'CrashGame')
-const LimboGame = lazyNamed(loadCurves, 'LimboGame')
-const DiceGame = lazyNamed(loadCurves, 'DiceGame')
-const DiceDuelsGame = lazyNamed(loadCurves, 'DiceDuelsGame')
-const PumpGame = lazyNamed(loadCurves, 'PumpGame')
-const DrillGame = lazyNamed(loadCurves, 'DrillGame')
-const DinoGame = lazyNamed(loadCurves, 'DinoGame')
+// Curve & Runner Games (direct per-file dynamic imports)
+const CrashGame = lazy(() =>
+  import('./games/curves/CrashGame').then((m) => ({ default: m.CrashGame })),
+)
+const LimboGame = lazy(() =>
+  import('./games/curves/LimboGame').then((m) => ({ default: m.LimboGame })),
+)
+const DiceGame = lazy(() =>
+  import('./games/curves/DiceGame').then((m) => ({ default: m.DiceGame })),
+)
+const DiceDuelsGame = lazy(() =>
+  import('./games/curves/DiceDuelsGame').then((m) => ({ default: m.DiceDuelsGame })),
+)
+const PumpGame = lazy(() =>
+  import('./games/curves/PumpGame').then((m) => ({ default: m.PumpGame })),
+)
+const DrillGame = lazy(() =>
+  import('./games/curves/DrillGame').then((m) => ({ default: m.DrillGame })),
+)
+const DinoGame = lazy(() =>
+  import('./games/curves/DinoGame').then((m) => ({ default: m.DinoGame })),
+)
 const LeverageArenaGame = lazy(() => import('./games/curves/LeverageArenaGame'))
 const AviatorJetXGame = lazy(() =>
   import('./games/curves/AviatorJetXGame').then((m) => ({ default: m.AviatorJetXGame })),
@@ -106,30 +147,66 @@ const PulseMarketsGame = lazy(() =>
   import('./games/curves/PulseMarketsGame').then((m) => ({ default: m.PulseMarketsGame })),
 )
 
-// 9 Grid & Ascent Games (PixiGridEngine + Cluck 'N' Boom)
-const loadGrids = () => import('./games/grids')
-const MinesGame = lazyNamed(loadGrids, 'MinesGame')
-const TowerGame = lazyNamed(loadGrids, 'TowerGame')
-const KenoGame = lazyNamed(loadGrids, 'KenoGame')
-const DiamondsGame = lazyNamed(loadGrids, 'DiamondsGame')
-const SnakesGame = lazyNamed(loadGrids, 'SnakesGame')
-const ChickenCrossGame = lazyNamed(loadGrids, 'ChickenCrossGame')
-const CluckNBoomGame = lazyNamed(loadGrids, 'CluckNBoomGame')
-const MolesGame = lazyNamed(loadGrids, 'MolesGame')
-const LotteryGame = lazyNamed(loadGrids, 'LotteryGame')
+// Grid & Ascent Games (direct per-file dynamic imports)
+const MinesGame = lazy(() =>
+  import('./games/grids/MinesGame').then((m) => ({ default: m.MinesGame })),
+)
+const TowerGame = lazy(() =>
+  import('./games/grids/TowerGame').then((m) => ({ default: m.TowerGame })),
+)
+const KenoGame = lazy(() =>
+  import('./games/grids/KenoGame').then((m) => ({ default: m.KenoGame })),
+)
+const DiamondsGame = lazy(() =>
+  import('./games/grids/DiamondsGame').then((m) => ({ default: m.DiamondsGame })),
+)
+const SnakesGame = lazy(() =>
+  import('./games/grids/SnakesGame').then((m) => ({ default: m.SnakesGame })),
+)
+const ChickenCrossGame = lazy(() =>
+  import('./games/grids/ChickenCrossGame').then((m) => ({ default: m.ChickenCrossGame })),
+)
+const CluckNBoomGame = lazy(() =>
+  import('./games/grids/CluckNBoomGame').then((m) => ({ default: m.CluckNBoomGame })),
+)
+const MolesGame = lazy(() =>
+  import('./games/grids/MolesGame').then((m) => ({ default: m.MolesGame })),
+)
+const LotteryGame = lazy(() =>
+  import('./games/grids/LotteryGame').then((m) => ({ default: m.LotteryGame })),
+)
 
-// 13 Showcase & Physics Games (PixiShowcasePhysicsEngine + Skin Upgrader + Banker's Vault + Wave 9/14 Live Shows & Case Battles)
-const loadShowcase = () => import('./games/showcase')
-const PlinkoGame = lazyNamed(loadShowcase, 'PlinkoGame')
-const CasesGame = lazyNamed(loadShowcase, 'CasesGame')
-const CaseBattlesGame = lazyNamed(loadShowcase, 'CaseBattlesGame')
-const UpgraderGame = lazyNamed(loadShowcase, 'UpgraderGame')
-const PacksGame = lazyNamed(loadShowcase, 'PacksGame')
-const CoinFlipGame = lazyNamed(loadShowcase, 'CoinFlipGame')
-const FlipGame = lazyNamed(loadShowcase, 'FlipGame')
-const RpsGame = lazyNamed(loadShowcase, 'RpsGame')
-const DartsGame = lazyNamed(loadShowcase, 'DartsGame')
-const GuessGame = lazyNamed(loadShowcase, 'GuessGame')
+// Showcase, Physics & CS2 Arena Games (direct per-file dynamic imports)
+const PlinkoGame = lazy(() =>
+  import('./games/showcase/PlinkoGame').then((m) => ({ default: m.PlinkoGame })),
+)
+const CasesGame = lazy(() =>
+  import('./games/showcase/CasesGame').then((m) => ({ default: m.CasesGame })),
+)
+const CaseBattlesGame = lazy(() =>
+  import('./games/showcase/CaseBattlesGame').then((m) => ({ default: m.CaseBattlesGame })),
+)
+const UpgraderGame = lazy(() =>
+  import('./games/showcase/UpgraderGame').then((m) => ({ default: m.UpgraderGame })),
+)
+const PacksGame = lazy(() =>
+  import('./games/showcase/PacksGame').then((m) => ({ default: m.PacksGame })),
+)
+const CoinFlipGame = lazy(() =>
+  import('./games/showcase/CoinFlipGame').then((m) => ({ default: m.CoinFlipGame })),
+)
+const FlipGame = lazy(() =>
+  import('./games/showcase/FlipGame').then((m) => ({ default: m.FlipGame })),
+)
+const RpsGame = lazy(() =>
+  import('./games/showcase/RpsGame').then((m) => ({ default: m.RpsGame })),
+)
+const DartsGame = lazy(() =>
+  import('./games/showcase/DartsGame').then((m) => ({ default: m.DartsGame })),
+)
+const GuessGame = lazy(() =>
+  import('./games/showcase/GuessGame').then((m) => ({ default: m.GuessGame })),
+)
 const BankersVaultGame = lazy(() =>
   import('./games/showcase/BankersVaultGame').then((m) => ({ default: m.BankersVaultGame })),
 )
@@ -144,6 +221,12 @@ const SkinRouletteGame = lazy(() =>
 )
 const LightningPlinkoGame = lazy(() =>
   import('./games/showcase/LightningPlinkoGame').then((m) => ({ default: m.LightningPlinkoGame })),
+)
+const SkinJackpotGame = lazy(() =>
+  import('./games/showcase/SkinJackpotGame').then((m) => ({ default: m.SkinJackpotGame })),
+)
+const SkinCoinflipGame = lazy(() =>
+  import('./games/showcase/SkinCoinflipGame').then((m) => ({ default: m.SkinCoinflipGame })),
 )
 
 const STANDALONE_SLOT_ROUTES: ReadonlyArray<{ id: StandaloneSlotId; path: string }> = [
@@ -173,8 +256,10 @@ const STANDALONE_SLOT_ROUTES: ReadonlyArray<{ id: StandaloneSlotId; path: string
   { id: 'valkyrie-frost' as StandaloneSlotId, path: '/valkyrie-frost' },
   { id: 'crimson-empress' as StandaloneSlotId, path: '/crimson-empress' },
   { id: 'neon-siren-2099' as StandaloneSlotId, path: '/neon-siren-2099' },
-  { id: 'astral-valkyrie' as StandaloneSlotId, path: '/astral-valkyrie' },
-  { id: 'sakura-phantom' as StandaloneSlotId, path: '/sakura-phantom' },
+  { id: 'astral-valkyrie', path: '/astral-valkyrie' },
+  { id: 'sakura-phantom', path: '/sakura-phantom' },
+  { id: 'prism-pop', path: '/prism-pop' },
+  { id: 'obsidian-shatter', path: '/obsidian-shatter' },
 ]
 
 const SLOT_ROUTE_ALIASES: ReadonlyArray<{ path: string; target: string }> = [
@@ -199,6 +284,10 @@ const SLOT_ROUTE_ALIASES: ReadonlyArray<{ path: string; target: string }> = [
   { path: '/astral', target: '/astral-valkyrie' },
   { path: '/sakuraphantom', target: '/sakura-phantom' },
   { path: '/blood-moon', target: '/sakura-phantom' },
+  { path: '/prismpop', target: '/prism-pop' },
+  { path: '/jumping-wilds', target: '/prism-pop' },
+  { path: '/obsidianshatter', target: '/obsidian-shatter' },
+  { path: '/xbomb-shatter', target: '/obsidian-shatter' },
 ]
 
 export default function App() {
@@ -234,6 +323,13 @@ export default function App() {
           <Route path="/speed-blackjack" element={<SpeedBlackjackGame />} />
           <Route path="/speedblackjack" element={<Navigate replace to="/speed-blackjack" />} />
           <Route path="/vip-blackjack" element={<Navigate replace to="/speed-blackjack" />} />
+          <Route path="/lightning-dice" element={<LightningDiceGame />} />
+          <Route path="/lightningdice" element={<Navigate replace to="/lightning-dice" />} />
+          <Route path="/dice-tower-live" element={<Navigate replace to="/lightning-dice" />} />
+          <Route path="/ultimate-holdem" element={<UltimateHoldemGame />} />
+          <Route path="/ultimateholdem" element={<Navigate replace to="/ultimate-holdem" />} />
+          <Route path="/uth" element={<Navigate replace to="/ultimate-holdem" />} />
+          <Route path="/texas-holdem" element={<Navigate replace to="/ultimate-holdem" />} />
 
           {/* 9 Wheel & Ribbon Games */}
           <Route path="/roulette" element={<RouletteGame />} />
@@ -351,6 +447,13 @@ export default function App() {
           <Route path="/casebattles" element={<Navigate replace to="/case-battles" />} />
           <Route path="/cs2-battles" element={<Navigate replace to="/case-battles" />} />
           <Route path="/cs2-case-battles" element={<Navigate replace to="/case-battles" />} />
+          <Route path="/skin-jackpot" element={<SkinJackpotGame />} />
+          <Route path="/skinjackpot" element={<Navigate replace to="/skin-jackpot" />} />
+          <Route path="/cs2-jackpot" element={<Navigate replace to="/skin-jackpot" />} />
+          <Route path="/jackpot" element={<Navigate replace to="/skin-jackpot" />} />
+          <Route path="/skin-coinflip" element={<SkinCoinflipGame />} />
+          <Route path="/skincoinflip" element={<Navigate replace to="/skin-coinflip" />} />
+          <Route path="/cs2-coinflip" element={<Navigate replace to="/skin-coinflip" />} />
 
           {/* 12 Meta / Analytics / Utility Pages */}
           <Route path="/missions" element={<MissionsPage />} />

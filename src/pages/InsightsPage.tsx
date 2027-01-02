@@ -82,7 +82,17 @@ type GameTableSortKey =
   | 'evDeltaGc'
   | 'volatilityRank'
 
-const CS2_ARENA_SLUGS = new Set<string>(['cases', 'upgrader', 'roll', 'diceduels', 'clucknboom'])
+const CS2_ARENA_SLUGS = new Set<string>([
+  'cases',
+  'case-battles',
+  'skin-jackpot',
+  'skin-coinflip',
+  'skin-roulette',
+  'upgrader',
+  'roll',
+  'diceduels',
+  'clucknboom',
+])
 
 const BUCKET_META: Record<AnalyticsBucket, { label: string; color: string; route: string }> = {
   slots: { label: 'Slots Studio', color: '#f5c451', route: '/slots' },

@@ -1924,9 +1924,10 @@ export function CelestialPrincessGame() {
       let spinsLeft = FREE_SPINS_START
       let played = 0
       let stickyGlobal = initialGlobalMult
-      let cumulativeGc = triggerWinGc
+      const maxCapGc = round2(MAX_WIN_MULT * baseStake)
+      let cumulativeGc = Math.min(maxCapGc, round2(triggerWinGc))
 
-      while (spinsLeft > 0 && played < MAX_FS_SPINS_PLAYED && mountedRef.current) {
+      while (spinsLeft > 0 && played < MAX_FS_SPINS_PLAYED && cumulativeGc < maxCapGc && mountedRef.current) {
         spinsLeft -= 1
         played += 1
         setFsSpinsLeft(spinsLeft)
@@ -1947,7 +1948,6 @@ export function CelestialPrincessGame() {
         setFsGlobalMult(stickyGlobal)
 
         const spinWinGc = round2(plan.finalWinMult * baseStake)
-        const maxCapGc = round2(MAX_WIN_MULT * baseStake)
         cumulativeGc = Math.min(maxCapGc, round2(cumulativeGc + spinWinGc))
         setFsTotalWonGc(cumulativeGc)
 
@@ -2128,7 +2128,8 @@ export function CelestialPrincessGame() {
     await animateSpinPlan(plan, stake, false)
     if (!mountedRef.current) return false
 
-    const baseReturnGc = round2(plan.finalWinMult * stake)
+    const baseMaxCapGc = round2(MAX_WIN_MULT * stake)
+    const baseReturnGc = Math.min(baseMaxCapGc, round2(plan.finalWinMult * stake))
 
     // Natural 4+ Princess Scatters → Celestial Free Spins!
     if (plan.scatterCount >= 4) {

@@ -170,7 +170,7 @@ export default function CollectionsPage() {
           >
             <div className="relative h-36 w-full overflow-hidden bg-[#070b12]">
               <img
-                src="/assets/games/covers/cases.png"
+                src="/assets/games/covers/cases.webp"
                 alt="CS2 Vault Cases cover"
                 loading="eager"
                 className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
@@ -195,7 +195,7 @@ export default function CollectionsPage() {
           >
             <div className="relative h-36 w-full overflow-hidden bg-[#070b12]">
               <img
-                src="/assets/games/covers/packs.png"
+                src="/assets/games/covers/packs.webp"
                 alt="Collector Packs cover"
                 loading="eager"
                 className="h-full w-full object-cover transition duration-500 group-hover:scale-105"

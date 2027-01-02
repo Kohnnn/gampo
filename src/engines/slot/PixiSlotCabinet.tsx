@@ -5,7 +5,14 @@ import { bgmEngine, pentatonicRateForStep, playSound } from '../../core/audio'
 import { classifyWinTier, type WinTierSpec } from '../../core/bigWinThresholds'
 import { triggerHaptic } from '../../core/haptics'
 import { getOddsModeConfig, oddsBoostedRtp, oddsModeStore } from '../../core/oddsModeStore'
+import { resolvePerfProfile, usePerfTierStore } from '../../core/perfTierStore'
 import { progressionStore } from '../../core/progressionStore'
+import { nextFloat } from '../../core/rng'
+import {
+  buildDeterministicReplayEvaluation,
+  spinReplayStore,
+  type SpinReplayBetMode,
+} from '../../core/spinReplayStore'
 import { pushStreamEvent } from '../../core/streamHypeStore'
 import { walletStore } from '../../core/walletStore'
 import { AnimeCutInOverlay, type AnimeCutInPayload } from '../../ui/AnimeCutInOverlay'
@@ -27,6 +34,101 @@ import {
   type SpinSlotOptions,
 } from './slotMath'
 import { PixiLive2DMascot } from './PixiLive2DMascot'
+
+export type BonusVolatilityPickId = 'safe' | 'balanced' | 'degen'
+
+export interface BonusVolatilityPickSpec {
+  id: BonusVolatilityPickId
+  label: string
+  subtitle: string
+  spinDelta: number
+  startMultiplier: number
+  badge: string
+}
+
+export const BONUS_VOLATILITY_PICKS: readonly BonusVolatilityPickSpec[] = [
+  {
+    id: 'safe',
+    label: 'Safe High-FS',
+    subtitle: '+4 Extra Spins · 1× Start',
+    spinDelta: 4,
+    startMultiplier: 1,
+    badge: 'LOW RISK',
+  },
+  {
+    id: 'balanced',
+    label: 'Balanced',
+    subtitle: 'Standard Spins · 2× Start',
+    spinDelta: 0,
+    startMultiplier: 2,
+    badge: 'BALANCED',
+  },
+  {
+    id: 'degen',
+    label: 'Degen Sticky Mult',
+    subtitle: '-2 Spins · 4× Sticky Start',
+    spinDelta: -2,
+    startMultiplier: 4,
+    badge: 'HIGH VOL',
+  },
+] as const
+
+export interface BonusGambleWheelOutcome {
+  won: boolean
+  roll: number
+  winThreshold: number
+  upgradedSpinsDelta: number
+  upgradedStartMult: number
+  consolationStakeMult: number
+}
+
+/**
+ * Provably-fair Bonus Entry Gamble Wheel via `src/core/rng.ts`:
+ * 55% upgrade to Super Bonus (+4 FS & +2× start multiplier); miss grants 3× consolation stake.
+ */
+export function rollBonusGambleWheel(slotId: string, scope = 'bonus-gamble'): BonusGambleWheelOutcome {
+  const winThreshold = 0.55
+  const roll = nextFloat(`slot:${slotId}:${scope}`)
+  const won = roll < winThreshold
+  return {
+    won,
+    roll,
+    winThreshold,
+    upgradedSpinsDelta: won ? 4 : 0,
+    upgradedStartMult: won ? 2 : 1,
+    consolationStakeMult: won ? 0 : 3,
+  }
+}
+
+// Module-level LRU texture eviction registry (retains max 2 slot texture bundles in GPU memory)
+const SLOT_TEXTURE_LRU_MAX = 2
+const slotTextureBundleLru = new Map<SlotTemplateId, Set<string>>()
+
+function registerSlotTextureBundle(slotId: SlotTemplateId, urls: readonly string[]): void {
+  const normalized = new Set(urls.filter((u) => Boolean(u) && !u.startsWith('procedural:')))
+  // Re-insert to mark as most-recently used
+  slotTextureBundleLru.delete(slotId)
+  slotTextureBundleLru.set(slotId, normalized)
+
+  while (slotTextureBundleLru.size > SLOT_TEXTURE_LRU_MAX) {
+    const oldestKey = slotTextureBundleLru.keys().next().value as SlotTemplateId | undefined
+    if (!oldestKey || oldestKey === slotId) break
+    const oldestUrls = slotTextureBundleLru.get(oldestKey)
+    slotTextureBundleLru.delete(oldestKey)
+    if (!oldestUrls || oldestUrls.size === 0) continue
+
+    const stillReferenced = new Set<string>()
+    for (const activeSet of slotTextureBundleLru.values()) {
+      for (const u of activeSet) stillReferenced.add(u)
+    }
+    const toUnload = Array.from(oldestUrls).filter((u) => !stillReferenced.has(u))
+    if (toUnload.length > 0) {
+      void Assets.unload(toUnload).catch(() => {
+        // Safe no-op if an asset was already evicted or never cached
+      })
+    }
+  }
+}
 
 type SlotUniqueEvent = {
   twistId: string
@@ -82,6 +184,16 @@ export interface PixiSlotCabinetProps {
   }) => void
   onOpenFeatureBuy?: () => void
   onOpenRules?: () => void
+  /** Optional in-cabinet Bonus Entry Decision callback (Collect / Gamble Wheel / Volatility Pick). */
+  onBonusEntryDecision?: (decision: {
+    action: 'collect' | 'gamble-win' | 'gamble-miss' | 'volatility'
+    freeSpins: number
+    startMultiplier: number
+    volatilityPick?: BonusVolatilityPickId
+    consolationGc?: number
+  }) => void
+  /** When true, triggers compact in-cabinet Gamble Wheel + Volatility Pick on natural FS triggers (never on initial mount). */
+  enableCabinetBonusEntry?: boolean
   cinemaMode?: boolean
   className?: string
   ariaLabel?: string
@@ -736,11 +848,25 @@ const MECHANIC_CALLOUT_META: Record<
     primaryNum: 0xffd166,
     secondaryNum: 0xff6b6b,
   },
+  'cluster-jumping-wilds': {
+    label: 'PRISM SYNERGY!',
+    primaryHex: '#38bdf8',
+    secondaryHex: '#e879f9',
+    primaryNum: 0x38bdf8,
+    secondaryNum: 0xe879f9,
+  },
+  'xbomb-row-shatter': {
+    label: 'xBOMB SHATTER!',
+    primaryHex: '#f97316',
+    secondaryHex: '#fbbf24',
+    primaryNum: 0xf97316,
+    secondaryNum: 0xfbbf24,
+  },
 }
 
 const speedDurations: Record<SlotSpinSpeed, number> = { normal: 1.75, turbo: 0.72, instant: 0 }
-const TEASE_STAGGER_NORMAL = 0.46
-const TEASE_STAGGER_TURBO = 0.15
+const TEASE_STAGGER_NORMAL = 0.65
+const TEASE_STAGGER_TURBO = 0.18
 
 function computeTeaseCols(template: SlotTemplate, result: SlotEvaluation): number[] {
   const scatterIds = new Set(
@@ -798,6 +924,8 @@ const MASCOT_CELEBRATE_CALLOUTS: Partial<Record<SlotSignatureMechanic, string>> 
   'roaming-lanterns': 'SPIRIT BLESSING!',
   'sandstorm-chain': 'PHARAOH FURY!',
   'vegas-wheel': 'VEGAS GOLD!',
+  'cluster-jumping-wilds': 'PRISM SYNERGY!',
+  'xbomb-row-shatter': 'VAULT SHATTERED!',
 }
 
 const MASCOT_IDLE_SPARKS: ReadonlyArray<{ leftPct: number; bottomPct: number; size: number; delaySec: number; durationSec: number }> =
@@ -827,6 +955,8 @@ const MASCOT_HYPE_CALLOUTS: Partial<Record<SlotSignatureMechanic, readonly strin
   'roaming-lanterns': ['FORTUNE FAVORS US!', 'SPIRITS ALIGNED!', 'GLOW BRIGHT!'],
   'sandstorm-chain': ['FORTUNE FAVORS US!', 'SANDS SHIFTING!', 'VAULT READY!'],
   'vegas-wheel': ["LET'S RIDE!", 'SPIN FOR GOLD!', 'FORTUNE FAVORS US!'],
+  'cluster-jumping-wilds': ['HOP & DOUBLE!', 'PRISM SYNERGY!', 'CRYSTAL CASCADE!'],
+  'xbomb-row-shatter': ['BLOW THE LOCKS!', '46,656 WAYS READY!', 'SHATTER ALL ROWS!'],
 }
 
 const DEFAULT_MASCOT_HYPE_CALLOUTS: readonly string[] = [
@@ -4699,10 +4829,31 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
   onMilestoneWin,
   onOpenFeatureBuy,
   onOpenRules,
+  onBonusEntryDecision,
+  enableCabinetBonusEntry = false,
   cinemaMode = true,
   className,
   ariaLabel = 'Pixi slot cabinet',
 }, ref) {
+  const perfMode = usePerfTierStore((s) => s.mode)
+  const perfProfile = resolvePerfProfile(perfMode)
+  const perfProfileRef = useRef(perfProfile)
+  perfProfileRef.current = perfProfile
+
+  const [cabinetReplayBadge, setCabinetReplayBadge] = useState<{
+    id: string
+    winMultiplier: number
+    totalPayout: number
+  } | null>(null)
+  const [bonusEntryOverlay, setBonusEntryOverlay] = useState<{
+    baseFreeSpins: number
+    stakeGc: number
+    gambleResolved?: BonusGambleWheelOutcome | null
+  } | null>(null)
+  const enableCabinetBonusEntryRef = useRef(enableCabinetBonusEntry)
+  enableCabinetBonusEntryRef.current = enableCabinetBonusEntry
+  const onBonusEntryDecisionRef = useRef(onBonusEntryDecision)
+  onBonusEntryDecisionRef.current = onBonusEntryDecision
   const hostRef = useRef<HTMLDivElement>(null)
   const appRef = useRef<Application | null>(null)
   const readyRef = useRef(false)
@@ -5088,7 +5239,9 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
 
   useEffect(() => {
     if (isBonusMode && !prevBonusModeRef.current) {
-      pushMascotMood('tease', 950)
+      playSound('bonusTransform')
+      triggerHaptic('bigWin')
+      pushMascotMood('overdrive', 1400)
     }
     prevBonusModeRef.current = isBonusMode
   }, [isBonusMode, pushMascotMood])
@@ -5449,7 +5602,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       // Instant 1-click / Spacebar skip during Beat 2 showdown or Beat 3 win count-up!
       if (!active.skipPostStop) {
         active.skipPostStop = true
-        playSound('slotSlam')
+        playSound('slotSlamStop')
         triggerHaptic('slamStop')
       }
       return
@@ -5476,9 +5629,59 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     if (active.anticipationMoodSent) {
       pushMascotMood('idle')
     }
-    playSound('slotSlam')
+    playSound('slotSlamStop')
     triggerHaptic('slamStop')
   }, [pushMascotMood, skipOrDismissCelebration])
+
+  // Spacebar instant Slam-Stop mid-spin (zero stuck spin lock; never interferes with focused inputs)
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.code !== 'Space') return
+      const target = event.target as HTMLElement | null
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+        return
+      }
+      if (spinRef.current || celebrationRef.current) {
+        event.preventDefault()
+        slamStopInternal()
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [slamStopInternal])
+
+  // Seed-Deterministic ?replay=<id> URL param & BigWinOverlay "Replay Spin" event auto-player (zero wallet mutation!)
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined
+    const triggerByReplayId = (replayId: string | null) => {
+      if (!replayId) return
+      const record = spinReplayStore.getState().getReplayById(replayId)
+      if (!record || record.slotId !== template.id) return
+      const evaluation = buildDeterministicReplayEvaluation(record)
+      setCabinetReplayBadge({
+        id: record.id,
+        winMultiplier: record.winMultiplier,
+        totalPayout: record.totalPayout,
+      })
+      playReplayInternal(evaluation, speedRef.current === 'instant' ? 'turbo' : speedRef.current)
+    }
+
+    const params = new URLSearchParams(window.location.search)
+    const initialReplayId = params.get('replay')
+    if (initialReplayId) {
+      triggerByReplayId(initialReplayId)
+    }
+
+    const handleCustomReplay = (event: Event) => {
+      const detail = (event as CustomEvent<{ replayId?: string }>).detail
+      if (detail?.replayId) {
+        triggerByReplayId(detail.replayId)
+      }
+    }
+    window.addEventListener('gampo:spin-replay', handleCustomReplay)
+    return () => window.removeEventListener('gampo:spin-replay', handleCustomReplay)
+  }, [playReplayInternal, template.id])
 
   const handleCanvasTouchStart = useCallback((event: React.TouchEvent<HTMLDivElement>) => {
     const touch = event.touches[0]
@@ -5824,7 +6027,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       const colContainer = columnContainers[column]
       const blur = columnBlurFilters[column]
       if (!colContainer || !blur) return
-      if (!reducedMotionRef.current && speedRatio > 0.08) {
+      if (!reducedMotionRef.current && perfProfileRef.current.enableBlurFilters && speedRatio > 0.08) {
         blur.strengthX = 0
         blur.strengthY = Math.min(11, speedRatio * 10.5)
         if (!columnBlurAttached[column]) {
@@ -6244,8 +6447,9 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       ambientPool.length = 0
       bonusEmberPool.length = 0
       const mode = template.ambientParticle
+      const scaledAmbientCount = Math.max(4, Math.round(AMBIENT_COUNT * perfProfileRef.current.particleScale))
 
-      for (let i = 0; i < AMBIENT_COUNT; i += 1) {
+      for (let i = 0; i < scaledAmbientCount; i += 1) {
         const g = new Graphics()
         const u1 = deterministicUnit(i * 17 + 3)
         const u2 = deterministicUnit(i * 31 + 11)
@@ -7135,6 +7339,41 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           triggerCameraImpact(4.4, 0.22, 0.15, 0.99, 0.065)
         }
         return true
+      }
+
+      // Physical flying multiplier projectiles for Jumping Prism Wilds (prism-pop), xBombs (obsidian-shatter), and winning Duel Wilds
+      if (stepIndex === 0) {
+        let extraLaunched = 0
+        const stagger = speed === 'turbo' ? 0.08 : 0.14
+        if (result.jumpingWilds && result.jumpingWilds.length > 0 && result.totalPayout > 0) {
+          for (const jw of result.jumpingWilds) {
+            if (jw.multiplier < 2 && jw.hops === 0) continue
+            const { cx, cy } = getCellCenter(jw.col, jw.row, heights)
+            spawnWingedOrb(cx, cy, jw.multiplier, 0x38bdf8, extraLaunched * stagger, speed === 'turbo' ? 0.38 : 0.58, extraLaunched)
+            spawnRadialSparks(cx, cy, 8, 0x38bdf8, 0xe879f9)
+            extraLaunched += 1
+          }
+        }
+        if (result.xbombDetonations && result.xbombDetonations.length > 0) {
+          for (const det of result.xbombDetonations) {
+            const { cx, cy } = getCellCenter(det.col, det.row, heights)
+            spawnWingedOrb(cx, cy, det.multAfter, 0xf97316, extraLaunched * stagger, speed === 'turbo' ? 0.38 : 0.58, extraLaunched)
+            spawnRadialSparks(cx, cy, 10, 0xf97316, 0xfbbf24)
+            extraLaunched += 1
+          }
+        }
+        if (result.duelMultipliers && result.duelMultipliers.length > 0 && result.totalPayout > 0) {
+          for (const dm of result.duelMultipliers) {
+            const { cx, cy } = getCellCenter(dm.column, Math.floor((heights[dm.column] ?? template.rows) / 2), heights)
+            spawnWingedOrb(cx, cy, dm.value, 0xfbbf24, extraLaunched * stagger, speed === 'turbo' ? 0.38 : 0.58, extraLaunched)
+            extraLaunched += 1
+          }
+        }
+        if (extraLaunched > 0) {
+          playSound('slotOrbFly', { step: extraLaunched })
+          triggerCameraImpact(4.2, 0.22, 0.12, 0.98, 0.04)
+          return true
+        }
       }
 
       const multSymbols = new Set(template.symbols.filter((s) => s.kind === 'multiplier').map((s) => s.id))
@@ -8661,6 +8900,8 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         sandstorm ? '1' : '0',
         result?.topTrackerRow?.join(',') ?? '',
         result?.mysteryRevealedSymbolId ?? '',
+        result?.jumpingWilds?.map((w) => `${w.col}:${w.row}:${w.multiplier}`).join(',') ?? '',
+        result?.unlockedRows ?? '',
       ].join('|')
 
       const rebuildCards = nextKey !== lastSignatureKey
@@ -8668,6 +8909,63 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         lastSignatureKey = nextKey
         signatureCards.removeChildren().forEach((c) => c.destroy({ children: true }))
         renderTopTrackerBar(result?.topTrackerRow, Boolean(allStopped && result?.mysteryRevealedSymbolId))
+
+        // Prism Pop: render glowing rainbow multiplier badges on active Jumping Wilds
+        if (sig === 'cluster-jumping-wilds' && result?.jumpingWilds?.length) {
+          for (const jw of result.jumpingWilds) {
+            const { cx, cy } = getCellCenter(jw.col, jw.row, heights)
+            const badge = new Container()
+            const pill = new Graphics()
+            pill.roundRect(-22, -11, 44, 22, 11)
+            pill.fill({ color: 0x0b1024, alpha: 0.92 })
+            pill.stroke({ color: jw.multiplier >= 4 ? 0xfef08a : 0x38bdf8, width: 2, alpha: 0.96 })
+            const txt = new Text({
+              text: `${jw.multiplier}×`,
+              style: new TextStyle({
+                fontFamily: '"Arial Black", Arial, sans-serif',
+                fontSize: 11,
+                fontWeight: '900',
+                fill: jw.multiplier >= 4 ? 0xfef08a : 0x7dd3fc,
+              }),
+            })
+            txt.anchor.set(0.5)
+            badge.addChild(pill, txt)
+            badge.position.set(cx, cy + cellH * 0.28)
+            signatureCards.addChild(badge)
+          }
+        }
+
+        // Obsidian Shatter: render metallic steel lock bars over locked bottom rows (>= unlockedRows)
+        if (sig === 'xbomb-row-shatter') {
+          const unlocked = result?.unlockedRows ?? template.minRows ?? 3
+          const maxR = template.maxRows ?? 6
+          if (unlocked < maxR) {
+            const winX = frameX + pad
+            const winW = frameW - pad * 2
+            for (let r = unlocked; r < maxR; r += 1) {
+              const lockY = frameY + pad + r * (cellH + gap)
+              const lockBar = new Graphics()
+              lockBar.roundRect(winX + 4, lockY + 2, winW - 8, Math.max(12, cellH - 4), 8)
+              lockBar.fill({ color: 0x0c0e14, alpha: 0.84 })
+              lockBar.stroke({ color: 0x475569, width: 1.6, alpha: 0.8 })
+              const lockTxt = new Text({
+                text: `LOCKED STEEL ROW ${r + 1} · SHATTER WITH WIN OR xBOMB`,
+                style: new TextStyle({
+                  fontFamily: '"Arial Black", Arial, sans-serif',
+                  fontSize: Math.max(8.5, Math.min(11, cellH * 0.24)),
+                  fontWeight: '900',
+                  fill: 0x94a3b8,
+                  letterSpacing: 1.1,
+                }),
+              })
+              lockTxt.anchor.set(0.5)
+              lockTxt.position.set(winX + winW / 2, lockY + cellH / 2)
+              const rowWrap = new Container()
+              rowWrap.addChild(lockBar, lockTxt)
+              signatureCards.addChild(rowWrap)
+            }
+          }
+        }
       }
 
       // 1. FISHERMAN COLLECTOR BEAMS & RESCUE BANNER (River Catcher, Bass Bayou)
@@ -9585,14 +9883,15 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     }
 
     const init = async () => {
-      const maxRes = isCoarseOrMobileDevice() ? 1.5 : 2
+      const perf = perfProfileRef.current
       await app.init({
-        antialias: true,
+        antialias: perf.resolvedTier !== 'lite',
         backgroundAlpha: 0,
         preference: 'webgl',
-        resolution: Math.min(maxRes, Math.max(1, globalThis.devicePixelRatio || 1)),
+        resolution: Math.min(perf.maxDpr, Math.max(1, globalThis.devicePixelRatio || 1)),
         autoDensity: true,
       })
+      app.ticker.maxFPS = perf.targetFps
       if (cancelled || !host) {
         app.destroy(true, { children: true, texture: false, context: true })
         return
@@ -9627,6 +9926,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           return texture
         }),
       )
+      registerSlotTextureBundle(template.id, uniqueUrls)
 
       if (cancelled || !host) {
         app.destroy(true, { children: true, texture: false, context: true })
@@ -9744,6 +10044,44 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             finishedResult.freeSpinsAwarded === 0 &&
             !finishedResult.bonusTriggered
           if (finishedResult.totalPayout > 0) {
+            if (!active.isReplay && finishedRatio >= 10) {
+              const betMode: SpinReplayBetMode =
+                freeSpinsRef.current > 0 ? 'free-spin' : 'base'
+              spinReplayStore.getState().recordNotableSpin({
+                slotId: template.id,
+                clientSeed: finishedResult.fairness.clientSeed,
+                serverSeedHash: finishedResult.fairness.serverSeedHash,
+                nonce: finishedResult.fairness.nonce,
+                stake: finishedResult.stake,
+                betMode,
+                oddsMode: oddsModeStore.getState().mode,
+                winMultiplier: finishedRatio,
+                totalPayout: finishedResult.totalPayout,
+                snapshot: {
+                  grid: finishedResult.grid,
+                  reelHeights: finishedResult.reelHeights,
+                  effectiveMultiplier: finishedResult.effectiveMultiplier,
+                  totalPayout: finishedResult.totalPayout,
+                  waysToWin: finishedResult.waysToWin,
+                  freeSpinsAwarded: finishedResult.freeSpinsAwarded,
+                  bonusWheelMultiplier: finishedResult.bonusWheelMultiplier,
+                  topTrackerRow: finishedResult.topTrackerRow,
+                  syncedReels: finishedResult.syncedReels,
+                },
+              })
+            }
+            if (
+              !active.isReplay &&
+              finishedResult.freeSpinsAwarded > 0 &&
+              enableCabinetBonusEntryRef.current &&
+              active.speed !== 'instant'
+            ) {
+              setBonusEntryOverlay({
+                baseFreeSpins: finishedResult.freeSpinsAwarded,
+                stakeGc: finishedResult.stake,
+                gambleResolved: null,
+              })
+            }
             playSound('win')
             triggerHaptic(finishedRatio >= 15 ? 'bigWin' : 'win')
             if (finishedRatio >= 5 || finishedResult.bonusTriggered || finishedResult.freeSpinsAwarded > 0) {
@@ -10237,7 +10575,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
                 }
               } else {
                 playSound('slotStop', { pan: colPan })
-                triggerHaptic('reelStop')
+                triggerHaptic('tap')
                 // Snap hero mascot gaze straight to landed multiplier orbs / multiplier symbols during spins
                 const landedOrb = active.result.multiplierOrbs?.find((orb) => orb.col === column)
                 const multRow = landedOrb ? landedOrb.row : colSlice.findIndex((symId) => multiplierIds.has(symId))
@@ -11357,6 +11695,44 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             `${template.id}-${finishedResult.fairness.nonce}-${celebrationIdRef.current + 1}`
 
           if (finishedResult.totalPayout > 0) {
+            if (!active.isReplay && finishedRatio >= 10) {
+              const betMode: SpinReplayBetMode =
+                freeSpinsRef.current > 0 ? 'free-spin' : 'base'
+              spinReplayStore.getState().recordNotableSpin({
+                slotId: template.id,
+                clientSeed: finishedResult.fairness.clientSeed,
+                serverSeedHash: finishedResult.fairness.serverSeedHash,
+                nonce: finishedResult.fairness.nonce,
+                stake: finishedResult.stake,
+                betMode,
+                oddsMode: oddsModeStore.getState().mode,
+                winMultiplier: finishedRatio,
+                totalPayout: finishedResult.totalPayout,
+                snapshot: {
+                  grid: finishedResult.grid,
+                  reelHeights: finishedResult.reelHeights,
+                  effectiveMultiplier: finishedResult.effectiveMultiplier,
+                  totalPayout: finishedResult.totalPayout,
+                  waysToWin: finishedResult.waysToWin,
+                  freeSpinsAwarded: finishedResult.freeSpinsAwarded,
+                  bonusWheelMultiplier: finishedResult.bonusWheelMultiplier,
+                  topTrackerRow: finishedResult.topTrackerRow,
+                  syncedReels: finishedResult.syncedReels,
+                },
+              })
+            }
+            if (
+              !active.isReplay &&
+              finishedResult.freeSpinsAwarded > 0 &&
+              enableCabinetBonusEntryRef.current &&
+              active.speed !== 'instant'
+            ) {
+              setBonusEntryOverlay({
+                baseFreeSpins: finishedResult.freeSpinsAwarded,
+                stakeGc: finishedResult.stake,
+                gambleResolved: null,
+              })
+            }
             playSound('win')
             triggerHaptic(finishedRatio >= 15 ? 'bigWin' : 'win')
             if (active.speed !== 'instant' && !wasSkipped && finishedRatio >= 25 && !active.cutInTriggered) {
@@ -11396,6 +11772,15 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       }
 
       app.ticker.add(ticker)
+      const fpsSyncTicker = () => {
+        const perf = perfProfileRef.current
+        const isActive = Boolean(spinRef.current || celebrationRef.current || flyingOrbs.length > 0)
+        const target = isActive ? perf.targetFps : perf.idleFps
+        if (app.ticker.maxFPS !== target) {
+          app.ticker.maxFPS = target
+        }
+      }
+      app.ticker.add(fpsSyncTicker)
       const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(handleResize) : null
       observer?.observe(host)
 
@@ -11504,6 +11889,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         __slotVisibilityObserver?: IntersectionObserver
         __slotVisibilityHandler?: () => void
         __slotTicker?: typeof ticker
+        __slotFpsTicker?: typeof fpsSyncTicker
         __slotCanvas?: HTMLCanvasElement
         __slotOnContextLost?: (event: Event) => void
         __slotOnContextRestored?: () => void
@@ -11514,6 +11900,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       internalApp.__slotVisibilityObserver = visibilityObserver ?? undefined
       internalApp.__slotVisibilityHandler = onVisibilityChange
       internalApp.__slotTicker = ticker
+      internalApp.__slotFpsTicker = fpsSyncTicker
       internalApp.__slotCanvas = canvasEl
       internalApp.__slotOnContextLost = onWebglContextLost
       internalApp.__slotOnContextRestored = onWebglContextRestored
@@ -11538,6 +11925,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         __slotVisibilityObserver?: IntersectionObserver
         __slotVisibilityHandler?: () => void
         __slotTicker?: (ticker: { deltaTime: number }) => void
+        __slotFpsTicker?: () => void
         __slotCanvas?: HTMLCanvasElement
         __slotOnContextLost?: (event: Event) => void
         __slotOnContextRestored?: () => void
@@ -11556,6 +11944,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         document.removeEventListener('visibilitychange', internal.__slotVisibilityHandler)
       }
       if (internal.__slotTicker) app.ticker.remove(internal.__slotTicker)
+      if (internal.__slotFpsTicker) app.ticker.remove(internal.__slotFpsTicker)
       flyingOrbs.forEach((orb) => {
         try { orb.container.destroy({ children: true }) } catch { /* ignore */ }
       })
@@ -11707,6 +12096,39 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
 
   const renderLeftWingMechanicTower = () => {
     const sig = template.signatureMechanic
+
+    if (sig === 'cluster-jumping-wilds') {
+      const peakPrism = Math.max(1, globalMultiplier)
+      return (
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-sky-200">
+            <span>JUMPING PRISMS</span>
+            <span className="rounded bg-sky-500/25 px-1.5 py-0.5 text-sky-100">{peakPrism}×</span>
+          </div>
+          <div className="rounded-lg border border-sky-400/25 bg-slate-950/65 px-2 py-1.5 text-center">
+            <div className="text-[9px] font-bold uppercase text-slate-400">7×7 Cluster Synergy</div>
+            <div className="text-xs font-black text-fuchsia-300">UP TO 256× WILD</div>
+          </div>
+        </div>
+      )
+    }
+
+    if (sig === 'xbomb-row-shatter') {
+      return (
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-orange-200">
+            <span>xBOMB SHATTER</span>
+            <span className="rounded bg-orange-500/25 px-1.5 py-0.5 text-amber-200">{Math.max(1, globalMultiplier)}×</span>
+          </div>
+          <div className="rounded-lg border border-orange-400/25 bg-slate-950/65 px-2 py-1.5 text-center">
+            <div className="text-[9px] font-bold uppercase text-slate-400">Active Ways</div>
+            <div className="text-xs font-black text-amber-300 tabular-nums">
+              {hudTelemetry.waysToWin.toLocaleString()} / 46,656
+            </div>
+          </div>
+        </div>
+      )
+    }
 
     if (sig === 'katana-xsplit') {
       return (
@@ -12463,17 +12885,23 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
               </button>
             )}
 
-            {/* Sleek Compact Top Character Badge (< 768px): single active Live2D mount with tap-to-hype */}
+            {/* Sleek Compact Top Character Badge (< 768px): compact lightweight CSS/img badge on balanced/lite perf tiers (pops out ONLY on bonus/big-win!) */}
             {!isDesktopViewport && !mascotFailed && (
               <div
                 data-mobile-mascot-cameo="true"
                 data-mascot-state={mascotRigState}
-                className="pointer-events-auto relative flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full border bg-slate-950/88 shadow-lg backdrop-blur-md"
+                data-compact-mobile-mascot={perfProfile.compactMobileMascot ? 'css-badge' : 'pixi'}
+                className={`pointer-events-auto relative flex shrink-0 items-center justify-center overflow-hidden rounded-full border bg-slate-950/88 shadow-lg backdrop-blur-md transition-transform duration-300 ${
+                  perfProfile.compactMobileMascot &&
+                  (mascotRigState === 'celebrate' || mascotRigState === 'win' || mascotRigState === 'tease' || isBonusMode)
+                    ? 'h-12 w-12 scale-115'
+                    : 'h-11 w-11'
+                }`}
                 style={{
-                  borderColor: mascotRigState === 'celebrate' ? '#fde047' : `${accentHex}aa`,
+                  borderColor: mascotRigState === 'celebrate' || isBonusMode ? '#fde047' : `${accentHex}aa`,
                   boxShadow:
-                    mascotRigState === 'celebrate'
-                      ? '0 0 14px rgba(255,212,59,0.68)'
+                    mascotRigState === 'celebrate' || isBonusMode
+                      ? '0 0 18px rgba(255,212,59,0.78)'
                       : `0 0 12px ${accentHex}44`,
                 }}
               >
@@ -12484,32 +12912,50 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
                   onClick={handleMascotHypeTap}
                   className="relative z-10 h-full w-full cursor-pointer border-0 bg-transparent p-0 focus-visible:outline-none"
                 >
-                  <div className={`h-full w-full transition-opacity duration-300 ${isHadesRealmActive ? 'opacity-0' : 'opacity-100'}`}>
-                    <PixiLive2DMascot
-                      src={mascotUrl}
-                      winPoseAsset={mascotWinUrl}
-                      alt={`${template.title} hero mascot`}
-                      mood={mascotLiveMood}
-                      streakLevel={mascotStreakLevel}
-                      accentHex={accentHex}
-                      secondaryHex={mascotSecondaryHex}
-                      lookTargetX={mascotLook.x}
-                      lookTargetY={mascotLook.y}
-                      hypePulseSeq={mascotHypeTick}
-                      reducedMotion={reducedMotion}
-                      compactCameo
-                      onError={() => setMascotFailed(true)}
-                      className="h-full w-full"
-                    />
-                  </div>
-                  {altHadesMascotUrl && (
+                  {perfProfile.compactMobileMascot ? (
                     <img
-                      src={altHadesMascotUrl}
-                      alt={`${template.title} Hades realm mascot`}
-                      className={`pointer-events-none absolute inset-0 h-full w-full object-cover object-top transition-opacity duration-300 ${
-                        isHadesRealmActive ? 'opacity-100' : 'opacity-0'
-                      }`}
+                      src={
+                        isHadesRealmActive && altHadesMascotUrl
+                          ? altHadesMascotUrl
+                          : (mascotRigState === 'celebrate' || mascotRigState === 'win') && mascotWinUrl
+                            ? mascotWinUrl
+                            : mascotUrl
+                      }
+                      alt={`${template.title} hero mascot`}
+                      onError={() => setMascotFailed(true)}
+                      className="h-full w-full object-cover object-top"
                     />
+                  ) : (
+                    <>
+                      <div className={`h-full w-full transition-opacity duration-300 ${isHadesRealmActive ? 'opacity-0' : 'opacity-100'}`}>
+                        <PixiLive2DMascot
+                          src={mascotUrl}
+                          winPoseAsset={mascotWinUrl}
+                          alt={`${template.title} hero mascot`}
+                          mood={mascotLiveMood}
+                          awakened={isBonusMode}
+                          streakLevel={mascotStreakLevel}
+                          accentHex={accentHex}
+                          secondaryHex={mascotSecondaryHex}
+                          lookTargetX={mascotLook.x}
+                          lookTargetY={mascotLook.y}
+                          hypePulseSeq={mascotHypeTick}
+                          reducedMotion={reducedMotion}
+                          compactCameo
+                          onError={() => setMascotFailed(true)}
+                          className="h-full w-full"
+                        />
+                      </div>
+                      {altHadesMascotUrl && (
+                        <img
+                          src={altHadesMascotUrl}
+                          alt={`${template.title} Hades realm mascot`}
+                          className={`pointer-events-none absolute inset-0 h-full w-full object-cover object-top transition-opacity duration-300 ${
+                            isHadesRealmActive ? 'opacity-100' : 'opacity-0'
+                          }`}
+                        />
+                      )}
+                    </>
                   )}
                 </button>
               </div>
@@ -12807,6 +13253,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
                 winPoseAsset={mascotWinUrl}
                 alt={`${template.title} hero mascot`}
                 mood={mascotLiveMood}
+                awakened={isBonusMode}
                 streakLevel={mascotStreakLevel}
                 accentHex={accentHex}
                 secondaryHex={mascotSecondaryHex}
@@ -13093,6 +13540,156 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             <div className="mt-2 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-300/80">
               Click anywhere to skip
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Subtle Out-Of-Flow REPLAY MODE Badge (triggered via ?replay=<id> or BigWinOverlay "Replay Spin", ZERO balance mutation) */}
+      {cabinetReplayBadge && (
+        <div
+          data-testid="cabinet-replay-mode-badge"
+          role="status"
+          aria-live="polite"
+          className="pointer-events-auto absolute left-1/2 top-2 z-[28] flex -translate-x-1/2 items-center gap-2 rounded-full border border-violet-300/70 bg-[#0c071e]/92 px-3.5 py-1 text-[10px] font-black uppercase tracking-[0.14em] text-violet-100 shadow-[0_0_24px_rgba(139,92,246,0.5)] backdrop-blur-md"
+        >
+          <Sparkles className="h-3 w-3 text-violet-300" />
+          <span>REPLAY MODE · NO BALANCE CHANGE</span>
+          <span className="text-amber-300 tabular-nums">{cabinetReplayBadge.winMultiplier.toFixed(1)}×</span>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              setCabinetReplayBadge(null)
+              spinReplayStore.getState().setActiveReplayId(null)
+            }}
+            className="ml-1 rounded-full border border-white/20 px-1.5 py-0.5 text-[9px] text-slate-200 hover:bg-white/15"
+          >
+            Exit
+          </button>
+        </div>
+      )}
+
+      {/* Compact In-Cabinet Bonus Entry Decision Overlay (Gamble for Super Bonus 55% Risk Wheel + Volatility Pick — ONLY on natural Free Spins trigger!) */}
+      {bonusEntryOverlay && (
+        <div
+          data-testid="cabinet-bonus-entry-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Free Spins Bonus Entry Options"
+          onClick={(e) => e.stopPropagation()}
+          className="pointer-events-auto absolute inset-0 z-[32] flex items-center justify-center bg-black/72 p-3 backdrop-blur-sm"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-amber-300/55 bg-gradient-to-b from-[#17122e] via-[#0e1022] to-[#080a16] p-4 text-white shadow-[0_0_48px_rgba(251,191,36,0.28)]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/50 bg-amber-400/15 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-[0.16em] text-amber-200">
+                <Crown className="h-3 w-3 text-amber-300" />
+                Free Spins Triggered · {bonusEntryOverlay.baseFreeSpins} FS
+              </span>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Provably Fair RNG
+              </span>
+            </div>
+
+            {bonusEntryOverlay.gambleResolved ? (
+              <div className="mt-3 rounded-xl border border-white/15 bg-black/40 p-3 text-center">
+                <p
+                  className={`text-sm font-black uppercase ${
+                    bonusEntryOverlay.gambleResolved.won ? 'text-emerald-300' : 'text-amber-300'
+                  }`}
+                >
+                  {bonusEntryOverlay.gambleResolved.won
+                    ? `SUPER BONUS UPGRADED! +${bonusEntryOverlay.gambleResolved.upgradedSpinsDelta} FS & ${bonusEntryOverlay.gambleResolved.upgradedStartMult}× START!`
+                    : `GAMBLE MISSED · ${bonusEntryOverlay.gambleResolved.consolationStakeMult}× CONSOLATION (${formatGc(bonusEntryOverlay.stakeGc * bonusEntryOverlay.gambleResolved.consolationStakeMult)})`}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const g = bonusEntryOverlay.gambleResolved!
+                    onBonusEntryDecisionRef.current?.({
+                      action: g.won ? 'gamble-win' : 'gamble-miss',
+                      freeSpins: g.won ? bonusEntryOverlay.baseFreeSpins + g.upgradedSpinsDelta : 0,
+                      startMultiplier: g.won ? g.upgradedStartMult : 1,
+                      consolationGc: g.won ? 0 : bonusEntryOverlay.stakeGc * g.consolationStakeMult,
+                    })
+                    setBonusEntryOverlay(null)
+                  }}
+                  className="mt-3 w-full rounded-xl bg-gradient-to-r from-amber-400 to-emerald-400 px-4 py-2 text-xs font-black uppercase tracking-wider text-slate-950"
+                >
+                  Continue
+                </button>
+              </div>
+            ) : (
+              <>
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playSound('bonusTransform')
+                      onBonusEntryDecisionRef.current?.({
+                        action: 'collect',
+                        freeSpins: bonusEntryOverlay.baseFreeSpins,
+                        startMultiplier: 1,
+                      })
+                      setBonusEntryOverlay(null)
+                    }}
+                    className="rounded-xl border border-emerald-400/55 bg-emerald-500/18 px-3 py-2.5 text-left transition hover:bg-emerald-500/28"
+                  >
+                    <div className="text-[10px] font-black uppercase tracking-wider text-emerald-300">
+                      1-Tap Safe
+                    </div>
+                    <div className="mt-0.5 text-xs font-black text-white">Collect Standard FS</div>
+                    <div className="text-[10px] text-slate-300">
+                      {bonusEntryOverlay.baseFreeSpins} Free Spins · 1×
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playSound('slotWheelLand')
+                      const outcome = rollBonusGambleWheel(template.id, `gamble-${Date.now()}`)
+                      setBonusEntryOverlay((prev) => (prev ? { ...prev, gambleResolved: outcome } : null))
+                    }}
+                    className="rounded-xl border border-amber-400/60 bg-amber-500/18 px-3 py-2.5 text-left transition hover:bg-amber-500/30"
+                  >
+                    <div className="text-[10px] font-black uppercase tracking-wider text-amber-300">
+                      55% Risk Wheel
+                    </div>
+                    <div className="mt-0.5 text-xs font-black text-white">Gamble for Super FS</div>
+                    <div className="text-[10px] text-slate-300">Win: +4 FS &amp; 2× · Miss: 3×</div>
+                  </button>
+                </div>
+
+                <div className="mt-2.5">
+                  <p className="mb-1.5 text-[9.5px] font-black uppercase tracking-[0.16em] text-slate-400">
+                    Or Choose Volatility Pick
+                  </p>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {BONUS_VOLATILITY_PICKS.map((pick) => (
+                      <button
+                        key={pick.id}
+                        type="button"
+                        onClick={() => {
+                          playSound('bonusTransform')
+                          onBonusEntryDecisionRef.current?.({
+                            action: 'volatility',
+                            freeSpins: Math.max(4, bonusEntryOverlay.baseFreeSpins + pick.spinDelta),
+                            startMultiplier: pick.startMultiplier,
+                            volatilityPick: pick.id,
+                          })
+                          setBonusEntryOverlay(null)
+                        }}
+                        className="rounded-xl border border-white/15 bg-white/[0.05] p-2 text-center transition hover:border-amber-300/60 hover:bg-white/10"
+                      >
+                        <div className="text-[9px] font-black uppercase text-amber-300">{pick.badge}</div>
+                        <div className="mt-0.5 text-[10.5px] font-black text-white">{pick.label}</div>
+                        <div className="mt-0.5 text-[9px] text-slate-300">{pick.subtitle}</div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

@@ -100,6 +100,8 @@ const FLAGSHIP_VIGNETTE_SLUGS = new Set<string>([
   'neon-siren-2099',
   'astral-valkyrie',
   'sakura-phantom',
+  'prism-pop',
+  'obsidian-shatter',
   'tome-of-life',
   'tomeoflife',
 ])
@@ -135,6 +137,8 @@ const TEMPLATE_BY_CATALOG_SLUG: Record<string, SlotTemplateId> = {
   'neon-siren-2099': 'neon-siren-2099',
   'astral-valkyrie': 'astral-valkyrie' as SlotTemplateId,
   'sakura-phantom': 'sakura-phantom' as SlotTemplateId,
+  'prism-pop': 'prism-pop',
+  'obsidian-shatter': 'obsidian-shatter',
 }
 
 function colorNumToHex(num: number): string {
@@ -171,10 +175,7 @@ interface SlotOverlaySpec {
   pillar3Description: string
 }
 
-const SLOT_GUIDE_OVERLAYS: Record<
-  SlotTemplateId | 'crimson-empress' | 'neon-siren-2099' | 'astral-valkyrie' | 'sakura-phantom',
-  SlotOverlaySpec
-> = {
+const SLOT_GUIDE_OVERLAYS: Record<SlotTemplateId, SlotOverlaySpec> = {
   'vault-rush': {
     epicBonusStamp: 'VAULT DOOR PICK · 5,000×',
     pillar1Title: 'Hold & Win Vault Lock',
@@ -468,6 +469,28 @@ const SLOT_GUIDE_OVERLAYS: Record<
     pillar2Description: 'Blood Moon xWays symbols fracture reels into stacked ways-to-win columns while phantom katana slashes apply rising multipliers across consecutive Free Spins.',
     pillar2Chips: ['xWAYS 2–4×', 'SLASH MULT', '12 SPINS'],
     pillar3Description: 'Step beneath the scarlet moon with Kurenai the Sakura Phantom as xWays petal cascades carve paths up to 15,000×.',
+  },
+  'prism-pop': {
+    studioSubtitle: 'GAMPO SLOT STUDIO',
+    epicBonusStamp: 'JUMPING WILDS · 15,000×',
+    pillar1Title: '7×7 Cluster Jumping Wilds',
+    pillar1Chips: ['7×7 CLUSTER', 'HOPPING WILD', 'UP TO 256×'],
+    pillar2Title: 'Adjacent Prism Synergy Multipliers',
+    pillar2Tag: 'CHROMATIC FREE SPINS',
+    pillar2Description: 'Persistent Rainbow Prism Wilds hop to adjacent cells after every winning cluster, doubling multipliers up to 256× when two prisms fuse side by side.',
+    pillar2Chips: ['8 FREE SPINS', '×2 SYNERGY', '200× SUPER'],
+    pillar3Description: 'Weave chromatic crystal cascades with Lumi as persistent Jumping Prism Wilds ignite exponential cluster chains up to 15,000×.',
+  },
+  'obsidian-shatter': {
+    studioSubtitle: 'GAMPO SLOT STUDIO',
+    epicBonusStamp: 'xBOMB 6×6 · 20,000×',
+    pillar1Title: 'xBomb 6×3 → 6×6 Row-Shatter',
+    pillar1Chips: ['729→46,656 WAYS', 'xBOMB WILD', '+1× MULT'],
+    pillar2Title: 'Nudging Golden Mystery Stacks',
+    pillar2Tag: 'FORGE BREAKER FREE SPINS',
+    pillar2Description: 'Each win or xBomb Wild detonation cracks open locked obsidian steel rows while Nudging Mystery Stacks reveal premiums, 2×–100× Golden Coins, Collectors, or +2 Spins.',
+    pillar2Chips: ['LOCKED ROWS', '100× COINS', '220× SUPER'],
+    pillar3Description: 'Shatter all six steel rows with Kael the Obsidian Forge Breaker to unleash full 46,656-way molten cascades up to 20,000×.',
   },
   'tome-of-life': {
     studioSubtitle: 'GAMPO ANIME STUDIOS',
@@ -3440,6 +3463,195 @@ function buildCustomBlueprints(): Record<string, (entry: CatalogEntry) => Custom
         { id: 'tr-min', label: 'Minor Arcana Cards', accentHex: '#38bdf8', kind: 'tier', tiers: [{ label: 'Common', multiplier: 0.6 }, { label: 'Blessed', multiplier: 2.0 }] },
         { id: 'tr-maj', label: 'Major Arcana (Star / Sun)', accentHex: '#a855f7', kind: 'tier', tiers: [{ label: 'The Star', multiplier: 10 }, { label: 'The Sun', multiplier: 50 }] },
         { id: 'tr-wld', label: 'The World Golden Card', badge: 'ARCANA', accentHex: '#f5c451', kind: 'special', tiers: [{ label: 'Grand Pull', multiplier: 500 }] },
+      ],
+    }),
+
+    'skin-jackpot': (entry) => ({
+      studioSubtitle: 'GAMPO ORIGINALS',
+      volatilityLevel: 5,
+      volatilityLabel: 'Extreme',
+      secondaryHex: '#00e701',
+      maxWin: '100×',
+      epicBonusStamp: 'CS2 SKIN JACKPOT',
+      pillars: [
+        {
+          title: 'Proportional Ticket-Pie Wheel',
+          tag: 'SKIN & GC DEPOSITS',
+          description: 'Deposit up to 5 CS2 armory skins or Virtual GC tickets into a live multi-contender pot — every 1 GC equals 100 provably fair wheel tickets.',
+          visualUrl: entry.cover,
+          chips: ['UP TO 5 SKINS', 'LIVE TICKETS', 'PROPORTIONAL %'],
+        },
+        {
+          title: 'Snipe & Whale Pot Dynamics',
+          tag: 'WINNER TAKES ENTIRE POT',
+          description: 'Play high-probability whale entries or snipe massive underdog pots against rival armory loadouts with instant provable hash receipts.',
+          visualUrl: entry.cover,
+          chips: ['UNDERDOG SNIPE', 'WHALE SLICE', 'INSTANT POT'],
+        },
+        {
+          title: 'Armory Vault Sweep',
+          tag: 'MAX WIN · 100×',
+          description: 'Claim the entire pot in Virtual GC and rare CS2 armory trophies when the jackpot pointer locks onto your slice.',
+          visualUrl: '/assets/games/hosts/host-vault-win.webp',
+          fallbackVisualUrl: entry.cover,
+          isMascotPortrait: true,
+          maxWinHighlight: '100×',
+          chips: ['96.5% RTP', 'PROVABLY FAIR'],
+        },
+      ],
+      controls: [
+        { keys: 'Space', action: 'Deposit & Spin Jackpot Wheel' },
+        { keys: 'Skin Picker', action: 'Toggle Up to 5 Armory Skins Into Pot' },
+        { keys: 'GC Presets', action: 'Add Quick Virtual GC Ticket Stakes' },
+        { keys: '? Guide', action: 'Reopen Feature Splash & Ticket Math' },
+      ],
+      paytableRows: [
+        { id: 'sj-whale', label: 'Heavy Contender (50% Pot Share)', badge: 'FAVORITE', accentHex: '#00e701', kind: 'tier', tiers: [{ label: 'Win Payout', multiplier: 2.0, display: '~2.0× Stake' }] },
+        { id: 'sj-mid', label: 'Balanced Entry (20% Pot Share)', badge: 'MID', accentHex: '#38bdf8', kind: 'tier', tiers: [{ label: 'Win Payout', multiplier: 5.0, display: '~5.0× Stake' }] },
+        { id: 'sj-snipe', label: 'Underdog Snipe (5% Pot Share)', badge: 'SNIPE', accentHex: '#f5c451', kind: 'special', tiers: [{ label: 'Win Payout', multiplier: 20.0, display: '~20× Stake' }] },
+        { id: 'sj-max', label: 'Micro-Ticket Miracle (1% Share)', badge: 'JACKPOT', accentHex: '#f43f5e', kind: 'special', tiers: [{ label: 'Ceiling', multiplier: 100, display: 'Up to 100×' }] },
+      ],
+    }),
+
+    'skin-coinflip': (entry) => ({
+      studioSubtitle: 'GAMPO ORIGINALS',
+      volatilityLevel: 4,
+      volatilityLabel: 'High',
+      secondaryHex: '#f59e0b',
+      maxWin: '2×',
+      epicBonusStamp: 'CT vs T 1v1 DUEL',
+      pillars: [
+        {
+          title: 'CT vs T Tactical 1v1 Showdown',
+          tag: 'PICK YOUR FACTION',
+          description: 'Choose Counter-Terrorist (Cyan) or Terrorist (Amber) and put armory CS2 skins or Virtual GC on the line in a pure 1v1 duel.',
+          visualUrl: entry.cover,
+          chips: ['CT SIDE', 'T SIDE', 'ARMORY LOADOUT'],
+        },
+        {
+          title: 'Matched-Value Instant Bot Rooms',
+          tag: 'TIGHT VALUE PARITY',
+          description: 'Create a custom coinflip room or jump straight into live bot-hosted lobbies with fair proportional odds and 98.0% base return.',
+          visualUrl: entry.cover,
+          chips: ['INSTANT MATCH', 'OPEN ROOMS', '98% RTP'],
+        },
+        {
+          title: 'Double-Up Armory Sweep',
+          tag: 'MAX WIN · 2×',
+          description: 'Call the metallic 3D coin flip cleanly to take home both loadouts and climb your CS2 Arena win streak.',
+          visualUrl: '/assets/games/hosts/host-vault-win.webp',
+          fallbackVisualUrl: entry.cover,
+          isMascotPortrait: true,
+          maxWinHighlight: '2×',
+          chips: ['50/50 FAIR FLIP', 'INSTANT SETTLE'],
+        },
+      ],
+      controls: [
+        { keys: 'Space', action: 'Launch Active 1v1 Coinflip' },
+        { keys: 'CT / T Toggle', action: 'Switch Faction Coin Side' },
+        { keys: 'Open Rooms', action: 'Challenge Matched Rival Loadouts' },
+        { keys: '? Guide', action: 'Open Duel Odds & Room Rules' },
+      ],
+      paytableRows: [
+        { id: 'sc-even', label: 'Exact-Value 1v1 Match (50/50)', badge: 'EVEN', accentHex: '#22d3ee', kind: 'tier', tiers: [{ label: 'Win Return', multiplier: 1.96, display: '~1.96× Pot' }] },
+        { id: 'sc-under', label: 'Slight Underdog Match (45/55)', badge: 'EDGE', accentHex: '#f59e0b', kind: 'special', tiers: [{ label: 'Win Return', multiplier: 2.0, display: 'Up to 2.0×' }] },
+        { id: 'sc-fav', label: 'Slight Favorite Match (55/45)', badge: 'FAVORITE', accentHex: '#00e701', kind: 'tier', tiers: [{ label: 'Win Return', multiplier: 1.78, display: '~1.78×' }] },
+      ],
+    }),
+
+    'lightning-dice': (entry) => ({
+      studioSubtitle: 'GAMPO LIVE SHOWS',
+      volatilityLevel: 5,
+      volatilityLabel: 'Extreme',
+      secondaryHex: '#38bdf8',
+      maxWin: '1,000×',
+      epicBonusStamp: '1,000× LIGHTNING TOWER',
+      pillars: [
+        {
+          title: '3-Dice Transparent Tower Drop',
+          tag: 'TOTALS 3 TO 18',
+          description: 'Back any 3-dice sum from 3 to 18 — plus Low, High, Any Double, and Any Triple side markets — before three dice tumble through the illuminated baffle tower.',
+          visualUrl: entry.cover,
+          chips: ['3–18 SUMS', 'LOW / HIGH', 'ANY TRIPLE'],
+        },
+        {
+          title: '1,000× Lightning Strikes',
+          tag: 'RANDOM CHARGED TOTALS',
+          description: 'Before every drop, high-voltage bolts supercharge selected dice totals with 50×, 100×, 250×, 500×, and up to 1,000× Lightning Multipliers.',
+          visualUrl: entry.cover,
+          chips: ['50×', '250×', '500×', '1,000×'],
+        },
+        {
+          title: 'Triple-1 & Triple-6 Storm',
+          tag: 'MAX WIN · 1,000×',
+          description: 'Hit a lightning-struck extreme total (3 or 18) for the studio’s headline 1,000× electrified payout.',
+          visualUrl: '/assets/games/hosts/host-gameshow-win.webp',
+          fallbackVisualUrl: entry.cover,
+          isMascotPortrait: true,
+          maxWinHighlight: '1,000×',
+          chips: ['96.0% RTP', 'PROVABLY FAIR'],
+        },
+      ],
+      controls: [
+        { keys: 'Space', action: 'Drop Dice / Rebet Last Layout' },
+        { keys: 'Grid Click', action: 'Place Chips on Totals 3–18 or Side Bets' },
+        { keys: '2× / Clear', action: 'Double or Reset Active Table Chips' },
+        { keys: '? Guide', action: 'View 3-Dice Odds & Lightning Tiers' },
+      ],
+      paytableRows: [
+        { id: 'ld-ext', label: 'Totals 3 or 18 (1/216)', badge: '1,000× MAX', accentHex: '#facc15', kind: 'special', tiers: [{ label: 'Base', multiplier: 150 }, { label: 'Lightning', multiplier: 1000 }] },
+        { id: 'ld-edge', label: 'Totals 4 or 17 (3/216)', badge: '500× MAX', accentHex: '#f97316', kind: 'special', tiers: [{ label: 'Base', multiplier: 50 }, { label: 'Lightning', multiplier: 500 }] },
+        { id: 'ld-mid', label: 'Totals 5–7 & 14–16', accentHex: '#38bdf8', kind: 'tier', tiers: [{ label: '5 / 16', multiplier: 25 }, { label: '6 / 15', multiplier: 15 }, { label: '7 / 14', multiplier: 10 }] },
+        { id: 'ld-core', label: 'Totals 8–13 (Core Bell Curve)', accentHex: '#10b981', kind: 'tier', tiers: [{ label: '8 / 13', multiplier: 7 }, { label: '9 / 12', multiplier: 6 }, { label: '10 / 11', multiplier: 5 }] },
+        { id: 'ld-side', label: 'Side Bets (Low/High, Double, Triple)', badge: 'SIDE', accentHex: '#a855f7', kind: 'tier', tiers: [{ label: 'Low/High', multiplier: 1.92 }, { label: 'Any Double', multiplier: 2.3 }, { label: 'Any Triple', multiplier: 34.5 }] },
+      ],
+    }),
+
+    'ultimate-holdem': (entry) => ({
+      studioSubtitle: 'GAMPO VIP TABLES',
+      volatilityLevel: 2,
+      volatilityLabel: 'Medium',
+      secondaryHex: '#f5c451',
+      maxWin: '500×',
+      epicBonusStamp: '4× PLAY · 500:1 BLIND',
+      pillars: [
+        {
+          title: 'Strategic 4× / 2× / 1× Play Streets',
+          tag: 'PRE-FLOP · FLOP · RIVER',
+          description: 'Lock in a bold 4× or 3× Play wager pre-flop with premium hole cards, check to see the Flop for a 2× Play, or wait for the River to Play 1× or Fold.',
+          visualUrl: entry.cover,
+          chips: ['4× PRE-FLOP', '2× FLOP', '1× RIVER'],
+        },
+        {
+          title: '500:1 Blind & 50:1 Trips Bonus',
+          tag: 'DUAL BONUS PAYTABLES',
+          description: 'Beat the dealer with a Straight or better to unlock Blind bonus payouts up to 500:1, while the optional Trips side bet pays independently up to 50:1.',
+          visualUrl: entry.cover,
+          chips: ['BLIND 500:1', 'TRIPS 50:1', 'DEALER PAIR+'],
+        },
+        {
+          title: 'VIP Heads-Up Velvet Salon',
+          tag: 'MAX WIN · 500×',
+          description: 'Outplay the house across five community cards with 97.8% optimal RTP and dealer-qualifies Pair+ protection on Ante.',
+          visualUrl: '/assets/games/hosts/host-poker-win.webp',
+          fallbackVisualUrl: entry.cover,
+          isMascotPortrait: true,
+          maxWinHighlight: '500×',
+          chips: ['97.8% RTP', 'HEADS-UP VIP'],
+        },
+      ],
+      controls: [
+        { keys: 'Space', action: 'Deal Hand / Check Street' },
+        { keys: '4× / 3× / 2× / 1×', action: 'Commit Play Bet on Active Street' },
+        { keys: 'Fold', action: 'Forfeit Ante & Blind on River' },
+        { keys: '? Guide', action: 'Inspect Blind & Trips Paytables' },
+      ],
+      paytableRows: [
+        { id: 'uth-rf', label: 'Royal Flush', badge: '500:1 BLIND', accentHex: '#facc15', kind: 'special', tiers: [{ label: 'Blind', multiplier: 500 }, { label: 'Trips', multiplier: 50 }] },
+        { id: 'uth-sf', label: 'Straight Flush', badge: '50:1 BLIND', accentHex: '#f59e0b', kind: 'special', tiers: [{ label: 'Blind', multiplier: 50 }, { label: 'Trips', multiplier: 40 }] },
+        { id: 'uth-4k', label: 'Four of a Kind', accentHex: '#38bdf8', kind: 'tier', tiers: [{ label: 'Blind', multiplier: 10 }, { label: 'Trips', multiplier: 30 }] },
+        { id: 'uth-fh', label: 'Full House / Flush / Straight', accentHex: '#10b981', kind: 'tier', tiers: [{ label: 'Full House', multiplier: 3 }, { label: 'Flush', multiplier: 1.5 }, { label: 'Straight', multiplier: 1 }] },
+        { id: 'uth-trips', label: 'Three of a Kind (Trips Side Bet)', badge: 'TRIPS', accentHex: '#a855f7', kind: 'tier', tiers: [{ label: 'Trips Pay', multiplier: 3 }] },
       ],
     }),
   }

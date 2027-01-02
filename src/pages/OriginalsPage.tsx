@@ -17,6 +17,9 @@ import { walletStore } from '../core/walletStore'
 import type { GameCatalogEntry } from '../core/types'
 
 const CS2_SPOTLIGHT_SLUGS = [
+  'skin-jackpot',
+  'skin-coinflip',
+  'case-battles',
   'skin-roulette',
   'cases',
   'upgrader',
@@ -28,6 +31,9 @@ const CS2_SPOTLIGHT_SLUGS = [
 const CS2_SET: ReadonlySet<string> = new Set(CS2_SPOTLIGHT_SLUGS)
 
 const ORIGINALS_PRIORITY_ORDER = [
+  'skin-jackpot',
+  'skin-coinflip',
+  'case-battles',
   'skin-roulette',
   'sky-blimp',
   'pulse-markets',
@@ -209,7 +215,7 @@ export function OriginalsPage() {
                   CS2 ARENA
                 </span>
                 <h2 className="text-sm font-black tracking-tight text-white sm:text-base">
-                  Skin Roulette, Cases &amp; Armory Upgrader
+                  Skin Jackpot, Coinflip, Case Battles, Skin Roulette &amp; Upgrader
                 </h2>
               </div>
               <Link
@@ -224,7 +230,10 @@ export function OriginalsPage() {
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {cs2Spotlight.map((game) => {
-                const isFeatured = String(game.slug) === 'skin-roulette'
+                const isFeatured =
+                  String(game.slug) === 'skin-jackpot' ||
+                  String(game.slug) === 'skin-coinflip' ||
+                  String(game.slug) === 'skin-roulette'
                 return (
                   <Link
                     key={game.slug}

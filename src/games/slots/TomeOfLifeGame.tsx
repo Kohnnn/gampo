@@ -47,6 +47,9 @@ import {
 } from '../../engines/slot'
 import {
   chooseBookSpecialSymbol,
+  clampBonusPayout,
+  parseSlotMaxWin,
+  SLOT_FS_GLOBAL_MULT_CAP,
   type SlotUniqueEvent,
   type SpinSlotOptions,
 } from '../../engines/slot/slotMath'
@@ -769,11 +772,17 @@ export function TomeOfLifeGame() {
     setLastResult(result)
     setAnticipation(result.scatterCount >= 2 && result.freeSpinsAwarded === 0)
 
-    const payout = round2(result.totalPayout)
-    roundPayoutRef.current = round2(roundPayoutRef.current + payout)
-    peakMultRef.current = Math.max(peakMultRef.current, result.effectiveMultiplier)
+    const rawPayout = round2(result.totalPayout)
+    const roundMaxWinCap = round2(stake * parseSlotMaxWin(template.maxWin))
+    const capCheck = clampBonusPayout(roundPayoutRef.current, rawPayout, roundMaxWinCap)
+    const payout = capCheck.effectivePayout
+    const hitMaxWinCap = capCheck.hitCap
+    roundPayoutRef.current = capCheck.nextRoundPayout
+    const clampedResult: SlotEvaluation =
+      payout !== rawPayout ? { ...result, totalPayout: payout } : result
+    peakMultRef.current = Math.max(peakMultRef.current, clampedResult.effectiveMultiplier)
     if (!bestSpinEvalRef.current || payout >= bestSpinEvalRef.current.totalPayout) {
-      bestSpinEvalRef.current = result
+      bestSpinEvalRef.current = clampedResult
     }
 
     const triggeredBonus = result.freeSpinsAwarded > 0 || Boolean(result.bonusTriggered)
@@ -811,7 +820,7 @@ export function TomeOfLifeGame() {
     if (isFreeRound) {
       bonusPlayedRef.current += 1
       if (payout > 0) {
-        setGlobalMult((m) => m + 1)
+        setGlobalMult((m) => Math.min(SLOT_FS_GLOBAL_MULT_CAP, m + 1))
       }
       if (result.bookExpandedReels && result.bookExpandedReels.length > 0) {
         playSound('slotBookFlip', { step: result.bookExpandedReels.length })
@@ -824,18 +833,31 @@ export function TomeOfLifeGame() {
       playSound('slotWinLine', { step: bonusPlayedRef.current })
     }
 
-    const entry = makeResult(result, isFreeRound ? 0 : stake, sequenceRef.current++)
+    const entry = makeResult(clampedResult, isFreeRound ? 0 : stake, sequenceRef.current++)
     setResults((current) => [entry, ...current].slice(0, 8))
     creditReturn(payout, 'tomeoflife', {
       template: TEMPLATE_ID,
       freeSpin: isFreeRound,
-      multiplier: result.effectiveMultiplier,
-      bookSpecialSymbolId: result.bookSpecialSymbolId,
+      multiplier: clampedResult.effectiveMultiplier,
+      bookSpecialSymbolId: clampedResult.bookSpecialSymbolId,
+      maxWinCapHit: hitMaxWinCap,
     })
+    if (hitMaxWinCap && freeSpinsLeft > 0) {
+      setFreeSpinsLeft(0)
+      showBanner(
+        {
+          kind: 'recap',
+          badge: `MAX WIN CAP · ${template.maxWin}`,
+          title: `${formatCredits(roundPayoutRef.current)} MAX WIN`,
+          subtitle: `Maximum round cap (${template.maxWin}) reached — chapter complete!`,
+        },
+        3600,
+      )
+    }
     // Zero modal stacking: >= 15x uses PixiSlotCabinet's extended 4-tier Beat 4 celebration
     if (payout >= stake * 10 && payout < stake * 15) setBigWin(entry)
 
-    if (result.freeSpinsAwarded > 0) {
+    if (result.freeSpinsAwarded > 0 && !hitMaxWinCap) {
       bonusTriggeredRef.current = true
       let chosenId = bookSpecialSymbolId
       if (!chosenId) {

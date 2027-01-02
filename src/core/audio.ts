@@ -38,6 +38,8 @@ export type AudioEvent =
     | 'slotCascade'
     | 'slotScatter'
     | 'slotSlam'
+    | 'slotSlamStop'
+    | 'bonusTransform'
     | 'slotWinLine'
     | 'slotCollect'
     | 'slotStickyLock'
@@ -219,6 +221,8 @@ export const AUDIO_MANIFEST: Record<AudioEvent, string> = {
     slotCascade: '/audio/slots/cascadeStep.wav',
     slotScatter: '/audio/slots/scatter.wav',
     slotSlam: '/audio/slots/wantedSlam.wav',
+    slotSlamStop: '/audio/slots/wantedSlam.wav',
+    bonusTransform: '/audio/slots/bonusIntro.wav',
     slotWinLine: '/audio/slots/winLine.wav',
     slotCollect: '/audio/slots/moneyCollect.wav',
     slotStickyLock: '/audio/slots/stickyLock.wav',
@@ -351,6 +355,8 @@ const LAYERED_FOLEY_EVENTS: ReadonlySet<AudioEvent> = new Set<AudioEvent>([
     'flip',
     'chip',
     'slotStop',
+    'slotSlamStop',
+    'bonusTransform',
     'slotAnticipation',
     'slotCoinShower',
     'slotJackpot',
@@ -787,6 +793,8 @@ const FALLBACK_TONES: Record<AudioEvent, FallbackToneSpec> = {
     slotCascade: { freq: 587.33, duration: 0.09, type: 'triangle', interval: 1.5 },
     slotScatter: { freq: 739.99, duration: 0.18, type: 'sine', interval: 1.5 },
     slotSlam: { freq: 164.81, duration: 0.14, type: 'triangle', interval: 1.5 },
+    slotSlamStop: { freq: 146.83, duration: 0.11, type: 'triangle', interval: 1.5 },
+    bonusTransform: { freq: 440.0, duration: 0.42, type: 'sine', interval: 2.0 },
     slotWinLine: { freq: 659.25, duration: 0.16, type: 'sine', interval: 1.5 },
     slotCollect: { freq: 880, duration: 0.15, type: 'sine', interval: 1.5 },
     slotStickyLock: { freq: 311.13, duration: 0.11, type: 'triangle', interval: 1.5 },
@@ -1211,6 +1219,86 @@ function playStudioSynth(
                     q: 1.8,
                     attack: 0.002,
                     offset: 0.09,
+                })
+                return
+            }
+
+            case 'slotSlamStop': {
+                // Ultra-crisp mechanical instant slam-stop: sub brake thump + sharp latch snap
+                scheduleToneLayer(ctx, dest, {
+                    freq: 132 * safeRate,
+                    endFreq: 44,
+                    type: 'sine',
+                    start: now,
+                    duration: 0.095,
+                    peak: 0.25 * g,
+                    attack: 0.0015,
+                })
+                scheduleToneLayer(ctx, dest, {
+                    freq: 420 * safeRate,
+                    endFreq: 180 * safeRate,
+                    type: 'triangle',
+                    start: now,
+                    duration: 0.028,
+                    peak: 0.11 * g,
+                    attack: 0.001,
+                })
+                scheduleNoiseBurst(graph, dest, {
+                    color: 'pink',
+                    start: now,
+                    duration: 0.024,
+                    peak: 0.14 * g,
+                    filterType: 'bandpass',
+                    freq: 1180 * safeRate,
+                    endFreq: 480 * safeRate,
+                    q: 2.2,
+                    attack: 0.001,
+                    offset: 0.06,
+                })
+                return
+            }
+
+            case 'bonusTransform': {
+                // Base -> Bonus Hyper/Eclipse stage transformation: sub boom + rising crystalline harmonic chord
+                scheduleToneLayer(ctx, dest, {
+                    freq: 98,
+                    endFreq: 42,
+                    type: 'sine',
+                    start: now,
+                    duration: 0.34,
+                    peak: 0.22 * g,
+                    attack: 0.006,
+                })
+                const swellChord = [
+                    { f0: 261.63, f1: 523.25, delay: 0.0 },
+                    { f0: 329.63, f1: 659.25, delay: 0.035 },
+                    { f0: 392.0, f1: 783.99, delay: 0.07 },
+                    { f0: 523.25, f1: 1046.5, delay: 0.11 },
+                ]
+                for (let i = 0; i < swellChord.length; i += 1) {
+                    const note = swellChord[i]
+                    scheduleToneLayer(ctx, dest, {
+                        freq: note.f0 * safeRate,
+                        endFreq: note.f1 * safeRate,
+                        type: i % 2 === 0 ? 'sine' : 'triangle',
+                        start: now + note.delay,
+                        duration: 0.34,
+                        peak: 0.085 * g,
+                        detune: i % 2 === 0 ? -4 : 4,
+                        attack: 0.025,
+                    })
+                }
+                scheduleNoiseBurst(graph, dest, {
+                    color: 'pink',
+                    start: now + 0.04,
+                    duration: 0.36,
+                    peak: 0.075 * g,
+                    filterType: 'bandpass',
+                    freq: 600 * safeRate,
+                    endFreq: 2800 * safeRate,
+                    q: 2.0,
+                    attack: 0.05,
+                    offset: 0.04,
                 })
                 return
             }
@@ -2190,6 +2278,9 @@ const STUDIO_BGM_THEME_ALIASES: Readonly<Record<string, StudioBgmThemeId>> = {
     craps: 'macau-velvet',
     crapslive: 'macau-velvet',
     'craps-underground': 'macau-velvet',
+    'ultimate-holdem': 'macau-velvet',
+    ultimateholdem: 'macau-velvet',
+    uth: 'macau-velvet',
     'bac-bo': 'macau-velvet',
     baccarat: 'macau-velvet',
     blackjack: 'macau-velvet',
@@ -2198,6 +2289,12 @@ const STUDIO_BGM_THEME_ALIASES: Readonly<Record<string, StudioBgmThemeId>> = {
     skinroulette: 'neon-showtime',
     'cs2-skin-roulette': 'neon-showtime',
     'roulette-x14': 'neon-showtime',
+    'skin-jackpot': 'neon-showtime',
+    skinjackpot: 'neon-showtime',
+    'skin-coinflip': 'neon-showtime',
+    skincoinflip: 'neon-showtime',
+    'lightning-dice': 'neon-showtime',
+    lightningdice: 'neon-showtime',
     'sky-blimp': 'neon-showtime',
     'crazy-wheel': 'neon-showtime',
     'funky-disco': 'neon-showtime',
@@ -2309,12 +2406,25 @@ const AMBIENT_THEME_ALIASES: Readonly<Record<string, AmbientThemeId>> = {
     craps: 'macau-velvet',
     crapslive: 'macau-velvet',
     'craps-underground': 'macau-velvet',
+    'ultimate-holdem': 'macau-velvet',
+    ultimateholdem: 'macau-velvet',
+    uth: 'macau-velvet',
     'bac-bo': 'macau-velvet',
     'neon-showtime': 'neon-showtime',
     'skin-roulette': 'neon-showtime',
     skinroulette: 'neon-showtime',
     'cs2-skin-roulette': 'neon-showtime',
     'roulette-x14': 'neon-showtime',
+    'skin-jackpot': 'neon-showtime',
+    skinjackpot: 'neon-showtime',
+    'skin-coinflip': 'neon-showtime',
+    skincoinflip: 'neon-showtime',
+    'lightning-dice': 'neon-showtime',
+    lightningdice: 'neon-showtime',
+    'prism-pop': 'candy',
+    prismpop: 'candy',
+    'obsidian-shatter': 'vault',
+    obsidianshatter: 'vault',
     'sky-blimp': 'neon-showtime',
     'western-frontier': 'western-frontier',
 }
@@ -3085,6 +3195,13 @@ export const GAME_BGM_FOLDER_MAP: Readonly<Record<string, string>> = {
     'valkyrie-frost': 'mythic',
     'craps-live': 'games/dice',
     'skin-roulette': 'games/roulette',
+    // Wave 3E Flagship Releases
+    'prism-pop': 'gummy',
+    'obsidian-shatter': 'forge',
+    'skin-jackpot': 'games/cases',
+    'skin-coinflip': 'games/cases',
+    'lightning-dice': 'games/dice',
+    'ultimate-holdem': 'games/poker',
 }
 
 function sanitizeBgmFolder(skinFolder: string): string {

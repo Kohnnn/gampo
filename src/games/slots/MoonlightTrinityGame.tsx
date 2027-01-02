@@ -890,7 +890,7 @@ export function simulateMoonlightBonusRound(
 
     const boostedSpinMult =
       spinMultWon > 0
-        ? oddsPayoutMultiplier(spinMultWon, BASE_RTP_PCT / 100, oddsMode)
+        ? Math.min(MAX_WIN_MULT, oddsPayoutMultiplier(spinMultWon, BASE_RTP_PCT / 100, oddsMode))
         : 0
     const spinGc = round2(boostedSpinMult * safeStake)
     cumulativeGc = Math.min(maxCapGc, round2(cumulativeGc + spinGc))
@@ -1713,8 +1713,8 @@ export function MoonlightTrinityGame() {
       let totalAwarded = spinsLeft
       let persistentMult = bonusStartMult
       let meter = 0
-      let cumulativeGc = trigger.preBonusWonGc
       const maxCapGc = round2(MAX_WIN_MULT * trigger.baseStake)
+      let cumulativeGc = Math.min(maxCapGc, round2(trigger.preBonusWonGc))
       const mods = oddsSlotWeightModifiers(oddsModeStore.getState().mode)
 
       setFsSpinsLeft(spinsLeft)
@@ -1744,7 +1744,7 @@ export function MoonlightTrinityGame() {
       setFsOverlayBanner(null)
 
       let spinIndex = 0
-      while (spinsLeft > 0 && mountedRef.current) {
+      while (spinsLeft > 0 && cumulativeGc < maxCapGc && mountedRef.current) {
         spinsLeft -= 1
         spinIndex += 1
         setFsSpinsLeft(spinsLeft)
@@ -1826,7 +1826,10 @@ export function MoonlightTrinityGame() {
 
         const boostedSpinMult =
           spinMultWon > 0
-            ? oddsPayoutMultiplier(spinMultWon, BASE_RTP_PCT / 100, oddsModeStore.getState().mode)
+            ? Math.min(
+                MAX_WIN_MULT,
+                oddsPayoutMultiplier(spinMultWon, BASE_RTP_PCT / 100, oddsModeStore.getState().mode),
+              )
             : 0
         const spinGc = round2(boostedSpinMult * trigger.baseStake)
         cumulativeGc = Math.min(maxCapGc, round2(cumulativeGc + spinGc))
@@ -2177,12 +2180,15 @@ export function MoonlightTrinityGame() {
       setAutoRemaining(0)
       autoStopRef.current = true
       const triggerTotalMult = round2(totalWinMult + GRID_CLEAR_BONUS_MULT)
-      const boostedTriggerMult = oddsPayoutMultiplier(
-        triggerTotalMult,
-        BASE_RTP_PCT / 100,
-        oddsModeStore.getState().mode,
+      const boostedTriggerMult = Math.min(
+        MAX_WIN_MULT,
+        oddsPayoutMultiplier(
+          triggerTotalMult,
+          BASE_RTP_PCT / 100,
+          oddsModeStore.getState().mode,
+        ),
       )
-      const preBonusGc = round2(boostedTriggerMult * stake)
+      const preBonusGc = Math.min(round2(MAX_WIN_MULT * stake), round2(boostedTriggerMult * stake))
       setGridClearBanner(`FULL GRID CLEAR! +${GRID_CLEAR_BONUS_MULT}× BONUS + FREE SPINS!`)
       playSound('slotJackpot')
       triggerHaptic('bigWin')

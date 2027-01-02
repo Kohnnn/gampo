@@ -8,6 +8,17 @@ export const GAME_SLUGS = [
   'metropolis-tycoon', 'bankers-vault', 'funky-disco', 'aviator-jetx',
   'celestial-princess', 'moonlight-trinity', 'crazy-pachinko',
   'mega-ball', 'dragon-tiger', 'stock-market-live', 'pulse-markets',
+  // Standalone Slots & Wave 10–14 Flagships
+  'vault-rush', 'river-catcher', 'dust-rail', 'storm-banner', 'bassline-bonus',
+  'scarab-spin', 'bars', 'blue-samurai', 'wanted-revelation', 'gates-ascent',
+  'bass-bayou', 'mummy-cascade', 'phoenix-megaways', 'mansion-megaways', 'ghostblade-strike',
+  'iron-fist', 'coop-cluck', 'miko-spirit', 'forge-anvil', 'gummy-drops',
+  'dragons-fortune', 'bac-bo', 'zeus-vs-hades', 'sky-blimp',
+  'cyber-kitsune', 'valkyrie-frost', 'craps-live', 'skin-roulette',
+  'crimson-empress', 'neon-siren-2099', 'lightning-plinko', 'speed-blackjack',
+  'astral-valkyrie', 'sakura-phantom', 'metro-roll', 'case-battles',
+  // Wave 3E Flagship Releases (91 -> 97)
+  'prism-pop', 'obsidian-shatter', 'skin-jackpot', 'skin-coinflip', 'lightning-dice', 'ultimate-holdem',
 ] as const
 
 export type GameSlug = (typeof GAME_SLUGS)[number]

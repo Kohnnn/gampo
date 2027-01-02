@@ -63,7 +63,7 @@ export const LIVE_CHALLENGES: readonly LiveChallenge[] = [
     category: 'slots',
     tier: 'diamond',
     route: '/celestial-princess',
-    cover: '/assets/games/covers/celestial-princess.png',
+    cover: '/assets/games/covers/celestial-princess.webp',
     accent: '#f472b6',
   },
   {
@@ -79,7 +79,7 @@ export const LIVE_CHALLENGES: readonly LiveChallenge[] = [
     category: 'slots',
     tier: 'platinum',
     route: '/moonlight-trinity',
-    cover: '/assets/games/covers/moonlight-trinity.png',
+    cover: '/assets/games/covers/moonlight-trinity.webp',
     accent: '#a855f7',
   },
   {
@@ -95,7 +95,7 @@ export const LIVE_CHALLENGES: readonly LiveChallenge[] = [
     category: 'markets',
     tier: 'gold',
     route: '/pulse-markets',
-    cover: '/assets/games/covers/pulse-markets.png',
+    cover: '/assets/games/covers/pulse-markets.webp',
     accent: '#22d3ee',
   },
   {
@@ -111,7 +111,7 @@ export const LIVE_CHALLENGES: readonly LiveChallenge[] = [
     category: 'markets',
     tier: 'diamond',
     route: '/leverage-arena',
-    cover: '/assets/games/covers/leverage-arena.png',
+    cover: '/assets/games/covers/leverage-arena.webp',
     accent: '#00e701',
   },
   {
@@ -127,7 +127,7 @@ export const LIVE_CHALLENGES: readonly LiveChallenge[] = [
     category: 'markets',
     tier: 'gold',
     route: '/stock-market-live',
-    cover: '/assets/games/covers/stock-market-live.png',
+    cover: '/assets/games/covers/stock-market-live.webp',
     accent: '#10b981',
   },
   {
@@ -143,7 +143,7 @@ export const LIVE_CHALLENGES: readonly LiveChallenge[] = [
     category: 'originals',
     tier: 'gold',
     route: '/mines',
-    cover: '/assets/games/covers/mines.png',
+    cover: '/assets/games/covers/mines.webp',
     accent: '#ef4444',
   },
   {
@@ -159,7 +159,7 @@ export const LIVE_CHALLENGES: readonly LiveChallenge[] = [
     category: 'originals',
     tier: 'mythic',
     route: '/plinko',
-    cover: '/assets/games/covers/plinko.png',
+    cover: '/assets/games/covers/plinko.webp',
     accent: '#10b981',
   },
   {
@@ -175,7 +175,7 @@ export const LIVE_CHALLENGES: readonly LiveChallenge[] = [
     category: 'originals',
     tier: 'platinum',
     route: '/crash',
-    cover: '/assets/games/covers/crash.png',
+    cover: '/assets/games/covers/crash.webp',
     accent: '#f97316',
   },
   {
@@ -191,7 +191,7 @@ export const LIVE_CHALLENGES: readonly LiveChallenge[] = [
     category: 'slots',
     tier: 'mythic',
     route: '/wanted-revelation',
-    cover: '/assets/games/covers/wanted-revelation.png',
+    cover: '/assets/games/covers/wanted-revelation.webp',
     accent: '#f6a141',
   },
   {
@@ -207,7 +207,7 @@ export const LIVE_CHALLENGES: readonly LiveChallenge[] = [
     category: 'slots',
     tier: 'mythic',
     route: '/blue-samurai',
-    cover: '/assets/games/covers/blue-samurai.png',
+    cover: '/assets/games/covers/blue-samurai.webp',
     accent: '#4cc9f0',
   },
   {
@@ -223,7 +223,7 @@ export const LIVE_CHALLENGES: readonly LiveChallenge[] = [
     category: 'shows',
     tier: 'diamond',
     route: '/mega-ball',
-    cover: '/assets/games/covers/mega-ball.png',
+    cover: '/assets/games/covers/mega-ball.webp',
     accent: '#38bdf8',
   },
   {
@@ -239,7 +239,7 @@ export const LIVE_CHALLENGES: readonly LiveChallenge[] = [
     category: 'tables',
     tier: 'gold',
     route: '/blackjack',
-    cover: '/assets/games/covers/blackjack.png',
+    cover: '/assets/games/covers/blackjack.webp',
     accent: '#f5c451',
   },
 ] as const

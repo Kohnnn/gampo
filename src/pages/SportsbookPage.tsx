@@ -33,11 +33,14 @@ import { formatCredits, formatMultiplier, round2 } from '../core/format'
 import { triggerHaptic } from '../core/haptics'
 import { formatCompactGc } from '../core/progressionStore'
 import {
+  applyPartialCashoutToTicket,
+  buildEsportsTheaterTelemetry,
   buildOpenTicketsFromSlip,
   calculateEarlyCashout,
   composeSgpSelection,
   computeLiveSimCashoutOffer,
   computeParlayBoost,
+  computePartialCashoutOffer,
   createInitialLiveSim,
   evaluateOddsPolicy,
   MAX_SGP_MULTIPLIER,
@@ -234,7 +237,12 @@ function getBuilderLegOptions(fixture: SportsFixture): BuilderLegOption[] {
   const totalOpts: BuilderLegOption[] = fixture.markets.total.map((sel) => ({
     selection: sel,
     group: 'total',
-    groupLabel: fixture.sport === 'Basketball' ? 'Over / Under Points' : 'Over / Under Goals',
+    groupLabel:
+      fixture.sport === 'Esports'
+        ? 'Total Rounds O/U'
+        : fixture.sport === 'Basketball'
+          ? 'Over / Under Points'
+          : 'Over / Under Goals',
     exclusiveKey: 'sgb-total',
   }))
 
@@ -520,6 +528,14 @@ function LiveArenaRadar({
     [fixture, kickoffBeatIdx, kickoffSim, sim],
   )
 
+  const esportsTelemetry = useMemo(
+    () =>
+      isEsports
+        ? buildEsportsTheaterTelemetry(fixture, sim, kickoffSim, kickoffBeatIdx)
+        : null,
+    [fixture, isEsports, kickoffBeatIdx, kickoffSim, sim],
+  )
+
   // Map 0..100 ball coordinates cleanly into the 400×150 SVG tactical pitch/court
   const ballSvgX = Math.max(24, Math.min(376, 16 + (sim.ballX / 100) * 368))
   const ballSvgY = Math.max(18, Math.min(132, 12 + (sim.ballY / 100) * 126))
@@ -560,11 +576,13 @@ function LiveArenaRadar({
         <span className="inline-flex min-w-0 items-center gap-1.5 truncate font-extrabold uppercase tracking-wider text-[#00e701]">
           <Radio className="h-3.5 w-3.5 shrink-0 animate-pulse" />
           <span className="truncate">
-            {isBasketball
-              ? 'Live 2D Court Momentum Tracker'
-              : isTennis
+            {isEsports
+              ? `Live ${esportsTelemetry?.title ?? 'Esports'} Arena & Map Radar`
+              : isBasketball
                 ? 'Live 2D Court Momentum Tracker'
-                : 'Live 2D Pitch Momentum & xG'}
+                : isTennis
+                  ? 'Live 2D Court Momentum Tracker'
+                  : 'Live 2D Pitch Momentum & xG'}
           </span>
         </span>
         <span className="shrink-0 rounded bg-black/50 px-2 py-0.5 font-mono text-[11px] font-bold text-[var(--text-secondary)]">
@@ -784,6 +802,71 @@ function LiveArenaRadar({
         </div>
       </div>
 
+      {/* Esports Live Kill-Feed & Map/Round Scoreboard Strip (Kickoff Theater & Match Center) */}
+      {isEsports && esportsTelemetry && (
+        <div
+          data-testid="esports-scoreboard-strip"
+          className="mt-2.5 space-y-2 rounded-lg border border-cyan-400/35 bg-gradient-to-b from-[#0b1826] to-[#0a1019] p-2.5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
+            <div className="flex items-center gap-1.5 font-black uppercase tracking-wider text-cyan-300">
+              <Swords className="h-3.5 w-3.5 shrink-0" />
+              <span>
+                {esportsTelemetry.title} · Map {esportsTelemetry.mapNumber}: {esportsTelemetry.mapName}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 font-mono text-[10px] font-black tabular-nums">
+              <span className="rounded bg-black/45 px-1.5 py-0.5 text-slate-300">
+                Series {esportsTelemetry.seriesScoreHome}–{esportsTelemetry.seriesScoreAway}
+              </span>
+              <span className="rounded border border-[#00e701]/40 bg-[#00e701]/12 px-1.5 py-0.5 text-[#86efac]">
+                {esportsTelemetry.title === 'LoL'
+                  ? `Kills ${esportsTelemetry.roundScoreHome}–${esportsTelemetry.roundScoreAway}`
+                  : `R${esportsTelemetry.roundNumber} · ${esportsTelemetry.roundScoreHome}–${esportsTelemetry.roundScoreAway}`}
+              </span>
+            </div>
+          </div>
+
+          <div
+            data-testid="esports-kill-feed"
+            className="space-y-1"
+            aria-label="Live Esports Kill-Feed"
+          >
+            {esportsTelemetry.killFeed.map((entry) => (
+              <div
+                key={entry.id}
+                className={`flex items-center justify-between gap-2 rounded-md border px-2 py-1 font-mono text-[10px] ${
+                  entry.side === 'home'
+                    ? 'border-[#00e701]/30 bg-[#00e701]/8 text-[#d8ffe0]'
+                    : 'border-amber-400/30 bg-amber-500/8 text-amber-100'
+                }`}
+              >
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <span className="shrink-0 rounded bg-black/45 px-1 py-0.5 text-[9px] font-bold text-slate-300">
+                    {entry.clock}
+                  </span>
+                  <span
+                    className={`truncate font-black ${
+                      entry.side === 'home' ? 'text-[#00e701]' : 'text-amber-300'
+                    }`}
+                  >
+                    {entry.killer}
+                  </span>
+                  <span className="shrink-0 rounded border border-white/15 bg-black/50 px-1.5 py-0.5 text-[9px] font-extrabold text-cyan-200">
+                    [{entry.weapon}
+                    {entry.headshot ? ' ⌖' : ''}]
+                  </span>
+                  <span className="truncate text-slate-300">{entry.victim}</span>
+                </div>
+                <span className="shrink-0 text-[9px] font-black uppercase tracking-wider opacity-75">
+                  {entry.objective ? 'OBJ' : entry.headshot ? 'HS' : 'ELIM'}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Live Event Pulse Timeline (GOAL, CORNER, SHOT ON TARGET, 3PT RUN) */}
       <div
         data-testid="sportsbook-event-pulse-timeline"
@@ -975,7 +1058,12 @@ function SameGameBetBuilderPanel({
 
         <div className="min-w-0 rounded-lg border border-[var(--border)] bg-[#0d1117]/85 p-2.5">
           <p className="mb-1.5 text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
-            2. {fixture.sport === 'Basketball' ? 'Over / Under Points' : 'Over / Under Goals'}
+            2.{' '}
+            {fixture.sport === 'Esports'
+              ? 'Total Rounds O/U'
+              : fixture.sport === 'Basketball'
+                ? 'Over / Under Points'
+                : 'Over / Under Goals'}
           </p>
           <div className="grid grid-cols-2 gap-1.5">
             {totalOptions.map((opt) => {
@@ -1124,6 +1212,7 @@ function MatchCenterDrawer({
   onAddSgp,
   onSettleFixtureTickets,
   onCashoutFixtureTickets,
+  onPartialCashoutFixtureTickets,
 }: {
   fixture: SportsFixture
   sim: LiveFixtureSimState
@@ -1134,6 +1223,10 @@ function MatchCenterDrawer({
   onAddSgp: (pick: SlipPick) => void
   onSettleFixtureTickets: (fixtureId: string) => { settledCount: number; totalPayout: number }
   onCashoutFixtureTickets: (
+    fixtureId: string,
+    offersByTicketId: Readonly<Record<string, number>>,
+  ) => { cashedCount: number; totalCredited: number }
+  onPartialCashoutFixtureTickets: (
     fixtureId: string,
     offersByTicketId: Readonly<Record<string, number>>,
   ) => { cashedCount: number; totalCredited: number }
@@ -1149,6 +1242,7 @@ function MatchCenterDrawer({
   const [simCashoutResult, setSimCashoutResult] = useState<{
     cashedCount: number
     totalCredited: number
+    isPartial?: boolean
   } | null>(null)
   const kickoffTimersRef = useRef<number[]>([])
 
@@ -1233,13 +1327,14 @@ function MatchCenterDrawer({
       kickoffBeatIdx >= 7 ||
       openFixtureTickets.length === 0
     ) {
-      return { totalOffer: 0, offersByTicketId: {} as Record<string, number> }
+      return { totalOffer: 0, partialEligibleTotal: 0, offersByTicketId: {} as Record<string, number> }
     }
 
     const diff = activeKickoffBeat.homeScore - activeKickoffBeat.awayScore
     const totalScore = activeKickoffBeat.homeScore + activeKickoffBeat.awayScore
     const offersByTicketId: Record<string, number> = {}
     let totalOffer = 0
+    let partialEligibleTotal = 0
 
     for (const ticket of openFixtureTickets) {
       const leg = ticket.legs.find((l) => l.fixtureId === fixture.id) ?? ticket.legs[0]
@@ -1271,10 +1366,15 @@ function MatchCenterDrawer({
       if (offer > 0) {
         offersByTicketId[ticket.id] = offer
         totalOffer = round2(totalOffer + offer)
+        if (!ticket.partialCashedOut) {
+          partialEligibleTotal = round2(
+            partialEligibleTotal + computePartialCashoutOffer(offer, 0.5),
+          )
+        }
       }
     }
 
-    return { totalOffer, offersByTicketId }
+    return { totalOffer, partialEligibleTotal, offersByTicketId }
   }, [activeKickoffBeat, fixture.id, kickoffBeatIdx, kickoffRunning, kickoffSim, openFixtureTickets])
 
   return (
@@ -1472,21 +1572,42 @@ function MatchCenterDrawer({
                     kickoffBeatIdx >= 0 &&
                     kickoffBeatIdx < 7 &&
                     liveSimCashout.totalOffer > 0 && (
-                      <button
-                        type="button"
-                        data-testid="sim-cashout-btn"
-                        onClick={() => {
-                          const res = onCashoutFixtureTickets(
-                            fixture.id,
-                            liveSimCashout.offersByTicketId,
-                          )
-                          setSimCashoutResult(res)
-                        }}
-                        className="inline-flex min-h-[38px] animate-pulse items-center gap-1.5 rounded-lg border-2 border-amber-300 bg-gradient-to-r from-[#00e701] via-emerald-400 to-amber-300 px-3.5 py-1.5 text-xs font-black text-[#041d08] shadow-[0_0_20px_rgba(0,231,1,0.45)] transition hover:brightness-110"
-                      >
-                        <Zap className="h-3.5 w-3.5 fill-current" />
-                        <span>Cash Out +{formatCredits(liveSimCashout.totalOffer)}</span>
-                      </button>
+                      <>
+                        {liveSimCashout.partialEligibleTotal > 0 && (
+                          <button
+                            type="button"
+                            data-testid="sim-partial-cashout-btn"
+                            onClick={() => {
+                              const res = onPartialCashoutFixtureTickets(
+                                fixture.id,
+                                liveSimCashout.offersByTicketId,
+                              )
+                              setSimCashoutResult({ ...res, isPartial: true })
+                            }}
+                            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-cyan-300/80 bg-cyan-500/20 px-3 py-1.5 text-xs font-black text-cyan-100 shadow-[0_0_14px_rgba(34,211,238,0.28)] transition hover:bg-cyan-500/30"
+                          >
+                            <Layers className="h-3.5 w-3.5" />
+                            <span>
+                              50% Partial +{formatCredits(liveSimCashout.partialEligibleTotal)}
+                            </span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          data-testid="sim-cashout-btn"
+                          onClick={() => {
+                            const res = onCashoutFixtureTickets(
+                              fixture.id,
+                              liveSimCashout.offersByTicketId,
+                            )
+                            setSimCashoutResult({ ...res, isPartial: false })
+                          }}
+                          className="inline-flex min-h-[38px] animate-pulse items-center gap-1.5 rounded-lg border-2 border-amber-300 bg-gradient-to-r from-[#00e701] via-emerald-400 to-amber-300 px-3.5 py-1.5 text-xs font-black text-[#041d08] shadow-[0_0_20px_rgba(0,231,1,0.45)] transition hover:brightness-110"
+                        >
+                          <Zap className="h-3.5 w-3.5 fill-current" />
+                          <span>Cash Out +{formatCredits(liveSimCashout.totalOffer)}</span>
+                        </button>
+                      </>
                     )}
                   <button
                     type="button"
@@ -1505,9 +1626,9 @@ function MatchCenterDrawer({
 
             {simCashoutResult && (
               <div className="rounded-lg border border-amber-300/60 bg-gradient-to-r from-[#00e701]/15 to-amber-500/15 px-3 py-2 text-xs font-black text-amber-100">
-                Cashed out {simCashoutResult.cashedCount}{' '}
-                {simCashoutResult.cashedCount === 1 ? 'ticket' : 'tickets'} mid-sim · Credited +
-                {formatCredits(simCashoutResult.totalCredited)}!
+                {simCashoutResult.isPartial
+                  ? `50% Partial Cash-Out locked +${formatCredits(simCashoutResult.totalCredited)} across ${simCashoutResult.cashedCount} ${simCashoutResult.cashedCount === 1 ? 'ticket' : 'tickets'} · 50% stake still riding to full time!`
+                  : `Cashed out ${simCashoutResult.cashedCount} ${simCashoutResult.cashedCount === 1 ? 'ticket' : 'tickets'} mid-sim · Credited +${formatCredits(simCashoutResult.totalCredited)}!`}
               </div>
             )}
 
@@ -1613,6 +1734,7 @@ export default function SportsbookPage() {
   const setSingleStake = useSportsbookStore((s) => s.setSingleStake)
   const replacePicks = useSportsbookStore((s) => s.replacePicks)
   const addOpenTickets = useSportsbookStore((s) => s.addOpenTickets)
+  const updateOpenTicket = useSportsbookStore((s) => s.updateOpenTicket)
   const markTicketSettled = useSportsbookStore((s) => s.markTicketSettled)
   const recordSettledTickets = useSportsbookStore((s) => s.recordSettledTickets)
   const clearHistory = useSportsbookStore((s) => s.clearHistory)
@@ -1642,12 +1764,12 @@ export default function SportsbookPage() {
     rawView === 'live' || rawView === 'starting-soon' || rawView === 'upcoming' ? rawView : 'all'
 
   const rawSportParam = searchParams.get('sport')
+  const matchedQuerySport = rawSportParam
+    ? SPORT_CATEGORIES.find((s) => s.toLowerCase() === rawSportParam.toLowerCase())
+    : undefined
   const pathSegment = location.pathname.split('/')[2]?.toLowerCase() || ''
   const matchedPathSport = SPORT_CATEGORIES.find((s) => s.toLowerCase() === pathSegment)
-  const activeSport: SportCategory | 'All' =
-    rawSportParam && SPORT_CATEGORIES.includes(rawSportParam as SportCategory)
-      ? (rawSportParam as SportCategory)
-      : matchedPathSport ?? 'All'
+  const activeSport: SportCategory | 'All' = matchedQuerySport ?? matchedPathSport ?? 'All'
 
   const setActiveView = (next: ViewFilter) => {
     playSound('click')
@@ -2164,7 +2286,7 @@ export default function SportsbookPage() {
     })
     markTicketSettled(ticket.id, {
       ...ticket,
-      payout: quote.cashoutValue,
+      payout: round2((ticket.partialCashoutAmount ?? 0) + quote.cashoutValue),
       outcome: 'cashed-out',
       settledAt: Date.now(),
     })
@@ -2173,6 +2295,29 @@ export default function SportsbookPage() {
     setNotice({
       text: `Cashed out early for ${formatCredits(quote.cashoutValue)} (${quote.profitDelta >= 0 ? '+' : ''}${formatCompactGc(quote.profitDelta)}).`,
       tone: quote.profitDelta >= 0 ? 'win' : 'neutral',
+    })
+  }
+
+  const handlePartialCashout = (ticket: SportsbookTicket) => {
+    if (ticket.partialCashedOut) return
+    const quote = calculateEarlyCashout(ticket, liveSims)
+    if (!quote.available) return
+    const res = applyPartialCashoutToTicket(ticket, quote.cashoutValue, 0.5)
+    if (!res.valid || res.lockedAmount <= 0) return
+
+    creditReturn(res.lockedAmount, 'guess', {
+      sportsbook: true,
+      mode: 'partial-cashout',
+      legs: ticket.legs.length,
+      ratio: res.ratio,
+      multiplier: round2(res.lockedAmount / Math.max(1, round2(ticket.stake * res.ratio))),
+    })
+    updateOpenTicket(ticket.id, res.updatedTicket)
+    playSound('cashout')
+    triggerHaptic('cashout')
+    setNotice({
+      text: `50% Partial Cash-Out locked +${formatCredits(res.lockedAmount)} · ${formatCompactGc(res.updatedTicket.remainingStake ?? res.updatedTicket.stake)} active through full time!`,
+      tone: 'win',
     })
   }
 
@@ -2286,7 +2431,50 @@ export default function SportsbookPage() {
       }
       return { cashedCount, totalCredited }
     },
-    [creditReturn, markTicketSettled, openTickets, recordSportsbookParlayBounty],
+    [creditReturn, markTicketSettled, openTickets],
+  )
+
+  const handlePartialCashoutOpenForFixture = useCallback(
+    (
+      fixtureId: string,
+      offersByTicketId: Readonly<Record<string, number>>,
+    ): { cashedCount: number; totalCredited: number } => {
+      const matching = openTickets.filter(
+        (t) => !t.partialCashedOut && t.legs.some((l) => l.fixtureId === fixtureId),
+      )
+      if (matching.length === 0) return { cashedCount: 0, totalCredited: 0 }
+
+      let cashedCount = 0
+      let totalCredited = 0
+
+      for (const ticket of matching) {
+        const fullOffer = round2(Number(offersByTicketId[ticket.id] ?? 0))
+        if (fullOffer <= 0) continue
+        const res = applyPartialCashoutToTicket(ticket, fullOffer, 0.5)
+        if (!res.valid || res.lockedAmount <= 0) continue
+        cashedCount += 1
+        totalCredited = round2(totalCredited + res.lockedAmount)
+        creditReturn(res.lockedAmount, 'guess', {
+          sportsbook: true,
+          mode: 'sim-partial-cashout',
+          legs: ticket.legs.length,
+          ratio: 0.5,
+          multiplier: round2(res.lockedAmount / Math.max(1, round2(ticket.stake * 0.5))),
+        })
+        updateOpenTicket(ticket.id, res.updatedTicket)
+      }
+
+      if (cashedCount > 0) {
+        playSound('cashout')
+        triggerHaptic('cashout')
+        setNotice({
+          text: `50% Partial Cash-Out locked +${formatCredits(totalCredited)} across ${cashedCount} ${cashedCount === 1 ? 'ticket' : 'tickets'} · 50% still riding!`,
+          tone: 'win',
+        })
+      }
+      return { cashedCount, totalCredited }
+    },
+    [creditReturn, openTickets, updateOpenTicket],
   )
 
   const handleSettleAllOpen = () => {
@@ -2827,19 +3015,27 @@ export default function SportsbookPage() {
                 <div className="max-h-[460px] space-y-2.5 overflow-y-auto pr-0.5">
                   {openTickets.map((ticket) => {
                     const cashout = calculateEarlyCashout(ticket, liveSims)
+                    const partialOffer = computePartialCashoutOffer(cashout.cashoutValue, 0.5)
                     return (
                       <div
                         key={ticket.id}
                         className="rounded-xl border border-[var(--border)] bg-[#0d1117] p-3"
                       >
                         <div className="flex items-center justify-between gap-2 text-[10px] font-extrabold uppercase tracking-wider">
-                          <span className="rounded bg-[#1c2430] px-1.5 py-0.5 text-[#00e701]">
-                            {ticket.mode === 'system-2'
-                              ? `System 2/${ticket.legs.length}`
-                              : ticket.mode === 'parlay'
-                                ? `Parlay ${ticket.legs.length}L${ticket.boostPct ? ` +${ticket.boostPct}%` : ''}`
-                                : 'Single'}
-                          </span>
+                          <div className="flex flex-wrap items-center gap-1">
+                            <span className="rounded bg-[#1c2430] px-1.5 py-0.5 text-[#00e701]">
+                              {ticket.mode === 'system-2'
+                                ? `System 2/${ticket.legs.length}`
+                                : ticket.mode === 'parlay'
+                                  ? `Parlay ${ticket.legs.length}L${ticket.boostPct ? ` +${ticket.boostPct}%` : ''}`
+                                  : 'Single'}
+                            </span>
+                            {ticket.partialCashedOut && (
+                              <span className="rounded border border-cyan-400/45 bg-cyan-500/15 px-1.5 py-0.5 text-[9px] font-black text-cyan-200">
+                                50% LOCKED +{formatCompactGc(ticket.partialCashoutAmount ?? 0)}
+                              </span>
+                            )}
+                          </div>
                           <span className="font-mono text-[var(--text-muted)]">
                             {formatClockStamp(ticket.placedAt)}
                           </span>
@@ -2861,7 +3057,8 @@ export default function SportsbookPage() {
 
                         <div className="mt-2 flex items-center justify-between border-t border-white/5 pt-2 text-[11px]">
                           <span className="text-[var(--text-muted)]">
-                            Stake <strong className="font-mono text-white">{formatCompactGc(ticket.stake)}</strong>
+                            {ticket.partialCashedOut ? 'Active Stake ' : 'Stake '}
+                            <strong className="font-mono text-white">{formatCompactGc(ticket.stake)}</strong>
                           </span>
                           <span className="text-[var(--text-muted)]">
                             To Win{' '}
@@ -2871,28 +3068,45 @@ export default function SportsbookPage() {
                           </span>
                         </div>
 
-                        <div className="mt-2.5 grid grid-cols-2 gap-1.5">
-                          <button
-                            type="button"
-                            disabled={!cashout.available}
-                            onClick={() => handleCashout(ticket)}
-                            className={`flex flex-col items-center justify-center rounded-lg border px-2 py-1.5 text-[11px] font-black transition ${
-                              cashout.profitDelta >= 0
-                                ? 'border-[#00e701]/50 bg-[#00e701]/15 text-[#00e701] hover:bg-[#00e701]/25'
-                                : 'border-amber-400/40 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20'
-                            }`}
-                          >
-                            <span>Cashout {formatCompactGc(cashout.cashoutValue)}</span>
-                            <span className="font-mono text-[9px] opacity-85">
-                              {cashout.profitDelta >= 0 ? '+' : ''}
-                              {formatCompactGc(cashout.profitDelta)}
-                            </span>
-                          </button>
+                        <div className="mt-2.5 space-y-1.5">
+                          <div className={`grid gap-1.5 ${ticket.partialCashedOut ? 'grid-cols-1' : 'grid-cols-2'}`}>
+                            <button
+                              type="button"
+                              disabled={!cashout.available}
+                              onClick={() => handleCashout(ticket)}
+                              className={`flex flex-col items-center justify-center rounded-lg border px-2 py-1.5 text-[11px] font-black transition ${
+                                cashout.profitDelta >= 0
+                                  ? 'border-[#00e701]/50 bg-[#00e701]/15 text-[#00e701] hover:bg-[#00e701]/25'
+                                  : 'border-amber-400/40 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20'
+                              }`}
+                            >
+                              <span>Cash-Out {formatCompactGc(cashout.cashoutValue)}</span>
+                              <span className="font-mono text-[9px] opacity-85">
+                                {cashout.profitDelta >= 0 ? '+' : ''}
+                                {formatCompactGc(cashout.profitDelta)}
+                              </span>
+                            </button>
+
+                            {!ticket.partialCashedOut && (
+                              <button
+                                type="button"
+                                data-testid={`partial-cashout-${ticket.id}`}
+                                disabled={!cashout.available || partialOffer <= 0}
+                                onClick={() => handlePartialCashout(ticket)}
+                                className="flex flex-col items-center justify-center rounded-lg border border-cyan-400/50 bg-cyan-500/12 px-2 py-1.5 text-[11px] font-black text-cyan-200 transition hover:bg-cyan-500/22 disabled:opacity-40"
+                              >
+                                <span>50% Partial Cash-Out</span>
+                                <span className="font-mono text-[9px] text-cyan-100">
+                                  Lock +{formatCompactGc(partialOffer)}
+                                </span>
+                              </button>
+                            )}
+                          </div>
 
                           <button
                             type="button"
                             onClick={() => handleSettleOpen(ticket)}
-                            className="inline-flex items-center justify-center gap-1 rounded-lg border border-[var(--border)] bg-[#1c2430] px-2 py-1.5 text-[11px] font-extrabold text-white transition hover:border-[#00e701]/60"
+                            className="inline-flex w-full items-center justify-center gap-1 rounded-lg border border-[var(--border)] bg-[#1c2430] px-2 py-1.5 text-[11px] font-extrabold text-white transition hover:border-[#00e701]/60"
                           >
                             <FastForward className="h-3.5 w-3.5 text-[#00e701]" />
                             Settle Sim
@@ -3573,7 +3787,7 @@ export default function SportsbookPage() {
                                     {/* Over / Under */}
                                     <div className="min-w-0">
                                       <div className="mb-1 text-[9px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                                        O/U Totals
+                                        {fixture.markets.total[0]?.marketTitle || 'O/U Totals'}
                                       </div>
                                       <div className="grid grid-cols-2 gap-1">
                                         {fixture.markets.total.map((sel) => {
@@ -3735,6 +3949,7 @@ export default function SportsbookPage() {
             onAddSgp={handleAddSgp}
             onSettleFixtureTickets={handleSettleOpenForFixture}
             onCashoutFixtureTickets={handleCashoutOpenForFixture}
+            onPartialCashoutFixtureTickets={handlePartialCashoutOpenForFixture}
           />
         )}
       </AnimatePresence>

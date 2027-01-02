@@ -167,7 +167,7 @@ interface ActivePosition {
   takeProfitPrice: number | null
   stopLossPct: number | null
   stopLossPrice: number | null
-  trailingTpEnabled: boolean
+  trailingStopPct: number | null
   peakRoiPct: number
   trailingStopRoiPct: number | null
   trailingStopPrice: number | null
@@ -177,6 +177,30 @@ interface ActivePosition {
   openedAt: number
   openedTick: number
   receipt: FairnessReceipt
+}
+
+export interface BracketEvaluationInput {
+  direction: TradeDirection
+  entryPrice: number
+  liquidationPrice: number
+  leverage: number
+  houseEdge: number
+  takeProfitPrice: number | null
+  stopLossPrice: number | null
+  trailingStopPct: number | null
+  peakRoiPct: number
+  trailingStopRoiPct: number | null
+  trailingStopPrice: number | null
+}
+
+export interface BracketEvaluationResult {
+  triggeredReason: 'liquidated' | 'tp' | 'sl' | 'trail-tp' | null
+  exitPrice: number
+  roiPct: number
+  nextPeakRoiPct: number
+  nextTrailingStopRoiPct: number | null
+  nextTrailingStopPrice: number | null
+  trailRatcheted: boolean
 }
 
 interface ClosedTradeEntry {
@@ -215,8 +239,9 @@ interface QuickMarginChip {
 const LEVERAGE_STOPS = [10, 25, 50, 100, 250, 500, 1000] as const
 type LeverageStop = (typeof LEVERAGE_STOPS)[number]
 
-const TP_PRESETS: readonly (number | null)[] = [null, 50, 100, 300, 1000]
-const SL_PRESETS: readonly (number | null)[] = [null, 25, 50, 75]
+export const TP_PRESETS: readonly (number | null)[] = [null, 25, 50, 100, 250]
+export const SL_PRESETS: readonly (number | null)[] = [null, 20, 35, 50, 75]
+export const TRAIL_STOP_PRESETS: readonly (number | null)[] = [null, 10, 20, 35]
 
 function formatQuotePrice(value: number, decimals: number, showPrefix = true): string {
   const formatted = formatAssetPrice(value, decimals)
@@ -379,7 +404,7 @@ function computeEmaSeries(closes: readonly number[], period: number): number[] {
   return ema
 }
 
-function computeTrailingStopPrice(
+export function computeTrailingStopPrice(
   entryPrice: number,
   direction: TradeDirection,
   leverage: number,
@@ -390,7 +415,7 @@ function computeTrailingStopPrice(
   return direction === 'LONG' ? entryPrice * (1 + move) : entryPrice * (1 - move)
 }
 
-function computeStopLossPrice(
+export function computeStopLossPrice(
   entryPrice: number,
   direction: TradeDirection,
   leverage: number,
@@ -403,7 +428,7 @@ function computeStopLossPrice(
   return direction === 'LONG' ? entryPrice * (1 - adverseMove) : entryPrice * (1 + adverseMove)
 }
 
-function computeTakeProfitPrice(
+export function computeTakeProfitPrice(
   entryPrice: number,
   direction: TradeDirection,
   leverage: number,
@@ -413,6 +438,124 @@ function computeTakeProfitPrice(
   if (takeProfitPct === null || takeProfitPct <= 0) return null
   const gainMove = (takeProfitPct / 100 + houseEdge) / leverage
   return direction === 'LONG' ? entryPrice * (1 + gainMove) : entryPrice * (1 - gainMove)
+}
+
+/**
+ * Pure deterministic TP / SL / Trailing Stop / Liquidation bracket evaluator.
+ * Tracks peak PnL % per position, ratchets trailing stop strictly upward, and
+ * detects the instant price crosses Liquidation, TP, SL, or Trailing Stop.
+ */
+export function evaluatePositionBrackets(
+  pos: BracketEvaluationInput,
+  currentPrice: number,
+): BracketEvaluationResult {
+  const rawMovePct =
+    pos.direction === 'LONG'
+      ? (currentPrice - pos.entryPrice) / pos.entryPrice
+      : (pos.entryPrice - currentPrice) / pos.entryPrice
+  const effectiveMultiplier = Math.max(0, 1 + rawMovePct * pos.leverage - pos.houseEdge)
+  const roiPct = round2((effectiveMultiplier - 1) * 100)
+
+  let nextPeakRoiPct = Math.max(pos.peakRoiPct, roiPct)
+  let nextTrailingStopRoiPct = pos.trailingStopRoiPct
+  let nextTrailingStopPrice = pos.trailingStopPrice
+  let trailRatcheted = false
+
+  const hitLiq =
+    pos.direction === 'LONG'
+      ? currentPrice <= pos.liquidationPrice
+      : currentPrice >= pos.liquidationPrice
+  if (hitLiq) {
+    return {
+      triggeredReason: 'liquidated',
+      exitPrice: pos.liquidationPrice,
+      roiPct: -100,
+      nextPeakRoiPct,
+      nextTrailingStopRoiPct,
+      nextTrailingStopPrice,
+      trailRatcheted: false,
+    }
+  }
+
+  if (pos.trailingStopPct !== null && pos.trailingStopPct > 0) {
+    nextPeakRoiPct = Math.max(pos.peakRoiPct, roiPct)
+    const desiredTrailRoi = round2(Math.max(-95, nextPeakRoiPct - pos.trailingStopPct))
+    if (nextTrailingStopRoiPct === null || desiredTrailRoi > nextTrailingStopRoiPct) {
+      nextTrailingStopRoiPct = desiredTrailRoi
+      nextTrailingStopPrice = computeTrailingStopPrice(
+        pos.entryPrice,
+        pos.direction,
+        pos.leverage,
+        pos.houseEdge,
+        desiredTrailRoi,
+      )
+      trailRatcheted = true
+    }
+  }
+
+  if (pos.takeProfitPrice !== null) {
+    const hitTp =
+      pos.direction === 'LONG'
+        ? currentPrice >= pos.takeProfitPrice
+        : currentPrice <= pos.takeProfitPrice
+    if (hitTp) {
+      return {
+        triggeredReason: 'tp',
+        exitPrice: currentPrice,
+        roiPct,
+        nextPeakRoiPct,
+        nextTrailingStopRoiPct,
+        nextTrailingStopPrice,
+        trailRatcheted,
+      }
+    }
+  }
+
+  if (pos.stopLossPrice !== null) {
+    const hitSl =
+      pos.direction === 'LONG'
+        ? currentPrice <= pos.stopLossPrice
+        : currentPrice >= pos.stopLossPrice
+    if (hitSl) {
+      return {
+        triggeredReason: 'sl',
+        exitPrice: currentPrice,
+        roiPct,
+        nextPeakRoiPct,
+        nextTrailingStopRoiPct,
+        nextTrailingStopPrice,
+        trailRatcheted,
+      }
+    }
+  }
+
+  if (nextTrailingStopPrice !== null) {
+    const hitTrail =
+      pos.direction === 'LONG'
+        ? currentPrice <= nextTrailingStopPrice
+        : currentPrice >= nextTrailingStopPrice
+    if (hitTrail) {
+      return {
+        triggeredReason: 'trail-tp',
+        exitPrice: currentPrice,
+        roiPct,
+        nextPeakRoiPct,
+        nextTrailingStopRoiPct,
+        nextTrailingStopPrice,
+        trailRatcheted,
+      }
+    }
+  }
+
+  return {
+    triggeredReason: null,
+    exitPrice: currentPrice,
+    roiPct,
+    nextPeakRoiPct,
+    nextTrailingStopRoiPct,
+    nextTrailingStopPrice,
+    trailRatcheted,
+  }
 }
 
 function computePositionMetrics(position: ActivePosition, currentPrice: number) {
@@ -469,8 +612,11 @@ export function LeverageArenaGame() {
   const [margin, setMargin] = useState<number>(25)
   const [leverageIndex, setLeverageIndex] = useState<number>(4) // default 250x
   const [takeProfitPct, setTakeProfitPct] = useState<number | null>(100)
+  const [customTpInput, setCustomTpInput] = useState<string>('')
   const [stopLossPct, setStopLossPct] = useState<number | null>(50)
-  const [trailingTpEnabled, setTrailingTpEnabled] = useState<boolean>(false)
+  const [customSlInput, setCustomSlInput] = useState<string>('')
+  const [trailingStopPct, setTrailingStopPct] = useState<number | null>(null)
+  const [editingBracketId, setEditingBracketId] = useState<string | null>(null)
   const [blitzTimerSec, setBlitzTimerSec] = useState<BlitzDurationSec>(null)
   const [clockNowMs, setClockNowMs] = useState<number>(() => Date.now())
   const [chartMode, setChartMode] = useState<ChartDisplayMode>('hybrid')
@@ -603,7 +749,7 @@ export function LeverageArenaGame() {
         window.clearTimeout(trailingPriceTimerRef.current)
         trailingPriceTimerRef.current = null
       }
-      // Protect any open practice margin on navigation away
+      // Protect any open virtual margin on navigation away
       const stranded = positionsRef.current
       if (stranded.length > 0) {
         positionsRef.current = []
@@ -671,6 +817,7 @@ export function LeverageArenaGame() {
           )
         } else if (reason === 'sl') {
           playSound('lose')
+          triggerHaptic('slamStop')
           burstRef.current = {
             kind: 'sl',
             xRatio: 0.86,
@@ -681,8 +828,8 @@ export function LeverageArenaGame() {
           }
           showBanner(
             'sl',
-            `#${activePos.slotNumber} STOP-LOSS HIT · ${formatMultiplier(finalMult)}`,
-            `Exited ${formatQuotePrice(exitPrice, spec.decimals, showPrefix)} · ${pnl >= 0 ? '+' : ''}${formatCredits(pnl)}`,
+            `#${activePos.slotNumber} SL HIT · ${formatMultiplier(finalMult)}`,
+            `Stop-Loss @ ${formatQuotePrice(exitPrice, spec.decimals, showPrefix)} · ${pnl >= 0 ? '+' : ''}${formatCredits(pnl)}`,
           )
         } else {
           const wonProfit = pnl > 0
@@ -747,9 +894,9 @@ export function LeverageArenaGame() {
             startedAt: performance.now(),
             label:
               reason === 'trail-tp'
-                ? `#${activePos.slotNumber} TRAIL TP LOCKED · ${formatMultiplier(finalMult)}`
+                ? `#${activePos.slotNumber} TRAILING STOP · ${formatMultiplier(finalMult)}`
                 : reason === 'tp'
-                  ? `#${activePos.slotNumber} MOON TP HIT · ${formatMultiplier(finalMult)}`
+                  ? `#${activePos.slotNumber} TP HIT · ${formatMultiplier(finalMult)}`
                   : reason === 'blitz-expired'
                     ? `#${activePos.slotNumber} BLITZ ${activePos.blitzDurationSec ?? 15}s · ${formatMultiplier(finalMult)}`
                     : `#${activePos.slotNumber} CLOSED · ${formatMultiplier(finalMult)}`,
@@ -764,9 +911,9 @@ export function LeverageArenaGame() {
                   ? 'blitz-expired'
                   : 'closed',
             reason === 'trail-tp'
-              ? `#${activePos.slotNumber} TRAILING TP LOCKED · ${formatMultiplier(finalMult)}`
+              ? `#${activePos.slotNumber} TRAILING STOP · ${formatMultiplier(finalMult)}`
               : reason === 'tp'
-                ? `#${activePos.slotNumber} TAKE-PROFIT MOON · ${formatMultiplier(finalMult)}`
+                ? `#${activePos.slotNumber} TP HIT · ${formatMultiplier(finalMult)}`
                 : reason === 'blitz-expired'
                   ? `#${activePos.slotNumber} BLITZ ${activePos.blitzDurationSec ?? 15}s EXPIRED · ${formatMultiplier(finalMult)}`
                   : `#${activePos.slotNumber} CLOSED · ${formatMultiplier(finalMult)}`,
@@ -828,66 +975,17 @@ export function LeverageArenaGame() {
       for (const pos of snapshot) {
         if (pos.assetId !== assetIdRef.current) continue
 
-        const hitLiq =
-          pos.direction === 'LONG'
-            ? currentPrice <= pos.liquidationPrice
-            : currentPrice >= pos.liquidationPrice
-        if (hitLiq) {
-          settlePosition(pos, pos.liquidationPrice, 'liquidated')
-          continue
+        const evalRes = evaluatePositionBrackets(pos, currentPrice)
+        if (evalRes.nextPeakRoiPct !== pos.peakRoiPct) {
+          pos.peakRoiPct = evalRes.nextPeakRoiPct
         }
-
-        // Dynamic Trailing Take-Profit: arms once ROI crosses +40%, trails 25% ROI below peak
-        if (pos.trailingTpEnabled) {
-          const m = computePositionMetrics(pos, currentPrice)
-          if (m.roiPct > pos.peakRoiPct) {
-            pos.peakRoiPct = m.roiPct
-          }
-          if (pos.peakRoiPct >= 40) {
-            const desiredTrailRoi = round2(pos.peakRoiPct - 25)
-            if (pos.trailingStopRoiPct === null || desiredTrailRoi > pos.trailingStopRoiPct) {
-              pos.trailingStopRoiPct = desiredTrailRoi
-              pos.trailingStopPrice = computeTrailingStopPrice(
-                pos.entryPrice,
-                pos.direction,
-                pos.leverage,
-                pos.houseEdge,
-                desiredTrailRoi,
-              )
-              mutatedTrail = true
-            }
-            if (pos.trailingStopPrice !== null) {
-              const hitTrail =
-                pos.direction === 'LONG'
-                  ? currentPrice <= pos.trailingStopPrice
-                  : currentPrice >= pos.trailingStopPrice
-              if (hitTrail) {
-                settlePosition(pos, currentPrice, 'trail-tp')
-                continue
-              }
-            }
-          }
+        if (evalRes.trailRatcheted) {
+          pos.trailingStopRoiPct = evalRes.nextTrailingStopRoiPct
+          pos.trailingStopPrice = evalRes.nextTrailingStopPrice
+          mutatedTrail = true
         }
-
-        if (pos.stopLossPrice !== null) {
-          const hitSl =
-            pos.direction === 'LONG'
-              ? currentPrice <= pos.stopLossPrice
-              : currentPrice >= pos.stopLossPrice
-          if (hitSl) {
-            settlePosition(pos, currentPrice, 'sl')
-            continue
-          }
-        }
-
-        if (pos.takeProfitPrice !== null) {
-          const hitTp =
-            pos.direction === 'LONG'
-              ? currentPrice >= pos.takeProfitPrice
-              : currentPrice <= pos.takeProfitPrice
-          if (hitTp) {
-            settlePosition(pos, currentPrice, 'tp')
-          }
+        if (evalRes.triggeredReason !== null) {
+          settlePosition(pos, evalRes.exitPrice, evalRes.triggeredReason)
         }
       }
 
@@ -1590,31 +1688,35 @@ export function LeverageArenaGame() {
           openList.length === 1,
         )
         if (pos.trailingStopPrice !== null && pos.trailingStopRoiPct !== null) {
+          const trailPriceTag = formatQuotePrice(pos.trailingStopPrice, spec.decimals, isLiveMode)
+          const trailRoiText = `${pos.trailingStopRoiPct >= 0 ? '+' : ''}${pos.trailingStopRoiPct.toFixed(0)}%`
           drawLevelLine(
             pos.trailingStopPrice,
-            '#22d3ee',
-            'rgba(6, 52, 70, 0.95)',
-            `${prefix}TRAIL SL +${pos.trailingStopRoiPct.toFixed(0)}%`,
+            '#fb923c',
+            'rgba(67, 20, 7, 0.94)',
+            `${prefix}TRAIL ${pos.trailingStopPct ?? 20}% (${trailRoiText}) · ${trailPriceTag}`,
             [6, 3],
             openList.length === 1,
           )
         }
         if (pos.takeProfitPrice !== null && pos.takeProfitPct !== null) {
+          const tpPriceTag = formatQuotePrice(pos.takeProfitPrice, spec.decimals, isLiveMode)
           drawLevelLine(
             pos.takeProfitPrice,
             '#00e701',
             'rgba(5, 46, 22, 0.92)',
-            `${prefix}TP +${pos.takeProfitPct}%`,
+            `${prefix}TP +${pos.takeProfitPct}% · ${tpPriceTag}`,
             [5, 4],
             openList.length === 1,
           )
         }
         if (pos.stopLossPrice !== null && pos.stopLossPct !== null) {
+          const slPriceTag = formatQuotePrice(pos.stopLossPrice, spec.decimals, isLiveMode)
           drawLevelLine(
             pos.stopLossPrice,
-            '#f59e0b',
-            'rgba(69, 26, 3, 0.92)',
-            `${prefix}SL -${pos.stopLossPct}%`,
+            '#f43f5e',
+            'rgba(69, 10, 26, 0.92)',
+            `${prefix}SL -${pos.stopLossPct}% · ${slPriceTag}`,
             [5, 4],
             openList.length === 1,
           )
@@ -1810,9 +1912,13 @@ export function LeverageArenaGame() {
     const liqPrice = direction === 'LONG' ? refPrice * (1 - liqMove) : refPrice * (1 + liqMove)
     const tpPrice = computeTakeProfitPrice(refPrice, direction, leverage, houseEdge, takeProfitPct)
     const slPrice = computeStopLossPrice(refPrice, direction, leverage, houseEdge, stopLossPct)
+    const trailPrice =
+      trailingStopPct !== null && trailingStopPct > 0
+        ? computeTrailingStopPrice(refPrice, direction, leverage, houseEdge, -trailingStopPct)
+        : null
     const notionalGc = round2(margin * leverage)
-    return { liqPrice, tpPrice, slPrice, liqMovePct: round2(liqMove * 100), notionalGc }
-  }, [direction, houseEdge, leverage, livePrice, margin, stopLossPct, takeProfitPct])
+    return { liqPrice, tpPrice, slPrice, trailPrice, liqMovePct: round2(liqMove * 100), notionalGc }
+  }, [direction, houseEdge, leverage, livePrice, margin, stopLossPct, takeProfitPct, trailingStopPct])
 
   // Live per-position metrics & aggregate portfolio totals
   const positionSnapshots = useMemo(() => {
@@ -1931,7 +2037,7 @@ export function LeverageArenaGame() {
       playSound('lose')
       showBanner(
         'info',
-        'INSUFFICIENT PRACTICE GC',
+        'INSUFFICIENT VIRTUAL GC',
         'Lower your margin or claim Virtual GC.',
       )
       return
@@ -1943,6 +2049,12 @@ export function LeverageArenaGame() {
     const liqPrice = activeDirection === 'LONG' ? entry * (1 - liqMove) : entry * (1 + liqMove)
     const tpPrice = computeTakeProfitPrice(entry, activeDirection, leverage, houseEdge, takeProfitPct)
     const slPrice = computeStopLossPrice(entry, activeDirection, leverage, houseEdge, stopLossPct)
+    const initialTrailRoi =
+      trailingStopPct !== null && trailingStopPct > 0 ? round2(-trailingStopPct) : null
+    const initialTrailPrice =
+      initialTrailRoi !== null
+        ? computeTrailingStopPrice(entry, activeDirection, leverage, houseEdge, initialTrailRoi)
+        : null
 
     const usedSlots = new Set(positionsRef.current.map((p) => p.slotNumber))
     let slotNumber = 1
@@ -1965,10 +2077,10 @@ export function LeverageArenaGame() {
       takeProfitPrice: tpPrice,
       stopLossPct,
       stopLossPrice: slPrice,
-      trailingTpEnabled,
+      trailingStopPct,
       peakRoiPct: 0,
-      trailingStopRoiPct: null,
-      trailingStopPrice: null,
+      trailingStopRoiPct: initialTrailRoi,
+      trailingStopPrice: initialTrailPrice,
       blitzDurationSec: blitzTimerSec,
       expiresAt: blitzTimerSec !== null ? openedAt + blitzTimerSec * 1000 : null,
       houseEdge,
@@ -2002,8 +2114,78 @@ export function LeverageArenaGame() {
     showBanner,
     stopLossPct,
     takeProfitPct,
-    trailingTpEnabled,
+    trailingStopPct,
   ])
+
+  const updatePositionBrackets = useCallback(
+    (
+      posId: string,
+      patch: {
+        takeProfitPct?: number | null
+        stopLossPct?: number | null
+        trailingStopPct?: number | null
+      },
+    ) => {
+      const currentPrice = priceRef.current
+      const nextList = positionsRef.current.map((pos) => {
+        if (pos.id !== posId) return pos
+        const nextTpPct =
+          patch.takeProfitPct !== undefined ? patch.takeProfitPct : pos.takeProfitPct
+        const nextSlPct =
+          patch.stopLossPct !== undefined ? patch.stopLossPct : pos.stopLossPct
+        const nextTrailPct =
+          patch.trailingStopPct !== undefined ? patch.trailingStopPct : pos.trailingStopPct
+
+        const nextTpPrice = computeTakeProfitPrice(
+          pos.entryPrice,
+          pos.direction,
+          pos.leverage,
+          pos.houseEdge,
+          nextTpPct,
+        )
+        const nextSlPrice = computeStopLossPrice(
+          pos.entryPrice,
+          pos.direction,
+          pos.leverage,
+          pos.houseEdge,
+          nextSlPct,
+        )
+
+        const metrics = computePositionMetrics(pos, currentPrice)
+        const peakRoi = Math.max(pos.peakRoiPct, metrics.roiPct)
+        const nextTrailRoi =
+          nextTrailPct !== null && nextTrailPct > 0
+            ? round2(Math.max(-95, peakRoi - nextTrailPct))
+            : null
+        const nextTrailPrice =
+          nextTrailRoi !== null
+            ? computeTrailingStopPrice(
+                pos.entryPrice,
+                pos.direction,
+                pos.leverage,
+                pos.houseEdge,
+                nextTrailRoi,
+              )
+            : null
+
+        return {
+          ...pos,
+          takeProfitPct: nextTpPct,
+          takeProfitPrice: nextTpPrice,
+          stopLossPct: nextSlPct,
+          stopLossPrice: nextSlPrice,
+          trailingStopPct: nextTrailPct,
+          peakRoiPct: peakRoi,
+          trailingStopRoiPct: nextTrailRoi,
+          trailingStopPrice: nextTrailPrice,
+        }
+      })
+      positionsRef.current = nextList
+      setPositions(nextList)
+      playSound('click')
+    },
+    [],
+  )
 
   const closeSinglePosition = useCallback(
     (posId: string) => {
@@ -2028,7 +2210,7 @@ export function LeverageArenaGame() {
       const preservedSlot = target.slotNumber
       const preservedTp = target.takeProfitPct
       const preservedSl = target.stopLossPct
-      const preservedTrail = target.trailingTpEnabled
+      const preservedTrailPct = target.trailingStopPct
       const preservedHouseEdge = target.houseEdge
 
       // Close active leg silently so we can seamlessly re-open the opposite side in 1 click
@@ -2065,6 +2247,19 @@ export function LeverageArenaGame() {
         preservedSl,
       )
 
+      const flippedTrailRoi =
+        preservedTrailPct !== null && preservedTrailPct > 0 ? round2(-preservedTrailPct) : null
+      const flippedTrailPrice =
+        flippedTrailRoi !== null
+          ? computeTrailingStopPrice(
+              flipPrice,
+              nextDirection,
+              preservedLeverage,
+              preservedHouseEdge,
+              flippedTrailRoi,
+            )
+          : null
+
       const flippedAt = Date.now()
       const flippedPos: ActivePosition = {
         id: `lev-${flippedAt}-${receipt.nonce}`,
@@ -2080,10 +2275,10 @@ export function LeverageArenaGame() {
         takeProfitPrice: tpPrice,
         stopLossPct: preservedSl,
         stopLossPrice: slPrice,
-        trailingTpEnabled: preservedTrail,
+        trailingStopPct: preservedTrailPct,
         peakRoiPct: 0,
-        trailingStopRoiPct: null,
-        trailingStopPrice: null,
+        trailingStopRoiPct: flippedTrailRoi,
+        trailingStopPrice: flippedTrailPrice,
         blitzDurationSec: target.blitzDurationSec,
         expiresAt:
           target.blitzDurationSec !== null ? flippedAt + target.blitzDurationSec * 1000 : null,
@@ -2253,7 +2448,7 @@ export function LeverageArenaGame() {
 
         {/* Desktop (lg+) Top Live Hybrid Status + Responsive 6-Asset Bar */}
         <div className="hidden flex-col gap-2 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-2 shadow-inner lg:flex">
-          {/* Row 1: Unified LIVE HYBRID Glowing Badge + Live Anchor Label + Practice GC Pill */}
+          {/* Row 1: Unified LIVE HYBRID Glowing Badge + Live Anchor Label + Virtual GC Pill */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
               <span
@@ -2530,13 +2725,13 @@ export function LeverageArenaGame() {
               </div>
             </div>
 
-            {/* Auto Take-Profit (Emerald) + Auto Stop-Loss (Amber) */}
+            {/* Auto Take-Profit (Emerald), Auto Stop-Loss (Crimson/Amber) & Trailing Stop Brackets */}
             <div className="space-y-2.5">
               <div>
                 <div className="mb-1 flex items-center justify-between text-[11px]">
                   <span className="inline-flex items-center gap-1 font-bold text-[var(--text-secondary)]">
                     <Target className="h-3.5 w-3.5 text-[#00e701]" />
-                    <span>Auto Take-Profit (TP)</span>
+                    <span>Take-Profit (TP %)</span>
                   </span>
                   <span className="font-bold text-[#86efac] tabular-nums">
                     {takeProfitPct === null ? 'Off' : `+${takeProfitPct}% ROI`}
@@ -2552,6 +2747,7 @@ export function LeverageArenaGame() {
                         onClick={() => {
                           playSound('click')
                           setTakeProfitPct(preset)
+                          setCustomTpInput('')
                         }}
                         className={`min-w-0 truncate rounded-lg border py-1.5 text-[10px] font-black tabular-nums transition ${
                           active
@@ -2564,19 +2760,42 @@ export function LeverageArenaGame() {
                     )
                   })}
                 </div>
+                <div className="mt-1 flex items-center gap-1.5">
+                  <span className="text-[10px] font-bold text-[var(--text-muted)]">Custom TP %</span>
+                  <input
+                    type="number"
+                    min={5}
+                    max={2500}
+                    step={5}
+                    aria-label="Custom take profit percent"
+                    placeholder="e.g. 150"
+                    value={customTpInput}
+                    onChange={(e) => {
+                      const val = e.target.value
+                      setCustomTpInput(val)
+                      const num = Number(val)
+                      if (Number.isFinite(num) && num >= 5) {
+                        setTakeProfitPct(Math.min(2500, Math.round(num)))
+                      } else if (val === '') {
+                        setTakeProfitPct(null)
+                      }
+                    }}
+                    className="w-24 rounded-md border border-[var(--border)] bg-[var(--bg-input)] px-2 py-1 font-mono text-[10.5px] font-bold text-[#86efac] outline-none focus:border-[#00e701]"
+                  />
+                </div>
               </div>
 
               <div>
                 <div className="mb-1 flex items-center justify-between text-[11px]">
                   <span className="inline-flex items-center gap-1 font-bold text-[var(--text-secondary)]">
-                    <ShieldAlert className="h-3.5 w-3.5 text-amber-400" />
-                    <span>Auto Stop-Loss (SL)</span>
+                    <ShieldAlert className="h-3.5 w-3.5 text-[#f43f5e]" />
+                    <span>Stop-Loss (SL %)</span>
                   </span>
                   <span className="font-bold text-amber-300 tabular-nums">
                     {stopLossPct === null ? 'Off' : `-${stopLossPct}% ROI`}
                   </span>
                 </div>
-                <div className="grid grid-cols-4 gap-1">
+                <div className="grid grid-cols-5 gap-1">
                   {SL_PRESETS.map((preset) => {
                     const active = stopLossPct === preset
                     return (
@@ -2586,10 +2805,11 @@ export function LeverageArenaGame() {
                         onClick={() => {
                           playSound('click')
                           setStopLossPct(preset)
+                          setCustomSlInput('')
                         }}
                         className={`min-w-0 truncate rounded-lg border py-1.5 text-[10px] font-black tabular-nums transition ${
                           active
-                            ? 'border-amber-400/80 bg-amber-500/20 text-amber-200'
+                            ? 'border-[#f43f5e]/80 bg-[#f43f5e]/20 text-[#fda4af]'
                             : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-muted)] hover:text-white'
                         }`}
                       >
@@ -2598,34 +2818,69 @@ export function LeverageArenaGame() {
                     )
                   })}
                 </div>
+                <div className="mt-1 flex items-center gap-1.5">
+                  <span className="text-[10px] font-bold text-[var(--text-muted)]">Custom SL %</span>
+                  <input
+                    type="number"
+                    min={5}
+                    max={95}
+                    step={5}
+                    aria-label="Custom stop loss percent"
+                    placeholder="e.g. 40"
+                    value={customSlInput}
+                    onChange={(e) => {
+                      const val = e.target.value
+                      setCustomSlInput(val)
+                      const num = Number(val)
+                      if (Number.isFinite(num) && num >= 5) {
+                        setStopLossPct(Math.min(95, Math.round(num)))
+                      } else if (val === '') {
+                        setStopLossPct(null)
+                      }
+                    }}
+                    className="w-24 rounded-md border border-[var(--border)] bg-[var(--bg-input)] px-2 py-1 font-mono text-[10.5px] font-bold text-amber-200 outline-none focus:border-amber-400"
+                  />
+                </div>
               </div>
 
-              {/* Trailing Take-Profit Toggle Pill */}
-              <div className="flex items-center justify-between gap-2 rounded-xl border border-cyan-400/30 bg-cyan-950/25 px-2.5 py-2">
-                <div className="min-w-0 leading-tight">
-                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-cyan-200">
-                    <Sparkles className="h-3.5 w-3.5 shrink-0 text-cyan-300" />
-                    <span>Trailing TP</span>
+              {/* Trailing Stop Selector (Off | 10% | 20% | 35%) */}
+              <div className="rounded-xl border border-amber-400/30 bg-amber-950/20 p-2">
+                <div className="mb-1.5 flex items-center justify-between text-[11px]">
+                  <span className="inline-flex items-center gap-1 font-bold text-amber-200">
+                    <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                    <span>Trailing Stop (Trail %)</span>
                   </span>
-                  <span className="block truncate text-[9.5px] font-semibold text-slate-400">
-                    Arms at +40% ROI · trails cyan SL -25%
+                  <span className="font-mono text-[10.5px] font-black text-amber-300 tabular-nums">
+                    {trailingStopPct === null ? 'Off' : `${trailingStopPct}% Trail`}
                   </span>
                 </div>
-                <button
-                  type="button"
-                  aria-pressed={trailingTpEnabled}
-                  onClick={() => {
-                    playSound('click')
-                    setTrailingTpEnabled((prev) => !prev)
-                  }}
-                  className={`shrink-0 rounded-lg border px-2.5 py-1 text-[10px] font-black uppercase tracking-wider transition ${
-                    trailingTpEnabled
-                      ? 'border-cyan-300/80 bg-cyan-400/20 text-cyan-100 shadow-[0_0_12px_rgba(34,211,238,0.28)]'
-                      : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-muted)] hover:text-white'
-                  }`}
+                <div
+                  role="group"
+                  aria-label="Trailing stop percent presets"
+                  className="grid grid-cols-4 gap-1"
                 >
-                  {trailingTpEnabled ? 'ACTIVE' : 'OFF'}
-                </button>
+                  {TRAIL_STOP_PRESETS.map((preset) => {
+                    const active = trailingStopPct === preset
+                    return (
+                      <button
+                        key={preset === null ? 'trail-off' : preset}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => {
+                          playSound('click')
+                          setTrailingStopPct(preset)
+                        }}
+                        className={`min-w-0 truncate rounded-lg border py-1 text-[10px] font-black tabular-nums transition ${
+                          active
+                            ? 'border-amber-300/85 bg-amber-400/22 text-amber-100 shadow-[0_0_10px_rgba(251,146,60,0.28)]'
+                            : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-muted)] hover:text-white'
+                        }`}
+                      >
+                        {preset === null ? 'Off' : `${preset}%`}
+                      </button>
+                    )
+                  })}
+                </div>
               </div>
 
               {/* Blitz Auto-Close Timer Selector (Manual | 10s | 15s | 30s | 1m) */}
@@ -2700,6 +2955,14 @@ export function LeverageArenaGame() {
                   <span className="text-amber-300">Stop-Loss</span>
                   <span className="font-mono font-extrabold text-amber-400 tabular-nums">
                     {formatQuotePrice(previewLevels.slPrice, asset.decimals, true)}
+                  </span>
+                </div>
+              )}
+              {previewLevels.trailPrice !== null && trailingStopPct !== null && (
+                <div className="flex items-center justify-between">
+                  <span className="text-orange-300">Trailing Stop ({trailingStopPct}%)</span>
+                  <span className="font-mono font-extrabold text-orange-300 tabular-nums">
+                    {formatQuotePrice(previewLevels.trailPrice, asset.decimals, true)}
                   </span>
                 </div>
               )}
@@ -3065,6 +3328,22 @@ export function LeverageArenaGame() {
                             <div className="flex shrink-0 items-center gap-1">
                               <button
                                 type="button"
+                                title="Edit TP / SL / Trailing Stop brackets on this active position"
+                                onClick={() => {
+                                  playSound('click')
+                                  setEditingBracketId((cur) => (cur === pos.id ? null : pos.id))
+                                }}
+                                className={`inline-flex items-center gap-0.5 rounded-md border px-1.5 py-1 text-[10px] font-black uppercase transition ${
+                                  editingBracketId === pos.id
+                                    ? 'border-amber-300 bg-amber-400/20 text-amber-100'
+                                    : 'border-white/20 bg-white/5 text-slate-200 hover:border-amber-400/50 hover:text-amber-200'
+                                }`}
+                              >
+                                <Target className="h-3 w-3" />
+                                <span>TP/SL</span>
+                              </button>
+                              <button
+                                type="button"
                                 title={`Close and immediately open ${isLong ? 'SHORT' : 'LONG'} ${pos.leverage}×`}
                                 onClick={() => flipPosition(pos.id)}
                                 className="inline-flex items-center gap-0.5 rounded-md border border-cyan-400/55 bg-cyan-500/18 px-2 py-1 text-[10px] font-black uppercase text-cyan-100 transition hover:bg-cyan-500/30"
@@ -3108,11 +3387,21 @@ export function LeverageArenaGame() {
                                 {formatQuotePrice(pos.entryPrice, asset.decimals, showPrefix)}
                               </strong>
                             </span>
-                            {pos.trailingTpEnabled && (
-                              <span className="rounded bg-cyan-500/20 px-1.5 py-0.5 font-sans text-[9px] font-black uppercase text-cyan-200">
+                            {pos.trailingStopPct !== null && (
+                              <span className="rounded bg-orange-500/20 px-1.5 py-0.5 font-sans text-[9px] font-black uppercase text-orange-200">
                                 {pos.trailingStopRoiPct !== null
-                                  ? `TRAIL SL +${pos.trailingStopRoiPct.toFixed(0)}%`
-                                  : 'TRAIL ARMED'}
+                                  ? `TRAIL ${pos.trailingStopPct}% (${pos.trailingStopRoiPct >= 0 ? '+' : ''}${pos.trailingStopRoiPct.toFixed(0)}%) · Peak +${pos.peakRoiPct.toFixed(0)}%`
+                                  : `TRAIL ${pos.trailingStopPct}%`}
+                              </span>
+                            )}
+                            {pos.takeProfitPct !== null && (
+                              <span className="rounded bg-[#00e701]/15 px-1.5 py-0.5 font-sans text-[9px] font-black text-[#86efac]">
+                                TP +{pos.takeProfitPct}%
+                              </span>
+                            )}
+                            {pos.stopLossPct !== null && (
+                              <span className="rounded bg-[#f43f5e]/15 px-1.5 py-0.5 font-sans text-[9px] font-black text-[#fda4af]">
+                                SL -{pos.stopLossPct}%
                               </span>
                             )}
                             {blitzLeftSec !== null && (
@@ -3159,6 +3448,69 @@ export function LeverageArenaGame() {
                               {metrics.distToLiqPct.toFixed(2)}% buf
                             </span>
                           </div>
+
+                          {/* Live Active Position TP / SL / Trailing Stop Editor */}
+                          {editingBracketId === pos.id && (
+                            <div className="mt-1 space-y-1.5 rounded-lg border border-white/15 bg-black/45 p-2 text-[9.5px]">
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="font-bold text-[#86efac]">TP</span>
+                                <div className="flex flex-wrap gap-1">
+                                  {TP_PRESETS.map((p) => (
+                                    <button
+                                      key={`pos-tp-${p ?? 'off'}`}
+                                      type="button"
+                                      onClick={() => updatePositionBrackets(pos.id, { takeProfitPct: p })}
+                                      className={`rounded border px-1.5 py-0.5 font-black ${
+                                        pos.takeProfitPct === p
+                                          ? 'border-[#00e701] bg-[#00e701]/20 text-[#86efac]'
+                                          : 'border-white/10 bg-white/5 text-slate-300'
+                                      }`}
+                                    >
+                                      {p === null ? 'Off' : `+${p}%`}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="font-bold text-[#fda4af]">SL</span>
+                                <div className="flex flex-wrap gap-1">
+                                  {SL_PRESETS.map((p) => (
+                                    <button
+                                      key={`pos-sl-${p ?? 'off'}`}
+                                      type="button"
+                                      onClick={() => updatePositionBrackets(pos.id, { stopLossPct: p })}
+                                      className={`rounded border px-1.5 py-0.5 font-black ${
+                                        pos.stopLossPct === p
+                                          ? 'border-[#f43f5e] bg-[#f43f5e]/20 text-[#fda4af]'
+                                          : 'border-white/10 bg-white/5 text-slate-300'
+                                      }`}
+                                    >
+                                      {p === null ? 'Off' : `-${p}%`}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="font-bold text-amber-300">Trail</span>
+                                <div className="flex flex-wrap gap-1">
+                                  {TRAIL_STOP_PRESETS.map((p) => (
+                                    <button
+                                      key={`pos-tr-${p ?? 'off'}`}
+                                      type="button"
+                                      onClick={() => updatePositionBrackets(pos.id, { trailingStopPct: p })}
+                                      className={`rounded border px-1.5 py-0.5 font-black ${
+                                        pos.trailingStopPct === p
+                                          ? 'border-amber-300 bg-amber-400/20 text-amber-100'
+                                          : 'border-white/10 bg-white/5 text-slate-300'
+                                      }`}
+                                    >
+                                      {p === null ? 'Off' : `${p}%`}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            </div>
+                          )}
                         </div>
                       )
                     })}
@@ -3424,7 +3776,7 @@ export function LeverageArenaGame() {
                 {/* TP & SL Presets */}
                 <div className="grid grid-cols-2 gap-2">
                   <div className="space-y-1">
-                    <span className="text-[10px] font-bold text-[#86efac]">Auto TP</span>
+                    <span className="text-[10px] font-bold text-[#86efac]">TP %</span>
                     <div className="grid grid-cols-5 gap-0.5">
                       {TP_PRESETS.map((preset) => (
                         <button
@@ -3433,6 +3785,7 @@ export function LeverageArenaGame() {
                           onClick={() => {
                             playSound('click')
                             setTakeProfitPct(preset)
+                            setCustomTpInput('')
                           }}
                           className={`min-w-0 truncate rounded border py-1 text-[9px] font-black ${
                             takeProfitPct === preset
@@ -3440,14 +3793,14 @@ export function LeverageArenaGame() {
                               : 'border-[var(--border)] bg-[var(--bg-input)] text-slate-400'
                           }`}
                         >
-                          {preset === null ? 'Off' : `${preset}`}
+                          {preset === null ? 'Off' : `+${preset}`}
                         </button>
                       ))}
                     </div>
                   </div>
                   <div className="space-y-1">
-                    <span className="text-[10px] font-bold text-amber-300">Auto SL</span>
-                    <div className="grid grid-cols-4 gap-0.5">
+                    <span className="text-[10px] font-bold text-[#fda4af]">SL %</span>
+                    <div className="grid grid-cols-5 gap-0.5">
                       {SL_PRESETS.map((preset) => (
                         <button
                           key={`mob-sl-${preset ?? 'off'}`}
@@ -3455,10 +3808,11 @@ export function LeverageArenaGame() {
                           onClick={() => {
                             playSound('click')
                             setStopLossPct(preset)
+                            setCustomSlInput('')
                           }}
                           className={`min-w-0 truncate rounded border py-1 text-[9px] font-black ${
                             stopLossPct === preset
-                              ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                              ? 'border-[#f43f5e] bg-[#f43f5e]/20 text-[#fda4af]'
                               : 'border-[var(--border)] bg-[var(--bg-input)] text-slate-400'
                           }`}
                         >
@@ -3469,23 +3823,29 @@ export function LeverageArenaGame() {
                   </div>
                 </div>
 
-                {/* Trailing TP + Blitz Timer */}
+                {/* Trailing Stop + Blitz Timer */}
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    aria-pressed={trailingTpEnabled}
-                    onClick={() => {
-                      playSound('click')
-                      setTrailingTpEnabled((prev) => !prev)
-                    }}
-                    className={`rounded-lg border px-2.5 py-1 text-[10px] font-black uppercase ${
-                      trailingTpEnabled
-                        ? 'border-cyan-300 bg-cyan-500/20 text-cyan-100'
-                        : 'border-[var(--border)] bg-[var(--bg-input)] text-slate-400'
-                    }`}
-                  >
-                    Trailing TP: {trailingTpEnabled ? 'ON' : 'OFF'}
-                  </button>
+                  <div className="flex items-center gap-1">
+                    <span className="text-[9.5px] font-bold text-amber-300">Trail:</span>
+                    {TRAIL_STOP_PRESETS.map((preset) => (
+                      <button
+                        key={`mob-trail-${preset ?? 'off'}`}
+                        type="button"
+                        aria-pressed={trailingStopPct === preset}
+                        onClick={() => {
+                          playSound('click')
+                          setTrailingStopPct(preset)
+                        }}
+                        className={`rounded-md border px-1.5 py-1 text-[9.5px] font-black ${
+                          trailingStopPct === preset
+                            ? 'border-amber-300 bg-amber-400/20 text-amber-100'
+                            : 'border-[var(--border)] bg-[var(--bg-input)] text-slate-400'
+                        }`}
+                      >
+                        {preset === null ? 'Off' : `${preset}%`}
+                      </button>
+                    ))}
+                  </div>
 
                   <div className="flex items-center gap-1">
                     {BLITZ_TIMER_PRESETS.map((preset) => (
@@ -3529,9 +3889,9 @@ export function LeverageArenaGame() {
                   {blitzTimerSec === 60 ? '1m' : `${blitzTimerSec}s`}
                 </span>
               )}
-              {trailingTpEnabled && (
-                <span className="shrink-0 rounded bg-cyan-500/20 px-1 py-0.5 text-[9px] font-black text-cyan-200">
-                  TRAIL
+              {trailingStopPct !== null && (
+                <span className="shrink-0 rounded bg-amber-500/20 px-1 py-0.5 text-[9px] font-black text-amber-200">
+                  TRAIL {trailingStopPct}%
                 </span>
               )}
             </button>

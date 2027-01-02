@@ -59,6 +59,8 @@ type SlotSortId =
 const ANIME_SLOT_SLUGS = new Set(['celestial-princess', 'moonlight-trinity'])
 
 const HOT_SLOT_SLUGS = new Set([
+  'prism-pop',
+  'obsidian-shatter',
   'astral-valkyrie',
   'sakura-phantom',
   'crimson-empress',
@@ -79,6 +81,8 @@ const HOT_SLOT_SLUGS = new Set([
 ])
 
 const RECOMMENDED_SLOT_ORDER = [
+  'prism-pop',
+  'obsidian-shatter',
   'astral-valkyrie',
   'sakura-phantom',
   'crimson-empress',
@@ -124,6 +128,18 @@ const SPOTLIGHT_SLOT_DEFS: ReadonlyArray<{
   highlight: string
   ctaTone: 'anime' | 'emerald' | 'gold'
 }> = [
+  {
+    slug: 'prism-pop',
+    eyebrow: 'NEW · 15,000× CLUSTER',
+    highlight: '7×7 Cluster Pays & persistent Jumping Rainbow Prism Wilds up to 256× synergy',
+    ctaTone: 'anime',
+  },
+  {
+    slug: 'obsidian-shatter',
+    eyebrow: 'NEW · 20,000× xBOMB',
+    highlight: '6×3→6×6 xBomb Row-Shatter unlocking 46,656 ways & Nudging Golden Mystery Stacks',
+    ctaTone: 'gold',
+  },
   {
     slug: 'astral-valkyrie',
     eyebrow: 'NEW · 12,500× ECLIPSE',
@@ -185,16 +201,16 @@ const SIGNATURE_FILTERS: ReadonlyArray<{
   { id: 'all', label: 'All' },
   { id: 'anime-slots', label: 'Anime Slots', slugs: ['celestial-princess', 'moonlight-trinity'] },
   { id: 'hold-and-win', label: 'Hold & Win', mechanics: ['hold-and-win'] },
-  { id: 'megaways', label: 'Megaways', mechanics: ['megaways-tracker'] },
+  { id: 'megaways', label: 'Megaways', mechanics: ['megaways-tracker', 'xbomb-row-shatter'] },
   {
     id: 'cluster',
     label: 'Cluster',
-    mechanics: ['multiplier-spots', 'orb-accumulator', 'sandstorm-chain'],
-    slugs: ['celestial-princess', 'moonlight-trinity'],
+    mechanics: ['cluster-jumping-wilds', 'multiplier-spots', 'orb-accumulator', 'sandstorm-chain'],
+    slugs: ['prism-pop', 'celestial-princess', 'moonlight-trinity'],
   },
   { id: 'duel-vs', label: 'Duel/VS', mechanics: ['duel-vs', 'thunder-sync'] },
   { id: 'multiplier-orbs', label: 'Multiplier Orbs', mechanics: ['orb-accumulator'], slugs: ['celestial-princess'] },
-  { id: 'xsplit-xnudge', label: 'xSplit/xNudge', mechanics: ['katana-xsplit', 'xnudge-express'] },
+  { id: 'xsplit-xnudge', label: 'xSplit/xNudge', mechanics: ['katana-xsplit', 'xnudge-express', 'xbomb-row-shatter'] },
   { id: 'fisherman-trail', label: 'Fisherman Trail', mechanics: ['collector-trail'] },
   { id: 'book-expanding', label: 'Book Expanding', mechanics: ['book-expand'] },
   { id: 'sticky-spots', label: 'Sticky Spots', mechanics: ['multiplier-spots', 'roaming-lanterns'] },
@@ -932,7 +948,7 @@ export function SlotsLobbyPage() {
               Slots Lobby
             </h1>
             <p className="mt-1.5 max-w-2xl text-sm text-[var(--text-secondary)]">
-              Explore all {allSlots.length} Virtual GC slot cabinets (29 PixiJS slot engines + Anime &amp; Bonus Battles) — including Astral Valkyrie, Sakura Phantom, Crimson Empress, Neon Siren 2099, Cyber Kitsune, and Valkyrie Frost.
+              Explore all {allSlots.length} Virtual GC slot cabinets (31 PixiJS slot engines + Anime &amp; Bonus Battles) — including Prism Pop, Obsidian Shatter, Astral Valkyrie, Sakura Phantom, Crimson Empress, and Neon Siren 2099.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">

@@ -39,7 +39,10 @@ import { useWalletStore, walletStore } from '../core/walletStore'
 import { getSlotTemplate, slotTemplates, type SlotTemplateId } from '../engines/slot'
 import {
   chooseBookSpecialSymbol,
+  clampBonusPayout,
+  parseSlotMaxWin,
   spinSlot,
+  type JumpingWild,
   type RoamingWild,
   type SlotEvaluation,
 } from '../engines/slot/slotMath'
@@ -66,6 +69,8 @@ interface MarathonBonusRuntime {
   globalOrbMult: number
   trailStep: number
   roamingWilds: RoamingWild[]
+  jumpingWilds: JumpingWild[]
+  unlockedRows: number
   bookSpecialSymbolId?: string
   bestEval: SlotEvaluation | null
   lastSpinWinGc: number
@@ -136,6 +141,8 @@ function createMarathonRuntime(entry: QueuedBonusEntry, bonusOrder: number): Mar
     globalOrbMult: 0,
     trailStep: 0,
     roamingWilds: [],
+    jumpingWilds: [],
+    unlockedRows: template.signatureMechanic === 'xbomb-row-shatter' ? (template.minRows ?? 3) : template.rows,
     bookSpecialSymbolId,
     bestEval: null,
     lastSpinWinGc: 0,
@@ -154,6 +161,7 @@ function stepMarathonSpin(
   retriggerSpins: number
   finished: boolean
 } {
+  const template = getSlotTemplate(runtime.templateId)
   const evaluation = spinSlot(runtime.templateId, runtime.entry.stakeGc, {
     freeSpin: true,
     persistentMultiplier: runtime.globalMultiplier,
@@ -162,14 +170,18 @@ function stepMarathonSpin(
     previousGlobalOrbMult: runtime.globalOrbMult > 0 ? runtime.globalOrbMult : undefined,
     previousTrailStep: runtime.trailStep > 0 ? runtime.trailStep : undefined,
     previousRoamingWilds: runtime.roamingWilds.length > 0 ? runtime.roamingWilds : undefined,
+    previousJumpingWilds: runtime.jumpingWilds.length > 0 ? runtime.jumpingWilds : undefined,
+    previousUnlockedRows: runtime.unlockedRows,
     bookSpecialSymbolId: runtime.bookSpecialSymbolId,
     oddsMode,
   })
 
-  const spinWinGc = round2(evaluation.totalPayout)
-  const nextTotalWonGc = round2(runtime.totalWonGc + spinWinGc)
+  const roundMaxWinCap = round2(runtime.entry.stakeGc * parseSlotMaxWin(template.maxWin))
+  const capCheck = clampBonusPayout(runtime.totalWonGc, round2(evaluation.totalPayout), roundMaxWinCap)
+  const spinWinGc = capCheck.effectivePayout
+  const nextTotalWonGc = capCheck.nextRoundPayout
   const nextSpinIndex = runtime.spinIndex + 1
-  const retriggerSpins = evaluation.freeSpinsAwarded > 0 ? evaluation.freeSpinsAwarded : 0
+  const retriggerSpins = !capCheck.hitCap && evaluation.freeSpinsAwarded > 0 ? evaluation.freeSpinsAwarded : 0
   const nextTotalSpins = Math.min(MAX_MARATHON_SPINS_PER_BONUS, runtime.totalSpins + retriggerSpins)
   const nextGlobalMult = Math.min(50, round2(runtime.globalMultiplier + (spinWinGc > 0 ? 1 : 0)))
   const nextSticky = Array.from(
@@ -179,15 +191,19 @@ function stepMarathonSpin(
   const nextOrbMult = evaluation.globalOrbMultiplier ?? runtime.globalOrbMult
   const nextTrail = evaluation.collectorTrail?.trailStep ?? runtime.trailStep
   const nextRoaming = evaluation.roamingWilds ?? runtime.roamingWilds
+  const nextJumpingWilds = evaluation.jumpingWilds ?? runtime.jumpingWilds
+  const nextUnlockedRows = evaluation.unlockedRows ?? runtime.unlockedRows
   const spinMult = runtime.entry.stakeGc > 0 ? round2(spinWinGc / runtime.entry.stakeGc) : 0
   const nextPeakMult = Math.max(runtime.peakSpinMult, evaluation.effectiveMultiplier, spinMult)
   const nextBestEval =
-    !runtime.bestEval || evaluation.totalPayout >= runtime.bestEval.totalPayout
-      ? evaluation
+    !runtime.bestEval || spinWinGc >= runtime.bestEval.totalPayout
+      ? { ...evaluation, totalPayout: spinWinGc }
       : runtime.bestEval
 
   let lastEventNote = `Spin ${nextSpinIndex}/${nextTotalSpins} · Building momentum`
-  if (retriggerSpins > 0) {
+  if (capCheck.hitCap) {
+    lastEventNote = `MAX WIN CAP (${template.maxWin}) REACHED!`
+  } else if (retriggerSpins > 0) {
     lastEventNote = `Retrigger +${retriggerSpins} FS!${spinWinGc > 0 ? ` · +${formatCredits(spinWinGc)}` : ''}`
   } else if (evaluation.uniqueEvent?.headline) {
     lastEventNote = `${evaluation.uniqueEvent.headline}${spinWinGc > 0 ? ` · +${formatCredits(spinWinGc)}` : ''}`
@@ -209,6 +225,8 @@ function stepMarathonSpin(
     globalOrbMult: nextOrbMult,
     trailStep: nextTrail,
     roamingWilds: nextRoaming,
+    jumpingWilds: nextJumpingWilds,
+    unlockedRows: nextUnlockedRows,
     bestEval: nextBestEval,
     lastSpinWinGc: spinWinGc,
     lastSpinMult: spinMult,
@@ -220,7 +238,7 @@ function stepMarathonSpin(
     spinWinGc,
     spinMult,
     retriggerSpins,
-    finished: nextSpinIndex >= nextTotalSpins,
+    finished: capCheck.hitCap || nextSpinIndex >= nextTotalSpins,
   }
 }
 
@@ -333,6 +351,27 @@ export function BonusHuntDrawer({
 
   const summary = useMemo(() => computeHuntSummary(queuedBonuses), [queuedBonuses])
   const telemetry = useMemo(() => computeHuntTelemetry(queuedBonuses), [queuedBonuses])
+  const worstBonus = useMemo(() => {
+    const opened = queuedBonuses.filter((b) => b.status === 'opened')
+    if (opened.length === 0) return null
+    let worst = opened[0]
+    const multOf = (entry: QueuedBonusEntry) =>
+      typeof entry.multiplier === 'number' && Number.isFinite(entry.multiplier)
+        ? entry.multiplier
+        : entry.stakeGc > 0
+          ? round2((entry.winGc ?? 0) / entry.stakeGc)
+          : 0
+    for (let i = 1; i < opened.length; i += 1) {
+      const candidate = opened[i]
+      if (
+        multOf(candidate) < multOf(worst) ||
+        (multOf(candidate) === multOf(worst) && (candidate.winGc ?? 0) < (worst.winGc ?? 0))
+      ) {
+        worst = candidate
+      }
+    }
+    return worst
+  }, [queuedBonuses])
   const breakEvenGauge = useMemo(() => {
     const totalBuyCostGc = telemetry.totalCostGc
     const totalOpenedReturnGc = telemetry.totalWonGc
@@ -1487,7 +1526,7 @@ export function BonusHuntDrawer({
                             }`}
                           />
                           <span className="truncate text-[10px] font-black uppercase tracking-[0.18em] text-amber-300">
-                            Marathon Theater
+                            Opening Theater
                           </span>
                           <span className="shrink-0 rounded-full bg-amber-400/20 px-2 py-0.5 text-[10px] font-black text-amber-200 tabular-nums">
                             {Math.min(
@@ -1568,6 +1607,58 @@ export function BonusHuntDrawer({
                               style={{ width: `${spinProgressPct}%` }}
                             />
                           </div>
+                        </div>
+                      </div>
+
+                      {/* Opening Theater Live Telemetry Strip (Start Cost · Remaining · Running Total · Break-Even Avg x · Current ROI % · Best/Worst Hit) */}
+                      <div
+                        data-testid="opening-theater-telemetry"
+                        className="mt-2.5 grid grid-cols-3 gap-1.5 rounded-xl border border-white/10 bg-black/40 p-2 text-[10px] tabular-nums"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-bold uppercase tracking-wider text-slate-400">Start Cost</p>
+                          <p className="truncate font-black text-white">{formatCredits(totalBuyCostGc)}</p>
+                        </div>
+                        <div className="min-w-0">
+                          <p className="font-bold uppercase tracking-wider text-slate-400">Remaining</p>
+                          <p className="truncate font-black text-amber-200">
+                            {remainingBonuses}/{telemetry.totalCount}
+                          </p>
+                        </div>
+                        <div className="min-w-0">
+                          <p className="font-bold uppercase tracking-wider text-slate-400">Running Total</p>
+                          <p className="truncate font-black text-emerald-300">
+                            {formatCredits(round2(totalOpenedReturnGc + activeRuntime.totalWonGc))}
+                          </p>
+                        </div>
+                        <div className="min-w-0">
+                          <p className="font-bold uppercase tracking-wider text-slate-400">Break-Even</p>
+                          <p className="truncate font-black text-amber-300">
+                            {isInProfit ? 'IN PROFIT' : `${avgXNeeded.toFixed(2)}×`}
+                          </p>
+                        </div>
+                        <div className="min-w-0">
+                          <p className="font-bold uppercase tracking-wider text-slate-400">Current ROI</p>
+                          <p
+                            className={`truncate font-black ${
+                              telemetry.roiPct >= 0 ? 'text-emerald-300' : 'text-rose-400'
+                            }`}
+                          >
+                            {telemetry.roiPct >= 0 ? '+' : ''}
+                            {telemetry.roiPct.toFixed(1)}%
+                          </p>
+                        </div>
+                        <div className="min-w-0">
+                          <p className="font-bold uppercase tracking-wider text-slate-400">Best / Worst</p>
+                          <p className="truncate font-black text-slate-100">
+                            {telemetry.bestBonus
+                              ? `${(telemetry.bestBonus.multiplier ?? 0).toFixed(1)}×`
+                              : '—'}{' '}
+                            /{' '}
+                            {worstBonus
+                              ? `${(worstBonus.multiplier ?? 0).toFixed(1)}×`
+                              : '—'}
+                          </p>
                         </div>
                       </div>
 
@@ -1702,27 +1793,46 @@ export function BonusHuntDrawer({
                         </div>
                       </div>
 
-                      {telemetry.bestBonus && (
-                        <div className="mt-3 flex items-center gap-2.5 rounded-xl border border-amber-400/35 bg-amber-400/10 p-2.5">
-                          {mvpTemplate?.cover && (
-                            <img
-                              src={mvpTemplate.cover}
-                              alt={telemetry.bestBonus.slotTitle}
-                              className="h-11 w-9 shrink-0 rounded-lg object-cover ring-1 ring-amber-300/50"
-                            />
+                      {(telemetry.bestBonus || worstBonus) && (
+                        <div className="mt-3 grid grid-cols-1 gap-2">
+                          {telemetry.bestBonus && (
+                            <div className="flex items-center gap-2.5 rounded-xl border border-amber-400/35 bg-amber-400/10 p-2.5">
+                              {mvpTemplate?.cover && (
+                                <img
+                                  src={mvpTemplate.cover}
+                                  alt={telemetry.bestBonus.slotTitle}
+                                  className="h-11 w-9 shrink-0 rounded-lg object-cover ring-1 ring-amber-300/50"
+                                />
+                              )}
+                              <div className="min-w-0 flex-1">
+                                <p className="text-[9.5px] font-black uppercase tracking-wider text-amber-300">
+                                  Best Hit · MVP
+                                </p>
+                                <p className="truncate text-xs font-black text-white tabular-nums">
+                                  🏆 {telemetry.bestBonus.slotTitle} ·{' '}
+                                  {(telemetry.bestBonus.multiplier ?? 0).toFixed(2)}×
+                                </p>
+                                <p className="truncate text-[11px] font-bold text-emerald-300 tabular-nums">
+                                  {formatCredits(telemetry.bestBonus.winGc ?? 0)} returned
+                                </p>
+                              </div>
+                            </div>
                           )}
-                          <div className="min-w-0 flex-1">
-                            <p className="text-[9.5px] font-black uppercase tracking-wider text-amber-300">
-                              Best Hit Game &amp; Multiplier
-                            </p>
-                            <p className="truncate text-xs font-black text-white tabular-nums">
-                              🏆 {telemetry.bestBonus.slotTitle} ·{' '}
-                              {(telemetry.bestBonus.multiplier ?? 0).toFixed(2)}×
-                            </p>
-                            <p className="truncate text-[11px] font-bold text-emerald-300 tabular-nums">
-                              {formatCredits(telemetry.bestBonus.winGc ?? 0)} returned
-                            </p>
-                          </div>
+                          {worstBonus && worstBonus.id !== telemetry.bestBonus?.id && (
+                            <div className="flex items-center justify-between gap-2.5 rounded-xl border border-rose-400/30 bg-rose-500/10 px-3 py-2">
+                              <div className="min-w-0 flex-1">
+                                <p className="text-[9.5px] font-black uppercase tracking-wider text-rose-300">
+                                  Worst Hit · Coldest Bonus
+                                </p>
+                                <p className="truncate text-xs font-black text-white tabular-nums">
+                                  {worstBonus.slotTitle} · {(worstBonus.multiplier ?? 0).toFixed(2)}×
+                                </p>
+                              </div>
+                              <p className="shrink-0 text-[11px] font-bold text-rose-300 tabular-nums">
+                                {formatCredits(worstBonus.winGc ?? 0)}
+                              </p>
+                            </div>
+                          )}
                         </div>
                       )}
 
@@ -1801,7 +1911,7 @@ export function BonusHuntDrawer({
                       >
                         <Play className="h-3.5 w-3.5 fill-current shrink-0" />
                         <span className="truncate">
-                          Auto-Open Marathon ({telemetry.remainingCount}{' '}
+                          Launch Opening Theater ({telemetry.remainingCount}{' '}
                           {telemetry.remainingCount === 1 ? 'Bonus' : 'Bonuses'})
                         </span>
                       </button>
@@ -1825,7 +1935,7 @@ export function BonusHuntDrawer({
                           <span className="text-sm font-black text-white">Bonus Collect Mode</span>
                         </div>
                         <p className="mt-1 text-[11px] leading-4 text-slate-300">
-                          Bank triggered Free Spins across any of the 21 slots into your hunt queue, then open them back-to-back.
+                          Bank triggered Free Spins across all 31 bespoke slots into your hunt queue, then open them back-to-back in Opening Theater.
                         </p>
                       </div>
                       <button

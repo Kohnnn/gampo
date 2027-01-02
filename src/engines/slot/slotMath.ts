@@ -141,6 +141,33 @@ export interface RoamingWild {
   multiplier: number
 }
 
+export interface JumpingWild {
+  col: number
+  row: number
+  multiplier: number
+  hops: number
+  fromCol?: number
+  fromRow?: number
+}
+
+export interface XBombDetonation {
+  col: number
+  row: number
+  shatteredRow: number
+  multAfter: number
+  blastedCells: Array<[number, number]>
+}
+
+export interface ObsidianMysteryReveal {
+  col: number
+  rows: number[]
+  kind: 'symbol' | 'coins' | 'collector' | 'extra-fs'
+  symbolId?: string
+  coinValues?: number[]
+  coinTotalMult?: number
+  extraFs?: number
+}
+
 export type ChargeMeterModifier =
   | 'random-wilds'
   | 'symbol-upgrade'
@@ -172,6 +199,8 @@ export interface SpinSlotOptions {
   previousGlobalOrbMult?: number
   previousTrailStep?: number
   previousRoamingWilds?: RoamingWild[]
+  previousJumpingWilds?: JumpingWild[]
+  previousUnlockedRows?: number
   bookSpecialSymbolId?: string
   oddsMode?: OddsMode
   drySpinStreak?: number
@@ -198,6 +227,9 @@ export interface EvaluateSlotOptions {
   previousTrailStep?: number
   previousRoamingWilds?: RoamingWild[]
   roamingWilds?: RoamingWild[]
+  previousJumpingWilds?: JumpingWild[]
+  jumpingWilds?: JumpingWild[]
+  previousUnlockedRows?: number
   lanternMerged?: { col: number; row: number; m1: number; m2: number; merged: number }
   bookSpecialSymbolId?: string
   topTrackerRow?: string[]
@@ -244,6 +276,10 @@ export interface SlotEvaluation {
   splitCells?: SplitCell[]
   nudgeReels?: NudgeReel[]
   roamingWilds?: RoamingWild[]
+  jumpingWilds?: JumpingWild[]
+  unlockedRows?: number
+  xbombDetonations?: XBombDetonation[]
+  obsidianMysteryReveals?: ObsidianMysteryReveal[]
   syncedReels?: number[]
   chargeMeter?: ChargeMeterState
   bookSpecialSymbolId?: string
@@ -351,9 +387,13 @@ const MEGAWAYS_CASCADE_FS = [1, 2, 3, 4, 5, 6, 7, 8, 10] as const
 const OLYMPUS_CASCADE_BASE = [1, 1.15, 1.4, 1.8, 2.5, 3.5] as const
 const OLYMPUS_CASCADE_FS = [1, 2, 3, 5, 8, 12, 15] as const
 const RHYTHM_CASCADE_BASE = [1, 1.2, 1.5, 2.2, 3.5, 5] as const
+const PRISM_CASCADE_LADDER = [1, 1, 1.15, 1.3, 1.5, 2] as const
 const FULL_BOARD_FORTUNE_MULT = 10
 
 function getCascadeLadder(template: SlotTemplate, isFreeSpin: boolean, isSuper: boolean): readonly number[] {
+  if (template.signatureMechanic === 'cluster-jumping-wilds') {
+    return PRISM_CASCADE_LADDER
+  }
   const highMode = isFreeSpin || isSuper
   if (template.mechanicFamily === 'megaways') {
     return highMode ? MEGAWAYS_CASCADE_FS : MEGAWAYS_CASCADE_BASE
@@ -755,7 +795,17 @@ function weightedSymbolExcludingWild(
   return pool[pool.length - 1] ?? template.symbols[0]
 }
 
-function rollReelHeights(template: SlotTemplate): number[] {
+function rollReelHeights(template: SlotTemplate, options?: SpinSlotOptions): number[] {
+  if (template.signatureMechanic === 'xbomb-row-shatter') {
+    const startRows =
+      options?.featureTier === 'super'
+        ? (template.maxRows ?? 6)
+        : Math.max(
+            template.minRows ?? 3,
+            Math.min(template.maxRows ?? 6, Math.floor(options?.previousUnlockedRows ?? template.minRows ?? 3)),
+          )
+    return Array.from({ length: template.reels }, () => startRows)
+  }
   if (hasDynamicReelHeights(template) && template.minRows && template.maxRows) {
     const span = template.maxRows - template.minRows + 1
     if (template.mechanicFamily === 'megaways' && template.minRows === 2 && template.maxRows === 7) {
@@ -1023,7 +1073,7 @@ export function createSlotGrid(templateId: SlotTemplateId | string, options?: Sp
   const template = getSlotTemplate(templateId)
   const mode: OddsMode = options?.oddsMode ?? getActiveOddsMode()
   const pityActive = mode === 'lucky' && (options?.drySpinStreak ?? 0) >= 6
-  const reelHeights = rollReelHeights(template)
+  const reelHeights = rollReelHeights(template, options)
   let firstFairness: FairnessReceipt | undefined
   const symbols: string[][] = Array.from({ length: template.reels }, (_, column) => {
     const activeH = Math.min(reelHeights[column] ?? template.rows, template.rows)
@@ -1316,6 +1366,28 @@ export function createSlotGrid(templateId: SlotTemplateId | string, options?: Sp
     }
   }
 
+  // Prism Pop (cluster-jumping-wilds): persist Jumping Wilds in Free Spins or seed 2 locked wilds on Super Bonus
+  if (template.signatureMechanic === 'cluster-jumping-wilds' && wildSym) {
+    const carried = options?.previousJumpingWilds ?? []
+    if (carried.length > 0) {
+      for (const jw of carried.slice(0, 3)) {
+        if (jw.col >= 0 && jw.col < template.reels && jw.row >= 0 && jw.row < template.rows) {
+          symbols[jw.col][jw.row] = wildSym.id
+        }
+      }
+    } else if (options?.featureTier === 'super') {
+      const seeds: Array<[number, number]> = [
+        [2, 2],
+        [4, 4],
+      ]
+      for (const [c, r] of seeds) {
+        if (c < template.reels && r < template.rows && symbols[c][r] !== scatterSym?.id) {
+          symbols[c][r] = wildSym.id
+        }
+      }
+    }
+  }
+
   return {
     fairness: firstFairness ?? nextRoll(`slot:${template.id}:fallback`),
     templateId: template.id,
@@ -1409,6 +1481,233 @@ function evaluateMegawaysGrid(
   }
   return wins
 }
+
+const ORTHO_DIRS: ReadonlyArray<[number, number]> = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+]
+
+/**
+ * True orthogonal BFS cluster evaluation (5+ orthogonally adjacent matching regular symbols,
+ * bridged by any Jumping Rainbow Prism Wilds). Participating wild multipliers boost cluster wins.
+ */
+function evaluateOrthogonalClusterGrid(
+  template: SlotTemplate,
+  grid: SlotGrid,
+  reelHeights: number[],
+  stake: number,
+  jumpingWilds: readonly JumpingWild[],
+  isFreeSpin = false,
+): SlotWin[] {
+  const cols = template.reels
+  const rows = template.rows
+  const wildLookup = new Map<string, JumpingWild>()
+  for (const jw of jumpingWilds) {
+    wildLookup.set(`${jw.col}:${jw.row}`, jw)
+  }
+
+  const regulars = getTemplateMeta(template).regulars
+  const wins: SlotWin[] = []
+  let lineIndex = 0
+
+  for (const sym of regulars) {
+    const visitedRegular = new Set<string>()
+    for (let startCol = 0; startCol < cols; startCol++) {
+      const activeH = Math.min(reelHeights[startCol] ?? rows, grid[startCol]?.length ?? rows)
+      for (let startRow = 0; startRow < activeH; startRow++) {
+        const startKey = `${startCol}:${startRow}`
+        if (visitedRegular.has(startKey)) continue
+        if (grid[startCol]?.[startRow] !== sym.id) continue
+
+        // BFS from this unvisited regular symbol cell, traversing matching regular cells + any wild cells
+        const queue: Array<[number, number]> = [[startCol, startRow]]
+        const componentSet = new Set<string>([startKey])
+        const componentCells: Array<[number, number]> = [[startCol, startRow]]
+        visitedRegular.add(startKey)
+
+        while (queue.length > 0) {
+          const [cc, cr] = queue.shift()!
+          for (const [dc, dr] of ORTHO_DIRS) {
+            const nc = cc + dc
+            const nr = cr + dr
+            if (nc < 0 || nc >= cols || nr < 0) continue
+            const nh = Math.min(reelHeights[nc] ?? rows, grid[nc]?.length ?? rows)
+            if (nr >= nh) continue
+            const nKey = `${nc}:${nr}`
+            if (componentSet.has(nKey)) continue
+            const nId = grid[nc]?.[nr]
+            if (!nId) continue
+            const nSym = symbolAt(template, nId)
+            if (nSym.id === sym.id || nSym.kind === 'wild') {
+              componentSet.add(nKey)
+              componentCells.push([nc, nr])
+              if (nSym.id === sym.id) visitedRegular.add(nKey)
+              queue.push([nc, nr])
+            }
+          }
+        }
+
+        if (componentCells.length >= 5) {
+          const size = componentCells.length
+          const basePay =
+            size >= 12
+              ? (sym.payouts[6] ?? 4.8) * (1 + Math.min(1.5, (size - 12) * 0.14))
+              : size >= 9
+                ? (sym.payouts[5] ?? 2.4)
+                : size >= 7
+                  ? (sym.payouts[4] ?? 1.0)
+                  : (sym.payouts[3] ?? 0.4)
+
+          // Participating Jumping Wilds amplify this cluster (additive combination capped at 256x)
+          let wildFactor = 0
+          for (const [wc, wr] of componentCells) {
+            const jw = wildLookup.get(`${wc}:${wr}`)
+            if (jw) {
+              wildFactor += Math.max(1, jw.multiplier)
+            }
+          }
+          const appliedWildFactor = wildFactor > 0 ? Math.min(256, wildFactor) : 1
+
+          const fsClusterScale = isFreeSpin ? 0.32 : 1
+          wins.push({
+            line: lineIndex++,
+            symbolId: sym.id,
+            count: size,
+            amount: stake * basePay * 0.52 * appliedWildFactor * fsClusterScale,
+            cells: componentCells,
+          })
+        }
+      }
+    }
+  }
+
+  return wins
+}
+
+function areOrthogonallyAdjacent(a: { col: number; row: number }, b: { col: number; row: number }): boolean {
+  return Math.abs(a.col - b.col) + Math.abs(a.row - b.row) === 1
+}
+
+function hopJumpingWildsAndRefill(
+  template: SlotTemplate,
+  grid: SlotGrid,
+  winningCells: Array<[number, number]>,
+  jumpingWilds: JumpingWild[],
+  stepIndex: number,
+  mode: OddsMode,
+): { nextGrid: SlotGrid; nextJumpingWilds: JumpingWild[]; synergyTriggered: boolean } {
+  const wildSym = getTemplateMeta(template).wild
+  const winKeySet = new Set(winningCells.map(([c, r]) => `${c}:${r}`))
+  let synergyTriggered = false
+
+  // 1. Identify which jumping wilds participated in a winning cluster and check pre-hop adjacent synergy
+  const nextWilds: JumpingWild[] = jumpingWilds.map((w) => ({ ...w }))
+  const occupiedAfter = new Set<string>(nextWilds.map((w) => `${w.col}:${w.row}`))
+
+  for (let i = 0; i < nextWilds.length; i++) {
+    const w = nextWilds[i]
+    const wKey = `${w.col}:${w.row}`
+    if (!winKeySet.has(wKey)) continue
+
+    const hasAdjacentWild = jumpingWilds.some((other, oi) => oi !== i && areOrthogonallyAdjacent(w, other))
+    // Adjacent wild synergy doubles multiplier on first synergy hop (up to 256x), otherwise +1x per winning hop
+    const nextMult =
+      hasAdjacentWild && stepIndex <= 2
+        ? Math.min(256, Math.max(2, w.multiplier * 2))
+        : Math.min(256, w.multiplier + 1)
+    if (hasAdjacentWild) synergyTriggered = true
+
+    // Gather orthogonal neighbors inside 7x7 bounds, preferring unoccupied cells
+    const openNeighbors: Array<[number, number]> = []
+    const allNeighbors: Array<[number, number]> = []
+    for (const [dc, dr] of ORTHO_DIRS) {
+      const nc = w.col + dc
+      const nr = w.row + dr
+      if (nc >= 0 && nc < template.reels && nr >= 0 && nr < template.rows) {
+        allNeighbors.push([nc, nr])
+        if (!occupiedAfter.has(`${nc}:${nr}`)) {
+          openNeighbors.push([nc, nr])
+        }
+      }
+    }
+    const pool = openNeighbors.length > 0 ? openNeighbors : allNeighbors
+    const pick =
+      pool.length > 0
+        ? pool[nextInt(`slot:${template.id}:jw-hop:${stepIndex}:${i}`, pool.length)]
+        : ([w.col, w.row] as [number, number])
+
+    occupiedAfter.delete(wKey)
+    occupiedAfter.add(`${pick[0]}:${pick[1]}`)
+    nextWilds[i] = {
+      col: pick[0],
+      row: pick[1],
+      multiplier: nextMult,
+      hops: w.hops + 1,
+      fromCol: w.col,
+      fromRow: w.row,
+    }
+  }
+
+  // 2. Remove winning regular cells (keep pinned positions of jumping wilds clear for re-stamping)
+  const pinnedMap = new Map<string, JumpingWild>()
+  for (const w of nextWilds) {
+    pinnedMap.set(`${w.col}:${w.row}`, w)
+  }
+
+  const nextGrid: SlotGrid = grid.map((col, colIndex) => {
+    const survivors: string[] = []
+    for (let row = 0; row < template.rows; row++) {
+      const key = `${colIndex}:${row}`
+      if (winKeySet.has(key)) continue
+      if (wildSym && col[row] === wildSym.id) continue
+      survivors.push(col[row])
+    }
+    // Fill remaining non-pinned slots with gravity drop from top
+    const pinnedRowsInCol = new Set<number>()
+    for (const w of nextWilds) {
+      if (w.col === colIndex) pinnedRowsInCol.add(w.row)
+    }
+    const nonPinnedCount = template.rows - pinnedRowsInCol.size
+    const trimmedSurvivors = survivors.slice(-nonPinnedCount)
+    const missing = Math.max(0, nonPinnedCount - trimmedSurvivors.length)
+    const incoming: string[] = Array.from({ length: missing }, (_, idx) => {
+      const r = nextRoll(`slot:${template.id}:prism-refill:${stepIndex}:${colIndex}:${idx}`).roll
+      // Cap total simultaneous Jumping Wilds to 3
+      const canSpawnWild = nextWilds.length < 3
+      return (canSpawnWild ? weightedSymbol(template, r, mode) : weightedSymbolExcludingWild(template, r, mode)).id
+    })
+    const filledNonPinned = [...incoming, ...trimmedSurvivors]
+    const outCol: string[] = new Array(template.rows)
+    let cursor = 0
+    for (let row = 0; row < template.rows; row++) {
+      if (pinnedRowsInCol.has(row) && wildSym) {
+        outCol[row] = wildSym.id
+      } else {
+        outCol[row] = filledNonPinned[cursor++] ?? template.symbols[0].id
+      }
+    }
+    return outCol
+  })
+
+  // Register any newly tumbled wilds up to max 3
+  if (wildSym && nextWilds.length < 3) {
+    for (let col = 0; col < template.reels && nextWilds.length < 3; col++) {
+      for (let row = 0; row < template.rows && nextWilds.length < 3; row++) {
+        if (nextGrid[col][row] === wildSym.id && !pinnedMap.has(`${col}:${row}`)) {
+          const added: JumpingWild = { col, row, multiplier: 1, hops: 0 }
+          nextWilds.push(added)
+          pinnedMap.set(`${col}:${row}`, added)
+        }
+      }
+    }
+  }
+
+  return { nextGrid, nextJumpingWilds: nextWilds, synergyTriggered }
+}
+
+const OBSIDIAN_COIN_POOL = [2, 2, 3, 5, 8, 10, 15, 25, 50, 100] as const
 
 function evaluateClusterGrid(
   template: SlotTemplate,
@@ -1543,10 +1842,18 @@ export function evaluateSlot(
   const mode: OddsMode = options?.oddsMode ?? 'strict'
   const payoutBoost = mode === 'strict' ? 1 : getOddsModeConfig(mode).payoutBoost
   const safeStake = Number.isFinite(stake) && stake > 0 ? stake : 1
-  const reelHeights = options?.reelHeights ?? Array.from({ length: template.reels }, () => template.rows)
+  const reelHeights = options?.reelHeights
+    ? [...options.reelHeights]
+    : template.signatureMechanic === 'xbomb-row-shatter'
+      ? Array.from({ length: template.reels }, () =>
+          options?.featureTier === 'super'
+            ? (template.maxRows ?? 6)
+            : Math.max(template.minRows ?? 3, Math.min(template.maxRows ?? 6, Math.floor(options?.previousUnlockedRows ?? 3))),
+        )
+      : Array.from({ length: template.reels }, () => template.rows)
   const isSuper = options?.featureTier === 'super'
   const isFreeSpin = Boolean(options?.freeSpin)
-  const waysToWin = hasDynamicReelHeights(template)
+  let waysToWin = hasDynamicReelHeights(template)
     ? reelHeights.reduce((prod, h) => prod * h, 1)
     : (linePatterns[template.rows] ?? linePatterns[3]).length
 
@@ -2039,11 +2346,177 @@ export function evaluateSlot(
     }
   }
 
+  // Prism Pop (cluster-jumping-wilds): initialize / carry over Jumping Rainbow Prism Wilds (1..3)
+  let jumpingWilds: JumpingWild[] | undefined
+  let prismSynergyTriggered = false
+  if (template.signatureMechanic === 'cluster-jumping-wilds' && wildSymbol) {
+    jumpingWilds = []
+    const existingKeys = new Set<string>()
+    const carried = options?.jumpingWilds ?? options?.previousJumpingWilds ?? []
+    for (const cw of carried.slice(0, 3)) {
+      if (cw.col >= 0 && cw.col < template.reels && cw.row >= 0 && cw.row < template.rows) {
+        const key = `${cw.col}:${cw.row}`
+        if (!existingKeys.has(key)) {
+          jumpingWilds.push({ ...cw })
+          existingKeys.add(key)
+          workingGrid[cw.col][cw.row] = wildSymbol.id
+          gridMutated = true
+        }
+      }
+    }
+    if (jumpingWilds.length === 0 && isSuper) {
+      const seeds: Array<[number, number]> = [
+        [2, 2],
+        [4, 4],
+      ]
+      for (const [sc, sr] of seeds) {
+        if (sc < template.reels && sr < template.rows) {
+          jumpingWilds.push({ col: sc, row: sr, multiplier: 1, hops: 0 })
+          existingKeys.add(`${sc}:${sr}`)
+          workingGrid[sc][sr] = wildSymbol.id
+          gridMutated = true
+        }
+      }
+    }
+    // Scan naturally landed wilds on the 7x7 grid (up to 3 total)
+    for (let col = 0; col < template.reels; col++) {
+      for (let row = 0; row < template.rows; row++) {
+        if (workingGrid[col]?.[row] === wildSymbol.id) {
+          const key = `${col}:${row}`
+          if (!existingKeys.has(key)) {
+            if (jumpingWilds.length < 3) {
+              jumpingWilds.push({ col, row, multiplier: 1, hops: 0 })
+              existingKeys.add(key)
+            } else {
+              // Convert excess wild beyond 3 into regular symbol cleanly
+              workingGrid[col][row] = meta.firstRegular.id
+              gridMutated = true
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // Obsidian Shatter (xbomb-row-shatter): track unlocked rows (3..6), xBomb detonations & Nudging Golden Mystery Stacks
+  let unlockedRows: number | undefined
+  let xbombDetonations: XBombDetonation[] | undefined
+  let obsidianMysteryReveals: ObsidianMysteryReveal[] | undefined
+  let obsidianCoinPayout = 0
+  let obsidianExtraFs = 0
+  let obsidianShatterMult = 1
+  if (template.signatureMechanic === 'xbomb-row-shatter') {
+    unlockedRows = isSuper
+      ? (template.maxRows ?? 6)
+      : Math.max(
+          template.minRows ?? 3,
+          Math.min(template.maxRows ?? 6, Math.floor(reelHeights[0] ?? options?.previousUnlockedRows ?? 3)),
+        )
+    for (let c = 0; c < template.reels; c++) reelHeights[c] = unlockedRows
+    waysToWin = Math.pow(unlockedRows, template.reels)
+    xbombDetonations = []
+    obsidianMysteryReveals = []
+
+    // Nudging Golden Mystery Stacks: bonus symbols inside active rows nudge & flip into high-pay, Golden Coins, Collector, or +2 FS
+    if (bonus) {
+      const mysteryCols: Array<{ col: number; rows: number[] }> = []
+      for (let col = 0; col < template.reels; col++) {
+        const hitRows: number[] = []
+        for (let row = 0; row < unlockedRows; row++) {
+          if (workingGrid[col]?.[row] === bonus.id) {
+            hitRows.push(row)
+          }
+        }
+        if (hitRows.length > 0) {
+          // Nudge stack to cover up to 2-3 active rows on this column (avoiding scatter & wilds)
+          const stackRows: number[] = []
+          const anchor = hitRows[0]
+          for (let r = Math.max(0, anchor - 1); r < Math.min(unlockedRows, anchor + 2); r++) {
+            const id = workingGrid[col][r]
+            if (id !== scatter?.id && id !== wildSymbol?.id) {
+              stackRows.push(r)
+            }
+          }
+          if (stackRows.length > 0) mysteryCols.push({ col, rows: stackRows })
+        }
+      }
+
+      if (mysteryCols.length > 0) {
+        const premiumPool = template.symbols.filter(
+          (s) => s.id.endsWith('-hero') || s.id.endsWith('-mid1') || s.id.endsWith('-mid2'),
+        )
+        const chosenPrem =
+          premiumPool[nextInt(`slot:${template.id}:mystery-prem`, Math.max(1, premiumPool.length))] ??
+          meta.hero ??
+          meta.firstRegular
+
+        let runningCoinMult = 0
+        for (let mIdx = 0; mIdx < mysteryCols.length; mIdx++) {
+          const { col, rows: mRows } = mysteryCols[mIdx]
+          const kindRoll = nextFloat(`slot:${template.id}:mystery-kind:${col}:${mIdx}`)
+          if (kindRoll < 0.74) {
+            for (const r of mRows) {
+              workingGrid[col][r] = chosenPrem.id
+            }
+            gridMutated = true
+            obsidianMysteryReveals.push({
+              col,
+              rows: mRows,
+              kind: 'symbol',
+              symbolId: chosenPrem.id,
+            })
+          } else if (kindRoll < 0.90) {
+            const coinValues: number[] = []
+            const coinSkew = isSuper ? 3.1 : isFreeSpin ? 3.8 : 4.6
+            const rVal = nextFloat(`slot:${template.id}:mystery-coin:${col}:0`)
+            const idx = Math.min(
+              OBSIDIAN_COIN_POOL.length - 1,
+              Math.floor(Math.pow(rVal, coinSkew) * OBSIDIAN_COIN_POOL.length),
+            )
+            coinValues.push(OBSIDIAN_COIN_POOL[idx])
+            const sumMult = coinValues.reduce((a, b) => a + b, 0)
+            runningCoinMult += sumMult
+            obsidianCoinPayout += sumMult * safeStake
+            obsidianMysteryReveals.push({
+              col,
+              rows: mRows,
+              kind: 'coins',
+              coinValues,
+              coinTotalMult: sumMult,
+            })
+          } else if (kindRoll < 0.95) {
+            const collectedMult = Math.max(2, Math.min(100, runningCoinMult > 0 ? runningCoinMult : 2))
+            obsidianCoinPayout += collectedMult * safeStake
+            obsidianMysteryReveals.push({
+              col,
+              rows: mRows,
+              kind: 'collector',
+              coinTotalMult: collectedMult,
+            })
+          } else {
+            obsidianExtraFs += 2
+            obsidianMysteryReveals.push({
+              col,
+              rows: mRows,
+              kind: 'extra-fs',
+              extraFs: 2,
+            })
+          }
+        }
+      }
+    }
+  }
+
   // Evaluate wins according to template mechanic family
-  const evaluateOnce = (g: SlotGrid, tracker?: string[]): SlotWin[] => {
+  const evaluateOnce = (g: SlotGrid, tracker?: string[], activeJumpingWilds?: readonly JumpingWild[]): SlotWin[] => {
     let rawWins: SlotWin[]
-    if (template.mechanicFamily === 'megaways') {
+    if (template.signatureMechanic === 'cluster-jumping-wilds') {
+      rawWins = evaluateOrthogonalClusterGrid(template, g, reelHeights, safeStake, activeJumpingWilds ?? jumpingWilds ?? [], isFreeSpin)
+    } else if (template.mechanicFamily === 'megaways') {
       rawWins = evaluateMegawaysGrid(template, g, reelHeights, safeStake, tracker)
+      if (template.signatureMechanic === 'xbomb-row-shatter' && isFreeSpin) {
+        rawWins = rawWins.map((w) => ({ ...w, amount: w.amount * 0.54 }))
+      }
     } else if (template.mechanicFamily === 'tumble') {
       rawWins = evaluateClusterGrid(template, g, reelHeights, safeStake)
     } else {
@@ -2059,7 +2532,7 @@ export function evaluateSlot(
     }))
   }
 
-  let wins = evaluateOnce(workingGrid, topTrackerRow)
+  let wins = evaluateOnce(workingGrid, topTrackerRow, jumpingWilds)
 
   // Sandstorm Chain (Mummy Cascade): rescue dead spins into a guaranteed winning tumble cluster
   let sandstormTriggered: boolean | undefined
@@ -2165,7 +2638,9 @@ export function evaluateSlot(
   const multiplierCount = multiplierSymbol ? activeFlat.filter((id) => id === multiplierSymbol.id).length : 0
   const wildCount = wildSymbol ? activeFlat.filter((id) => id === wildSymbol.id).length : 0
 
-  let freeSpinsAwarded = scatterCount >= 3 ? template.freeSpinCount + Math.max(0, scatterCount - 3) * 2 : 0
+  let freeSpinsAwarded =
+    (scatterCount >= 3 ? template.freeSpinCount + Math.max(0, scatterCount - 3) * 2 : 0) +
+    obsidianExtraFs
   // Keep base multiplier formula invariant for deterministic unit tests (1..5.5)
   const multiplier = template.multiplier * (1 + (bonusCount >= 3 ? 1 : 0) + (scatterCount >= 4 ? 0.5 : 0) + Math.min(3, multiplierCount))
   const scatterPayout = scatter?.payouts[scatterCount] ? safeStake * scatter.payouts[scatterCount] : 0
@@ -2452,20 +2927,97 @@ export function evaluateSlot(
     (template.mechanicFamily === 'tumble' || template.mechanicFamily === 'megaways')
 
   const cascadeLadder = getCascadeLadder(template, isFreeSpin, isSuper)
-  if (canCascade && wins.length > 0) {
+  const hasInitialXBomb =
+    template.signatureMechanic === 'xbomb-row-shatter' &&
+    Boolean(wildSymbol) &&
+    workingGrid.some((col, c) => col.slice(0, reelHeights[c] ?? 3).includes(wildSymbol!.id))
+
+  if (canCascade && (wins.length > 0 || hasInitialXBomb)) {
     let stepGrid = workingGrid.map((c) => [...c])
     let stepTracker = topTrackerRow ? [...topTrackerRow] : undefined
     let stepWins = wins
     let stepIdx = 0
-    while (stepWins.length > 0 && stepIdx < cascadeLadder.length) {
+    while (stepIdx < cascadeLadder.length) {
+      // Find active xBombs for obsidian-shatter
+      const stepXBombs: Array<[number, number]> = []
+      if (template.signatureMechanic === 'xbomb-row-shatter' && wildSymbol) {
+        const curH = unlockedRows ?? 3
+        for (let c = 0; c < template.reels; c++) {
+          for (let r = 0; r < curH; r++) {
+            if (stepGrid[c]?.[r] === wildSymbol.id) {
+              stepXBombs.push([c, r])
+            }
+          }
+        }
+      }
+
+      if (stepWins.length === 0 && stepXBombs.length === 0) break
+
       const boostedStepWins = applyAndAdvanceSpots(stepWins)
       if (stepIdx === 0) {
         wins = boostedStepWins
       }
-      const stepMult = cascadeLadder[stepIdx]
-      maxCascadeMultiplier = stepMult
+
+      // Compute step multiplier: obsidian-shatter uses its own progressive shatterMult (+1x per win/xBomb)
+      const stepMult =
+        template.signatureMechanic === 'xbomb-row-shatter'
+          ? obsidianShatterMult
+          : cascadeLadder[stepIdx]
+      maxCascadeMultiplier = Math.max(maxCascadeMultiplier, stepMult)
+
       const stepWinCells = boostedStepWins.flatMap((w) => w.cells)
-      const uniqueStepKeys = new Set(stepWinCells.map(([c, r]) => `${c}:${r}`))
+      const removeCells: Array<[number, number]> = [...stepWinCells]
+
+      // Obsidian Shatter: detonate xBombs & shatter locked rows open (+1 row & +1x mult per win or xBomb!)
+      if (template.signatureMechanic === 'xbomb-row-shatter' && unlockedRows !== undefined) {
+        const prevRows = unlockedRows
+        let shattersThisStep = 0
+        if (stepWins.length > 0) {
+          shattersThisStep += 1
+          obsidianShatterMult += 1
+        }
+        for (const [bc, br] of stepXBombs) {
+          shattersThisStep += 1
+          obsidianShatterMult += 1
+          const blasted: Array<[number, number]> = [[bc, br]]
+          for (const [dc, dr] of ORTHO_DIRS) {
+            const nc = bc + dc
+            const nr = br + dr
+            if (nc >= 0 && nc < template.reels && nr >= 0 && nr < unlockedRows) {
+              const nid = stepGrid[nc]?.[nr]
+              if (nid && nid !== scatter?.id && nid !== wildSymbol?.id) {
+                blasted.push([nc, nr])
+              }
+            }
+          }
+          removeCells.push(...blasted)
+          const shatteredRow = Math.min((template.maxRows ?? 6) - 1, Math.min(template.maxRows ?? 6, unlockedRows + shattersThisStep) - 1)
+          xbombDetonations!.push({
+            col: bc,
+            row: br,
+            shatteredRow,
+            multAfter: obsidianShatterMult,
+            blastedCells: blasted,
+          })
+        }
+        unlockedRows = Math.min(template.maxRows ?? 6, unlockedRows + shattersThisStep)
+        for (let c = 0; c < template.reels; c++) reelHeights[c] = unlockedRows
+        waysToWin = Math.pow(unlockedRows, template.reels)
+        // Populate newly unlocked bottom rows with fresh deterministic symbols
+        if (unlockedRows > prevRows) {
+          for (let c = 0; c < template.reels; c++) {
+            for (let r = prevRows; r < unlockedRows; r++) {
+              const nr = nextRoll(`slot:${template.id}:shatter-unlock:${stepIdx}:${c}:${r}`).roll
+              stepGrid[c][r] = (c === 0
+                ? weightedSymbolExcludingWild(template, nr, mode)
+                : weightedSymbol(template, nr, mode)).id
+            }
+          }
+        }
+        maxCascadeMultiplier = Math.max(maxCascadeMultiplier, obsidianShatterMult)
+      }
+
+      const uniqueStepKeys = new Set(removeCells.map(([c, r]) => `${c}:${r}`))
       chargeClearedCount += uniqueStepKeys.size
       const stepBase = boostedStepWins.reduce((sum, w) => sum + w.amount, 0)
       const stepPayout = stepBase * stepMult
@@ -2473,30 +3025,46 @@ export function evaluateSlot(
         step: stepIdx + 1,
         grid: stepGrid.map((c) => [...c]),
         wins: boostedStepWins,
-        winningCells: stepWinCells,
+        winningCells: removeCells,
         cascadeMultiplier: stepMult,
         stepPayout,
       })
       if (stepIdx > 0) {
         cascadeTotalPayout += stepPayout
       }
-      const { nextGrid, incomingCoords } = dropCascadeGrid(template, stepGrid, stepWinCells, reelHeights, stepIdx + 1, mode)
-      stepGrid = nextGrid
-      if (stepTracker) {
-        // Shift top tracker row left and bring in a fresh symbol on cascade
-        const fresh = weightedSymbol(template, nextRoll(`slot:${template.id}:tracker-cascade:${stepIdx + 1}`).roll, mode).id
-        stepTracker = [...stepTracker.slice(1), fresh]
-      }
-      // Scan newly tumbled symbols for additional Zeus multiplier orbs
-      if (template.signatureMechanic === 'orb-accumulator' && multiplierSymbol && multiplierOrbs) {
-        for (const [col, row] of incomingCoords) {
-          if (stepGrid[col]?.[row] === multiplierSymbol.id) {
-            const value = rollOrbValue(template.id, `cascade:${stepIdx + 1}:${col}:${row}`, isSuper, isFreeSpin)
-            multiplierOrbs.push({ col, row, value, color: orbColorForValue(value) })
+
+      if (template.signatureMechanic === 'cluster-jumping-wilds' && jumpingWilds) {
+        const hopped = hopJumpingWildsAndRefill(
+          template,
+          stepGrid,
+          stepWinCells,
+          jumpingWilds,
+          stepIdx + 1,
+          mode,
+        )
+        stepGrid = hopped.nextGrid
+        jumpingWilds = hopped.nextJumpingWilds
+        if (hopped.synergyTriggered) prismSynergyTriggered = true
+      } else {
+        const { nextGrid, incomingCoords } = dropCascadeGrid(template, stepGrid, removeCells, reelHeights, stepIdx + 1, mode)
+        stepGrid = nextGrid
+        if (stepTracker) {
+          // Shift top tracker row left and bring in a fresh symbol on cascade
+          const fresh = weightedSymbol(template, nextRoll(`slot:${template.id}:tracker-cascade:${stepIdx + 1}`).roll, mode).id
+          stepTracker = [...stepTracker.slice(1), fresh]
+        }
+        // Scan newly tumbled symbols for additional Zeus multiplier orbs
+        if (template.signatureMechanic === 'orb-accumulator' && multiplierSymbol && multiplierOrbs) {
+          for (const [col, row] of incomingCoords) {
+            if (stepGrid[col]?.[row] === multiplierSymbol.id) {
+              const value = rollOrbValue(template.id, `cascade:${stepIdx + 1}:${col}:${row}`, isSuper, isFreeSpin)
+              multiplierOrbs.push({ col, row, value, color: orbColorForValue(value) })
+            }
           }
         }
       }
-      stepWins = evaluateOnce(stepGrid, stepTracker)
+
+      stepWins = evaluateOnce(stepGrid, stepTracker, jumpingWilds)
       stepIdx += 1
     }
   } else if (wins.length > 0 && multiplierSpots) {
@@ -2908,6 +3476,45 @@ export function evaluateSlot(
           accentHex: template.atmosphere.accentHex,
         }
       }
+    } else if (template.signatureMechanic === 'cluster-jumping-wilds' && jumpingWilds && jumpingWilds.length > 0) {
+      const hoppedWilds = jumpingWilds.filter((w) => w.hops > 0)
+      if (hoppedWilds.length > 0) {
+        const peakPrism = Math.max(...jumpingWilds.map((w) => w.multiplier))
+        uniqueEvent = {
+          twistId: 'prism-jumping-clusters',
+          headline: prismSynergyTriggered ? `PRISM SYNERGY ${peakPrism}×!` : `JUMPING PRISM ${peakPrism}×!`,
+          detail: prismSynergyTriggered
+            ? `Adjacent Jumping Prism Wilds doubled up to ${peakPrism}× across ${cascades.length} cascade${cascades.length === 1 ? '' : 's'}!`
+            : `${hoppedWilds.length} Rainbow Prism Wild${hoppedWilds.length === 1 ? '' : 's'} hopped and boosted up to ${peakPrism}×!`,
+          bonusMultiplier: peakPrism,
+          affectedCells: hoppedWilds.map((w) => [w.col, w.row]),
+          accentHex: template.atmosphere.accentHex,
+        }
+      }
+    } else if (template.signatureMechanic === 'xbomb-row-shatter') {
+      const unlocked = unlockedRows ?? 3
+      const detonations = xbombDetonations?.length ?? 0
+      const reveals = obsidianMysteryReveals?.length ?? 0
+      if (detonations > 0 || unlocked > 3 || reveals > 0) {
+        uniqueEvent = {
+          twistId: 'obsidian-row-shatter',
+          headline:
+            detonations > 0
+              ? `xBOMB SHATTER ${unlocked} ROWS!`
+              : reveals > 0
+                ? `MYSTERY STACK REVEAL!`
+                : `ROW UNLOCKED · ${waysToWin.toLocaleString()} WAYS!`,
+          detail:
+            detonations > 0
+              ? `${detonations} xBomb${detonations === 1 ? '' : 's'} shattered the grid to 6×${unlocked} (${waysToWin.toLocaleString()} ways · ${obsidianShatterMult}×)!`
+              : reveals > 0
+                ? `${reveals} Golden Mystery Stack${reveals === 1 ? '' : 's'} flipped open${obsidianCoinPayout > 0 ? ` for +${Math.round(obsidianCoinPayout / safeStake)}×` : ''}${obsidianExtraFs > 0 ? ` +${obsidianExtraFs} FS` : ''}!`
+                : `Cascade shattered steel lock to 6×${unlocked} (${waysToWin.toLocaleString()} ways · ${obsidianShatterMult}×)!`,
+          bonusMultiplier: obsidianShatterMult,
+          affectedCells: xbombDetonations?.map((d) => [d.col, d.row]),
+          accentHex: template.atmosphere.accentHex,
+        }
+      }
     }
   }
 
@@ -2930,7 +3537,12 @@ export function evaluateSlot(
 
   const combinedMechanicBoost = Math.min(maxEffectiveBoost, 1 + activeMechanicExtras)
   const baseMultExtra = Math.max(0, multiplier - 1)
-  const persistentExtra = Math.max(0, persistentMult - 1)
+  const persistentExtra =
+    template.signatureMechanic === 'cluster-jumping-wilds'
+      ? Math.max(0, (persistentMult - 1) * 0.25)
+      : template.signatureMechanic === 'xbomb-row-shatter'
+        ? Math.max(0, (persistentMult - 1) * 0.30)
+        : Math.max(0, persistentMult - 1)
   const cascadeExtra = Math.max(0, maxCascadeMultiplier - 1)
 
   const effectiveMultiplier = Math.min(
@@ -2964,7 +3576,7 @@ export function evaluateSlot(
     baseLineWin * lineBoostForPayout +
     scatterPayout * scatterBoostForPayout +
     cascadeTotalPayout * cascadeBoostForPayout +
-    (collectorTotal + holdAndWinBonusDelta) * collectorBoostForPayout +
+    (collectorTotal + holdAndWinBonusDelta + obsidianCoinPayout) * collectorBoostForPayout +
     (bookScatterPayout ?? 0) * bookBoostForPayout
 
   const maxWinCap = safeStake * parseSlotMaxWin(template.maxWin)
@@ -3026,6 +3638,10 @@ export function evaluateSlot(
     ...(splitCells !== undefined ? { splitCells } : {}),
     ...(nudgeReels !== undefined ? { nudgeReels } : {}),
     ...(roamingWilds !== undefined ? { roamingWilds } : {}),
+    ...(jumpingWilds !== undefined ? { jumpingWilds } : {}),
+    ...(unlockedRows !== undefined ? { unlockedRows } : {}),
+    ...(xbombDetonations !== undefined ? { xbombDetonations } : {}),
+    ...(obsidianMysteryReveals !== undefined ? { obsidianMysteryReveals } : {}),
     ...(syncedReels !== undefined ? { syncedReels } : {}),
     ...(chargeMeter !== undefined ? { chargeMeter } : {}),
     ...(bookSpecialSymbolId !== undefined ? { bookSpecialSymbolId } : {}),
@@ -3171,6 +3787,8 @@ export function spinSlot(
     previousGlobalOrbMult: options?.previousGlobalOrbMult,
     previousTrailStep: options?.previousTrailStep,
     previousRoamingWilds: options?.previousRoamingWilds,
+    previousJumpingWilds: options?.previousJumpingWilds,
+    previousUnlockedRows: options?.previousUnlockedRows,
     roamingWilds: roll.roamingWilds,
     lanternMerged: roll.lanternMerged,
     bookSpecialSymbolId: options?.bookSpecialSymbolId,

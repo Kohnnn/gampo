@@ -134,11 +134,18 @@ function SidebarContent({
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>(() => ({
     slots:
       location.pathname === '/celestial-princess' ||
-      location.pathname === '/moonlight-trinity',
+      location.pathname === '/moonlight-trinity' ||
+      location.pathname === '/prism-pop' ||
+      location.pathname === '/obsidian-shatter',
     markets:
       location.pathname === '/leverage-arena' ||
       location.pathname === '/pulse-markets' ||
       location.pathname === '/stock-market-live',
+    cs2:
+      location.pathname === '/skin-jackpot' ||
+      location.pathname === '/skin-coinflip' ||
+      location.pathname === '/case-battles' ||
+      location.pathname === '/skin-roulette',
   }))
   const prevPathRef = useRef(location.pathname)
 
@@ -148,7 +155,9 @@ function SidebarContent({
       setActiveVertical(location.pathname.startsWith('/sportsbook') ? 'sports' : 'casino')
       if (
         location.pathname === '/celestial-princess' ||
-        location.pathname === '/moonlight-trinity'
+        location.pathname === '/moonlight-trinity' ||
+        location.pathname === '/prism-pop' ||
+        location.pathname === '/obsidian-shatter'
       ) {
         setExpandedGroups((prev) => ({ ...prev, slots: true }))
       } else if (
@@ -157,6 +166,13 @@ function SidebarContent({
         location.pathname === '/stock-market-live'
       ) {
         setExpandedGroups((prev) => ({ ...prev, markets: true }))
+      } else if (
+        location.pathname === '/skin-jackpot' ||
+        location.pathname === '/skin-coinflip' ||
+        location.pathname === '/case-battles' ||
+        location.pathname === '/skin-roulette'
+      ) {
+        setExpandedGroups((prev) => ({ ...prev, cs2: true }))
       }
     }
   }, [location.pathname])
@@ -181,8 +197,10 @@ function SidebarContent({
         to: '/slots-lobby',
         icon: Layers3,
         count: categoryCounts.slots,
-        matchPaths: ['/slots-lobby', '/slots'],
+        matchPaths: ['/slots-lobby', '/slots', '/prism-pop', '/obsidian-shatter'],
         children: [
+          { label: 'Prism Pop', to: '/prism-pop', icon: Sparkles },
+          { label: 'Obsidian Shatter', to: '/obsidian-shatter', icon: Flame },
           { label: 'Celestial Princess', to: '/celestial-princess', icon: WandSparkles },
           { label: 'Moonlight Trinity', to: '/moonlight-trinity', icon: MoonStar },
         ],
@@ -212,14 +230,32 @@ function SidebarContent({
         to: '/live',
         icon: Radio,
         count: categoryCounts.liveTables,
+        matchPaths: ['/live', '/lightning-dice', '/ultimate-holdem', '/craps-live', '/bac-bo'],
       },
       {
         id: 'cs2',
         label: 'CS2 Arena',
         to: '/cases',
         icon: Package,
-        count: inventoryCount > 0 ? inventoryCount : 6,
-        matchPaths: ['/cases', '/inventory', '/upgrader', '/roll', '/clucknboom', '/diceduels'],
+        count: inventoryCount > 0 ? inventoryCount : 10,
+        matchPaths: [
+          '/cases',
+          '/case-battles',
+          '/skin-jackpot',
+          '/skin-coinflip',
+          '/skin-roulette',
+          '/inventory',
+          '/upgrader',
+          '/roll',
+          '/clucknboom',
+          '/diceduels',
+        ],
+        children: [
+          { label: 'Skin Jackpot', to: '/skin-jackpot' },
+          { label: 'Skin Coinflip', to: '/skin-coinflip' },
+          { label: 'Case Battles', to: '/case-battles' },
+          { label: 'Skin Roulette X14', to: '/skin-roulette' },
+        ],
       },
       {
         id: 'sportsbook',

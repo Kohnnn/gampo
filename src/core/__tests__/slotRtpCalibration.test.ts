@@ -51,7 +51,7 @@ function stubDeterministicCrypto() {
   return () => vi.stubGlobal('crypto', originalCrypto)
 }
 
-describe('core/slotRtpCalibration (Strict commercial casino math across all 29 slots)', () => {
+describe('core/slotRtpCalibration (Strict commercial casino math across all 31 slots)', () => {
   it('defaults fresh oddsModeStore state to strict even when legacy lucky key exists', async () => {
     const map = new Map<string, string>([['gampo_v2_odds_mode', JSON.stringify('lucky')]])
     vi.stubGlobal('localStorage', {
@@ -81,9 +81,9 @@ describe('core/slotRtpCalibration (Strict commercial casino math across all 29 s
     expect(freshStore.getActiveOddsMode()).toBe('strict')
   })
 
-  it('wires all 29 SLOT_TEMPLATES mascotWinAsset, bespoke rank sprites (zero rankPrefix overrides), and custom 10 rank WebPs on disk (33/33 win-pose parity)', () => {
-    expect(STANDALONE_SLOT_IDS).toHaveLength(28)
-    expect(ALL_SLOT_IDS).toHaveLength(29)
+  it('wires all 31 SLOT_TEMPLATES mascotWinAsset, bespoke rank sprites (zero rankPrefix overrides), and custom 10 rank WebPs on disk (35/35 win-pose parity)', () => {
+    expect(STANDALONE_SLOT_IDS).toHaveLength(30)
+    expect(ALL_SLOT_IDS).toHaveLength(31)
     expect(ALL_SLOT_IDS).toContain('dragons-fortune')
     expect(ALL_SLOT_IDS).toContain('zeus-vs-hades')
     expect(ALL_SLOT_IDS).toContain('cyber-kitsune')
@@ -92,6 +92,8 @@ describe('core/slotRtpCalibration (Strict commercial casino math across all 29 s
     expect(ALL_SLOT_IDS).toContain('neon-siren-2099')
     expect(ALL_SLOT_IDS).toContain('astral-valkyrie')
     expect(ALL_SLOT_IDS).toContain('sakura-phantom')
+    expect(ALL_SLOT_IDS).toContain('prism-pop')
+    expect(ALL_SLOT_IDS).toContain('obsidian-shatter')
 
     const templatesSource = readFileSync(
       resolve(process.cwd(), 'src/engines/slot/slotTemplates.ts'),
@@ -142,7 +144,7 @@ describe('core/slotRtpCalibration (Strict commercial casino math across all 29 s
         expect(existsSync(artPath), `Missing art asset on disk for ${slotId}: ${artUrl}`).toBe(true)
       }
     }
-    expect(totalSpritesOnDisk).toBe(29 * 12)
+    expect(totalSpritesOnDisk).toBe(31 * 12)
     // Verify retired CLIPPED_TEN_PREFIXES now render native custom 10 WebP sprites
     for (const unclippedId of ['vault-rush', 'phoenix-megaways', 'gummy-drops', 'bars'] as const) {
       const tenSym = SLOT_TEMPLATES[unclippedId].symbols.find((s) => s.label === '10')
@@ -155,7 +157,7 @@ describe('core/slotRtpCalibration (Strict commercial casino math across all 29 s
     }
   })
 
-  it('maintains authentic Strict base-game Monte Carlo RTP [0.45..0.82] and Hit Rate [0.15..0.40] across ALL 29 slots', () => {
+  it('maintains authentic Strict base-game Monte Carlo RTP [0.45..0.82] and Hit Rate [0.15..0.40] across ALL 31 slots', () => {
     const restoreCrypto = stubDeterministicCrypto()
     const spinsPerSlot = 1500
     const stake = 10
@@ -251,7 +253,7 @@ describe('core/slotRtpCalibration (Strict commercial casino math across all 29 s
     }
   }, 15_000)
 
-  it('strictly enforces hard template.maxWin cap even on extreme stacked super rolls across all 29 slots', () => {
+  it('strictly enforces hard template.maxWin cap even on extreme stacked super rolls across all 31 slots', () => {
     const restoreCrypto = stubDeterministicCrypto()
     try {
       for (const slotId of ALL_SLOT_IDS) {
@@ -303,6 +305,8 @@ describe('core/slotRtpCalibration (Strict commercial casino math across all 29 s
       'neon-siren-2099',
       'astral-valkyrie',
       'sakura-phantom',
+      'prism-pop',
+      'obsidian-shatter',
     ]
 
     const countFreshWildsAndScatters = (
@@ -426,6 +430,8 @@ describe('core/slotRtpCalibration (Strict commercial casino math across all 29 s
           let globalOrbMult = triggerEval.globalOrbMultiplier ?? 0
           let trailStep = triggerEval.collectorTrail?.trailStep ?? 0
           let roamingWilds: RoamingWild[] = triggerEval.roamingWilds ?? []
+          let jumpingWilds = triggerEval.jumpingWilds ?? []
+          let unlockedRows = triggerEval.unlockedRows ?? (template.minRows ?? template.rows)
           const bookSpecialSymbolId =
             template.signatureMechanic === 'book-expand'
               ? chooseBookSpecialSymbol(slotId, `mc-book-${round}`)
@@ -445,6 +451,8 @@ describe('core/slotRtpCalibration (Strict commercial casino math across all 29 s
               previousGlobalOrbMult: globalOrbMult > 0 ? globalOrbMult : undefined,
               previousTrailStep: trailStep > 0 ? trailStep : undefined,
               previousRoamingWilds: roamingWilds.length > 0 ? roamingWilds : undefined,
+              previousJumpingWilds: jumpingWilds.length > 0 ? jumpingWilds : undefined,
+              previousUnlockedRows: template.signatureMechanic === 'xbomb-row-shatter' ? unlockedRows : undefined,
               lockedSyncCols: slotId === 'storm-banner' ? [1, 2] : undefined,
             })
 
@@ -464,6 +472,8 @@ describe('core/slotRtpCalibration (Strict commercial casino math across all 29 s
             if (fsEval.globalOrbMultiplier !== undefined) globalOrbMult = fsEval.globalOrbMultiplier
             if (fsEval.collectorTrail) trailStep = fsEval.collectorTrail.trailStep
             if (fsEval.roamingWilds) roamingWilds = fsEval.roamingWilds
+            if (fsEval.jumpingWilds) jumpingWilds = fsEval.jumpingWilds
+            if (fsEval.unlockedRows !== undefined) unlockedRows = fsEval.unlockedRows
 
             const freshCount = countFreshWildsAndScatters(
               fsEval.grid,

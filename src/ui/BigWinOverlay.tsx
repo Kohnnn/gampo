@@ -11,6 +11,7 @@ import {
   Gem,
   Gift,
   Pause,
+  Play,
   Radio,
   Sparkles,
   Star,
@@ -32,6 +33,7 @@ import {
 } from '../core/bigWinThresholds'
 import { formatCredits } from '../core/format'
 import { progressionStore } from '../core/progressionStore'
+import { spinReplayStore } from '../core/spinReplayStore'
 import { walletStore } from '../core/walletStore'
 import {
   SLOT_TEMPLATES,
@@ -81,6 +83,10 @@ export interface BigWinOverlayProps {
   stakeGc?: number
   /** True when replaying a saved hit from the Flex Vault — suppresses duplicate milestone bonus drops */
   isReplay?: boolean
+  /** Optional deterministic replay ID (from spinReplayStore) enabling 1-click "Replay Spin" */
+  replayId?: string
+  /** Optional handler invoked when the user clicks "Replay Spin" */
+  onReplaySpin?: (replayId?: string) => void
 }
 
 interface MilestoneRelicSummary {
@@ -168,6 +174,12 @@ const KNOWN_WIN_POSE_MASCOT_SLUGS = new Set<string>([
   'vault-rush',
   'wanted-revelation',
   'zeus-vs-hades',
+  'crimson-empress',
+  'neon-siren-2099',
+  'astral-valkyrie',
+  'sakura-phantom',
+  'prism-pop',
+  'obsidian-shatter',
 ])
 
 function resolveMascotCandidates(rawUrl: string | null): { primary: string | null; fallback: string | null } {
@@ -415,6 +427,11 @@ const VELVET_TABLE_SLUGS = new Set<string>([
   'craps',
   'crapslive',
   'craps-underground',
+  'lightning-dice',
+  'lightningdice',
+  'ultimate-holdem',
+  'ultimateholdem',
+  'uth',
 ])
 
 const CS2_TACTICAL_SLUGS = new Set<string>([
@@ -430,6 +447,12 @@ const CS2_TACTICAL_SLUGS = new Set<string>([
   'skinroulette',
   'cs2-skin-roulette',
   'roulette-x14',
+  'skin-jackpot',
+  'skinjackpot',
+  'cs2-jackpot',
+  'skin-coinflip',
+  'skincoinflip',
+  'cs2-coinflip',
 ])
 
 function lookupSlotTemplate(slug: string): SlotTemplate | null {
@@ -828,6 +851,8 @@ export function BigWinOverlay({
   hitSubdetail,
   stakeGc,
   isReplay = false,
+  replayId,
+  onReplaySpin,
 }: BigWinOverlayProps) {
   const reducedMotionHook = useReducedMotion()
   const storeReducedMotion = walletStore((s) => s.reducedMotion)
@@ -1657,6 +1682,42 @@ export function BigWinOverlay({
     ],
   )
 
+  const resolvedReplayId = useMemo(() => {
+    if (replayId && replayId.trim()) return replayId.trim()
+    if (gameSlug) {
+      const latest = spinReplayStore.getState().getLatestReplayForSlot(gameSlug)
+      if (latest) return latest.id
+    }
+    return null
+  }, [gameSlug, replayId])
+
+  const handleReplaySpin = useCallback(
+    (event: React.MouseEvent) => {
+      event.stopPropagation()
+      playSound('click')
+      if (onReplaySpin) {
+        onReplaySpin(resolvedReplayId ?? undefined)
+        onClose?.()
+        return
+      }
+      if (resolvedReplayId) {
+        spinReplayStore.getState().setActiveReplayId(resolvedReplayId)
+        if (typeof window !== 'undefined') {
+          try {
+            const url = new URL(window.location.href)
+            url.searchParams.set('replay', resolvedReplayId)
+            window.history.replaceState({}, '', url.toString())
+            window.dispatchEvent(new CustomEvent('gampo:spin-replay', { detail: { replayId: resolvedReplayId } }))
+          } catch {
+            // ignore URL update failures in restricted environments
+          }
+        }
+        onClose?.()
+      }
+    },
+    [onClose, onReplaySpin, resolvedReplayId],
+  )
+
   const handleCollectAndContinue = useCallback(
     (event: React.MouseEvent) => {
       event.stopPropagation()
@@ -2468,6 +2529,18 @@ export function BigWinOverlay({
 
             {/* Minimalist Translucent Floating Action Pills cleanly beneath */}
             <div className="relative z-20 mt-4 flex w-full flex-wrap items-center justify-center gap-2 sm:mt-5 sm:gap-2.5">
+              {(onReplaySpin || resolvedReplayId) && (
+                <button
+                  type="button"
+                  onClick={handleReplaySpin}
+                  data-testid="bigwin-replay-spin-btn"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-full border border-violet-300/60 bg-violet-500/24 px-3.5 py-2 text-[11px] font-bold text-violet-100 backdrop-blur-md transition hover:border-violet-200 hover:bg-violet-500/38 sm:px-4 sm:text-xs"
+                >
+                  <Play className="h-3.5 w-3.5 fill-current text-violet-200" />
+                  <span>Replay Spin</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={handleSaveToFlexVault}

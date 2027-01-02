@@ -155,7 +155,7 @@ const MARQUEE_COMPETITIONS: ReadonlyArray<{ score: number; keywords: readonly st
   { score: 92, keywords: ['nba', 'super bowl', 'nfl'] },
   { score: 88, keywords: ['premier league', 'epl', 'la liga', 'serie a', 'bundesliga', 'ligue 1'] },
   { score: 84, keywords: ['nhl', 'mlb', 'ncaab', 'ncaaf', 'march madness'] },
-  { score: 82, keywords: ['iem', 'blast', 'esl pro', 'pgl', 'lck', 'lec', 'lcs', 'vct', 'international'] },
+  { score: 86, keywords: ['cs2 major', 'pgl major', 'iem', 'blast', 'esl pro', 'lck', 'worlds', 'lec', 'lcs', 'vct', 'valorant', 'international'] },
   { score: 80, keywords: ['ufc', 'formula 1', 'f1', 'grand prix', 'wimbledon', 'us open', 'roland garros', 'australian open'] },
   { score: 74, keywords: ['europa league', 'copa libertadores', 'mls', 'euroleague', 'atp', 'wta'] },
 ]
@@ -168,7 +168,7 @@ const FAMOUS_TEAMS: readonly string[] = [
   'chiefs', 'eagles', '49ers', 'bills', 'ravens', 'cowboys', 'lions', 'packers',
   'yankees', 'dodgers', 'red sox', 'mets', 'astros', 'braves', 'phillies', 'cubs',
   'rangers', 'maple leafs', 'oilers', 'panthers', 'bruins', 'avalanche', 'stars', 'canadiens',
-  'natus vincere', 'navi', 'faze', 'vitality', 'g2', 'spirit', 'mouz', 't1', 'gen.g', 'fnatic', 'liquid', 'cloud9',
+  'natus vincere', 'navi', 'faze', 'vitality', 'g2', 'spirit', 'mouz', 't1', 'gen.g', 'blg', 'fnatic', 'sentinels', 'paper rex', 'heretics', 'liquid', 'cloud9',
   'ferrari', 'mercedes', 'red bull', 'mclaren', 'verstappen', 'hamilton', 'leclerc', 'norris',
 ]
 
@@ -559,7 +559,7 @@ function defaultTotalLine(sport: SportCategory, seed: string): number {
   if (sport === 'Football') return Math.round(41 + jitter * 12) + 0.5
   if (sport === 'Hockey') return jitter > 0.45 ? 5.5 : 6.5
   if (sport === 'Baseball') return jitter > 0.5 ? 8.5 : 7.5
-  if (sport === 'Esports') return 2.5
+  if (sport === 'Esports') return 21.5
   if (sport === 'Tennis') return 22.5
   if (sport === 'MMA') return 2.5
   return 2.5
@@ -631,11 +631,12 @@ function buildSgpProps(
       ]
     case 'Esports':
       return [
+        makeProp('pistol-home', `${shortHome} Pistol Round Winner`, `${shortHome} Pistol`, clamp(0.5 + (hBias - 0.5) * 0.45, 0.34, 0.66), 'Pistol Round Winner', 'pistol'),
+        makeProp('pistol-away', `${shortAway} Pistol Round Winner`, `${shortAway} Pistol`, clamp(0.5 + (aBias - 0.5) * 0.45, 0.34, 0.66), 'Pistol Round Winner', 'pistol'),
+        makeProp('first-blood-home', `${shortHome} First Blood`, `${shortHome} FB`, clamp(0.5 + (hBias - 0.5) * 0.5, 0.32, 0.68), 'First Blood', 'first-blood'),
+        makeProp('first-blood-away', `${shortAway} First Blood`, `${shortAway} FB`, clamp(0.5 + (aBias - 0.5) * 0.5, 0.32, 0.68), 'First Blood', 'first-blood'),
         makeProp('map1-home', `${shortHome} Win Map 1`, `${shortHome} M1`, clamp(hBias * 0.96, 0.24, 0.78), 'Map Winner', 'map1'),
-        makeProp('map1-away', `${shortAway} Win Map 1`, `${shortAway} M1`, clamp(aBias * 0.96, 0.22, 0.76), 'Map Winner', 'map1'),
-        makeProp('first-blood-home', `${shortHome} First Blood / Pistol`, `${shortHome} FB`, clamp(0.5 + (hBias - 0.5) * 0.5, 0.32, 0.68), 'Opening', 'fb'),
         makeProp('maps-o25', 'Series Goes 3 Maps (Over 2.5)', 'O 2.5 Maps', 0.44, 'Series Length', 'maps'),
-        makeProp('clean-sweep', 'Match Ends 2-0 Clean Sweep', '2-0 Sweep', 0.56, 'Series Length', 'maps'),
       ]
     case 'Football':
       return [
@@ -759,7 +760,7 @@ function buildFixtureMarkets(
             id: `${fixtureId}:moneyline:home`,
             fixtureId,
             marketKind: 'moneyline',
-            marketTitle: 'Moneyline',
+            marketTitle: sport === 'Esports' ? 'Match Winner' : 'Moneyline',
             side: 'home',
             label: homeTeam,
             shortLabel: '1',
@@ -773,7 +774,7 @@ function buildFixtureMarkets(
             id: `${fixtureId}:moneyline:away`,
             fixtureId,
             marketKind: 'moneyline',
-            marketTitle: 'Moneyline',
+            marketTitle: sport === 'Esports' ? 'Match Winner' : 'Moneyline',
             side: 'away',
             label: awayTeam,
             shortLabel: '2',
@@ -839,7 +840,7 @@ function buildFixtureMarkets(
           id: `${fixtureId}:moneyline:home`,
           fixtureId,
           marketKind: 'moneyline',
-          marketTitle: 'Moneyline',
+          marketTitle: sport === 'Esports' ? 'Match Winner' : 'Moneyline',
           side: 'home',
           label: homeTeam,
           shortLabel: '1',
@@ -853,7 +854,7 @@ function buildFixtureMarkets(
           id: `${fixtureId}:moneyline:away`,
           fixtureId,
           marketKind: 'moneyline',
-          marketTitle: 'Moneyline',
+          marketTitle: sport === 'Esports' ? 'Match Winner' : 'Moneyline',
           side: 'away',
           label: awayTeam,
           shortLabel: '2',
@@ -873,7 +874,14 @@ function buildFixtureMarkets(
   const hasRealSpread =
     Boolean(rawQuotes.spread?.homeOdds && rawQuotes.spread.homeOdds > 1.01) &&
     Boolean(rawQuotes.spread?.awayOdds && rawQuotes.spread.awayOdds > 1.01)
-  const spTitle = sport === 'Hockey' ? 'Puck Line' : sport === 'Baseball' ? 'Run Line' : 'Spread'
+  const spTitle =
+    sport === 'Hockey'
+      ? 'Puck Line'
+      : sport === 'Baseball'
+        ? 'Run Line'
+        : sport === 'Esports'
+          ? 'Map Handicap'
+          : 'Spread'
   const spHomeLine = rawQuotes.spread?.homeLine ?? defaultSpreadLine(sport, effectiveHomeProb)
   const spAwayLine = rawQuotes.spread?.awayLine ?? (spHomeLine === 0 ? 0 : -spHomeLine)
   const spHomeOdds = hasRealSpread
@@ -927,7 +935,7 @@ function buildFixtureMarkets(
       : sport === 'Baseball'
         ? 'Total Runs'
         : sport === 'Esports'
-          ? 'Total Maps'
+          ? 'Total Rounds'
           : 'Total Points'
   const totLine = rawQuotes.total?.line ?? defaultTotalLine(sport, fixtureId)
   const overOdds = hasRealTotal
@@ -1572,14 +1580,22 @@ interface FallbackSeed {
   marqueeScore: number
 }
 
+export const ESPORTS_SHOWCASE_SEEDS: readonly FallbackSeed[] = [
+  { id: 'sim-esp-cs2-1', sport: 'Esports', league: 'CS2 Majors · PGL Major', region: 'CS2', homeTeam: 'NAVI', awayTeam: 'Vitality', status: 'live', offsetMin: -42, clock: 'Map 2 · R20', homeScore: 11, awayScore: 9, marqueeScore: 91 },
+  { id: 'sim-esp-cs2-2', sport: 'Esports', league: 'CS2 Majors · IEM Katowice', region: 'CS2', homeTeam: 'FaZe', awayTeam: 'Spirit', status: 'live', offsetMin: -28, clock: 'Map 1 · R16', homeScore: 8, awayScore: 7, marqueeScore: 89 },
+  { id: 'sim-esp-lol-1', sport: 'Esports', league: 'LoL LCK / Worlds', region: 'LoL', homeTeam: 'T1', awayTeam: 'Gen.G', status: 'live', offsetMin: -54, clock: 'Game 2 · 24:15', homeScore: 1, awayScore: 0, marqueeScore: 93 },
+  { id: 'sim-esp-lol-2', sport: 'Esports', league: 'LoL LCK / Worlds', region: 'LoL', homeTeam: 'BLG', awayTeam: 'G2', status: 'starting-soon', offsetMin: 35, clock: 'In 35m', homeScore: 0, awayScore: 0, marqueeScore: 87 },
+  { id: 'sim-esp-val-1', sport: 'Esports', league: 'Valorant VCT Masters', region: 'Valorant', homeTeam: 'Sentinels', awayTeam: 'Fnatic', status: 'live', offsetMin: -36, clock: 'Map 2 · R16', homeScore: 9, awayScore: 6, marqueeScore: 88 },
+  { id: 'sim-esp-val-2', sport: 'Esports', league: 'Valorant VCT Champions', region: 'Valorant', homeTeam: 'Paper Rex', awayTeam: 'Heretics', status: 'starting-soon', offsetMin: 75, clock: 'In 1h 15m', homeScore: 0, awayScore: 0, marqueeScore: 85 },
+]
+
 const FALLBACK_SEEDS: readonly FallbackSeed[] = [
   { id: 'sim-soc-1', sport: 'Soccer', league: 'Champions Cup Sim', region: 'Europe', homeTeam: 'Madrid Blancos', awayTeam: 'London Gunners', status: 'live', offsetMin: -62, clock: "62'", homeScore: 2, awayScore: 1, marqueeScore: 92 },
   { id: 'sim-soc-2', sport: 'Soccer', league: 'Premier Arena Sim', region: 'England', homeTeam: 'Manchester Sky', awayTeam: 'Merseyside Reds', status: 'live', offsetMin: -38, clock: "38'", homeScore: 1, awayScore: 1, marqueeScore: 88 },
   { id: 'sim-soc-3', sport: 'Soccer', league: 'Continental Liga Sim', region: 'Europe', homeTeam: 'Bavaria Munich', awayTeam: 'Milano Nerazzurri', status: 'starting-soon', offsetMin: 45, clock: 'In 45m', homeScore: 0, awayScore: 0, marqueeScore: 84 },
   { id: 'sim-bball-1', sport: 'Basketball', league: 'Pro Hoops Sim', region: 'USA', homeTeam: 'Boston Shamrocks', awayTeam: 'LA Gold', status: 'live', offsetMin: -75, clock: 'Q3 05:18', homeScore: 84, awayScore: 81, marqueeScore: 90 },
   { id: 'sim-bball-2', sport: 'Basketball', league: 'Pro Hoops Sim', region: 'USA', homeTeam: 'Denver Peaks', awayTeam: 'Bay Splash', status: 'starting-soon', offsetMin: 75, clock: 'In 1h 15m', homeScore: 0, awayScore: 0, marqueeScore: 82 },
-  { id: 'sim-esp-1', sport: 'Esports', league: 'CS2 Masters Sim', region: 'CS2', homeTeam: 'Valkyrie Five', awayTeam: 'Nova Tactix', status: 'live', offsetMin: -40, clock: 'Map 2 · LIVE', homeScore: 1, awayScore: 0, marqueeScore: 86 },
-  { id: 'sim-esp-2', sport: 'Esports', league: 'LoL Champions Sim', region: 'LoL', homeTeam: 'Seoul Titans', awayTeam: 'Berlin Knights', status: 'starting-soon', offsetMin: 90, clock: 'In 1h 30m', homeScore: 0, awayScore: 0, marqueeScore: 80 },
+  ...ESPORTS_SHOWCASE_SEEDS,
   { id: 'sim-nfl-1', sport: 'Football', league: 'Gridiron Pro Sim', region: 'USA', homeTeam: 'Kansas Arrows', awayTeam: 'Philly Talons', status: 'upcoming', offsetMin: 480, clock: 'Tonight', homeScore: 0, awayScore: 0, marqueeScore: 85 },
   { id: 'sim-nhl-1', sport: 'Hockey', league: 'Ice Pro League Sim', region: 'North America', homeTeam: 'Edmonton Oilers Sim', awayTeam: 'Florida Cats Sim', status: 'live', offsetMin: -50, clock: 'P2 09:42', homeScore: 2, awayScore: 2, marqueeScore: 79 },
   { id: 'sim-mlb-1', sport: 'Baseball', league: 'Diamond Classic Sim', region: 'USA', homeTeam: 'New York Empire', awayTeam: 'LA Blue Sox', status: 'starting-soon', offsetMin: 120, clock: 'In 2h 0m', homeScore: 0, awayScore: 0, marqueeScore: 78 },
@@ -1588,40 +1604,46 @@ const FALLBACK_SEEDS: readonly FallbackSeed[] = [
   { id: 'sim-mma-1', sport: 'MMA', league: 'Octagon Main Card Sim', region: 'MMA', homeTeam: 'A. Pereira Sim', awayTeam: 'M. Ankalaev Sim', status: 'upcoming', offsetMin: 960, clock: 'Main Event', homeScore: 0, awayScore: 0, marqueeScore: 81 },
 ]
 
+function materializeFallbackSeed(seed: FallbackSeed, nowMs: number): SportsFixture {
+  const commenceTime = new Date(nowMs + seed.offsetMin * 60_000).toISOString()
+  const built = buildFixtureMarkets(
+    seed.id,
+    seed.sport,
+    seed.homeTeam,
+    seed.awayTeam,
+    seed.homeScore,
+    seed.awayScore,
+    {},
+  )
+  return {
+    id: seed.id,
+    sport: seed.sport,
+    league: seed.league,
+    region: seed.region,
+    homeTeam: seed.homeTeam,
+    awayTeam: seed.awayTeam,
+    homeLogo: null,
+    awayLogo: null,
+    commenceTime,
+    status: seed.status,
+    clock: seed.clock,
+    homeScore: seed.homeScore,
+    awayScore: seed.awayScore,
+    source: 'sim-fallback',
+    isRealEvent: false,
+    isEstimatedOdds: true,
+    bookmakerTitle: 'Sim Fallback',
+    marqueeScore: seed.marqueeScore,
+    markets: built.markets,
+  }
+}
+
+export function buildEsportsFixtures(nowMs = Date.now()): SportsFixture[] {
+  return ESPORTS_SHOWCASE_SEEDS.map((seed) => materializeFallbackSeed(seed, nowMs))
+}
+
 export function buildFallbackFixtures(nowMs = Date.now()): SportsFixture[] {
-  return FALLBACK_SEEDS.map((seed) => {
-    const commenceTime = new Date(nowMs + seed.offsetMin * 60_000).toISOString()
-    const built = buildFixtureMarkets(
-      seed.id,
-      seed.sport,
-      seed.homeTeam,
-      seed.awayTeam,
-      seed.homeScore,
-      seed.awayScore,
-      {},
-    )
-    return {
-      id: seed.id,
-      sport: seed.sport,
-      league: seed.league,
-      region: seed.region,
-      homeTeam: seed.homeTeam,
-      awayTeam: seed.awayTeam,
-      homeLogo: null,
-      awayLogo: null,
-      commenceTime,
-      status: seed.status,
-      clock: seed.clock,
-      homeScore: seed.homeScore,
-      awayScore: seed.awayScore,
-      source: 'sim-fallback',
-      isRealEvent: false,
-      isEstimatedOdds: true,
-      bookmakerTitle: 'Sim Fallback',
-      marqueeScore: seed.marqueeScore,
-      markets: built.markets,
-    }
-  })
+  return FALLBACK_SEEDS.map((seed) => materializeFallbackSeed(seed, nowMs))
 }
 
 // ============================================================================

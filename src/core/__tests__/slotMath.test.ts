@@ -28,9 +28,9 @@ const PUBLIC_DIR = resolve(process.cwd(), 'public')
 describe('engines/slot/slotMath', () => {
   const templateIds = Object.keys(SLOT_TEMPLATES) as SlotTemplateId[]
 
-  it('registers all 28 standalone slot templates plus Tome of Life (29 total)', () => {
-    expect(STANDALONE_SLOT_IDS).toHaveLength(28)
-    expect(templateIds).toHaveLength(29)
+  it('registers all 30 standalone slot templates plus Tome of Life (31 total)', () => {
+    expect(STANDALONE_SLOT_IDS).toHaveLength(30)
+    expect(templateIds).toHaveLength(31)
     for (const id of STANDALONE_SLOT_IDS) {
       expect(SLOT_TEMPLATES[id]).toBeDefined()
     }
@@ -46,9 +46,13 @@ describe('engines/slot/slotMath', () => {
     expect(SLOT_TEMPLATES['valkyrie-frost'].uniqueTwist).toBe('frost-walking-vault')
     expect(SLOT_TEMPLATES['astral-valkyrie'].uniqueTwist).toBe('astral-eclipse-frames')
     expect(SLOT_TEMPLATES['sakura-phantom'].uniqueTwist).toBe('sakura-blood-moon-xways')
+    expect(SLOT_TEMPLATES['prism-pop'].signatureMechanic).toBe('cluster-jumping-wilds')
+    expect(SLOT_TEMPLATES['prism-pop'].uniqueTwist).toBe('prism-jumping-clusters')
+    expect(SLOT_TEMPLATES['obsidian-shatter'].signatureMechanic).toBe('xbomb-row-shatter')
+    expect(SLOT_TEMPLATES['obsidian-shatter'].uniqueTwist).toBe('obsidian-row-shatter')
   })
 
-  it('validates every symbol sprite URL across all 29 slot templates exists on disk with zero atlas strips and zero rankPrefix overrides', () => {
+  it('validates every symbol sprite URL across all 31 slot templates exists on disk with zero atlas strips and zero rankPrefix overrides', () => {
     const atlasStripPattern = /\/slot-rank-[^/]+(?<!-(?:A|K|Q|J|10))\.webp$/
     let totalSymbolsChecked = 0
 
@@ -72,7 +76,7 @@ describe('engines/slot/slotMath', () => {
       }
     }
 
-    expect(totalSymbolsChecked).toBe(29 * 12)
+    expect(totalSymbolsChecked).toBe(31 * 12)
   })
 
   it('maintains spin invariants across all 21 slot templates', () => {
@@ -382,6 +386,8 @@ describe('engines/slot/slotMath', () => {
       'megaways-tracker',
       'vegas-wheel',
       'sandstorm-chain',
+      'cluster-jumping-wilds',
+      'xbomb-row-shatter',
     ])
     const validThemes = new Set<SlotCabinetTheme>([
       'vault-steel',
@@ -446,6 +452,8 @@ describe('engines/slot/slotMath', () => {
       'neon-siren-2099': ['megaways-tracker', 'cyber-katana', 'neon-grid'],
       'astral-valkyrie': ['roaming-lanterns', 'olympus-marble', 'gold-dust'],
       'sakura-phantom': ['megaways-tracker', 'dojo-torii', 'petals'],
+      'prism-pop': ['cluster-jumping-wilds', 'candy-cloud', 'candy-sparkles'],
+      'obsidian-shatter': ['xbomb-row-shatter', 'forge-ember', 'embers'],
     }
 
     for (const id of templateIds) {
@@ -895,11 +903,11 @@ describe('engines/slot/slotMath', () => {
     expect(evalRes.uniqueEvent?.headline).toBe('SARCOPHAGUS RESCUE!')
   })
 
-  it('assigns 29 distinct uniqueTwist IDs, badges, and descriptions across all 29 templates', () => {
+  it('assigns 31 distinct uniqueTwist IDs, badges, and descriptions across all 31 templates', () => {
     const allTemplates = Object.values(SLOT_TEMPLATES)
-    expect(allTemplates).toHaveLength(29)
+    expect(allTemplates).toHaveLength(31)
     const uniqueTwists = new Set(allTemplates.map((t) => t.uniqueTwist))
-    expect(uniqueTwists.size).toBe(29)
+    expect(uniqueTwists.size).toBe(31)
     for (const tpl of allTemplates) {
       expect(tpl.uniqueTwistBadge.length).toBeGreaterThan(3)
       expect(tpl.uniqueTwistDesc.length).toBeGreaterThan(15)

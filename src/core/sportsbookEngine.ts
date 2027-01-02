@@ -76,6 +76,41 @@ export interface SportsbookTicket {
   placedAt: number
   settledAt?: number
   summary: string
+  partialCashedOut?: boolean
+  partialCashoutAmount?: number
+  originalStake?: number
+  remainingStake?: number
+}
+
+export interface PartialCashoutResult {
+  valid: boolean
+  lockedAmount: number
+  ratio: number
+  updatedTicket: SportsbookTicket
+  reason?: string
+}
+
+export interface EsportsKillFeedEntry {
+  id: string
+  clock: string
+  killer: string
+  victim: string
+  weapon: string
+  side: 'home' | 'away'
+  headshot?: boolean
+  objective?: boolean
+}
+
+export interface EsportsTheaterTelemetry {
+  title: 'CS2' | 'LoL' | 'Valorant'
+  mapName: string
+  mapNumber: number
+  seriesScoreHome: number
+  seriesScoreAway: number
+  roundNumber: number
+  roundScoreHome: number
+  roundScoreAway: number
+  killFeed: EsportsKillFeedEntry[]
 }
 
 export interface TicketQuote {
@@ -237,6 +272,89 @@ export function computeLiveSimCashoutOffer(
 
   const strictCap = Math.max(0, round2(safePotential * 0.94 - 0.01))
   return round2(clamp(rawOffer, 0, strictCap))
+}
+
+/**
+ * Computes a Partial Cash-Out offer (default 50% ratio) from a live full cash-out quote.
+ * Locks `ratio` of the live cash-out value into the wallet immediately while leaving
+ * `(1 - ratio)` of the ticket stake riding through full-time settlement.
+ */
+export function computePartialCashoutOffer(
+  fullCashoutOffer: number,
+  ratio = 0.5,
+): number {
+  const safeOffer = Number(fullCashoutOffer)
+  const safeRatio = Number(ratio)
+  if (!Number.isFinite(safeOffer) || safeOffer <= 0 || !Number.isFinite(safeRatio)) {
+    return 0
+  }
+  const clampedRatio = clamp(safeRatio, 0.1, 0.9)
+  return round2(safeOffer * clampedRatio)
+}
+
+/**
+ * Applies a Partial Cash-Out (default 50%) to an open ticket, returning the locked
+ * wallet payout and the updated open ticket with `partialCashedOut: true` and `remainingStake`.
+ */
+export function applyPartialCashoutToTicket(
+  ticket: SportsbookTicket,
+  fullCashoutOffer: number,
+  ratio = 0.5,
+): PartialCashoutResult {
+  if (ticket.outcome !== 'open') {
+    return {
+      valid: false,
+      lockedAmount: 0,
+      ratio: 0,
+      updatedTicket: ticket,
+      reason: 'Ticket is not open',
+    }
+  }
+  if (ticket.partialCashedOut) {
+    return {
+      valid: false,
+      lockedAmount: 0,
+      ratio: 0,
+      updatedTicket: ticket,
+      reason: 'Partial cash-out already used on this ticket',
+    }
+  }
+  const clampedRatio = clamp(Number.isFinite(ratio) ? ratio : 0.5, 0.1, 0.9)
+  const lockedAmount = computePartialCashoutOffer(fullCashoutOffer, clampedRatio)
+  if (lockedAmount <= 0 || ticket.stake <= 0) {
+    return {
+      valid: false,
+      lockedAmount: 0,
+      ratio: clampedRatio,
+      updatedTicket: ticket,
+      reason: 'No cash-out offer available',
+    }
+  }
+
+  const remainingRatio = 1 - clampedRatio
+  const originalStake = ticket.originalStake ?? ticket.stake
+  const remainingStake = round2(ticket.stake * remainingRatio)
+  const remainingStakePerCombo =
+    ticket.comboCount > 0 ? round2(remainingStake / ticket.comboCount) : remainingStake
+  const remainingPotentialPayout = round2(ticket.potentialPayout * remainingRatio)
+
+  const updatedTicket: SportsbookTicket = {
+    ...ticket,
+    stake: remainingStake,
+    stakePerCombo: remainingStakePerCombo,
+    potentialPayout: remainingPotentialPayout,
+    partialCashedOut: true,
+    partialCashoutAmount: round2((ticket.partialCashoutAmount ?? 0) + lockedAmount),
+    originalStake,
+    remainingStake,
+  }
+
+  return {
+    valid: true,
+    lockedAmount,
+    ratio: clampedRatio,
+    updatedTicket,
+  }
 }
 
 /** Number of 2-leg combinations C(n, 2) for System (2-of-N). */
@@ -962,7 +1080,7 @@ export function stepLiveSim(
 }
 
 // ============================================================================
-// Deterministic 8-Beat Instant Virtual Kickoff Highlight Simulator (~96% Odds)
+// Deterministic 8-Beat Instant Virtual Kickoff Highlight Engine (~96% Odds)
 // ============================================================================
 
 export type HighlightTone = 'neutral' | 'chance' | 'score' | 'whistle'
@@ -1292,6 +1410,134 @@ export function simulateMatchHighlights(
   }
 }
 
+const ESPORTS_ROSTERS: Readonly<Record<string, readonly string[]>> = {
+  navi: ['b1t', 'jL', 'iM', 'w0nderful', 'Aleksib'],
+  vitality: ['ZywOo', 'flameZ', 'Spinx', 'mezii', 'apEX'],
+  faze: ['ropz', 'broky', 'frozen', 'rain', 'karrigan'],
+  spirit: ['donk', 'sh1ro', 'zont1x', 'magixx', 'chopper'],
+  t1: ['Faker', 'Zeus', 'Oner', 'Gumayusi', 'Keria'],
+  'gen.g': ['Chovy', 'Kiin', 'Canyon', 'Peyz', 'Lehends'],
+  blg: ['Bin', 'Knight', 'Elk', 'Xun', 'ON'],
+  g2: ['Caps', 'BrokenBlade', 'Yike', 'Hans Sama', 'Mikyx'],
+  sentinels: ['TenZ', 'zekken', 'johnqt', 'Sacy', 'Zellsis'],
+  fnatic: ['Derke', 'Alfajer', 'Chronicle', 'Boaster', 'Leo'],
+  'paper rex': ['f0rsakeN', 'Jinggg', 'something', 'd4v41', 'mindfreak'],
+  heretics: ['MiniBoo', 'RieNs', 'benjyfishy', 'Wo0t', 'Boo'],
+}
+
+function detectEsportsTitle(fixture: SportsFixture): 'CS2' | 'LoL' | 'Valorant' {
+  const blob = `${fixture.league} ${fixture.region} ${fixture.homeTeam} ${fixture.awayTeam}`.toLowerCase()
+  if (blob.includes('valorant') || blob.includes('vct') || blob.includes('sentinels') || blob.includes('paper rex')) {
+    return 'Valorant'
+  }
+  if (blob.includes('lol') || blob.includes('lck') || blob.includes('worlds') || blob.includes('league of legends') || blob.includes('t1') || blob.includes('gen.g')) {
+    return 'LoL'
+  }
+  return 'CS2'
+}
+
+function rosterForTeam(teamName: string, title: 'CS2' | 'LoL' | 'Valorant'): readonly string[] {
+  const lower = teamName.toLowerCase()
+  for (const [key, players] of Object.entries(ESPORTS_ROSTERS)) {
+    if (lower.includes(key)) return players
+  }
+  const tag = teamName.replace(/[^a-zA-Z0-9]/g, '').slice(0, 4).toUpperCase() || 'PRO'
+  if (title === 'LoL') return [`${tag}_Mid`, `${tag}_Top`, `${tag}_Jgl`, `${tag}_ADC`, `${tag}_Sup`]
+  return [`${tag}_Ace`, `${tag}_Entry`, `${tag}_AWP`, `${tag}_IGL`, `${tag}_Anchor`]
+}
+
+/**
+ * Deterministically derives live Esports Kill-Feed entries and Map/Round Scoreboard
+ * telemetry for Kickoff Theater without using Math.random().
+ */
+export function buildEsportsTheaterTelemetry(
+  fixture: SportsFixture,
+  sim: LiveFixtureSimState,
+  kickoffSim?: MatchHighlightSimulation | null,
+  kickoffBeatIdx = -1,
+): EsportsTheaterTelemetry {
+  const title = detectEsportsTitle(fixture)
+  const seed = hashFnv1a(`${fixture.id}:${Math.floor(sim.progress * 10)}:${kickoffBeatIdx}`)
+  const homeRoster = rosterForTeam(fixture.homeTeam, title)
+  const awayRoster = rosterForTeam(fixture.awayTeam, title)
+
+  const mapsByTitle: Readonly<Record<'CS2' | 'LoL' | 'Valorant', readonly string[]>> = {
+    CS2: ['Mirage', 'Inferno', 'Nuke', 'Ancient', 'Anubis'],
+    LoL: ["Summoner's Rift"],
+    Valorant: ['Ascent', 'Haven', 'Bind', 'Lotus', 'Split'],
+  }
+  const weaponsByTitle: Readonly<Record<'CS2' | 'LoL' | 'Valorant', readonly string[]>> = {
+    CS2: ['AK-47', 'AWP', 'M4A1-S', 'Desert Eagle', 'USP-S'],
+    LoL: ['First Blood', 'Dragon Secure', 'Solo Kill', 'Baron Nashor', 'Teamfight Ace'],
+    Valorant: ['Vandal', 'Operator', 'Phantom', 'Sheriff', 'Spike Clutch'],
+  }
+
+  const mapPool = mapsByTitle[title]
+  const weapons = weaponsByTitle[title]
+  const mapName = mapPool[hashFnv1a(fixture.id) % mapPool.length]
+  const mapNumber = title === 'LoL' ? Math.min(3, Math.max(1, sim.homeScore + sim.awayScore + 1)) : 1 + (hashFnv1a(`${fixture.id}:map`) % 3)
+
+  const roundScoreHome = sim.homeScore
+  const roundScoreAway = sim.awayScore
+  const roundNumber = Math.max(1, roundScoreHome + roundScoreAway + 1)
+
+  const seriesScoreHome = roundScoreHome >= roundScoreAway ? 1 : 0
+  const seriesScoreAway = roundScoreAway > roundScoreHome ? 1 : 0
+
+  const entries: EsportsKillFeedEntry[] = []
+  if (kickoffSim && kickoffBeatIdx >= 0) {
+    const visible = kickoffSim.beats.slice(0, kickoffBeatIdx + 1).slice(-5).reverse()
+    visible.forEach((beat, idx) => {
+      const side: 'home' | 'away' = beat.attackerSide === 'away' ? 'away' : 'home'
+      const h = hashFnv1a(`${fixture.id}:kf:${beat.beatIndex}:${idx}`)
+      const killerPool = side === 'home' ? homeRoster : awayRoster
+      const victimPool = side === 'home' ? awayRoster : homeRoster
+      const weapon = weapons[h % weapons.length]
+      entries.push({
+        id: `ekf-${beat.beatIndex}`,
+        clock: beat.minute,
+        killer: killerPool[h % killerPool.length],
+        victim: victimPool[(h >>> 4) % victimPool.length],
+        weapon,
+        side,
+        headshot: title !== 'LoL' && (beat.scored || (h & 3) === 0),
+        objective: title === 'LoL' && (weapon.includes('Dragon') || weapon.includes('Baron')),
+      })
+    })
+  } else {
+    for (let i = 0; i < 4; i += 1) {
+      const h = hashFnv1a(`${fixture.id}:live-kf:${seed}:${i}`)
+      const side: 'home' | 'away' = i === 0 && sim.attackingSide !== 'neutral' ? sim.attackingSide : (h % 2 === 0 ? 'home' : 'away')
+      const killerPool = side === 'home' ? homeRoster : awayRoster
+      const victimPool = side === 'home' ? awayRoster : homeRoster
+      const weapon = weapons[h % weapons.length]
+      const rNum = Math.max(1, roundNumber - i)
+      entries.push({
+        id: `ekf-live-${i}`,
+        clock: title === 'LoL' ? `${Math.max(3, 18 - i * 3)}:2${i}` : `R${rNum}`,
+        killer: killerPool[h % killerPool.length],
+        victim: victimPool[(h >>> 3) % victimPool.length],
+        weapon,
+        side,
+        headshot: title !== 'LoL' && i % 2 === 0,
+        objective: title === 'LoL' && (weapon.includes('Dragon') || weapon.includes('Baron')),
+      })
+    }
+  }
+
+  return {
+    title,
+    mapName,
+    mapNumber,
+    seriesScoreHome,
+    seriesScoreAway,
+    roundNumber,
+    roundScoreHome,
+    roundScoreAway,
+    killFeed: entries,
+  }
+}
+
 // ============================================================================
 // Persisted Zustand Store (via readStorage / writeStorage — ZERO raw localStorage)
 // ============================================================================
@@ -1359,6 +1605,7 @@ export interface SportsbookStoreState extends PersistedSportsbookState {
   setSingleStake: (selectionId: string, amount: number) => void
   replacePicks: (picks: SlipPick[]) => void
   addOpenTickets: (tickets: SportsbookTicket[]) => void
+  updateOpenTicket: (ticketId: string, updated: SportsbookTicket) => void
   markTicketSettled: (ticketId: string, settled: SportsbookTicket) => void
   recordSettledTickets: (tickets: SportsbookTicket[]) => void
   clearHistory: () => void
@@ -1441,6 +1688,12 @@ export const useSportsbookStore = create<SportsbookStoreState>((set, get) => ({
     if (!tickets.length) return
     set((state) => ({
       openTickets: [...tickets, ...state.openTickets].slice(0, MAX_OPEN_TICKETS),
+    }))
+  },
+
+  updateOpenTicket(ticketId, updated) {
+    set((state) => ({
+      openTickets: state.openTickets.map((t) => (t.id === ticketId ? updated : t)),
     }))
   },
 

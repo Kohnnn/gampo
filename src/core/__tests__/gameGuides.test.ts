@@ -51,6 +51,8 @@ const FLAGSHIP_VIGNETTE_SLUGS = [
   'neon-siren-2099',
   'astral-valkyrie',
   'sakura-phantom',
+  'prism-pop',
+  'obsidian-shatter',
   'tome-of-life',
 ] as const
 
@@ -62,11 +64,11 @@ const FORBIDDEN_BRAND_PATTERNS: ReadonlyArray<RegExp> = [
 ]
 
 describe('core/gameGuides', () => {
-  it('covers all 91 games in GAME_CATALOG with 3 rich pillars, valid volatility, paytables, and controls', () => {
-    expect(GAME_CATALOG).toHaveLength(91)
+  it('covers all 97 games in GAME_CATALOG with 3 rich pillars, valid volatility, paytables, and controls', () => {
+    expect(GAME_CATALOG).toHaveLength(97)
     const allGuides = getAllGameGuides()
-    expect(allGuides).toHaveLength(91)
-    expect(Object.keys(GAME_GUIDES)).toHaveLength(91)
+    expect(allGuides).toHaveLength(97)
+    expect(Object.keys(GAME_GUIDES)).toHaveLength(97)
 
     for (const entry of GAME_CATALOG) {
       const guide = getGameGuide(entry.slug)
@@ -109,9 +111,9 @@ describe('core/gameGuides', () => {
     }
   })
 
-  it('wires all 29 SLOT_TEMPLATES with real backdrops, mascots, expanded wild art, and template paytables', () => {
+  it('wires all 31 SLOT_TEMPLATES with real backdrops, mascots, expanded wild art, and template paytables', () => {
     const templateIds = Object.keys(SLOT_TEMPLATES) as SlotTemplateId[]
-    expect(templateIds).toHaveLength(29)
+    expect(templateIds).toHaveLength(31)
 
     for (const templateId of templateIds) {
       const lookupSlug = templateId === 'tome-of-life' ? 'tomeoflife' : templateId
@@ -282,9 +284,51 @@ describe('core/gameGuides', () => {
     expect(caseBattles.studioSubtitle).toBe('GAMPO ORIGINALS')
     expect(caseBattles.pillars[2].visualUrl).toBe('/assets/games/hosts/host-vault-win.webp')
     expect(caseBattles.paytableRows.length).toBeGreaterThanOrEqual(4)
+
+    const prismPop = getGameGuide('prism-pop')
+    expect(prismPop.title).toBe('Prism Pop')
+    expect(prismPop.pillars[0].visualUrl).toBe('/assets/games/slots/vignettes/prism-pop-feature.webp')
+    expect(prismPop.pillars[2].visualUrl).toBe('/assets/games/slots/mascots/prism-pop.webp')
+    expect(prismPop.pillars[2].isMascotPortrait).toBe(true)
+    expect(prismPop.maxWin).toBe('15,000×')
+
+    const obsidianShatter = getGameGuide('obsidian-shatter')
+    expect(obsidianShatter.title).toBe('Obsidian Shatter')
+    expect(obsidianShatter.pillars[0].visualUrl).toBe('/assets/games/slots/vignettes/obsidian-shatter-feature.webp')
+    expect(obsidianShatter.pillars[2].visualUrl).toBe('/assets/games/slots/mascots/obsidian-shatter.webp')
+    expect(obsidianShatter.pillars[2].isMascotPortrait).toBe(true)
+    expect(obsidianShatter.maxWin).toBe('20,000×')
+
+    const skinJackpot = getGameGuide('skin-jackpot')
+    expect(skinJackpot.title).toBe('CS2 Skin Jackpot')
+    expect(skinJackpot.maxWin).toBe('100×')
+    expect(skinJackpot.studioSubtitle).toBe('GAMPO ORIGINALS')
+    expect(skinJackpot.pillars[2].visualUrl).toBe('/assets/games/hosts/host-vault-win.webp')
+    expect(skinJackpot.paytableRows.length).toBeGreaterThanOrEqual(4)
+
+    const skinCoinflip = getGameGuide('skin-coinflip')
+    expect(skinCoinflip.title).toBe('CS2 Skin Coinflip')
+    expect(skinCoinflip.maxWin).toBe('2×')
+    expect(skinCoinflip.studioSubtitle).toBe('GAMPO ORIGINALS')
+    expect(skinCoinflip.pillars[2].visualUrl).toBe('/assets/games/hosts/host-vault-win.webp')
+    expect(skinCoinflip.paytableRows.length).toBeGreaterThanOrEqual(3)
+
+    const lightningDice = getGameGuide('lightning-dice')
+    expect(lightningDice.title).toBe('Lightning Dice Live')
+    expect(lightningDice.maxWin).toBe('1,000×')
+    expect(lightningDice.studioSubtitle).toBe('GAMPO LIVE SHOWS')
+    expect(lightningDice.pillars[2].visualUrl).toBe('/assets/games/hosts/host-gameshow-win.webp')
+    expect(lightningDice.paytableRows.length).toBeGreaterThanOrEqual(4)
+
+    const ultimateHoldem = getGameGuide('ultimate-holdem')
+    expect(ultimateHoldem.title).toBe("Ultimate Texas Hold'em")
+    expect(ultimateHoldem.maxWin).toBe('500×')
+    expect(ultimateHoldem.studioSubtitle).toBe('GAMPO VIP TABLES')
+    expect(ultimateHoldem.pillars[2].visualUrl).toBe('/assets/games/hosts/host-poker-win.webp')
+    expect(ultimateHoldem.paytableRows.length).toBeGreaterThanOrEqual(4)
   })
 
-  it('enforces strict GamPo brand hygiene with zero third-party casino names across all 91 guides', () => {
+  it('enforces strict GamPo brand hygiene with zero third-party casino names across all 97 guides', () => {
     const violations: string[] = []
 
     for (const guide of getAllGameGuides()) {

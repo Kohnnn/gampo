@@ -1,5 +1,6 @@
 import { Application, Graphics, MeshPlane, Texture } from 'pixi.js'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { resolvePerfProfile, usePerfTierStore } from '../../core/perfTierStore'
 
 export interface PixiLive2DMascotProps {
   src: string
@@ -7,6 +8,8 @@ export interface PixiLive2DMascotProps {
   winPoseAsset?: string
   alt: string
   mood: 'idle' | 'tease' | 'attack' | 'celebrate' | 'near-miss' | 'win' | 'overdrive'
+  /** Awakened Hyper/Eclipse aura boost when the cabinet enters Bonus / Free Spins stage mode. */
+  awakened?: boolean
   accentHex: string
   secondaryHex?: string
   lookTargetX?: number
@@ -212,6 +215,14 @@ function strokeCleanArc(
   g.moveTo(cx + Math.cos(startAngle) * r, cy + Math.sin(startAngle) * r)
   g.arc(cx, cy, r, startAngle, endAngle)
   g.stroke(style)
+}
+
+function normalizeMascotMood(
+  mood: PixiLive2DMascotProps['mood'],
+  awakened?: boolean,
+): 'idle' | 'tease' | 'attack' | 'celebrate' | 'near-miss' | 'win' | 'overdrive' {
+  if (awakened && mood === 'idle') return 'overdrive'
+  return mood
 }
 
 function isWinCelebrateMood(mood: PixiLive2DMascotProps['mood']): boolean {
@@ -803,6 +814,7 @@ export function PixiLive2DMascot({
   winPoseAsset,
   alt,
   mood,
+  awakened = false,
   accentHex,
   secondaryHex,
   lookTargetX = 0,
@@ -816,6 +828,12 @@ export function PixiLive2DMascot({
   className = '',
   onError,
 }: PixiLive2DMascotProps) {
+  const perfMode = usePerfTierStore((s) => s.mode)
+  const perfProfile = resolvePerfProfile(perfMode)
+  const perfProfileRef = useRef(perfProfile)
+  perfProfileRef.current = perfProfile
+
+  const resolvedMood = normalizeMascotMood(mood, awakened)
   const hostRef = useRef<HTMLDivElement | null>(null)
   const [fallback, setFallback] = useState(false)
   const [meshReady, setMeshReady] = useState(false)
@@ -823,21 +841,21 @@ export function PixiLive2DMascot({
   const [internalHypeSeq, setInternalHypeSeq] = useState(0)
 
   const safeStreak = Number.isFinite(streakLevel) ? Math.max(0, streakLevel) : 0
-  const streakTier = Math.floor(Math.min(4, safeStreak))
+  const streakTier = Math.floor(Math.min(4, safeStreak + (awakened ? 1 : 0)))
   const effectiveHypeSeq = hypePulseSeq + internalHypeSeq
 
   // Live prop refs so state/look/hype/streak updates run at 60fps without rebuilding WebGL
-  const moodRef = useRef(mood)
+  const moodRef = useRef(resolvedMood)
   const accentNumRef = useRef(parseHexColor(accentHex, GOLD_NUM))
   const secondaryNumRef = useRef(parseHexColor(secondaryHex, CREAM_NUM))
   const lookTargetRef = useRef({ x: clamp(lookTargetX, -1, 1), y: clamp(lookTargetY, -1, 1) })
   const pointerLookRef = useRef({ x: 0, y: 0, active: false, lastSampleMs: 0 })
   const enablePointerTrackingRef = useRef(enablePointerTracking)
   const hypeSeqRef = useRef(effectiveHypeSeq)
-  const streakLevelRef = useRef(safeStreak)
+  const streakLevelRef = useRef(safeStreak + (awakened ? 1 : 0))
   const onErrorRef = useRef(onError)
 
-  moodRef.current = mood
+  moodRef.current = resolvedMood
   accentNumRef.current = parseHexColor(accentHex, GOLD_NUM)
   secondaryNumRef.current = parseHexColor(secondaryHex, CREAM_NUM)
   lookTargetRef.current = {
@@ -943,10 +961,11 @@ export function PixiLive2DMascot({
           width: initW,
           height: initH,
           backgroundAlpha: 0,
-          antialias: true,
-          resolution: Math.min(2, window.devicePixelRatio || 1),
+          antialias: perfProfileRef.current.resolvedTier !== 'lite',
+          resolution: Math.min(perfProfileRef.current.maxDpr, window.devicePixelRatio || 1),
           autoDensity: true,
         })
+        app.ticker.maxFPS = perfProfileRef.current.targetFps
 
         if (cancelled) {
           try {
@@ -1469,6 +1488,11 @@ export function PixiLive2DMascot({
           const t = clock
 
           const curMood = moodRef.current
+          const perf = perfProfileRef.current
+          const desiredFps = curMood === 'idle' ? perf.idleFps : perf.targetFps
+          if (app.ticker.maxFPS !== desiredFps) {
+            app.ticker.maxFPS = desiredFps
+          }
           const isWinMood = isWinCelebrateMood(curMood)
           if (curMood !== prevMood) {
             prevMood = curMood
@@ -1479,7 +1503,9 @@ export function PixiLive2DMascot({
               nextIdleGlintAt = t + IDLE_GLINT_INTERVAL_SEC
             }
             if (isEmoteBurstMood(curMood)) {
-              spawnEmoteBurst(curMood, t, compactCameo ? 3 : 5)
+              const baseCount = compactCameo ? 3 : 5
+              const scaledCount = Math.max(1, Math.round(baseCount * perf.particleScale))
+              spawnEmoteBurst(curMood, t, scaledCount)
               lastSustainedEmoteAt = t
             }
           }

@@ -1,7 +1,7 @@
 {
-  "name": "GamPo — Practice Casino & Probability Arena",
+  "name": "GamPo — Virtual Casino Arena",
   "short_name": "GamPo",
-  "description": "GamPo virtual-credit educational casino & probability simulator",
+  "description": "GamPo high-speed virtual-credit casino, bespoke PixiJS slots, CS2 arena & sportsbook",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

@@ -1,4 +1,5 @@
-@import "tailwindcss";
+@import "tailwindcss" source("..");
+@source not "../core/__tests__";
 
 @theme inline {
   /* Native GamPo Obsidian & Emerald design tokens */

@@ -39,13 +39,13 @@ function collectSourceFiles(targetPath: string, excludeBasenames = new Set<strin
 }
 
 describe('core/catalog', () => {
-  it('contains all 91 unique catalog titles covering all 55 core GAME_SLUGS, all 28 standalone slots, and Wave 10–14 flagships', () => {
-    expect(GAME_CATALOG).toHaveLength(91)
-    expect(GAME_SLUGS).toHaveLength(55)
-    expect(STANDALONE_SLOT_IDS).toHaveLength(28)
+  it('contains all 97 unique catalog titles covering all 97 GAME_SLUGS, all 30 standalone slots, and Wave 10–14 + Wave 3E flagships', () => {
+    expect(GAME_CATALOG).toHaveLength(97)
+    expect(GAME_SLUGS).toHaveLength(97)
+    expect(STANDALONE_SLOT_IDS).toHaveLength(30)
 
     const slugs = GAME_CATALOG.map((entry) => entry.slug)
-    expect(new Set(slugs).size).toBe(91)
+    expect(new Set(slugs).size).toBe(97)
 
     for (const coreSlug of GAME_SLUGS) {
       expect(catalogBySlug[coreSlug]).toBeDefined()
@@ -75,7 +75,7 @@ describe('core/catalog', () => {
         title: 'Metropolis Tycoon Live',
         category: 'originals',
         engine: 'wheel',
-        cover: '/assets/games/covers/metropolis-tycoon.png',
+        cover: '/assets/games/covers/metropolis-tycoon.webp',
         rtpPct: 96.2,
         maxWin: '10,000×',
         maxMult: 10000,
@@ -85,7 +85,7 @@ describe('core/catalog', () => {
         title: "Banker's Vault",
         category: 'originals',
         engine: 'showcase',
-        cover: '/assets/games/covers/bankers-vault.png',
+        cover: '/assets/games/covers/bankers-vault.webp',
         rtpPct: 96.3,
         maxWin: '500×',
         maxMult: 500,
@@ -95,7 +95,7 @@ describe('core/catalog', () => {
         title: 'Funky Disco 64',
         category: 'originals',
         engine: 'wheel',
-        cover: '/assets/games/covers/funky-disco.png',
+        cover: '/assets/games/covers/funky-disco.webp',
         rtpPct: 96.1,
         maxWin: '5,000×',
         maxMult: 5000,
@@ -105,7 +105,7 @@ describe('core/catalog', () => {
         title: 'Aviator JetX Pro',
         category: 'originals',
         engine: 'curve',
-        cover: '/assets/games/covers/aviator-jetx.png',
+        cover: '/assets/games/covers/aviator-jetx.webp',
         rtpPct: 96.5,
         maxWin: '10,000×',
         maxMult: 10000,
@@ -133,7 +133,7 @@ describe('core/catalog', () => {
         title: 'Celestial Princess 1000',
         category: 'slots',
         engine: 'slot',
-        cover: '/assets/games/covers/celestial-princess.png',
+        cover: '/assets/games/covers/celestial-princess.webp',
         rtpPct: 96.5,
         houseEdgePct: 3.5,
         maxWin: '15,000×',
@@ -146,7 +146,7 @@ describe('core/catalog', () => {
         title: 'Moonlight Trinity',
         category: 'slots',
         engine: 'slot',
-        cover: '/assets/games/covers/moonlight-trinity.png',
+        cover: '/assets/games/covers/moonlight-trinity.webp',
         rtpPct: 96.5,
         houseEdgePct: 3.5,
         maxWin: '5,000×',
@@ -159,7 +159,7 @@ describe('core/catalog', () => {
         title: 'Crazy Pachinko Live',
         category: 'originals',
         engine: 'showcase',
-        cover: '/assets/games/covers/crazy-pachinko.png',
+        cover: '/assets/games/covers/crazy-pachinko.webp',
         rtpPct: 96.1,
         houseEdgePct: 3.9,
         maxWin: '10,000×',
@@ -172,7 +172,7 @@ describe('core/catalog', () => {
         title: 'Mega Ball 100× Live',
         category: 'originals',
         engine: 'showcase',
-        cover: '/assets/games/covers/mega-ball.png',
+        cover: '/assets/games/covers/mega-ball.webp',
         rtpPct: 96.2,
         houseEdgePct: 3.8,
         maxWin: '10,000×',
@@ -185,7 +185,7 @@ describe('core/catalog', () => {
         title: 'Dragon Tiger VIP',
         category: 'tables',
         engine: 'table',
-        cover: '/assets/games/covers/dragon-tiger.png',
+        cover: '/assets/games/covers/dragon-tiger.webp',
         rtpPct: 96.3,
         houseEdgePct: 3.7,
         maxWin: '51×',
@@ -198,7 +198,7 @@ describe('core/catalog', () => {
         title: 'Stock Market Live',
         category: 'originals',
         engine: 'curve',
-        cover: '/assets/games/covers/stock-market-live.png',
+        cover: '/assets/games/covers/stock-market-live.webp',
         rtpPct: 96.5,
         houseEdgePct: 3.5,
         maxWin: '1,000×',
@@ -241,7 +241,7 @@ describe('core/catalog', () => {
     expect(dragon.title).toBe("Dragon's Fortune")
     expect(dragon.category).toBe('slots')
     expect(dragon.route).toBe('/dragons-fortune')
-    expect(dragon.cover).toBe('/assets/games/covers/dragons-fortune.png')
+    expect(dragon.cover).toBe('/assets/games/covers/dragons-fortune.webp')
     expect(dragon.rtpPct).toBe(96.4)
     expect(dragon.maxWin).toBe('12,000×')
     expect(dragon.volatility).toBe('High')
@@ -254,7 +254,7 @@ describe('core/catalog', () => {
     expect(bacBo.category).toBe('tables')
     expect(bacBo.engine).toBe('table')
     expect(bacBo.route).toBe('/bac-bo')
-    expect(bacBo.cover).toBe('/assets/games/covers/bac-bo.png')
+    expect(bacBo.cover).toBe('/assets/games/covers/bac-bo.webp')
     expect(bacBo.rtpPct).toBe(98.8)
     expect(bacBo.maxWin).toBe('88×')
     expect(bacBo.volatility).toBe('Medium')
@@ -268,7 +268,7 @@ describe('core/catalog', () => {
     expect(zeusHades.category).toBe('slots')
     expect(zeusHades.engine).toBe('slot')
     expect(zeusHades.route).toBe('/zeus-vs-hades')
-    expect(zeusHades.cover).toBe('/assets/games/covers/zeus-vs-hades.png')
+    expect(zeusHades.cover).toBe('/assets/games/covers/zeus-vs-hades.webp')
     expect(zeusHades.rtpPct).toBe(96.4)
     expect(zeusHades.maxWin).toBe('15,000×')
     expect(zeusHades.isNew).toBe(true)
@@ -280,7 +280,7 @@ describe('core/catalog', () => {
     expect(skyBlimp.title).toBe('Sky Blimp Live')
     expect(skyBlimp.category).toBe('originals')
     expect(skyBlimp.route).toBe('/sky-blimp')
-    expect(skyBlimp.cover).toBe('/assets/games/covers/sky-blimp.png')
+    expect(skyBlimp.cover).toBe('/assets/games/covers/sky-blimp.webp')
     expect(skyBlimp.maxWin).toBe('50,000×')
     expect(skyBlimp.isNew).toBe(true)
     expect(skyBlimp.recommended).toBe(true)
@@ -292,7 +292,7 @@ describe('core/catalog', () => {
         title: 'Cyber Kitsune 10,000×',
         category: 'slots',
         engine: 'slot',
-        cover: '/assets/games/covers/cyber-kitsune.png',
+        cover: '/assets/games/covers/cyber-kitsune.webp',
         rtpPct: 96.4,
         houseEdgePct: 3.6,
         maxWin: '10,000×',
@@ -305,7 +305,7 @@ describe('core/catalog', () => {
         title: "Valkyrie's Frost Throne",
         category: 'slots',
         engine: 'slot',
-        cover: '/assets/games/covers/valkyrie-frost.png',
+        cover: '/assets/games/covers/valkyrie-frost.webp',
         rtpPct: 96.3,
         houseEdgePct: 3.7,
         maxWin: '12,500×',
@@ -318,7 +318,7 @@ describe('core/catalog', () => {
         title: 'Craps Live Underground',
         category: 'tables',
         engine: 'table',
-        cover: '/assets/games/covers/craps-live.png',
+        cover: '/assets/games/covers/craps-live.webp',
         rtpPct: 98.6,
         houseEdgePct: 1.4,
         maxWin: '1,000×',
@@ -331,7 +331,7 @@ describe('core/catalog', () => {
         title: 'CS2 Skin Roulette X14',
         category: 'originals',
         engine: 'wheel',
-        cover: '/assets/games/covers/skin-roulette.png',
+        cover: '/assets/games/covers/skin-roulette.webp',
         rtpPct: 93.3,
         houseEdgePct: 6.7,
         maxWin: '14×',
@@ -365,7 +365,7 @@ describe('core/catalog', () => {
         title: 'Crimson Empress',
         category: 'slots',
         engine: 'slot',
-        cover: '/assets/games/covers/crimson-empress.png',
+        cover: '/assets/games/covers/crimson-empress.webp',
         rtpPct: 96.4,
         houseEdgePct: 3.6,
         maxWin: '10,000×',
@@ -376,7 +376,7 @@ describe('core/catalog', () => {
         title: 'Neon Siren 2099',
         category: 'slots',
         engine: 'slot',
-        cover: '/assets/games/covers/neon-siren-2099.png',
+        cover: '/assets/games/covers/neon-siren-2099.webp',
         rtpPct: 96.5,
         houseEdgePct: 3.5,
         maxWin: '15,000×',
@@ -387,7 +387,7 @@ describe('core/catalog', () => {
         title: 'Lightning Plinko Live',
         category: 'originals',
         engine: 'showcase',
-        cover: '/assets/games/covers/lightning-plinko.png',
+        cover: '/assets/games/covers/lightning-plinko.webp',
         rtpPct: 97.2,
         houseEdgePct: 2.8,
         maxWin: '2,500×',
@@ -398,7 +398,7 @@ describe('core/catalog', () => {
         title: 'Speed Blackjack VIP',
         category: 'tables',
         engine: 'table',
-        cover: '/assets/games/covers/speed-blackjack.png',
+        cover: '/assets/games/covers/speed-blackjack.webp',
         rtpPct: 98.5,
         houseEdgePct: 1.5,
         maxWin: '101×',
@@ -428,7 +428,7 @@ describe('core/catalog', () => {
         title: 'Astral Valkyrie',
         category: 'slots',
         engine: 'slot',
-        cover: '/assets/games/covers/astral-valkyrie.png',
+        cover: '/assets/games/covers/astral-valkyrie.webp',
         rtpPct: 96.4,
         houseEdgePct: 3.6,
         maxWin: '12,500×',
@@ -440,7 +440,7 @@ describe('core/catalog', () => {
         title: 'Sakura Phantom',
         category: 'slots',
         engine: 'slot',
-        cover: '/assets/games/covers/sakura-phantom.png',
+        cover: '/assets/games/covers/sakura-phantom.webp',
         rtpPct: 96.5,
         houseEdgePct: 3.5,
         maxWin: '15,000×',
@@ -452,7 +452,7 @@ describe('core/catalog', () => {
         title: 'Metro Roll Live',
         category: 'originals',
         engine: 'wheel',
-        cover: '/assets/games/covers/metro-roll.png',
+        cover: '/assets/games/covers/metro-roll.webp',
         rtpPct: 96.3,
         houseEdgePct: 3.7,
         maxWin: '2,500×',
@@ -464,7 +464,7 @@ describe('core/catalog', () => {
         title: 'CS2 Case Battles Arena',
         category: 'originals',
         engine: 'showcase',
-        cover: '/assets/games/covers/case-battles.png',
+        cover: '/assets/games/covers/case-battles.webp',
         rtpPct: 95.8,
         houseEdgePct: 4.2,
         maxWin: '1,000×',
@@ -473,6 +473,100 @@ describe('core/catalog', () => {
       },
     ] as const
     for (const expected of wave14Expectations) {
+      const entry = catalogBySlug[expected.slug]
+      expect(entry).toBeDefined()
+      expect(entry.title).toBe(expected.title)
+      expect(entry.category).toBe(expected.category)
+      expect(entry.engine).toBe(expected.engine)
+      expect(entry.route).toBe(`/${expected.slug}`)
+      expect(entry.cover).toBe(expected.cover)
+      expect(entry.rtpPct).toBe(expected.rtpPct)
+      expect(entry.houseEdgePct).toBe(expected.houseEdgePct)
+      expect(entry.maxWin).toBe(expected.maxWin)
+      expect(entry.volatility).toBe(expected.volatility)
+      expect(entry.isNew).toBe(true)
+      expect(entry.recommended).toBe(true)
+      expect(findGameByRoute(`/${expected.slug}`)?.slug).toBe(expected.slug)
+      for (const alias of expected.aliases) {
+        expect(findGameByRoute(`/${alias}`)?.slug).toBe(expected.slug)
+      }
+    }
+
+    const wave3eExpectations = [
+      {
+        slug: 'prism-pop',
+        title: 'Prism Pop',
+        category: 'slots',
+        engine: 'slot',
+        cover: '/assets/games/covers/prism-pop.webp',
+        rtpPct: 96.1,
+        houseEdgePct: 3.9,
+        maxWin: '15,000×',
+        volatility: 'Very High',
+        aliases: ['prismpop', 'jumping-wilds'],
+      },
+      {
+        slug: 'obsidian-shatter',
+        title: 'Obsidian Shatter',
+        category: 'slots',
+        engine: 'slot',
+        cover: '/assets/games/covers/obsidian-shatter.webp',
+        rtpPct: 96.2,
+        houseEdgePct: 3.8,
+        maxWin: '20,000×',
+        volatility: 'Very High',
+        aliases: ['obsidianshatter', 'xbomb-shatter'],
+      },
+      {
+        slug: 'skin-jackpot',
+        title: 'CS2 Skin Jackpot',
+        category: 'originals',
+        engine: 'showcase',
+        cover: '/assets/games/covers/skin-jackpot.webp',
+        rtpPct: 96.5,
+        houseEdgePct: 3.5,
+        maxWin: '100×',
+        volatility: 'Very High',
+        aliases: ['skinjackpot', 'cs2-jackpot', 'jackpot'],
+      },
+      {
+        slug: 'skin-coinflip',
+        title: 'CS2 Skin Coinflip',
+        category: 'originals',
+        engine: 'showcase',
+        cover: '/assets/games/covers/skin-coinflip.webp',
+        rtpPct: 98.0,
+        houseEdgePct: 2.0,
+        maxWin: '2×',
+        volatility: 'High',
+        aliases: ['skincoinflip', 'cs2-coinflip'],
+      },
+      {
+        slug: 'lightning-dice',
+        title: 'Lightning Dice Live',
+        category: 'tables',
+        engine: 'table',
+        cover: '/assets/games/covers/lightning-dice.webp',
+        rtpPct: 96.0,
+        houseEdgePct: 4.0,
+        maxWin: '1,000×',
+        volatility: 'Very High',
+        aliases: ['lightningdice', 'dice-tower-live'],
+      },
+      {
+        slug: 'ultimate-holdem',
+        title: "Ultimate Texas Hold'em",
+        category: 'tables',
+        engine: 'table',
+        cover: '/assets/games/covers/ultimate-holdem.webp',
+        rtpPct: 97.8,
+        houseEdgePct: 2.2,
+        maxWin: '500×',
+        volatility: 'Medium',
+        aliases: ['ultimateholdem', 'uth', 'texas-holdem'],
+      },
+    ] as const
+    for (const expected of wave3eExpectations) {
       const entry = catalogBySlug[expected.slug]
       expect(entry).toBeDefined()
       expect(entry.title).toBe(expected.title)
@@ -528,18 +622,20 @@ describe('core/catalog', () => {
     }
   })
 
-  it('verifies all 91 dedicated PNG covers in catalog.ts and all 29 widescreen slot backdrops exist on disk under public/', () => {
+  it('verifies all 97 dedicated WebP covers in catalog.ts and all 31 widescreen slot backdrops exist on disk under public/', () => {
     const dedicatedEntries = GAME_CATALOG.filter((entry) =>
       entry.cover.startsWith('/assets/games/covers/'),
     )
-    expect(dedicatedEntries).toHaveLength(91)
+    expect(dedicatedEntries).toHaveLength(97)
 
     for (const entry of dedicatedEntries) {
+      expect(entry.cover.endsWith('.webp'), `Expected WebP cover for ${entry.slug}: ${entry.cover}`).toBe(true)
       const diskPath = resolve(PUBLIC_DIR, entry.cover.replace(/^\//, ''))
       expect(existsSync(diskPath), `Missing dedicated cover for ${entry.slug}: ${entry.cover}`).toBe(true)
     }
 
     const backdropIds = [...STANDALONE_SLOT_IDS, 'tome-of-life']
+    expect(backdropIds).toHaveLength(31)
     for (const slotId of backdropIds) {
       const backdropPath = resolve(PUBLIC_DIR, `assets/games/slots/backdrops/${slotId}.webp`)
       expect(existsSync(backdropPath), `Missing widescreen backdrop for ${slotId}`).toBe(true)
@@ -548,7 +644,7 @@ describe('core/catalog', () => {
     }
   })
 
-  it('verifies every cover across all 91 catalog titles exists on disk under public/', () => {
+  it('verifies every cover across all 97 catalog titles exists on disk under public/', () => {
     for (const entry of GAME_CATALOG) {
       const diskPath = resolve(PUBLIC_DIR, entry.cover.replace(/^\//, ''))
       expect(existsSync(diskPath), `Missing cover for ${entry.slug}: ${entry.cover}`).toBe(true)

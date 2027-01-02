@@ -540,6 +540,18 @@ function mechanicHighlights(sig: SlotSignatureMechanic): Array<{ label: string; 
         { label: 'Tumble Ladder', detail: 'Cascades climb 1× → 2× → 3× → 5× → 8× → 12× multipliers.' },
         { label: 'Pharaoh Super', detail: 'Super tier prioritizes premium hero sandstorm chains.' },
       ]
+    case 'cluster-jumping-wilds':
+      return [
+        { label: '7×7 Cluster Pays', detail: '5+ orthogonally connected matching crystals pop & cascade.' },
+        { label: 'Jumping Prism Wilds', detail: 'Wilds hop to adjacent cells after each win and climb up to 256×.' },
+        { label: 'Persistent Bonus', detail: 'Jumping Prism Wilds stay locked across the entire Free Spins round.' },
+      ]
+    case 'xbomb-row-shatter':
+      return [
+        { label: '6×3 → 6×6 Shatter', detail: 'Every cascade win or xBomb shatters 1 locked row open up to 46,656 ways.' },
+        { label: 'xBomb Multipliers', detail: 'xBomb Wilds blast adjacent cells and add +1× to the round multiplier.' },
+        { label: 'Mystery Stacks', detail: 'Nudging Golden Mystery Stacks reveal high pays, 2×–100× coins, or +2 FS.' },
+      ]
   }
 }
 
@@ -1338,12 +1350,15 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
         } else {
           const prize = VEGAS_INTERACTIVE_WEDGES[targetIdx]
           const roundMaxWinCap = Number((curr.stake * parseSlotMaxWin(template.maxWin)).toFixed(2))
-          const wonGc = Math.min(roundMaxWinCap, round2(curr.stake * prize.mult))
+          const priorRoundPayout = pendingRef.current?.roundPayout ?? 0
+          const wheelCap = clampBonusPayout(priorRoundPayout, round2(curr.stake * prize.mult), roundMaxWinCap)
+          const wonGc = wheelCap.effectivePayout
           playSound(prize.mult >= 100 ? 'slotJackpot' : 'slotWheelLand')
           creditReturn(wonGc, workspaceGame, {
             templateId: 'bars',
             vegasWheelBonus: true,
             multiplier: prize.mult,
+            maxWinCapHit: wheelCap.hitCap,
           })
           bonusHuntStore.getState().recordSessionSpin({
             slotId: 'bars',

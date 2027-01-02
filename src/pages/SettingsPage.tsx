@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Coins,
   Copy,
+  Cpu,
   Crown,
   Disc3,
   Download,
@@ -68,6 +69,13 @@ import {
   type OddsMode,
 } from '../core/oddsModeStore'
 import {
+  PERF_TIER_MODES,
+  isPwaStandalone,
+  resolvePerfProfile,
+  usePerfTierStore,
+  type PerfTierMode,
+} from '../core/perfTierStore'
+import {
   formatCompactGc,
   getVipTierById,
   getVipTierForWagered,
@@ -96,11 +104,6 @@ import {
   type AppSkin,
   type SessionPnlPoint,
 } from '../core/walletStore'
-
-interface BeforeInstallPromptEvent extends Event {
-  prompt: () => Promise<void>
-  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>
-}
 
 const panel = 'rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-5 shadow-[var(--shadow-sm)]'
 
@@ -870,6 +873,13 @@ export default function SettingsPage() {
   const setHapticsEnabled = useHapticsStore((s) => s.setEnabled)
   const hapticsHardwareSupported = useMemo(() => isHapticsSupported(), [])
 
+  const perfMode = usePerfTierStore((s) => s.mode)
+  const setPerfMode = usePerfTierStore((s) => s.setMode)
+  const canInstallPwa = usePerfTierStore((s) => s.canInstallPwa)
+  const pwaInstalled = usePerfTierStore((s) => s.pwaInstalled)
+  const triggerPwaInstall = usePerfTierStore((s) => s.triggerPwaInstall)
+  const standalonePwa = useMemo(() => isPwaStandalone(), [])
+
   const streamMode = useStreamHypeStore((s) => s.streamMode)
   const showCrowdChat = useStreamHypeStore((s) => s.showCrowdChat)
   const showSessionHud = useStreamHypeStore((s) => s.showSessionHud)
@@ -892,9 +902,8 @@ export default function SettingsPage() {
   const [activePadId, setActivePadId] = useState<string | null>(null)
   const [buzzPulse, setBuzzPulse] = useState(false)
   const [jukeboxMood, setLocalJukeboxMood] = useState<JukeboxMoodId>(() => getJukeboxMood())
-  const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null)
   const [pwaTipVisible, setPwaTipVisible] = useState(false)
-  const [pwaInstalled, setPwaInstalled] = useState(false)
+  const [viewportTick, setViewportTick] = useState(0)
   const padTimerRef = useRef<number | null>(null)
   const buzzTimerRef = useRef<number | null>(null)
 
@@ -908,25 +917,24 @@ export default function SettingsPage() {
   const copyTimerRef = useRef<number | null>(null)
 
   useEffect(() => {
-    const handleBeforeInstallPrompt = (event: Event) => {
-      event.preventDefault()
-      setDeferredInstallPrompt(event as BeforeInstallPromptEvent)
-    }
-    const handleAppInstalled = () => {
-      setDeferredInstallPrompt(null)
-      setPwaInstalled(true)
-      setPwaTipVisible(false)
-    }
-    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt)
-    window.addEventListener('appinstalled', handleAppInstalled)
     return () => {
-      window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt)
-      window.removeEventListener('appinstalled', handleAppInstalled)
       if (padTimerRef.current !== null) window.clearTimeout(padTimerRef.current)
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current)
       if (buzzTimerRef.current !== null) window.clearTimeout(buzzTimerRef.current)
     }
   }, [])
+
+  useEffect(() => {
+    if (perfMode !== 'auto') return
+    const onResize = () => setViewportTick((t) => t + 1)
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [perfMode])
+
+  const perfProfile = useMemo(() => {
+    void viewportTick
+    return resolvePerfProfile(perfMode)
+  }, [perfMode, viewportTick])
 
   const currentVipTier = useMemo(
     () => getVipTierForWagered(totalWagered, bonusVipXp),
@@ -1067,17 +1075,12 @@ export default function SettingsPage() {
   const handleInstallPwa = async () => {
     playSound('click')
     triggerHaptic('tap')
-    if (deferredInstallPrompt) {
-      try {
-        await deferredInstallPrompt.prompt()
-        const choice = await deferredInstallPrompt.userChoice
-        if (choice.outcome === 'accepted') {
-          setPwaInstalled(true)
-        }
-      } catch {
+    if (canInstallPwa) {
+      const outcome = await triggerPwaInstall()
+      if (outcome === 'accepted') {
+        setPwaTipVisible(false)
+      } else if (outcome === 'unavailable') {
         setPwaTipVisible(true)
-      } finally {
-        setDeferredInstallPrompt(null)
       }
       return
     }
@@ -1624,36 +1627,205 @@ export default function SettingsPage() {
         </div>
       </section>
 
-      {/* Install GamPo PWA Card */}
-      <section className={`${panel} relative overflow-hidden border-emerald-400/25`}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      {/* Device Performance & Compaction + PWA Install */}
+      <section className={`${panel} relative overflow-hidden border-sky-400/25`}>
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-[1.5px] bg-gradient-to-r from-transparent via-sky-400/80 to-transparent"
+        />
+
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-emerald-400/40 bg-emerald-500/12 text-[#00e701]">
-              <Download className="h-4 w-4" />
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-sky-400/40 bg-sky-500/12 text-sky-300">
+              <Cpu className="h-4 w-4" />
             </span>
             <div>
-              <h2 className="text-lg font-extrabold leading-tight">Install GamPo App (PWA)</h2>
+              <h2 className="text-lg font-extrabold leading-tight">
+                Device Performance &amp; Compaction
+              </h2>
               <p className="text-[11px] font-semibold text-[var(--text-muted)]">
-                Add GamPo to your home screen or desktop dock for full-screen instant launch
+                Tune canvas DPR cap, frame pacing, shader blur, and compact mobile mascot layout
               </p>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={handleInstallPwa}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#00e701] px-4 py-2 text-xs font-black text-[#04180b] transition hover:brightness-110"
+          <span
+            className="rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-[0.14em]"
+            style={{
+              borderColor:
+                perfProfile.resolvedTier === 'ultra'
+                  ? 'rgba(0, 231, 1, 0.45)'
+                  : perfProfile.resolvedTier === 'balanced'
+                    ? 'rgba(56, 189, 248, 0.45)'
+                    : 'rgba(245, 196, 81, 0.45)',
+              backgroundColor:
+                perfProfile.resolvedTier === 'ultra'
+                  ? 'rgba(0, 231, 1, 0.12)'
+                  : perfProfile.resolvedTier === 'balanced'
+                    ? 'rgba(56, 189, 248, 0.12)'
+                    : 'rgba(245, 196, 81, 0.12)',
+              color:
+                perfProfile.resolvedTier === 'ultra'
+                  ? '#00e701'
+                  : perfProfile.resolvedTier === 'balanced'
+                    ? '#38bdf8'
+                    : '#f5c451',
+            }}
           >
-            <Download className="h-3.5 w-3.5" />
-            {pwaInstalled
-              ? 'Installed'
-              : deferredInstallPrompt
-                ? 'Install GamPo App'
-                : 'Install Instructions'}
-          </button>
+            Active: {perfProfile.resolvedTier}
+          </span>
         </div>
 
-        {pwaTipVisible && (
+        {/* 4-Tier Selector */}
+        <div
+          role="radiogroup"
+          aria-label="Device Performance Tier"
+          className="grid grid-cols-2 gap-2.5 sm:grid-cols-4"
+        >
+          {PERF_TIER_MODES.map((opt) => {
+            const selected = perfMode === opt.id
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                onClick={() => {
+                  playSound('click')
+                  triggerHaptic('tap')
+                  setPerfMode(opt.id as PerfTierMode)
+                }}
+                className={`flex flex-col justify-between rounded-xl border p-3 text-left transition ${
+                  selected
+                    ? 'bg-[var(--bg-canvas)] shadow-[0_0_20px_rgba(0,0,0,0.32)]'
+                    : 'border-[var(--border)] bg-[var(--bg-canvas)]/70 hover:border-white/25 hover:bg-[var(--bg-canvas)]'
+                }`}
+                style={
+                  selected
+                    ? {
+                        borderColor: opt.accentHex,
+                        boxShadow: `0 0 18px ${opt.accentHex}24`,
+                      }
+                    : undefined
+                }
+              >
+                <div className="flex items-center justify-between gap-1.5">
+                  <span
+                    className="inline-flex items-center gap-1.5 text-xs font-black tracking-wide"
+                    style={{ color: selected ? opt.accentHex : 'var(--text-primary)' }}
+                  >
+                    <span
+                      className="h-2 w-2 rounded-full"
+                      style={{ backgroundColor: opt.accentHex }}
+                    />
+                    {opt.shortLabel}
+                  </span>
+                  <span
+                    className={`grid h-4 w-4 shrink-0 place-items-center rounded-full border ${
+                      selected ? 'border-transparent text-[#04150a]' : 'border-[var(--border)]'
+                    }`}
+                    style={selected ? { backgroundColor: opt.accentHex } : undefined}
+                  >
+                    {selected && <Check className="h-2.5 w-2.5 stroke-[3]" />}
+                  </span>
+                </div>
+                <p className="mt-1.5 text-[10px] leading-snug text-[var(--text-muted)]">
+                  {opt.subtitle}
+                </p>
+              </button>
+            )
+          })}
+        </div>
+
+        {/* Resolved Profile Telemetry */}
+        <dl className="mt-3.5 grid grid-cols-2 gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 p-3 text-xs tabular-nums sm:grid-cols-4">
+          <div className="rounded-lg border border-white/5 bg-[var(--bg-panel)]/70 px-2.5 py-2">
+            <dt className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+              DPR cap
+            </dt>
+            <dd className="mt-0.5 font-mono text-sm font-black text-[var(--text-primary)]">
+              {perfProfile.maxDpr}×
+            </dd>
+          </div>
+          <div className="rounded-lg border border-white/5 bg-[var(--bg-panel)]/70 px-2.5 py-2">
+            <dt className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+              Target FPS
+            </dt>
+            <dd className="mt-0.5 font-mono text-sm font-black text-[var(--text-primary)]">
+              {perfProfile.targetFps} FPS
+              <span className="ml-1 text-[10px] font-semibold text-[var(--text-muted)]">
+                ({perfProfile.idleFps} idle)
+              </span>
+            </dd>
+          </div>
+          <div className="rounded-lg border border-white/5 bg-[var(--bg-panel)]/70 px-2.5 py-2">
+            <dt className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+              Mobile Compact Mascot
+            </dt>
+            <dd className="mt-0.5 text-sm font-black text-sky-300">
+              {perfProfile.compactMobileMascot ? 'Compact' : 'Full'}
+            </dd>
+          </div>
+          <div className="rounded-lg border border-white/5 bg-[var(--bg-panel)]/70 px-2.5 py-2">
+            <dt className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+              Blur Shaders
+            </dt>
+            <dd
+              className={`mt-0.5 text-sm font-black ${
+                perfProfile.enableBlurFilters ? 'text-[#00e701]' : 'text-amber-300'
+              }`}
+            >
+              {perfProfile.enableBlurFilters ? 'Enabled' : 'Disabled'}
+            </dd>
+          </div>
+        </dl>
+
+        {/* Native PWA Install Action Bar */}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)]/75 pt-4">
+          <div className="flex items-center gap-2.5">
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-emerald-400/40 bg-emerald-500/12 text-[#00e701]">
+              <Download className="h-4 w-4" />
+            </span>
+            <div>
+              <h3 className="text-sm font-extrabold leading-tight">Install GamPo App (PWA)</h3>
+              <p className="text-[11px] font-medium text-[var(--text-muted)]">
+                Full-screen home screen or desktop dock launch with fast shell asset caching
+              </p>
+            </div>
+          </div>
+
+          {pwaInstalled || standalonePwa ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#00e701]/45 bg-[#00e701]/12 px-3 py-1.5 text-xs font-black text-[#00e701]">
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              {standalonePwa ? 'Running Standalone' : 'App Installed'}
+            </span>
+          ) : canInstallPwa ? (
+            <button
+              type="button"
+              onClick={handleInstallPwa}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#00e701] px-4 py-2 text-xs font-black text-[#04180b] transition hover:brightness-110"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Install GamPo App (PWA)
+            </button>
+          ) : (
+            <div className="flex items-center gap-2">
+              <span className="rounded-full border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-[var(--text-secondary)]">
+                Browser-Managed
+              </span>
+              <button
+                type="button"
+                onClick={handleInstallPwa}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] px-3 py-1.5 text-xs font-bold text-[var(--text-primary)] transition hover:border-white/25"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Install Guide
+              </button>
+            </div>
+          )}
+        </div>
+
+        {pwaTipVisible && !pwaInstalled && !standalonePwa && (
           <p className="mt-3 rounded-xl border border-white/10 bg-[var(--bg-canvas)] px-3.5 py-2.5 text-xs text-[var(--text-secondary)]">
             <strong>iOS Safari:</strong> tap Share → <em>Add to Home Screen</em>.{' '}
             <strong>Android Chrome / Desktop:</strong> open the browser menu and choose{' '}

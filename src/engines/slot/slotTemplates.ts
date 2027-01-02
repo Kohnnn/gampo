@@ -29,6 +29,8 @@ export const STANDALONE_SLOT_IDS = [
   'neon-siren-2099',
   'astral-valkyrie',
   'sakura-phantom',
+  'prism-pop',
+  'obsidian-shatter',
 ] as const
 
 export type StandaloneSlotId = (typeof STANDALONE_SLOT_IDS)[number]
@@ -56,6 +58,8 @@ export type SlotSignatureMechanic =
   | 'megaways-tracker'
   | 'vegas-wheel'
   | 'sandstorm-chain'
+  | 'cluster-jumping-wilds'
+  | 'xbomb-row-shatter'
 
 export type SlotCabinetTheme =
   | 'vault-steel'
@@ -108,6 +112,8 @@ export type SlotEngineStyle =
   | 'fortune-3x3'
   | 'tumble-6x5'
   | 'trinity-5x5'
+  | 'cluster-7x7'
+  | 'shatter-6x6'
 
 export type SlotSymbolKind = 'regular' | 'wild' | 'scatter' | 'bonus' | 'multiplier'
 
@@ -168,6 +174,8 @@ export type SlotUniqueTwistId =
   | 'siren-overdrive-ways'
   | 'astral-eclipse-frames'
   | 'sakura-blood-moon-xways'
+  | 'prism-jumping-clusters'
+  | 'obsidian-row-shatter'
 
 export interface SlotUniqueEvent {
   twistId: SlotUniqueTwistId
@@ -238,7 +246,7 @@ export interface SlotTemplate {
 }
 
 const asset = (path: string) => `/assets/games/slots/${path}`
-const cover = (slug: string) => `/assets/games/covers/${slug}.png`
+const cover = (slug: string) => `/assets/games/covers/${slug}.webp`
 
 interface TemplateConfig {
   id: SlotTemplateId
@@ -327,6 +335,8 @@ const SLOT_BGM_THEMES: Record<SlotTemplateId, string> = {
   'neon-siren-2099': 'cyber',
   'astral-valkyrie': 'mythic',
   'sakura-phantom': 'spirit',
+  'prism-pop': 'gummy',
+  'obsidian-shatter': 'forge',
   'tome-of-life': 'mummy',
 }
 
@@ -359,6 +369,8 @@ const SLOT_MECHANIC_SHORT_BADGES: Record<SlotTemplateId, string> = {
   'neon-siren-2099': 'OVERDRIVE WAYS',
   'astral-valkyrie': 'ECLIPSE FRAMES',
   'sakura-phantom': 'BLOOD MOON xWAYS',
+  'prism-pop': 'JUMPING WILDS',
+  'obsidian-shatter': 'xBOMB SHATTER',
   'tome-of-life': 'BOOK EXPAND',
 }
 
@@ -391,6 +403,8 @@ const SLOT_ENGINE_STYLES: Record<SlotTemplateId, SlotEngineStyle> = {
   'neon-siren-2099': 'megaways-6r',
   'astral-valkyrie': 'slasher-5x4',
   'sakura-phantom': 'megaways-6r',
+  'prism-pop': 'cluster-7x7',
+  'obsidian-shatter': 'shatter-6x6',
   'tome-of-life': 'standard-5x3',
 }
 
@@ -543,6 +557,16 @@ const SLOT_UNIQUE_TWISTS: Record<
     badge: 'BLOOD MOON xWAYS',
     desc: 'Dynamic 6×4 Blood Moon xWays reels paired with a 4-cell Top Tracker unleash crimson blossom cascades and rising phantom multipliers up to 15,000×!',
   },
+  'prism-pop': {
+    id: 'prism-jumping-clusters',
+    badge: 'JUMPING PRISM WILDS',
+    desc: '7×7 orthogonal cluster pays with persistent Jumping Rainbow Prism Wilds that hop to adjacent cells on every win, escalating up to 256× through synergy across Free Spins up to 15,000×!',
+  },
+  'obsidian-shatter': {
+    id: 'obsidian-row-shatter',
+    badge: 'xBOMB ROW-SHATTER',
+    desc: 'Starts at 6×3 (729 ways) with 3 locked steel rows — every cascade win or xBomb Wild detonation shatters another row open up to 6×6 (46,656 ways) plus Nudging Golden Mystery Stacks up to 20,000×!',
+  },
 }
 
 function specialVisualSpec(cfg: TemplateConfig): {
@@ -552,7 +576,11 @@ function specialVisualSpec(cfg: TemplateConfig): {
   multiplier: { badgeText: string; glowColor: number; glowHex: string }
 } {
   const wildSpec =
-    cfg.id === 'astral-valkyrie'
+    cfg.signatureMechanic === 'cluster-jumping-wilds'
+      ? { badgeText: 'PRISM WILD', glowColor: 0x38bdf8, glowHex: '#38bdf8' }
+      : cfg.signatureMechanic === 'xbomb-row-shatter'
+        ? { badgeText: 'xBOMB WILD', glowColor: 0xf97316, glowHex: '#f97316' }
+        : cfg.id === 'astral-valkyrie'
       ? { badgeText: 'ECLIPSE WILD', glowColor: 0x818cf8, glowHex: '#818cf8' }
       : cfg.id === 'sakura-phantom'
         ? { badgeText: 'PHANTOM WILD', glowColor: 0xf43f5e, glowHex: '#f43f5e' }
@@ -576,7 +604,11 @@ function specialVisualSpec(cfg: TemplateConfig): {
         : { badgeText: 'SCATTER', glowColor: 0xf43f5e, glowHex: '#f43f5e' }
 
   const bonusSpec =
-    cfg.id === 'astral-valkyrie'
+    cfg.signatureMechanic === 'xbomb-row-shatter'
+      ? { badgeText: 'MYSTERY STACK', glowColor: 0xfbbf24, glowHex: '#fbbf24' }
+      : cfg.signatureMechanic === 'cluster-jumping-wilds'
+        ? { badgeText: 'PRISM ORB', glowColor: 0xe879f9, glowHex: '#e879f9' }
+        : cfg.id === 'astral-valkyrie'
       ? { badgeText: 'ECLIPSE ORB', glowColor: 0xf59e0b, glowHex: '#f59e0b' }
       : cfg.id === 'sakura-phantom'
         ? { badgeText: 'BLOOD MOON', glowColor: 0xe11d48, glowHex: '#e11d48' }
@@ -2086,6 +2118,130 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     premiumLabels: ['KAGUYA', 'BLOOD FAN', 'SHRINE MASK'],
     atmosphere: { surface: 0x2a0f1b, surfaceDeep: 0x11050b, rim: 0xfb7185, glow: 0xe11d48, highlight: 0xffe4e6, accentHex: '#fb7185' },
   }),
+  'prism-pop': createTemplate({
+    id: 'prism-pop',
+    title: 'Prism Pop',
+    subtitle: '7×7 Cluster Pays & Jumping Multiplier Wilds',
+    mechanicFamily: 'tumble',
+    mechanicLabel: 'Cluster Jumping Wilds',
+    signatureMechanic: 'cluster-jumping-wilds',
+    engineStyle: 'cluster-7x7',
+    coverPath: '/assets/games/covers/prism-pop.webp',
+    mascotAsset: '/assets/games/slots/mascots/prism-pop.webp',
+    mascotWinAsset: '/assets/games/slots/mascots/prism-pop-win.webp',
+    expandedWildAsset: '/assets/games/slots/mascots/prism-pop-wild-splash.webp',
+    backdropAsset: '/assets/games/slots/backdrops/prism-pop.webp',
+    featureVignetteAsset: '/assets/games/slots/vignettes/prism-pop-feature.webp',
+    mascotName: 'Lumi',
+    mascotTitle: 'Chromatic Prism Weaver',
+    mascotDialogue: [
+      'Watch the Rainbow Prism Wilds hop and double!',
+      '5+ matching crystals shatter into cascade chains!',
+      'Adjacent prisms fuse — climbing up to 256×!',
+      'Super Prism Bonus locks 2 Jumping Wilds from Spin 1!',
+    ],
+    mascotCelebrateCallout: 'Prism Synergy Burst! Chromatic Sweep!',
+    cabinetTheme: 'candy-cloud',
+    ambientParticle: 'candy-sparkles',
+    mechanicBadge: '7×7 JUMPING PRISM WILDS',
+    mechanicShortBadge: 'JUMPING WILDS',
+    bgmTheme: 'gummy',
+    mechanicDescription: '7×7 orthogonal cluster pays (5+ adjacent matching symbols) with persistent Jumping Rainbow Prism Wilds that hop to adjacent cells after every win, boosting multipliers (+1× or ×2 on adjacent wild synergy up to 256×) and persisting across Free Spins up to 15,000×.',
+    featureBuyTiers: [
+      { id: 'boost', label: 'Prism Ante', subtitle: 'Elevated Rainbow Wild & Scatter drop frequency', costMultiplier: 1.5, badge: '1.5× BOOST' },
+      { id: 'standard', label: 'Prism Free Spins', subtitle: '3 scatters + 8 Free Spins with persistent Jumping Wilds', costMultiplier: 80, guaranteedScatters: 3, badge: '80× BONUS' },
+      { id: 'super', label: 'Super Prism Synergy', subtitle: '4 scatters + 2 locked Jumping Prism Wilds from Spin 1', costMultiplier: 200, guaranteedScatters: 4, startMultiplier: 2, badge: '200× SUPER' },
+    ],
+    volatility: 'Very High',
+    maxWin: '15,000×',
+    nominalRtpPct: 96.1,
+    directory: 'prism',
+    prefix: 'prism-pop',
+    symbolAssets: {
+      hero: '/assets/games/slots/prism/prism-pop-hero.webp',
+      wild: '/assets/games/slots/prism/prism-pop-wild.webp',
+      scatter: '/assets/games/slots/prism/prism-pop-scatter.webp',
+      bonus: '/assets/games/slots/prism/prism-pop-bonus.webp',
+      mid1: '/assets/games/slots/prism/prism-pop-mid1.webp',
+      mid2: '/assets/games/slots/prism/prism-pop-mid2.webp',
+      multiplier: '/assets/games/slots/prism/prism-pop-mid3.webp',
+    },
+    reels: 7,
+    rows: 7,
+    freeSpinCount: 8,
+    paytableScale: 10.6,
+    wildWeight: 0.44,
+    scatterWeight: 0.92,
+    bonusWeight: 0.85,
+    multWeight: 0.85,
+    rankWeights: [19, 19.5, 20, 20.5, 21],
+    premiumWeights: [16, 17.5, 13],
+    premiumLabels: ['PRISM CROWN', 'CRYSTAL HEART', 'STAR SHARD'],
+    atmosphere: { surface: 0x1a1236, surfaceDeep: 0x09061a, rim: 0x38bdf8, glow: 0xe879f9, highlight: 0xfef08a, accentHex: '#38bdf8' },
+  }),
+  'obsidian-shatter': createTemplate({
+    id: 'obsidian-shatter',
+    title: 'Obsidian Shatter',
+    subtitle: '6×3 → 6×6 xBomb Row-Shatter & Nudge Mystery Stacks',
+    mechanicFamily: 'megaways',
+    mechanicLabel: 'xBomb Row-Shatter',
+    signatureMechanic: 'xbomb-row-shatter',
+    engineStyle: 'shatter-6x6',
+    coverPath: '/assets/games/covers/obsidian-shatter.webp',
+    mascotAsset: '/assets/games/slots/mascots/obsidian-shatter.webp',
+    mascotWinAsset: '/assets/games/slots/mascots/obsidian-shatter-win.webp',
+    expandedWildAsset: '/assets/games/slots/mascots/obsidian-shatter-wild-splash.webp',
+    backdropAsset: '/assets/games/slots/backdrops/obsidian-shatter.webp',
+    featureVignetteAsset: '/assets/games/slots/vignettes/obsidian-shatter-feature.webp',
+    mascotName: 'Kael',
+    mascotTitle: 'Obsidian Forge Breaker',
+    mascotDialogue: [
+      'Detonate the xBomb — shatter all 6 steel rows open!',
+      '729 ways explode into 46,656 ways at full unlock!',
+      'Golden Mystery Stacks nudge open for instant coins or +2 FS!',
+      'Super Shatter starts at 6×6 with a 2× global Forge Multiplier!',
+    ],
+    mascotCelebrateCallout: 'Obsidian Vault Shattered! 46,656 Ways!',
+    cabinetTheme: 'forge-ember',
+    ambientParticle: 'embers',
+    mechanicBadge: 'xBOMB 6×6 ROW-SHATTER',
+    mechanicShortBadge: 'xBOMB SHATTER',
+    bgmTheme: 'forge',
+    mechanicDescription: 'Starts at 6×3 (729 ways) with 3 locked steel rows — every cascade win or xBomb Wild detonation shatters another row open up to 6×6 (46,656 ways) and adds +1× to the round multiplier, paired with Nudging Golden Mystery Stacks (high-pay symbols, 2×–100× Golden Coins, Collector, or +2 FS) up to 20,000×.',
+    featureBuyTiers: [
+      { id: 'boost', label: 'xBomb Ante', subtitle: 'Elevated xBomb Wild, Mystery Stack & Scatter drop rate', costMultiplier: 1.5, badge: '1.5× BOOST' },
+      { id: 'standard', label: 'Obsidian Free Spins', subtitle: '3 scatters + 8 Free Spins with persistent unlocked rows', costMultiplier: 85, guaranteedScatters: 3, badge: '85× BONUS' },
+      { id: 'super', label: 'Super 6×6 Shatter', subtitle: '4 scatters + all 6 rows unlocked (46,656 ways) + 2× global mult', costMultiplier: 220, guaranteedScatters: 4, startMultiplier: 2, badge: '220× SUPER' },
+    ],
+    volatility: 'Very High',
+    maxWin: '20,000×',
+    nominalRtpPct: 96.2,
+    directory: 'obsidian',
+    prefix: 'obsidian-shatter',
+    symbolAssets: {
+      hero: '/assets/games/slots/obsidian/obsidian-shatter-hero.webp',
+      wild: '/assets/games/slots/obsidian/obsidian-shatter-wild.webp',
+      scatter: '/assets/games/slots/obsidian/obsidian-shatter-scatter.webp',
+      bonus: '/assets/games/slots/obsidian/obsidian-shatter-bonus.webp',
+      mid1: '/assets/games/slots/obsidian/obsidian-shatter-mid1.webp',
+      mid2: '/assets/games/slots/obsidian/obsidian-shatter-mid2.webp',
+      multiplier: '/assets/games/slots/obsidian/obsidian-shatter-mid3.webp',
+    },
+    reels: 6,
+    rows: 6,
+    minRows: 3,
+    maxRows: 6,
+    freeSpinCount: 8,
+    paytableScale: 1.46,
+    wildWeight: 1.05,
+    scatterWeight: 2.95,
+    bonusWeight: 0.42,
+    multWeight: 1.1,
+    rankWeights: [19, 19.5, 20.5, 21.5, 22.5],
+    premiumWeights: [15.5, 17, 11.5],
+    premiumLabels: ['OBSIDIAN CORE', 'MOLTEN CROWN', 'FORGE HAMMER'],
+    atmosphere: { surface: 0x1c1414, surfaceDeep: 0x090607, rim: 0xf97316, glow: 0xfbbf24, highlight: 0xfef3c7, accentHex: '#f97316' },
+  }),
   'tome-of-life': createTemplate({
     id: 'tome-of-life',
     title: 'Tome of Life',
@@ -2115,7 +2271,7 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     ],
     volatility: 'High',
     maxWin: '5,000×',
-    coverPath: '/assets/games/covers/tomeoflife.png',
+    coverPath: '/assets/games/covers/tomeoflife.webp',
     nominalRtpPct: 96.5,
     directory: 'mummy',
     prefix: 'mummy-cascade',

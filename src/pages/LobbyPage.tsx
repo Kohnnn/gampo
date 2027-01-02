@@ -64,6 +64,12 @@ type LobbyFilter =
 type LobbySort = 'popular' | 'max-win' | 'alpha'
 
 const RECOMMENDED_FLAGSHIP_SLUGS = [
+  'prism-pop',
+  'obsidian-shatter',
+  'skin-jackpot',
+  'skin-coinflip',
+  'lightning-dice',
+  'ultimate-holdem',
   'astral-valkyrie',
   'sakura-phantom',
   'metro-roll',
@@ -99,6 +105,8 @@ const RECOMMENDED_FLAGSHIP_RANK: ReadonlyMap<string, number> = new Map(
 )
 
 const LIVE_GAME_SHOW_SLUGS = [
+  'lightning-dice',
+  'ultimate-holdem',
   'metro-roll',
   'lightning-plinko',
   'speed-blackjack',
@@ -142,6 +150,8 @@ const TRADING_PREDICTION_RANK: ReadonlyMap<string, number> = new Map(
 )
 
 const CS2_ARENA_SLUGS = [
+  'skin-jackpot',
+  'skin-coinflip',
   'case-battles',
   'skin-roulette',
   'roll',
@@ -168,6 +178,12 @@ const ANIME_SLOT_RANK: ReadonlyMap<string, number> = new Map(
 )
 
 const NEW_FLAGSHIP_SLUGS = [
+  'prism-pop',
+  'obsidian-shatter',
+  'skin-jackpot',
+  'skin-coinflip',
+  'lightning-dice',
+  'ultimate-holdem',
   'astral-valkyrie',
   'sakura-phantom',
   'metro-roll',
@@ -363,7 +379,7 @@ const PROMO_CARDS: PromoCardDef[] = [
     subtext: 'Provably fair instant probability labs',
     cta: 'Play Originals',
     to: '/originals',
-    artwork: '/assets/games/covers/crash.png',
+    artwork: '/assets/games/covers/crash.webp',
     gradient: 'from-[#162736] via-[#182d3f] to-[#0f212e]',
     ctaClass: 'gampo-cta-primary',
   },
@@ -374,7 +390,7 @@ const PROMO_CARDS: PromoCardDef[] = [
     subtext: 'Rare tier drops & packs',
     cta: 'Open Cases',
     to: '/cases',
-    artwork: '/assets/games/covers/cases.png',
+    artwork: '/assets/games/covers/cases.webp',
     gradient: 'from-[#1b1f3a] via-[#1a2540] to-[#0e1529]',
     ctaClass: 'gampo-gradient-btn text-[var(--accent-primary-ink)]',
   },
@@ -385,7 +401,7 @@ const PROMO_CARDS: PromoCardDef[] = [
     subtext: 'Live markets & multi-leg slips',
     cta: 'Open Sportsbook',
     to: '/sportsbook',
-    artwork: '/assets/games/covers/sportsbook-hero.png',
+    artwork: '/assets/games/covers/sportsbook-hero.webp',
     gradient: 'from-[#133126] via-[#102920] to-[#0c1d17]',
     ctaClass: 'bg-[#ffdf1a] text-[#0f231b] hover:bg-[#ffe855]',
   },
@@ -556,6 +572,11 @@ interface BigHitEntry {
 }
 
 const SEEDED_BIG_HITS: readonly BigHitEntry[] = [
+  { id: 'seed-prism', slug: 'prism-pop', player: 'Lumi', multiplier: 840.0, payoutGc: 42_000, isPlayer: false, tag: '256× PRISM' },
+  { id: 'seed-obsidian', slug: 'obsidian-shatter', player: 'Kael', multiplier: 1120.0, payoutGc: 56_000, isPlayer: false, tag: '6×6 xBOMB' },
+  { id: 'seed-sjackpot', slug: 'skin-jackpot', player: 'S1mpleX', multiplier: 18.5, payoutGc: 18_500, isPlayer: false, tag: 'SNIPE POT' },
+  { id: 'seed-ldice', slug: 'lightning-dice', player: 'Volt', multiplier: 1000.0, payoutGc: 50_000, isPlayer: false, tag: '1,000× TRIPLE' },
+  { id: 'seed-uth', slug: 'ultimate-holdem', player: 'Dante', multiplier: 500.0, payoutGc: 25_000, isPlayer: false, tag: 'ROYAL BLIND' },
   { id: 'seed-astral', slug: 'astral-valkyrie', player: 'Selene', multiplier: 625.0, payoutGc: 31_250, isPlayer: false, tag: 'ECLIPSE FRAME' },
   { id: 'seed-sakura', slug: 'sakura-phantom', player: 'Yuki', multiplier: 940.0, payoutGc: 47_000, isPlayer: false, tag: 'BLOOD xWAYS' },
   { id: 'seed-metroroll', slug: 'metro-roll', player: 'Midas', multiplier: 500.0, payoutGc: 25_000, isPlayer: false, tag: '4-ROLL CITADEL' },
@@ -1311,9 +1332,9 @@ export function LobbyPage() {
     if (filter === 'popular') return { title: 'Popular Right Now', subtitle: 'Ranked by active studio floor momentum', icon: Flame }
     if (filter === 'recommended') return { title: 'Recommended Slots & Flagships', subtitle: 'Curated showcase of GamPo standout titles', icon: Sparkles }
     if (filter === 'trading') return { title: 'Trading & Prediction', subtitle: 'Live tick charts, prediction markets & multiplier curves', icon: TrendingUp }
-    if (filter === 'cs2-arena') return { title: 'CS2 Arena', subtitle: 'Case Battles, Skin Roulette, cases, skin upgrader, 15-tile roll & PvP dice duels', icon: Package }
-    if (filter === 'live-shows') return { title: 'Live Game Shows', subtitle: 'Metro Roll Live, Lightning Plinko, Craps Live, Airship Ladders & studio wheels', icon: Tv }
-    if (filter === 'slots') return { title: 'All Slot Cabinets', subtitle: 'Astral Valkyrie, Sakura Phantom, Crimson Empress, Neon Siren 2099 & PixiJS slots', icon: Layers3 }
+    if (filter === 'cs2-arena') return { title: 'CS2 Arena', subtitle: 'Skin Jackpot, Skin Coinflip, Case Battles, Skin Roulette, cases, upgrader & 15-tile roll', icon: Package }
+    if (filter === 'live-shows') return { title: 'Live Game Shows', subtitle: 'Lightning Dice, Ultimate Hold’em, Metro Roll Live, Lightning Plinko & studio wheels', icon: Tv }
+    if (filter === 'slots') return { title: 'All Slot Cabinets', subtitle: 'Prism Pop, Obsidian Shatter, Astral Valkyrie, Sakura Phantom & 31 PixiJS slots', icon: Layers3 }
     if (filter === 'originals') return { title: 'GamPo Originals', subtitle: 'Provably fair probability labs & studio curves', icon: Dices }
     if (filter === 'tables') return { title: 'Live & Tables', subtitle: 'Classic floor card & wheel probability tables', icon: Crown }
     if (filter === 'arcade') return { title: 'Arcade Labs', subtitle: 'Skill-inspired physics boards & fast grid runs', icon: Gamepad2 }

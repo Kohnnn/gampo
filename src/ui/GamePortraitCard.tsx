@@ -30,6 +30,12 @@ const FLAGSHIP_BOOST: Record<string, number> = {
   tower: 260,
   wheel: 245,
   // New flagship releases & spotlight slots
+  'prism-pop': 840,
+  'obsidian-shatter': 835,
+  'skin-jackpot': 830,
+  'skin-coinflip': 825,
+  'lightning-dice': 820,
+  'ultimate-holdem': 815,
   'cyber-kitsune': 810,
   'valkyrie-frost': 795,
   'craps-live': 785,
@@ -73,6 +79,12 @@ export function getSimulatedPlayers(slug: string): number {
 }
 
 const HIGH_VOL_FALLBACK: Partial<Record<string, CatalogVolatility>> = {
+  'prism-pop': 'Very High',
+  'obsidian-shatter': 'Very High',
+  'skin-jackpot': 'Very High',
+  'skin-coinflip': 'High',
+  'lightning-dice': 'Very High',
+  'ultimate-holdem': 'Medium',
   'cyber-kitsune': 'Very High',
   'valkyrie-frost': 'Very High',
   'zeus-vs-hades': 'Very High',

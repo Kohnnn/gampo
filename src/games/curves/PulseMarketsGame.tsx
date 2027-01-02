@@ -34,13 +34,14 @@ import {
   type LiveAssetId,
   type LiveHybridTickEvent,
 } from '../../core/liveMarketFeed'
-import { getOddsModeConfig, oddsBoostedRtp, oddsModeStore } from '../../core/oddsModeStore'
+import { getOddsModeConfig, oddsBoostedRtp, oddsModeStore, type OddsMode } from '../../core/oddsModeStore'
 import {
   BREAKOUT_BAND_PCT,
   BULLSEYE_BAND_PCT,
   MICRO_TICK_INTERVAL_MS,
   PARLAY_MAX_LEGS,
   PARLAY_MIN_LEGS,
+  PARLAY_STRICT_MAX_EV,
   PULSE_BASE_RTP_PCT,
   PULSE_WINDOW_MAP,
   PULSE_WINDOWS,
@@ -53,6 +54,7 @@ import {
   formatMarketClock,
   generateCrowdOrder,
   generateLightningZones,
+  getParlayBoostPct,
   getStreakParlayBonus,
   settleMultiAssetParlay,
   settleRound,
@@ -75,6 +77,152 @@ const SETTLE_COOLDOWN_MS = 2600
 const MAX_PRICE_POINTS = 1400
 const CROWD_TAPE_LIMIT = 14
 const HISTORY_LIMIT = 14
+
+// ============================================================================
+// Multi-Pulse 2–4 Leg Directional Parlay Engine (1.9×^n + Strict EV Clamp)
+// ============================================================================
+
+export const MULTI_PULSE_MIN_LEGS = PARLAY_MIN_LEGS
+export const MULTI_PULSE_MAX_LEGS = PARLAY_MAX_LEGS
+export const MULTI_PULSE_BASE_LEG_MULT = 1.9
+export const MULTI_PULSE_MAX_COMBINED_MULT = 14.5
+export const MULTI_PULSE_STRICT_EV_CAP = 0.96
+
+export type MultiPulseDirection = 'UP' | 'DOWN'
+
+export interface MultiPulseLegInput {
+  assetId: LiveAssetId
+  direction: MultiPulseDirection
+  strikePrice?: number
+  currentPrice?: number
+}
+
+export interface MultiPulseParlayQuote {
+  valid: boolean
+  legCount: number
+  legs: Array<{
+    assetId: LiveAssetId
+    direction: MultiPulseDirection
+    side: PulseBinarySide
+    strikePrice: number
+    currentPrice: number
+    impliedProb: number
+    legMultiplier: number
+  }>
+  rawFormulaMultiplier: number
+  boostPct: number
+  combinedMultiplier: number
+  jointImpliedProb: number
+  expectedEv: number
+  summaryLabel: string
+}
+
+/**
+ * Bundles 2–4 simultaneous 5-minute directional markets (e.g., BTC UP + ETH UP + GOLD DOWN)
+ * into a single combined boosted multiplier ticket (`1.9×^n` baseline with tiered boost),
+ * strictly clamped to house-edge EV (<= 0.96 in Strict mode) and capped cleanly at 14.5×.
+ */
+export function computeMultiPulseParlay(
+  legs: readonly MultiPulseLegInput[],
+  options: { oddsMode?: OddsMode; remainingSec?: number; durationSec?: number } = {},
+): MultiPulseParlayQuote {
+  const oddsMode: OddsMode = options.oddsMode ?? 'strict'
+  const durationSec = options.durationSec ?? 300
+  const remainingSec = options.remainingSec ?? durationSec
+
+  const seen = new Set<LiveAssetId>()
+  const deduped: MultiPulseLegInput[] = []
+  for (const leg of legs) {
+    if (seen.has(leg.assetId)) continue
+    seen.add(leg.assetId)
+    deduped.push(leg)
+    if (deduped.length >= MULTI_PULSE_MAX_LEGS) break
+  }
+
+  const resolvedLegs = deduped.map((leg) => {
+    const fallback = LIVE_ASSET_MAP[leg.assetId]?.fallbackBasePrice ?? 100
+    const strikePrice = Number.isFinite(leg.strikePrice) && (leg.strikePrice ?? 0) > 0 ? (leg.strikePrice as number) : fallback
+    const currentPrice = Number.isFinite(leg.currentPrice) && (leg.currentPrice ?? 0) > 0 ? (leg.currentPrice as number) : strikePrice
+    const side: PulseBinarySide = leg.direction === 'UP' ? 'YES' : 'NO'
+    const atStrike = Math.abs(currentPrice - strikePrice) / Math.max(1e-9, strikePrice) < 1e-7
+
+    if (atStrike) {
+      return {
+        assetId: leg.assetId,
+        direction: leg.direction,
+        side,
+        strikePrice,
+        currentPrice,
+        impliedProb: 0.5,
+        legMultiplier: MULTI_PULSE_BASE_LEG_MULT,
+      }
+    }
+
+    const pricing = computeBinaryPricing({
+      currentPrice,
+      strikePrice,
+      remainingSec,
+      durationSec,
+      assetId: leg.assetId,
+      oddsMode,
+    })
+    const impliedProb = side === 'YES' ? pricing.pYes : pricing.pNo
+    const rawLegMult = side === 'YES' ? pricing.yesMultiplier : pricing.noMultiplier
+    // Keep 5-minute parlay legs anchored cleanly to the 1.90× baseline scale
+    const legMultiplier = round2(Math.min(rawLegMult, (MULTI_PULSE_STRICT_EV_CAP / Math.max(0.05, impliedProb))))
+    return {
+      assetId: leg.assetId,
+      direction: leg.direction,
+      side,
+      strikePrice,
+      currentPrice,
+      impliedProb,
+      legMultiplier,
+    }
+  })
+
+  const legCount = resolvedLegs.length
+  const valid = legCount >= MULTI_PULSE_MIN_LEGS && legCount <= MULTI_PULSE_MAX_LEGS
+  const rawBase = resolvedLegs.reduce((acc, l) => acc * l.legMultiplier, 1)
+  const rawFormulaMultiplier = legCount > 0 ? round2(rawBase) : 0
+  const boostPct = valid ? getParlayBoostPct(legCount) : 0
+  const jointImpliedProb = resolvedLegs.reduce((acc, l) => acc * l.impliedProb, 1)
+
+  let combinedMultiplier = valid ? round2(rawBase * (1 + boostPct / 100)) : 0
+  if (valid) {
+    if (oddsMode === 'strict' && jointImpliedProb > 0) {
+      const strictEvCapMult =
+        Math.floor((Math.min(MULTI_PULSE_STRICT_EV_CAP, PARLAY_STRICT_MAX_EV) / jointImpliedProb) * 100) /
+        100
+      combinedMultiplier = Math.min(combinedMultiplier, strictEvCapMult)
+    }
+    combinedMultiplier = round2(Math.min(MULTI_PULSE_MAX_COMBINED_MULT, Math.max(1.01, combinedMultiplier)))
+  }
+
+  const expectedEv = valid ? round2(jointImpliedProb * combinedMultiplier * 10000) / 10000 : 0
+  const summaryLabel = valid
+    ? resolvedLegs.map((l) => `${l.assetId} ${l.direction}`).join(' + ')
+    : `Pick ${MULTI_PULSE_MIN_LEGS}–${MULTI_PULSE_MAX_LEGS} markets`
+
+  return {
+    valid,
+    legCount,
+    legs: resolvedLegs,
+    rawFormulaMultiplier,
+    boostPct,
+    combinedMultiplier,
+    jointImpliedProb,
+    expectedEv,
+    summaryLabel,
+  }
+}
+
+export function settleMultiPulseParlay(
+  ticket: MultiAssetParlayTicket,
+  closePrices: Partial<Record<LiveAssetId, number>>,
+) {
+  return settleMultiAssetParlay({ ticket, closePrices })
+}
 
 type RoundPhase = 'open' | 'locked' | 'settled'
 
@@ -217,6 +365,7 @@ export function PulseMarketsGame() {
   const [spaceSide, setSpaceSide] = useState<PulseBinarySide>('YES')
   const [rolloverEnabled, setRolloverEnabled] = useState<boolean>(false)
   const [hoverSideBet, setHoverSideBet] = useState<'BULLSEYE' | 'BREAKOUT' | null>(null)
+  const [multiPulseMode, setMultiPulseMode] = useState<boolean>(false)
   const [mobileParlayOpen, setMobileParlayOpen] = useState<boolean>(false)
 
   // Live round state (mirrored to refs for 60fps canvas & deterministic timer callbacks)
@@ -240,6 +389,7 @@ export function PulseMarketsGame() {
   >([
     { assetId: 'BTC', side: 'YES' },
     { assetId: 'ETH', side: 'YES' },
+    { assetId: 'GOLD', side: 'NO' },
   ])
   const [activeParlays, setActiveParlays] = useState<MultiAssetParlayTicket[]>([])
   const [multiAssetQuotes, setMultiAssetQuotes] = useState<MultiAssetQuoteMap>(() =>
@@ -1046,22 +1196,37 @@ export function PulseMarketsGame() {
     parsedStake >= 1 &&
     parsedStake <= balance
 
-  // Live Multi-Asset Parlay Slip Quote (2-4 legs)
-  const parlayQuote = useMemo(
-    () =>
-      computeMultiAssetParlayQuote({
-        legs: parlaySelections.map((sel) => ({
-          assetId: sel.assetId,
-          side: sel.side,
-          currentPrice: multiAssetQuotes[sel.assetId]?.price ?? LIVE_ASSET_MAP[sel.assetId].fallbackBasePrice,
-          strikePrice: multiAssetQuotes[sel.assetId]?.strike ?? LIVE_ASSET_MAP[sel.assetId].fallbackBasePrice,
-        })),
-        remainingSec,
-        durationSec: windowSpec.durationSec,
-        oddsMode,
-      }),
-    [parlaySelections, multiAssetQuotes, remainingSec, windowSpec.durationSec, oddsMode],
-  )
+  // Live Multi-Pulse Parlay Slip Quote (2-4 legs, strict EV clamp, capped cleanly)
+  const parlayQuote = useMemo(() => {
+    const rawQuote = computeMultiAssetParlayQuote({
+      legs: parlaySelections.map((sel) => ({
+        assetId: sel.assetId,
+        side: sel.side,
+        currentPrice: multiAssetQuotes[sel.assetId]?.price ?? LIVE_ASSET_MAP[sel.assetId].fallbackBasePrice,
+        strikePrice: multiAssetQuotes[sel.assetId]?.strike ?? LIVE_ASSET_MAP[sel.assetId].fallbackBasePrice,
+      })),
+      remainingSec,
+      durationSec: windowSpec.durationSec,
+      oddsMode,
+    })
+    const cappedCombined = rawQuote.valid
+      ? round2(Math.min(MULTI_PULSE_MAX_COMBINED_MULT, rawQuote.combinedMultiplier))
+      : rawQuote.combinedMultiplier
+    return {
+      ...rawQuote,
+      combinedMultiplier: cappedCombined,
+    }
+  }, [parlaySelections, multiAssetQuotes, remainingSec, windowSpec.durationSec, oddsMode])
+
+  const applyClassicMultiPulsePreset = useCallback(() => {
+    playSound('chip', { volumeScale: 0.5 })
+    setParlaySelections([
+      { assetId: 'BTC', side: 'YES' },
+      { assetId: 'ETH', side: 'YES' },
+      { assetId: 'GOLD', side: 'NO' },
+    ])
+    setMultiPulseMode(true)
+  }, [])
 
   const toggleParlayLeg = useCallback((targetAsset: LiveAssetId, side: PulseBinarySide) => {
     playSound('click')
@@ -1124,7 +1289,7 @@ export function PulseMarketsGame() {
       playSound('lose', { volumeScale: 0.35 })
       showBanner(
         'rose',
-        'INSUFFICIENT PRACTICE GC',
+        'INSUFFICIENT VIRTUAL GC',
         `Enter between 1 GC and ${formatCredits(liveBalance)}`,
         2400,
       )
@@ -1194,7 +1359,7 @@ export function PulseMarketsGame() {
         playSound('lose', { volumeScale: 0.35 })
         showBanner(
           'rose',
-          'INSUFFICIENT PRACTICE GC',
+          'INSUFFICIENT VIRTUAL GC',
           `Enter between 1 GC and ${formatCredits(liveBalance)}`,
           2400,
         )
@@ -2791,8 +2956,51 @@ export function PulseMarketsGame() {
             </div>
           </div>
 
-          {/* RIGHT COLUMN: DESKTOP ORDER TICKET + SIDE-BETS + STREAK PARLAY (100% intact on lg+) */}
+          {/* RIGHT COLUMN: DESKTOP ORDER TICKET + MULTI-PULSE PARLAY TOGGLE + SIDE-BETS + STREAK PARLAY */}
           <div className="hidden min-w-0 flex-col gap-2.5 lg:flex">
+            {/* Sleek Single-Pulse vs Multi-Pulse Parlay Mode Toggle */}
+            <div
+              role="group"
+              aria-label="Pulse order mode"
+              className="grid grid-cols-2 gap-1 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-1"
+            >
+              <button
+                type="button"
+                aria-pressed={!multiPulseMode}
+                onClick={() => {
+                  playSound('click')
+                  setMultiPulseMode(false)
+                }}
+                className={`rounded-xl px-2.5 py-2 text-[11px] font-black uppercase tracking-wide transition ${
+                  !multiPulseMode
+                    ? 'bg-[#00e701]/20 text-[#86efac] ring-1 ring-[#00e701]/50'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Single Market
+              </button>
+              <button
+                type="button"
+                data-testid="multi-pulse-parlay-toggle"
+                aria-pressed={multiPulseMode}
+                onClick={() => {
+                  playSound('click')
+                  setMultiPulseMode(true)
+                  if (!hasOpenPositions && windowId !== '5m') {
+                    handleSelectWindow('5m')
+                  }
+                }}
+                className={`inline-flex items-center justify-center gap-1 rounded-xl px-2.5 py-2 text-[11px] font-black uppercase tracking-wide transition ${
+                  multiPulseMode
+                    ? 'bg-amber-400/22 text-amber-200 ring-1 ring-amber-400/60 shadow-[0_0_14px_rgba(250,204,21,0.2)]'
+                    : 'text-amber-300/80 hover:text-amber-100'
+                }`}
+              >
+                <Zap className="h-3.5 w-3.5" />
+                <span>Multi-Pulse Parlay</span>
+              </button>
+            </div>
+
             {/* 1. BINARY SHARE ORDER TICKET */}
             <div className="flex flex-col gap-2.5 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-3 shadow-xl">
               {/* Stake Input + Adaptive Chips */}
@@ -2812,7 +3020,7 @@ export function PulseMarketsGame() {
                       type="number"
                       min={1}
                       step="any"
-                      aria-label="Ticket stake in practice credits"
+                      aria-label="Ticket stake in virtual GC"
                       value={stakeInput}
                       onChange={(e) => setStakeInput(e.target.value)}
                       className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-sm font-black text-white outline-none transition focus:border-[#00e701]"
@@ -3042,20 +3250,34 @@ export function PulseMarketsGame() {
               </div>
             </div>
 
-            {/* 2.5 ⚡ MULTI-ASSET PARLAY SLIP (2-4 LEGS WITH PARLAY BOOST) */}
-            <div className="flex flex-col gap-2.5 rounded-2xl border border-amber-400/35 bg-gradient-to-b from-[#13192a] to-[var(--bg-panel)] p-3.5 shadow-lg">
+            {/* 2.5 ⚡ MULTI-PULSE PARLAY SLIP (2-4 LEGS WITH 1.9×^n + STRICT EV CLAMP) */}
+            <div
+              data-testid="multi-pulse-parlay-slip"
+              className={`flex flex-col gap-2.5 rounded-2xl border p-3.5 shadow-lg transition ${
+                multiPulseMode
+                  ? 'border-amber-300/75 bg-gradient-to-b from-[#1d1c2e] to-[var(--bg-panel)] ring-1 ring-amber-400/35'
+                  : 'border-amber-400/35 bg-gradient-to-b from-[#13192a] to-[var(--bg-panel)]'
+              }`}
+            >
               <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <span className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-amber-200">
                   <Zap className="h-3.5 w-3.5 text-amber-300" />
-                  <span>Multi-Asset Parlay Slip</span>
+                  <span>Multi-Pulse Parlay ({windowId})</span>
                 </span>
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
-                    onClick={applyMomentumParlayPreset}
-                    className="rounded-md border border-amber-400/40 bg-amber-400/15 px-2 py-0.5 text-[10px] font-black uppercase text-amber-200 transition hover:bg-amber-400/25"
+                    onClick={applyClassicMultiPulsePreset}
+                    className="rounded-md border border-cyan-400/40 bg-cyan-400/12 px-1.5 py-0.5 text-[9.5px] font-black uppercase text-cyan-200 transition hover:bg-cyan-400/22"
                   >
-                    3-Leg Auto
+                    BTC↑ ETH↑ GOLD↓
+                  </button>
+                  <button
+                    type="button"
+                    onClick={applyMomentumParlayPreset}
+                    className="rounded-md border border-amber-400/40 bg-amber-400/15 px-1.5 py-0.5 text-[9.5px] font-black uppercase text-amber-200 transition hover:bg-amber-400/25"
+                  >
+                    3L Auto
                   </button>
                   {parlaySelections.length > 0 && (
                     <button
@@ -3072,7 +3294,7 @@ export function PulseMarketsGame() {
                 </div>
               </div>
 
-              {/* 6-Asset YES/NO Parlay Leg Picker Grid */}
+              {/* 6-Asset UP/DOWN Multi-Pulse Leg Picker Grid */}
               <div className="grid grid-cols-2 gap-1.5">
                 {LIVE_ASSETS.map((item) => {
                   const selectedLeg = parlaySelections.find((s) => s.assetId === item.id)
@@ -3111,7 +3333,7 @@ export function PulseMarketsGame() {
                               : 'border border-white/10 bg-white/5 text-slate-300 hover:border-[#00e701]/50 hover:text-[#86efac]'
                           }`}
                         >
-                          YES
+                          UP ↑
                         </button>
                         <button
                           type="button"
@@ -3123,7 +3345,7 @@ export function PulseMarketsGame() {
                               : 'border border-white/10 bg-white/5 text-slate-300 hover:border-rose-500/50 hover:text-rose-200'
                           }`}
                         >
-                          NO
+                          DN ↓
                         </button>
                       </div>
                     </div>
@@ -3142,7 +3364,7 @@ export function PulseMarketsGame() {
                   )}
                 </div>
                 <div className="mt-1 flex items-center justify-between text-[10px] text-slate-400">
-                  <span>2L +5% · 3L +15% · 4L +30% Boost</span>
+                  <span>1.9×^n · 2L +4% · 3L +8% · 4L +13% (Cap {MULTI_PULSE_MAX_COMBINED_MULT}×)</span>
                   <span className="font-mono font-bold text-slate-300">
                     {parlaySelections.length}/{PARLAY_MAX_LEGS} legs
                   </span>
@@ -3160,7 +3382,7 @@ export function PulseMarketsGame() {
                   <Zap className="h-3.5 w-3.5" />
                   <span>
                     {parlayQuote.valid
-                      ? `Place ${parlayQuote.legCount}-Leg Parlay (${formatCredits(parsedStake)})`
+                      ? `Place ${parlayQuote.legCount}-Leg Multi-Pulse (${formatCredits(parsedStake)})`
                       : 'Pick 2–4 Assets Above'}
                   </span>
                 </button>

@@ -7,8 +7,11 @@ import { walletStore } from '../core/walletStore'
 import type { GameCatalogEntry, GameCategory } from '../core/types'
 
 const FEATURED_TABLE_SLUGS = [
+  'lightning-dice',
+  'ultimate-holdem',
   'craps-live',
   'bac-bo',
+  'speed-blackjack',
   'lightning-roulette',
   'dragon-tiger',
   'blackjack',
@@ -84,7 +87,7 @@ export function LiveTablesPage() {
 
   const spotlightTables = useMemo(
     () =>
-      (['craps-live', 'bac-bo', 'lightning-roulette'] as const)
+      (['lightning-dice', 'ultimate-holdem', 'craps-live'] as const)
         .map((slug) => catalogBySlug[slug])
         .filter(Boolean),
     [],
@@ -131,7 +134,7 @@ export function LiveTablesPage() {
               Live Tables
             </h1>
             <p className="mt-2 max-w-2xl text-xs leading-5 text-white/65 sm:text-sm sm:leading-6">
-              High-roller Craps Live, Bac Bo 4-Dice Studio, Lightning Roulette, Blackjack, Baccarat, Poker, and precision Arcade lounges — 100% Virtual Gold Coins.
+              Lightning Dice 1,000× Tower, Ultimate Texas Hold’em, Craps Live, Bac Bo 4-Dice Studio, Lightning Roulette, Blackjack, Baccarat, and Arcade lounges — 100% Virtual Gold Coins.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
@@ -175,14 +178,15 @@ export function LiveTablesPage() {
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {spotlightTables.map((game) => {
-                const isCraps = String(game.slug) === 'craps-live'
+                const isFeatured =
+                  String(game.slug) === 'lightning-dice' || String(game.slug) === 'ultimate-holdem'
                 return (
                   <Link
                     key={game.slug}
                     to={game.route}
                     onClick={() => playSound('click')}
                     className={`group flex min-w-0 items-center gap-3 rounded-xl border p-2.5 transition ${
-                      isCraps
+                      isFeatured
                         ? 'border-[#f5c451]/65 bg-[linear-gradient(135deg,rgba(245,196,81,0.16),rgba(0,231,1,0.06))] shadow-[0_0_24px_rgba(245,196,81,0.16)]'
                         : 'border-white/10 bg-[#070b12]/90 hover:border-[#f5c451]/45'
                     }`}
@@ -194,7 +198,7 @@ export function LiveTablesPage() {
                         loading="eager"
                         className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                       />
-                      {isCraps && (
+                      {isFeatured && (
                         <span className="absolute left-1 top-1 rounded bg-[#00e701] px-1 py-[1px] text-[8px] font-black text-[#04180b] uppercase">
                           NEW
                         </span>
