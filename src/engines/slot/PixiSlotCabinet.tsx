@@ -4741,17 +4741,22 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       ? extTemplate.altBackdropAsset
       : `/assets/games/slots/backdrops/${template.id}.webp`,
   )
-  const mascotUrl = withAssetVersion(
-    supportsRealmToggle && activeRealm === 'hades' && extTemplate.altMascotAsset
-      ? extTemplate.altMascotAsset
-      : `/assets/games/slots/mascots/${template.id}.webp`,
+  // Keep PixiLive2DMascot bound to the stable base mascot URL so toggling Olympus <-> Hades
+  // never calls app.destroy() on a sibling PixiJS v8 Application mid-frame.
+  const mascotUrl = withAssetVersion(`/assets/games/slots/mascots/${template.id}.webp`)
+  const mascotWinUrl = extTemplate.mascotWinAsset
+    ? withAssetVersion(extTemplate.mascotWinAsset)
+    : undefined
+  const altHadesMascotUrl =
+    supportsRealmToggle && extTemplate.altMascotAsset
+      ? withAssetVersion(extTemplate.altMascotAsset)
+      : undefined
+  const isHadesRealmActive = Boolean(supportsRealmToggle && activeRealm === 'hades' && altHadesMascotUrl)
+  const activeCutInMascotUrlRef = useRef<string>(
+    isHadesRealmActive && altHadesMascotUrl ? altHadesMascotUrl : (mascotWinUrl ?? mascotUrl),
   )
-  const mascotWinUrl =
-    supportsRealmToggle && activeRealm === 'hades'
-      ? undefined
-      : extTemplate.mascotWinAsset
-        ? withAssetVersion(extTemplate.mascotWinAsset)
-        : undefined
+  activeCutInMascotUrlRef.current =
+    isHadesRealmActive && altHadesMascotUrl ? altHadesMascotUrl : (mascotWinUrl ?? mascotUrl)
   const isHoldAndWinActive = Boolean(holdAndWinState?.active || holdAndWinState?.triggered)
   const isBonusMode = freeSpins > 0 || isHoldAndWinActive
 
@@ -4854,13 +4859,13 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         title: spec.title,
         subtitle: spec.subtitle,
         badge: spec.badge,
-        mascotSrc: mascotWinUrl ?? mascotUrl,
+        mascotSrc: activeCutInMascotUrlRef.current,
         accentHex: spec.accentHex ?? template.atmosphere.accentHex,
         secondaryHex: spec.secondaryHex ?? '#0f172a',
         durationMs: spec.durationMs ?? 860,
       })
     },
-    [mascotFailed, mascotUrl, mascotWinUrl, template.atmosphere.accentHex, template.id],
+    [mascotFailed, template.atmosphere.accentHex, template.id],
   )
   const triggerAnimeCutInRef = useRef(triggerAnimeCutIn)
   triggerAnimeCutInRef.current = triggerAnimeCutIn
@@ -12386,22 +12391,33 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
                   onClick={handleMascotHypeTap}
                   className="relative z-10 h-full w-full cursor-pointer border-0 bg-transparent p-0 focus-visible:outline-none"
                 >
-                  <PixiLive2DMascot
-                    src={mascotUrl}
-                    winPoseAsset={mascotWinUrl}
-                    alt={`${template.title} hero mascot`}
-                    mood={mascotLiveMood}
-                    streakLevel={mascotStreakLevel}
-                    accentHex={accentHex}
-                    secondaryHex={mascotSecondaryHex}
-                    lookTargetX={mascotLook.x}
-                    lookTargetY={mascotLook.y}
-                    hypePulseSeq={mascotHypeTick}
-                    reducedMotion={reducedMotion}
-                    compactCameo
-                    onError={() => setMascotFailed(true)}
-                    className="h-full w-full"
-                  />
+                  <div className={`h-full w-full transition-opacity duration-300 ${isHadesRealmActive ? 'opacity-0' : 'opacity-100'}`}>
+                    <PixiLive2DMascot
+                      src={mascotUrl}
+                      winPoseAsset={mascotWinUrl}
+                      alt={`${template.title} hero mascot`}
+                      mood={mascotLiveMood}
+                      streakLevel={mascotStreakLevel}
+                      accentHex={accentHex}
+                      secondaryHex={mascotSecondaryHex}
+                      lookTargetX={mascotLook.x}
+                      lookTargetY={mascotLook.y}
+                      hypePulseSeq={mascotHypeTick}
+                      reducedMotion={reducedMotion}
+                      compactCameo
+                      onError={() => setMascotFailed(true)}
+                      className="h-full w-full"
+                    />
+                  </div>
+                  {altHadesMascotUrl && (
+                    <img
+                      src={altHadesMascotUrl}
+                      alt={`${template.title} Hades realm mascot`}
+                      className={`pointer-events-none absolute inset-0 h-full w-full object-cover object-top transition-opacity duration-300 ${
+                        isHadesRealmActive ? 'opacity-100' : 'opacity-0'
+                      }`}
+                    />
+                  )}
                 </button>
               </div>
             )}
@@ -12692,21 +12708,35 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             onClick={handleMascotHypeTap}
             className="pointer-events-auto relative z-10 flex h-[88%] w-full cursor-pointer items-end justify-center rounded-2xl border-0 bg-transparent p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/80"
           >
-            <PixiLive2DMascot
-              src={mascotUrl}
-              winPoseAsset={mascotWinUrl}
-              alt={`${template.title} hero mascot`}
-              mood={mascotLiveMood}
-              streakLevel={mascotStreakLevel}
-              accentHex={accentHex}
-              secondaryHex={mascotSecondaryHex}
-              lookTargetX={mascotLook.x}
-              lookTargetY={mascotLook.y}
-              hypePulseSeq={mascotHypeTick}
-              reducedMotion={reducedMotion}
-              onError={() => setMascotFailed(true)}
-              className="h-full w-full"
-            />
+            <div className={`h-full w-full transition-opacity duration-300 ${isHadesRealmActive ? 'opacity-0' : 'opacity-100'}`}>
+              <PixiLive2DMascot
+                src={mascotUrl}
+                winPoseAsset={mascotWinUrl}
+                alt={`${template.title} hero mascot`}
+                mood={mascotLiveMood}
+                streakLevel={mascotStreakLevel}
+                accentHex={accentHex}
+                secondaryHex={mascotSecondaryHex}
+                lookTargetX={mascotLook.x}
+                lookTargetY={mascotLook.y}
+                hypePulseSeq={mascotHypeTick}
+                reducedMotion={reducedMotion}
+                onError={() => setMascotFailed(true)}
+                className="h-full w-full"
+              />
+            </div>
+            {altHadesMascotUrl && (
+              <img
+                src={altHadesMascotUrl}
+                alt={`${template.title} Hades realm mascot`}
+                className={`pointer-events-none absolute inset-0 h-full w-full object-contain object-bottom transition-all duration-300 ${
+                  isHadesRealmActive ? 'scale-100 opacity-100' : 'scale-95 opacity-0'
+                }`}
+                style={{
+                  filter: 'drop-shadow(0 0 22px rgba(239, 68, 68, 0.65)) drop-shadow(0 8px 18px rgba(0, 0, 0, 0.72))',
+                }}
+              />
+            )}
           </button>
         </div>
       )}
