@@ -248,6 +248,15 @@ interface TemplateConfig {
   collectorValues?: readonly number[]
   atmosphere: SlotAtmosphere
   premiumLabels?: [string, string, string]
+  /** Per-template Strict calibration multiplier applied cleanly to regular & wild paytables. */
+  paytableScale?: number
+  /** Per-template calibrated symbol weights. */
+  wildWeight?: number
+  scatterWeight?: number
+  bonusWeight?: number
+  multWeight?: number
+  rankWeights?: readonly [number, number, number, number, number]
+  premiumWeights?: readonly [number, number, number]
 }
 
 const CLIPPED_TEN_PREFIXES = new Set([
@@ -492,32 +501,55 @@ function specialVisualSpec(cfg: TemplateConfig): {
   }
 }
 
+function scalePayoutTable(payouts: Record<number, number>, scale: number): Record<number, number> {
+  if (scale === 1) return payouts
+  const out: Record<number, number> = {}
+  for (const [k, v] of Object.entries(payouts)) {
+    out[Number(k)] = Math.round(v * scale * 100) / 100
+  }
+  return out
+}
+
 function buildSymbols(cfg: TemplateConfig): SlotSymbolDefinition[] {
   const { directory, prefix, atmosphere } = cfg
   const [heroLabel, mid1Label, mid2Label] = cfg.premiumLabels ?? ['HERO', 'RELIC', 'CREST']
   const specialSpecs = specialVisualSpec(cfg)
+  const scale = cfg.paytableScale ?? 1
+  const [wA, wK, wQ, wJ, w10] = cfg.rankWeights ?? [15, 16.5, 17.5, 18.5, 20]
+  const [wMid1, wMid2, wHero] = cfg.premiumWeights ?? [18.5, 22.0, 13.5]
+
+  const isMegaways = cfg.mechanicFamily === 'megaways'
+  // On 6-reel Megaways, royal ranks (10/J/Q/K/A) require 4+ consecutive ways while Premiums pay on 3+ ways,
+  // matching authentic high-volatility Megaways hit frequency (20-26%) across variable 2-7 row reels.
+  const lowRankPay = (p: Record<number, number>): Record<number, number> => {
+    const scaled = scalePayoutTable(p, scale)
+    if (!isMegaways) return scaled
+    const { [3]: _ignored, ...rest } = scaled
+    return rest
+  }
 
   // Keep the 5 rank symbols first so existing deterministic tests that destructure
   // the first 5 regular symbols remain 100% stable across all templates.
-  // Rebalanced weights (v2.9.15): ranks = 87.5 (~58.6% share vs prior 76.9%),
-  // illustrated premiums = 54.0 (~36.2% share vs prior 18.4%), specials = 7.75 (~5.2% share).
   const ranks: SlotSymbolDefinition[] = [
-    { id: `${prefix}-A`, label: 'A', kind: 'regular', color: atmosphere.rim, weight: 15, asset: asset(`${directory}/slot-rank-${prefix}-A.webp`), payouts: { 3: 0.4, 4: 1.0, 5: 2.4, 6: 4.8 } },
-    { id: `${prefix}-K`, label: 'K', kind: 'regular', color: 0xe9c46a, weight: 16.5, asset: asset(`${directory}/slot-rank-${prefix}-K.webp`), payouts: { 3: 0.3, 4: 0.8, 5: 1.9, 6: 3.8 } },
-    { id: `${prefix}-Q`, label: 'Q', kind: 'regular', color: 0x7dd3fc, weight: 17.5, asset: asset(`${directory}/slot-rank-${prefix}-Q.webp`), payouts: { 3: 0.25, 4: 0.6, 5: 1.5, 6: 3.0 } },
-    { id: `${prefix}-J`, label: 'J', kind: 'regular', color: 0xc4b5fd, weight: 18.5, asset: asset(`${directory}/slot-rank-${prefix}-J.webp`), payouts: { 3: 0.2, 4: 0.48, 5: 1.2, 6: 2.4 } },
-    { id: `${prefix}-10`, label: '10', kind: 'regular', color: 0xfda4af, weight: 20, asset: asset(`${directory}/slot-rank-${prefix}-10.webp`), payouts: { 3: 0.15, 4: 0.38, 5: 0.95, 6: 1.9 }, proceduralRank: CLIPPED_TEN_PREFIXES.has(prefix) },
+    { id: `${prefix}-A`, label: 'A', kind: 'regular', color: atmosphere.rim, weight: wA, asset: asset(`${directory}/slot-rank-${prefix}-A.webp`), payouts: lowRankPay({ 3: 0.4, 4: 1.0, 5: 2.4, 6: 4.8 }) },
+    { id: `${prefix}-K`, label: 'K', kind: 'regular', color: 0xe9c46a, weight: wK, asset: asset(`${directory}/slot-rank-${prefix}-K.webp`), payouts: lowRankPay({ 3: 0.3, 4: 0.8, 5: 1.9, 6: 3.8 }) },
+    { id: `${prefix}-Q`, label: 'Q', kind: 'regular', color: 0x7dd3fc, weight: wQ, asset: asset(`${directory}/slot-rank-${prefix}-Q.webp`), payouts: lowRankPay({ 3: 0.25, 4: 0.6, 5: 1.5, 6: 3.0 }) },
+    { id: `${prefix}-J`, label: 'J', kind: 'regular', color: 0xc4b5fd, weight: wJ, asset: asset(`${directory}/slot-rank-${prefix}-J.webp`), payouts: lowRankPay({ 3: 0.2, 4: 0.48, 5: 1.2, 6: 2.4 }) },
+    { id: `${prefix}-10`, label: '10', kind: 'regular', color: 0xfda4af, weight: w10, asset: asset(`${directory}/slot-rank-${prefix}-10.webp`), payouts: lowRankPay({ 3: 0.15, 4: 0.38, 5: 0.95, 6: 1.9 }), proceduralRank: CLIPPED_TEN_PREFIXES.has(prefix) },
   ]
 
   const premiums: SlotSymbolDefinition[] = [
-    { id: `${prefix}-mid1`, label: mid1Label, kind: 'regular', color: atmosphere.glow, weight: 18.5, asset: asset(`${directory}/${prefix}-mid1.webp`), payouts: { 3: 0.55, 4: 1.5, 5: 3.8, 6: 7.8 } },
-    { id: `${prefix}-mid2`, label: mid2Label, kind: 'regular', color: atmosphere.highlight, weight: 22.0, asset: asset(`${directory}/${prefix}-mid2.webp`), payouts: { 3: 0.42, 4: 1.15, 5: 2.9, 6: 6.0 } },
-    { id: `${prefix}-hero`, label: heroLabel, kind: 'regular', color: atmosphere.rim, weight: 13.5, asset: asset(`${directory}/${prefix}-hero.webp`), payouts: { 3: 0.85, 4: 2.5, 5: 8.0, 6: 16.0 } },
+    { id: `${prefix}-mid1`, label: mid1Label, kind: 'regular', color: atmosphere.glow, weight: wMid1, asset: asset(`${directory}/${prefix}-mid1.webp`), payouts: scalePayoutTable({ 3: 0.55, 4: 1.5, 5: 3.8, 6: 7.8 }, scale) },
+    { id: `${prefix}-mid2`, label: mid2Label, kind: 'regular', color: atmosphere.highlight, weight: wMid2, asset: asset(`${directory}/${prefix}-mid2.webp`), payouts: scalePayoutTable({ 3: 0.42, 4: 1.15, 5: 2.9, 6: 6.0 }, scale) },
+    { id: `${prefix}-hero`, label: heroLabel, kind: 'regular', color: atmosphere.rim, weight: wHero, asset: asset(`${directory}/${prefix}-hero.webp`), payouts: scalePayoutTable({ 3: 0.85, 4: 2.5, 5: 8.0, 6: 16.0 }, scale) },
   ]
 
   const isFiveRowDuel = cfg.mechanicFamily === 'expanding-wilds' && (cfg.rows ?? 3) >= 5
   const isExpandingWild = cfg.mechanicFamily === 'expanding-wilds'
-  const wildWeight = isFiveRowDuel ? 1.2 : isExpandingWild ? 1.8 : 2.2
+  const wildWeight = cfg.wildWeight ?? (isFiveRowDuel ? 1.2 : isExpandingWild ? 1.8 : 2.2)
+  const scatterWeight = cfg.scatterWeight ?? 1.75
+  const bonusWeight = cfg.bonusWeight ?? 1.95
+  const multWeight = cfg.multWeight ?? 1.85
   const specials: SlotSymbolDefinition[] = [
     {
       id: `${prefix}-wild`,
@@ -526,7 +558,7 @@ function buildSymbols(cfg: TemplateConfig): SlotSymbolDefinition[] {
       color: specialSpecs.wild.glowColor,
       weight: wildWeight,
       asset: asset(`${directory}/${prefix}-hero.webp`),
-      payouts: { 3: 0.9, 4: 2.5, 5: 8.0, 6: 16.0 },
+      payouts: scalePayoutTable({ 3: 0.9, 4: 2.5, 5: 8.0, 6: 16.0 }, scale),
       badgeText: specialSpecs.wild.badgeText,
       glowColor: specialSpecs.wild.glowColor,
       glowHex: specialSpecs.wild.glowHex,
@@ -536,7 +568,7 @@ function buildSymbols(cfg: TemplateConfig): SlotSymbolDefinition[] {
       label: 'SCATTER',
       kind: 'scatter',
       color: specialSpecs.scatter.glowColor,
-      weight: 1.75,
+      weight: scatterWeight,
       asset: asset(`${directory}/${prefix}-bonus.webp`),
       payouts: { 3: 1.5, 4: 5, 5: 15, 6: 30 },
       badgeText: specialSpecs.scatter.badgeText,
@@ -548,7 +580,7 @@ function buildSymbols(cfg: TemplateConfig): SlotSymbolDefinition[] {
       label: 'BONUS',
       kind: 'bonus',
       color: specialSpecs.bonus.glowColor,
-      weight: 1.95,
+      weight: bonusWeight,
       asset: asset(`${directory}/${prefix}-mid2.webp`),
       payouts: { 3: 1.5, 4: 5, 5: 15, 6: 30 },
       badgeText: specialSpecs.bonus.badgeText,
@@ -560,7 +592,7 @@ function buildSymbols(cfg: TemplateConfig): SlotSymbolDefinition[] {
       label: 'MULT',
       kind: 'multiplier',
       color: specialSpecs.multiplier.glowColor,
-      weight: 1.85,
+      weight: multWeight,
       asset: asset(`${directory}/${prefix}-mid1.webp`),
       payouts: { 3: 1.0, 4: 2.5, 5: 6, 6: 12 },
       badgeText: specialSpecs.multiplier.badgeText,
@@ -626,6 +658,7 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     signatureMechanic: 'hold-and-win',
     engineStyle: 'fortune-3x3',
     expandedWildAsset: '/assets/games/slots/mascots/vault-rush-wild-splash.webp',
+    mascotWinAsset: '/assets/games/slots/mascots/vault-rush-win.webp',
     mascotName: 'Nyx',
     mascotTitle: 'Obsidian Phantom Thief',
     mascotDialogue: [
@@ -652,7 +685,12 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     reels: 5,
     rows: 3,
     freeSpinCount: 8,
-    collectorValues: [1, 2, 5, 10, 20, 50],
+    collectorValues: [0.5, 1, 2, 5, 10, 25],
+    paytableScale: 2.75,
+    wildWeight: 1.6,
+    scatterWeight: 2.8,
+    bonusWeight: 1.7,
+    multWeight: 1.5,
     premiumLabels: ['VAULT', 'GOLD', 'KEY'],
     atmosphere: { surface: 0x172231, surfaceDeep: 0x090f1a, rim: 0xf5c84b, glow: 0xffdb74, highlight: 0xfff2b2, accentHex: '#f5c84b' },
   }),
@@ -690,7 +728,12 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     reels: 5,
     rows: 3,
     freeSpinCount: 10,
-    collectorValues: [1, 2, 5, 10, 25, 50],
+    collectorValues: [0.5, 1, 2, 5, 10, 25],
+    paytableScale: 2.6,
+    wildWeight: 1.7,
+    scatterWeight: 2.8,
+    bonusWeight: 1.8,
+    multWeight: 1.6,
     premiumLabels: ['CATCH', 'LURE', 'FLOAT'],
     atmosphere: { surface: 0x102d2b, surfaceDeep: 0x061513, rim: 0xffd24d, glow: 0x65e0b0, highlight: 0xc6ffe5, accentHex: '#65e0b0' },
   }),
@@ -729,6 +772,10 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     rows: 4,
     freeSpinCount: 8,
     duelMaxMultiplier: 25,
+    paytableScale: 0.75,
+    wildWeight: 2.35,
+    rankWeights: [12, 16, 21, 26, 33],
+    premiumWeights: [12, 15, 9],
     premiumLabels: ['EXPRESS', 'BADGE', 'CARGO'],
     atmosphere: { surface: 0x332016, surfaceDeep: 0x120b08, rim: 0xf1cc48, glow: 0xff8b45, highlight: 0xffe3a1, accentHex: '#f1cc48' },
   }),
@@ -740,6 +787,7 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     mechanicLabel: 'Lightning Wild Reels',
     signatureMechanic: 'thunder-sync',
     expandedWildAsset: '/assets/games/slots/mascots/storm-banner-wild-splash.webp',
+    mascotWinAsset: '/assets/games/slots/mascots/storm-banner-win.webp',
     mascotName: 'Freya',
     mascotTitle: 'Tempest Thunder Valkyrie',
     mascotDialogue: [
@@ -767,6 +815,8 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     rows: 4,
     freeSpinCount: 10,
     duelMaxMultiplier: 25,
+    paytableScale: 1.32,
+    wildWeight: 1.1,
     premiumLabels: ['VALKYRIE', 'HAMMER', 'SHIELD'],
     atmosphere: { surface: 0x142b46, surfaceDeep: 0x071323, rim: 0x9dd7ff, glow: 0x58b8ff, highlight: 0xe8f7ff, accentHex: '#9dd7ff' },
   }),
@@ -805,6 +855,10 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     reels: 5,
     rows: 4,
     freeSpinCount: 8,
+    paytableScale: 1.72,
+    wildWeight: 0.7,
+    rankWeights: [17, 17.5, 18, 18.5, 19],
+    premiumWeights: [17.5, 18.5, 16],
     premiumLabels: ['AMP', 'GUITAR', 'VINYL'],
     atmosphere: { surface: 0x241231, surfaceDeep: 0x0d0a1b, rim: 0xff5fb7, glow: 0x4cc9f0, highlight: 0xffd7f0, accentHex: '#ff5fb7' },
   }),
@@ -842,6 +896,9 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     reels: 5,
     rows: 3,
     freeSpinCount: 10,
+    paytableScale: 3.3,
+    wildWeight: 2.8,
+    scatterWeight: 2.9,
     premiumLabels: ['SCARAB', 'ANKH', 'CROWN'],
     atmosphere: { surface: 0x1b2925, surfaceDeep: 0x080f0d, rim: 0xffcf5a, glow: 0x55d79b, highlight: 0xe2ffc1, accentHex: '#ffcf5a' },
   }),
@@ -879,6 +936,11 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     reels: 5,
     rows: 3,
     freeSpinCount: 8,
+    paytableScale: 1.42,
+    wildWeight: 4.6,
+    scatterWeight: 2.8,
+    rankWeights: [12, 17, 22, 28, 36],
+    premiumWeights: [11, 13, 8],
     premiumLabels: ['TRIPLE BAR', 'SEVEN', 'BELL'],
     atmosphere: { surface: 0x2c1720, surfaceDeep: 0x12080d, rim: 0xffd166, glow: 0xff6b6b, highlight: 0xfff0bc, accentHex: '#ffd166' },
   }),
@@ -890,6 +952,7 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     mechanicLabel: 'Samurai Slash Wilds',
     signatureMechanic: 'katana-xsplit',
     expandedWildAsset: '/assets/games/slots/mascots/blue-samurai-wild-splash.webp',
+    mascotWinAsset: '/assets/games/slots/mascots/blue-samurai-win.webp',
     mascotName: 'Kenshin',
     mascotTitle: 'Azure Cyber Shogun',
     mascotDialogue: [
@@ -917,6 +980,8 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     rows: 4,
     freeSpinCount: 10,
     duelMaxMultiplier: 25,
+    paytableScale: 1.54,
+    wildWeight: 1.15,
     premiumLabels: ['SHOGUN', 'KATANA', 'HELM'],
     atmosphere: { surface: 0x10243a, surfaceDeep: 0x060d18, rim: 0x4cc9f0, glow: 0x4c7dff, highlight: 0xd4ecff, accentHex: '#4cc9f0' },
   }),
@@ -928,6 +993,7 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     mechanicLabel: 'Duel Multipliers 100×',
     signatureMechanic: 'duel-vs',
     expandedWildAsset: '/assets/games/slots/mascots/wanted-revelation-wild-splash.webp',
+    mascotWinAsset: '/assets/games/slots/mascots/wanted-revelation-win.webp',
     mascotName: 'Scarlett',
     mascotTitle: 'Crimson Outlaw Cowgirl',
     mascotDialogue: [
@@ -955,6 +1021,8 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     rows: 5,
     freeSpinCount: 10,
     duelMaxMultiplier: 100,
+    paytableScale: 1.56,
+    wildWeight: 0.85,
     premiumLabels: ['OUTLAW', 'REVOLVER', 'POSTER'],
     atmosphere: { surface: 0x2c2016, surfaceDeep: 0x100a07, rim: 0xf6a141, glow: 0xffcf5a, highlight: 0xfff0b8, accentHex: '#f6a141' },
   }),
@@ -996,6 +1064,8 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     minRows: 2,
     maxRows: 7,
     freeSpinCount: 10,
+    paytableScale: 2.05,
+    wildWeight: 1.25,
     premiumLabels: ['ZEUS', 'CROWN', 'CHALICE'],
     atmosphere: { surface: 0x25221a, surfaceDeep: 0x0d0d0b, rim: 0xfbcd5b, glow: 0xd6f0ff, highlight: 0xfff8d4, accentHex: '#fbcd5b' },
   }),
@@ -1033,7 +1103,14 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     reels: 5,
     rows: 3,
     freeSpinCount: 10,
-    collectorValues: [1, 2, 5, 10, 20, 50],
+    collectorValues: [0.5, 1, 2, 5, 10, 25],
+    paytableScale: 2.62,
+    wildWeight: 2.5,
+    scatterWeight: 2.8,
+    bonusWeight: 1.7,
+    multWeight: 1.5,
+    rankWeights: [13, 17, 21, 25, 30],
+    premiumWeights: [13, 16, 10],
     premiumLabels: ['BASS', 'LANTERN', 'SKIFF'],
     atmosphere: { surface: 0x162b23, surfaceDeep: 0x07120e, rim: 0x9bd86b, glow: 0x59d6a0, highlight: 0xe2ffba, accentHex: '#9bd86b' },
   }),
@@ -1071,6 +1148,10 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     reels: 5,
     rows: 4,
     freeSpinCount: 10,
+    paytableScale: 3.05,
+    wildWeight: 0.5,
+    rankWeights: [17, 17.5, 18, 18.5, 19],
+    premiumWeights: [17.5, 18.5, 16],
     premiumLabels: ['PHARAOH', 'URN', 'RELIC'],
     atmosphere: { surface: 0x332117, surfaceDeep: 0x120a07, rim: 0xf57c4a, glow: 0xffb35b, highlight: 0xffe0a4, accentHex: '#f57c4a' },
   }),
@@ -1082,6 +1163,7 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     mechanicLabel: 'Megaways Cascade',
     signatureMechanic: 'megaways-tracker',
     expandedWildAsset: '/assets/games/slots/mascots/phoenix-megaways-wild-splash.webp',
+    mascotWinAsset: '/assets/games/slots/mascots/phoenix-megaways-win.webp',
     mascotName: 'Ignis',
     mascotTitle: 'Blazing Phoenix Empress',
     mascotDialogue: [
@@ -1110,6 +1192,10 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     minRows: 2,
     maxRows: 7,
     freeSpinCount: 10,
+    paytableScale: 1.36,
+    wildWeight: 1.4,
+    rankWeights: [18, 18.5, 19.5, 20.5, 21.5],
+    premiumWeights: [15, 17, 11.5],
     premiumLabels: ['PHOENIX', 'PLUME', 'EMBER'],
     atmosphere: { surface: 0x32170e, surfaceDeep: 0x130604, rim: 0xff6b3a, glow: 0xffbd54, highlight: 0xfff0b2, accentHex: '#ff6b3a' },
   }),
@@ -1150,6 +1236,11 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     minRows: 2,
     maxRows: 7,
     freeSpinCount: 10,
+    paytableScale: 1.02,
+    wildWeight: 1.05,
+    bonusWeight: 0.85,
+    rankWeights: [18, 18.5, 19.5, 20.5, 21.5],
+    premiumWeights: [15, 17, 11.5],
     premiumLabels: ['MANOR', 'CHANDELIER', 'SIGNET'],
     atmosphere: { surface: 0x211931, surfaceDeep: 0x0c0815, rim: 0xa47cff, glow: 0xe28aff, highlight: 0xf4dcff, accentHex: '#a47cff' },
   }),
@@ -1189,6 +1280,8 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     rows: 4,
     freeSpinCount: 10,
     duelMaxMultiplier: 25,
+    paytableScale: 1.06,
+    wildWeight: 0.9,
     premiumLabels: ['RONIN', 'BLADE', 'MASK'],
     atmosphere: { surface: 0x142732, surfaceDeep: 0x071017, rim: 0x5fd1ff, glow: 0x9ce8ff, highlight: 0xe5fbff, accentHex: '#5fd1ff' },
   }),
@@ -1200,6 +1293,7 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     mechanicLabel: 'Knockout Wild Reels',
     signatureMechanic: 'duel-vs',
     expandedWildAsset: '/assets/games/slots/mascots/iron-fist-wild-splash.webp',
+    mascotWinAsset: '/assets/games/slots/mascots/iron-fist-win.webp',
     mascotName: 'Valkyra',
     mascotTitle: 'Crimson Arena Champion',
     mascotDialogue: [
@@ -1227,6 +1321,8 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     rows: 4,
     freeSpinCount: 10,
     duelMaxMultiplier: 50,
+    paytableScale: 1.5,
+    wildWeight: 1.1,
     premiumLabels: ['GAUNTLET', 'BELT', 'RING'],
     atmosphere: { surface: 0x2a211c, surfaceDeep: 0x100b09, rim: 0xff7b3a, glow: 0xffbb62, highlight: 0xffe0b8, accentHex: '#ff7b3a' },
   }),
@@ -1265,6 +1361,8 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     reels: 5,
     rows: 4,
     freeSpinCount: 8,
+    paytableScale: 1.65,
+    wildWeight: 1.65,
     premiumLabels: ['ROOSTER', 'EGG', 'BARN'],
     atmosphere: { surface: 0x32251a, surfaceDeep: 0x110c08, rim: 0xffd166, glow: 0xff9d4d, highlight: 0xfff1bd, accentHex: '#ffd166' },
   }),
@@ -1304,6 +1402,8 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     rows: 4,
     freeSpinCount: 10,
     duelMaxMultiplier: 25,
+    paytableScale: 1.76,
+    wildWeight: 1.15,
     premiumLabels: ['SHRINE', 'LANTERN', 'TALISMAN'],
     atmosphere: { surface: 0x2b1829, surfaceDeep: 0x110812, rim: 0xff8db4, glow: 0xd59bff, highlight: 0xffe6f0, accentHex: '#ff8db4' },
   }),
@@ -1341,6 +1441,10 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     reels: 5,
     rows: 4,
     freeSpinCount: 10,
+    paytableScale: 1.56,
+    wildWeight: 0.7,
+    rankWeights: [17, 17.5, 18, 18.5, 19],
+    premiumWeights: [17.5, 18.5, 16],
     premiumLabels: ['ANVIL', 'HAMMER', 'INGOT'],
     atmosphere: { surface: 0x2c1b16, surfaceDeep: 0x110907, rim: 0xffae44, glow: 0xff633b, highlight: 0xffe0a0, accentHex: '#ffae44' },
   }),
@@ -1352,6 +1456,7 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     mechanicLabel: 'Cluster Candy Bombs',
     signatureMechanic: 'multiplier-spots',
     expandedWildAsset: '/assets/games/slots/mascots/gummy-drops-wild-splash.webp',
+    mascotWinAsset: '/assets/games/slots/mascots/gummy-drops-win.webp',
     mascotName: 'Mochi',
     mascotTitle: 'Sweet Candy Fairy',
     mascotDialogue: [
@@ -1378,6 +1483,11 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     reels: 6,
     rows: 5,
     freeSpinCount: 10,
+    paytableScale: 2.48,
+    wildWeight: 0.65,
+    scatterWeight: 1.55,
+    rankWeights: [17, 17.5, 18, 18.5, 19],
+    premiumWeights: [17.5, 18.5, 16],
     premiumLabels: ['BEAR', 'BOMB', 'STAR'],
     atmosphere: { surface: 0x2a1630, surfaceDeep: 0x100914, rim: 0xff66c4, glow: 0x65e7ff, highlight: 0xffe2f5, accentHex: '#ff66c4' },
   }),
@@ -1416,6 +1526,9 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     reels: 5,
     rows: 3,
     freeSpinCount: 8,
+    paytableScale: 3.25,
+    wildWeight: 2.8,
+    scatterWeight: 2.9,
     premiumLabels: ['TOME', 'RELIC', 'SEAL'],
     atmosphere: { surface: 0x1d1330, surfaceDeep: 0x090615, rim: 0xc084fc, glow: 0x8b5cf6, highlight: 0xf5d0fe, accentHex: '#a855f7' },
   }),

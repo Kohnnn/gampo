@@ -14,6 +14,7 @@ import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { nextFloat, nextRoll } from '../../core/rng'
 import { formatCredits, round2 } from '../../core/format'
 import { pentatonicRateForStep, playSound } from '../../core/audio'
+import { triggerHaptic } from '../../core/haptics'
 import {
   getOddsModeConfig,
   oddsBoostedRtp,
@@ -190,6 +191,7 @@ export function PlinkoGame() {
 
       setInFlight((c) => c + count)
       playSound('chip', { rate: count >= 10 ? 1.18 : count >= 5 ? 1.08 : 1 })
+      triggerHaptic('spinKick')
 
       for (let b = 0; b < count; b += 1) {
         const seq = ++dropSeqRef.current
@@ -282,8 +284,10 @@ export function PlinkoGame() {
       if (payload.multiplier >= getBigWinThreshold('plinko')) {
         setBigWin({ amount: payout, multiplier: payload.multiplier })
         playSound('bigwin')
+        triggerHaptic('bigWin')
       } else if (payload.multiplier >= 2) {
         playSound('win')
+        triggerHaptic('win')
       }
 
       const colorHex = plinkoHeatHex(payload.bucket, totalBuckets)

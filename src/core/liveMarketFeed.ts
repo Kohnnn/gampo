@@ -3,6 +3,8 @@ import { nextFloat } from './rng'
 
 export type LiveAssetId = 'BTC' | 'ETH' | 'SOL' | 'GOLD' | 'BNB' | 'DOGE'
 
+export type EquityIndexAnchorId = 'GAMPO-100'
+
 export type MarketFeedStatus = 'connecting' | 'live-ws' | 'live-rest' | 'sim-fallback'
 
 export interface LiveAssetMeta {
@@ -17,6 +19,20 @@ export interface LiveAssetMeta {
   decimals: number
   fallbackBasePrice: number
   simTickVol: number
+  accentHex: string
+  glowRgba: string
+}
+
+export interface EquityIndexAnchorMeta {
+  id: EquityIndexAnchorId
+  pairLabel: string
+  shortLabel: string
+  displayName: string
+  badge: string
+  decimals: number
+  fallbackBasePrice: number
+  simTickVol: number
+  betaToBtc: number
   accentHex: string
   glowRgba: string
 }
@@ -55,6 +71,63 @@ export interface LiveMarketFeedState {
 export interface UseLiveMarketFeedOptions {
   /** Low-latency callback fired on every tick before React state throttling. */
   onTick?: (tick: LiveTickEvent) => void
+}
+
+/**
+ * Unified Live Hybrid engine cadence & cliff-prevention safety bounds.
+ * Shared across Leverage Arena, Stock Market Live, and Pulse Markets.
+ */
+export const HYBRID_TICK_INTERVAL_MS = 250
+/** Hard per-tick step cap (0.12% per 250ms tick) guaranteeing zero vertical cliff candles. */
+export const HYBRID_MAX_STEP_PCT = 0.0012
+/** Elastic Ornstein-Uhlenbeck tether band (±0.45% around latest live spot anchor). */
+export const HYBRID_TETHER_BAND_PCT = 0.0045
+
+export interface HybridTickState {
+  price: number
+  momentum: number
+  regimeBias: number
+  regimeTicksLeft: number
+  tickSeq: number
+}
+
+export interface HybridStepResult {
+  nextPrice: number
+  high: number
+  low: number
+  nextState: HybridTickState
+  stepPct: number
+  clampedToAnchor: boolean
+}
+
+export interface LiveHybridTickEvent {
+  assetId: LiveAssetId
+  price: number
+  high: number
+  low: number
+  realAnchorPrice: number
+  time: number
+  isBuyerMaker: boolean
+  source: LiveTickEvent['source']
+  anchorStatus: MarketFeedStatus
+  wasReanchored: boolean
+}
+
+export interface LiveHybridMarketFeedState extends LiveMarketFeedState {
+  realAnchorPrice: number
+  anchorReady: boolean
+}
+
+export interface UseLiveHybridMarketFeedOptions {
+  /** Low-latency callback fired on every 250ms hybrid tick & seamless initial re-anchor. */
+  onTick?: (tick: LiveHybridTickEvent) => void
+  /**
+   * Optional predicate controlling whether historical candles can smoothly rescale
+   * when the first real exchange quote arrives (return false while positions/tickets are open).
+   */
+  canReanchor?: () => boolean
+  /** Optional volatility scale override (defaults to 1.0). */
+  volMultiplier?: number
 }
 
 export const LIVE_ASSETS: readonly LiveAssetMeta[] = [
@@ -159,6 +232,22 @@ export const LIVE_ASSET_MAP: Record<LiveAssetId, LiveAssetMeta> = {
   DOGE: LIVE_ASSETS[5],
 }
 
+export const EQUITY_INDEX_ANCHORS: Record<EquityIndexAnchorId, EquityIndexAnchorMeta> = {
+  'GAMPO-100': {
+    id: 'GAMPO-100',
+    pairLabel: 'GAMPO-100',
+    shortLabel: 'GAMPO-100',
+    displayName: 'GamPo 100 Equity Composite',
+    badge: 'Index',
+    decimals: 2,
+    fallbackBasePrice: 5850,
+    simTickVol: 0.00046,
+    betaToBtc: 0.28,
+    accentHex: '#38bdf8',
+    glowRgba: 'rgba(56, 189, 248, 0.25)',
+  },
+}
+
 const MAX_CANDLES = 60
 const WS_CONNECT_TIMEOUT_MS = 4000
 const REST_POLL_INTERVAL_MS = 2000
@@ -166,12 +255,85 @@ const SIM_FALLBACK_INTERVAL_MS = 380
 const UI_COMMIT_MIN_MS = 80
 const FETCH_TIMEOUT_MS = 3500
 
+function clampNum(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value))
+}
+
 export function formatAssetPrice(value: number, decimals: number): string {
   if (!Number.isFinite(value)) return '0.00'
   return value.toLocaleString('en-US', {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
   })
+}
+
+export function createInitialHybridState(initialPrice: number, tickSeq = 0): HybridTickState {
+  const safePrice = Number.isFinite(initialPrice) && initialPrice > 0 ? initialPrice : 100
+  return {
+    price: safePrice,
+    momentum: 0,
+    regimeBias: 0,
+    regimeTicksLeft: 0,
+    tickSeq,
+  }
+}
+
+/**
+ * Seamlessly scales an existing array of candles proportionally so the final candle
+ * closes cleanly at `targetAnchorPrice` with zero sudden vertical cliff or spike.
+ */
+export function rescaleCandlesToAnchor(
+  candles: readonly MarketCandle[],
+  targetAnchorPrice: number,
+): MarketCandle[] {
+  if (!Number.isFinite(targetAnchorPrice) || targetAnchorPrice <= 0 || candles.length === 0) {
+    return candles.map((c) => ({ ...c }))
+  }
+  const tailClose = candles[candles.length - 1]?.close
+  if (!Number.isFinite(tailClose) || tailClose <= 0) {
+    return candles.map((c) => ({ ...c }))
+  }
+  const ratio = targetAnchorPrice / tailClose
+  if (!Number.isFinite(ratio) || ratio <= 0) {
+    return candles.map((c) => ({ ...c }))
+  }
+  return candles.map((c) => {
+    const open = c.open * ratio
+    const close = c.close * ratio
+    const high = Math.max(open, close, c.high * ratio)
+    const low = Math.min(open, close, c.low * ratio)
+    return {
+      ...c,
+      open,
+      high,
+      low,
+      close,
+    }
+  })
+}
+
+/**
+ * Guards historical exchange klines against single-candle seam cliffs so consecutive
+ * opens stitch cleanly to the prior close without distorting genuine price structure.
+ */
+export function sanitizeCandleContinuity(
+  candles: readonly MarketCandle[],
+  maxSeamGapPct = 0.004,
+): MarketCandle[] {
+  if (candles.length <= 1) return candles.map((c) => ({ ...c }))
+  const out: MarketCandle[] = [{ ...candles[0] }]
+  for (let i = 1; i < candles.length; i += 1) {
+    const prev = out[i - 1]
+    const cur = { ...candles[i] }
+    const seamGap = Math.abs(cur.open - prev.close) / Math.max(prev.close, 1e-9)
+    if (seamGap > maxSeamGapPct && seamGap < 0.15) {
+      cur.open = prev.close
+      cur.high = Math.max(cur.high, cur.open, cur.close)
+      cur.low = Math.min(cur.low, cur.open, cur.close)
+    }
+    out.push(cur)
+  }
+  return out
 }
 
 /**
@@ -184,9 +346,10 @@ export function buildFallbackCandles(
   count = 48,
 ): MarketCandle[] {
   const meta = LIVE_ASSET_MAP[assetId]
-  const endPrice = Number.isFinite(anchorPrice) && (anchorPrice ?? 0) > 0
-    ? (anchorPrice as number)
-    : meta.fallbackBasePrice
+  const endPrice =
+    Number.isFinite(anchorPrice) && (anchorPrice ?? 0) > 0
+      ? (anchorPrice as number)
+      : meta.fallbackBasePrice
   const nowMinute = Math.floor(Date.now() / 60_000) * 60_000
   const candles: MarketCandle[] = new Array(count)
   let close = endPrice
@@ -195,10 +358,10 @@ export function buildFallbackCandles(
     const u1 = Math.max(1e-6, nextFloat(`live-fallback:${assetId}:u1:${i}`))
     const u2 = nextFloat(`live-fallback:${assetId}:u2:${i}`)
     const u3 = nextFloat(`live-fallback:${assetId}:u3:${i}`)
-    const z = Math.max(-2.6, Math.min(2.6, Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2)))
-    const stepMove = z * meta.simTickVol * 2.4
-    const open = Math.max(endPrice * 0.65, Math.min(endPrice * 1.45, close / (1 + stepMove)))
-    const spread = Math.abs(close - open) * (0.35 + u3 * 0.7) + close * meta.simTickVol * 0.9
+    const z = clampNum(Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2), -2.4, 2.4)
+    const stepMove = clampNum(z * meta.simTickVol * 2.1, -0.0028, 0.0028)
+    const open = clampNum(close / (1 + stepMove), endPrice * 0.96, endPrice * 1.04)
+    const spread = Math.abs(close - open) * (0.35 + u3 * 0.65) + close * meta.simTickVol * 0.85
     const high = Math.max(open, close) + spread * (0.35 + u2 * 0.65)
     const low = Math.max(endPrice * 0.5, Math.min(open, close) - spread * (0.35 + (1 - u2) * 0.65))
     candles[i] = {
@@ -214,6 +377,160 @@ export function buildFallbackCandles(
   return candles
 }
 
+/**
+ * Unified Cliff-Free Live Hybrid Micro-Tick Engine (250ms cadence).
+ *
+ * Combines Sim-Turbo-grade momentum bursts, crisp candle wicks, and sharp reversals
+ * with Ornstein-Uhlenbeck elastic mean reversion toward the latest real live spot price:
+ * - Hard per-tick step cap (`maxStepPct <= 0.12%` per 250ms tick) prevents vertical cliff candles.
+ * - Realistic elastic tether band (`±0.45%` around `realAnchorPrice`) keeps price naturally
+ *   orbiting live exchange spot without artificial flat clamping.
+ * - Strictly deterministic via `nextFloat` (zero unseeded `Math.random`).
+ */
+export function stepLiveHybridTick(params: {
+  state: HybridTickState
+  realAnchorPrice: number
+  assetId: LiveAssetId | EquityIndexAnchorId
+  volMultiplier?: number
+  seedScope?: string
+  rngFn?: (scope: string) => number
+}): HybridStepResult {
+  const {
+    state,
+    realAnchorPrice,
+    assetId,
+    volMultiplier = 1,
+    seedScope = 'hybrid-live',
+    rngFn = nextFloat,
+  } = params
+
+  const baseMeta =
+    assetId === 'GAMPO-100' ? EQUITY_INDEX_ANCHORS['GAMPO-100'] : LIVE_ASSET_MAP[assetId]
+  const safeAnchor =
+    Number.isFinite(realAnchorPrice) && realAnchorPrice > 0
+      ? realAnchorPrice
+      : baseMeta.fallbackBasePrice
+  const safePrev =
+    Number.isFinite(state.price) && state.price > 0 ? state.price : safeAnchor
+
+  const nextSeq = state.tickSeq + 1
+  const scope = `${seedScope}:${assetId}:${nextSeq}`
+
+  const u1 = Math.max(1e-6, rngFn(`${scope}:u1`))
+  const u2 = rngFn(`${scope}:u2`)
+  const uBurst = rngFn(`${scope}:burst`)
+  const uWick = rngFn(`${scope}:wick`)
+
+  // Manage lively micro-regimes (trend bursts, sharp reversals, choppy sprints)
+  let regimeBias = state.regimeBias
+  let regimeTicksLeft = state.regimeTicksLeft - 1
+  if (regimeTicksLeft <= 0) {
+    const uRegDir = rngFn(`${scope}:reg-dir`)
+    const uRegLen = rngFn(`${scope}:reg-len`)
+    const uRegMode = rngFn(`${scope}:reg-mode`)
+    const dirSign = uRegDir >= 0.5 ? 1 : -1
+    const baseSigma = baseMeta.simTickVol * clampNum(volMultiplier, 0.4, 2.2)
+    // 25% sharp reversal/sprint burst, 45% smooth trend drift, 30% balanced chop
+    if (uRegMode > 0.75) {
+      regimeBias = dirSign * baseSigma * 0.58
+    } else if (uRegMode > 0.3) {
+      regimeBias = dirSign * baseSigma * 0.28
+    } else {
+      regimeBias = 0
+    }
+    regimeTicksLeft = 4 + Math.floor(uRegLen * 9) // 1.0s – 3.25s per micro-regime
+  }
+
+  // Box-Muller Gaussian impulse + occasional Sim-Turbo momentum surges & crisp reversals
+  const z = clampNum(Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2), -2.75, 2.75)
+  const sigma = baseMeta.simTickVol * 0.78 * clampNum(volMultiplier, 0.4, 2.2)
+  const burstFactor = uBurst > 0.89 ? 1.62 : uBurst < 0.1 ? 0.65 : 1.0
+
+  const deviation = (safePrev - safeAnchor) / safeAnchor
+  const absDev = Math.abs(deviation)
+
+  // Flip regime bias smoothly back toward anchor when nearing tether rim
+  if (absDev > HYBRID_TETHER_BAND_PCT * 0.72 && Math.sign(regimeBias) === Math.sign(deviation)) {
+    regimeBias = -Math.sign(deviation) * Math.abs(regimeBias) * 0.85
+  }
+
+  let stepPct: number
+  let nextMomentum: number
+  let clampedToAnchor = false
+
+  if (absDev > HYBRID_TETHER_BAND_PCT) {
+    // Smooth capped catch-up when live spot anchor shifted beyond ±0.45%:
+    // glides steadily back into the tether band at <= 0.12% per 250ms tick with subtle organic flutter.
+    const pullDir = -Math.sign(deviation)
+    const flutter = z * sigma * 0.28
+    const rawCatchup = pullDir * HYBRID_MAX_STEP_PCT * 0.88 + flutter
+    stepPct = clampNum(rawCatchup, -HYBRID_MAX_STEP_PCT, HYBRID_MAX_STEP_PCT)
+    nextMomentum = state.momentum * 0.45 + stepPct * 0.18
+    clampedToAnchor = true
+  } else {
+    // Ornstein-Uhlenbeck elastic mean reversion inside the ±0.45% band:
+    // gentle in the sweet spot (±0.28%), firmer elastic cushion near the ±0.45% rim.
+    const corePull = -deviation * 0.075
+    const rimExcess = Math.max(0, absDev - HYBRID_TETHER_BAND_PCT * 0.64)
+    const rimCushion = -Math.sign(deviation) * rimExcess * 0.36
+    const reversalKick = uBurst > 0.94 ? -Math.sign(state.momentum || z || 1) * sigma * 0.95 : 0
+
+    nextMomentum = clampNum(
+      state.momentum * 0.42 + z * sigma * 0.26 + regimeBias * 0.32,
+      -HYBRID_MAX_STEP_PCT * 0.55,
+      HYBRID_MAX_STEP_PCT * 0.55,
+    )
+
+    const rawDelta =
+      z * sigma * burstFactor + nextMomentum + regimeBias + corePull + rimCushion + reversalKick
+    stepPct = clampNum(rawDelta, -HYBRID_MAX_STEP_PCT, HYBRID_MAX_STEP_PCT)
+  }
+
+  let nextPrice = safePrev * (1 + stepPct)
+
+  // When already inside the ±0.45% tether band, enforce band gently without exceeding max step
+  if (!clampedToAnchor) {
+    const bandMin = safeAnchor * (1 - HYBRID_TETHER_BAND_PCT)
+    const bandMax = safeAnchor * (1 + HYBRID_TETHER_BAND_PCT)
+    if (nextPrice < bandMin) {
+      nextPrice = bandMin
+      nextMomentum = Math.abs(nextMomentum) * 0.45
+      clampedToAnchor = true
+    } else if (nextPrice > bandMax) {
+      nextPrice = bandMax
+      nextMomentum = -Math.abs(nextMomentum) * 0.45
+      clampedToAnchor = true
+    }
+  }
+
+  const effectiveStepPct = (nextPrice - safePrev) / safePrev
+
+  // Crisp realistic intra-tick candle wicks (strictly bounded against outlier spikes)
+  const bodyAbs = Math.abs(nextPrice - safePrev)
+  const maxWickPad = safePrev * (HYBRID_MAX_STEP_PCT * 0.55)
+  const wickBase = Math.min(maxWickPad, bodyAbs * (0.3 + uWick * 0.55) + safePrev * sigma * 0.36)
+  const high = Math.max(safePrev, nextPrice) + wickBase * (0.35 + u2 * 0.65)
+  const low = Math.max(
+    safeAnchor * 0.5,
+    Math.min(safePrev, nextPrice) - wickBase * (0.35 + (1 - u2) * 0.65),
+  )
+
+  return {
+    nextPrice,
+    high,
+    low,
+    nextState: {
+      price: nextPrice,
+      momentum: nextMomentum,
+      regimeBias,
+      regimeTicksLeft,
+      tickSeq: nextSeq,
+    },
+    stepPct: effectiveStepPct,
+    clampedToAnchor,
+  }
+}
+
 function deterministicSimStep(
   assetId: LiveAssetId,
   prevPrice: number,
@@ -221,18 +538,19 @@ function deterministicSimStep(
   tickSeq: number,
   prevMomentum: number,
 ): { nextPrice: number; nextMomentum: number } {
-  const meta = LIVE_ASSET_MAP[assetId]
-  const u1 = Math.max(1e-6, nextFloat(`live-sim:${assetId}:${tickSeq}:a`))
-  const u2 = nextFloat(`live-sim:${assetId}:${tickSeq}:b`)
-  const z = Math.max(-3.0, Math.min(3.0, Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2)))
-  const deviation = anchorPrice > 0 ? (prevPrice - anchorPrice) / anchorPrice : 0
-  const meanReversion = -deviation * 0.008
-  const nextMomentum = prevMomentum * 0.38 + z * meta.simTickVol * 0.22
-  const deltaPct = z * meta.simTickVol + nextMomentum + meanReversion
-  const minFloor = anchorPrice * 0.5
-  const maxCeil = anchorPrice * 1.8
-  const nextPrice = Math.min(maxCeil, Math.max(minFloor, prevPrice * (1 + deltaPct)))
-  return { nextPrice, nextMomentum }
+  const step = stepLiveHybridTick({
+    state: {
+      price: prevPrice,
+      momentum: prevMomentum,
+      regimeBias: 0,
+      regimeTicksLeft: 1,
+      tickSeq,
+    },
+    realAnchorPrice: anchorPrice,
+    assetId,
+    seedScope: 'live-sim',
+  })
+  return { nextPrice: step.nextPrice, nextMomentum: step.nextState.momentum }
 }
 
 async function fetchJsonWithTimeout(url: string, parentSignal?: AbortSignal): Promise<unknown> {
@@ -301,17 +619,25 @@ async function fetchBinanceKlinesAndTicker(
           Number.isFinite(close) &&
           close > 0
         ) {
-          candles.push({ open, high, low, close, time, volume: Number.isFinite(volume) ? volume : undefined })
+          candles.push({
+            open,
+            high,
+            low,
+            close,
+            time,
+            volume: Number.isFinite(volume) ? volume : undefined,
+          })
         }
       }
       if (candles.length === 0) continue
 
-      let latestPrice = candles[candles.length - 1].close
+      const sanitized = sanitizeCandleContinuity(candles)
+      let latestPrice = sanitized[sanitized.length - 1].close
       let change24hPct =
-        candles[0].open > 0
-          ? ((latestPrice - candles[0].open) / candles[0].open) * 100
+        sanitized[0].open > 0
+          ? ((latestPrice - sanitized[0].open) / sanitized[0].open) * 100
           : 0
-      let open24hPrice = candles[0].open
+      let open24hPrice = sanitized[0].open
 
       try {
         const tickerRaw = (await fetchJsonWithTimeout(
@@ -323,10 +649,13 @@ async function fetchBinanceKlinesAndTicker(
         const openNum = Number(tickerRaw?.openPrice)
         if (Number.isFinite(lastNum) && lastNum > 0) {
           latestPrice = lastNum
-          const tip = candles[candles.length - 1]
-          tip.close = lastNum
-          if (lastNum > tip.high) tip.high = lastNum
-          if (lastNum < tip.low) tip.low = lastNum
+          const tip = sanitized[sanitized.length - 1]
+          const tipGap = Math.abs(lastNum - tip.close) / Math.max(tip.close, 1e-9)
+          if (tipGap < 0.015) {
+            tip.close = lastNum
+            if (lastNum > tip.high) tip.high = lastNum
+            if (lastNum < tip.low) tip.low = lastNum
+          }
         }
         if (Number.isFinite(pctNum)) change24hPct = pctNum
         if (Number.isFinite(openNum) && openNum > 0) open24hPrice = openNum
@@ -335,7 +664,7 @@ async function fetchBinanceKlinesAndTicker(
       }
 
       return {
-        candles,
+        candles: sanitized,
         price: latestPrice,
         change24hPct,
         open24hPrice,
@@ -426,7 +755,11 @@ async function fetchInitialSnapshot(
 async function fetchLiveRestPrice(
   meta: LiveAssetMeta,
   signal: AbortSignal,
-): Promise<{ price: number; source: 'binance-rest' | 'kraken-rest' | 'coinbase-rest'; label: string } | null> {
+): Promise<{
+  price: number
+  source: 'binance-rest' | 'kraken-rest' | 'coinbase-rest'
+  label: string
+} | null> {
   for (const base of BINANCE_REST_BASES) {
     if (signal.aborted) return null
     try {
@@ -469,19 +802,555 @@ function createInitialFeedState(assetId: LiveAssetId, enabled: boolean): LiveMar
     candles,
     status,
     connectionStatus: status,
-    sourceLabel: enabled ? 'CONNECTING' : 'SIM TURBO',
+    sourceLabel: enabled ? 'ANCHOR SYNC' : 'ELASTIC HYBRID',
     tickCount: 0,
     lastTickTs: Date.now(),
   }
 }
 
+function createInitialHybridFeedState(assetId: LiveAssetId): LiveHybridMarketFeedState {
+  const base = createInitialFeedState(assetId, true)
+  return {
+    ...base,
+    realAnchorPrice: base.price,
+    anchorReady: false,
+  }
+}
+
 /**
- * Browser-safe real-time market price hook with zero API keys.
+ * Unified Live Hybrid real-time market price hook (zero API keys).
+ *
+ * 1. Anchors live spot price continuously via Binance WS → Binance REST → Kraken REST → Coinbase REST.
+ * 2. Runs a smooth, mathematically cliff-free 250ms Ornstein-Uhlenbeck micro-tick engine
+ *    (`maxStepPct <= 0.12%`, `±0.45%` tether band) so charts are ALWAYS lively and never stall or cliff.
+ * 3. Proportionally rescales provisional seed candles when the first real spot price arrives
+ *    (deferred safely if positions/tickets are already open) for zero initial jump or spike.
+ */
+export function useLiveHybridMarketFeed(
+  assetId: LiveAssetId,
+  options?: UseLiveHybridMarketFeedOptions,
+): LiveHybridMarketFeedState {
+  const [state, setState] = useState<LiveHybridMarketFeedState>(() =>
+    createInitialHybridFeedState(assetId),
+  )
+
+  const onTickRef = useRef(options?.onTick)
+  onTickRef.current = options?.onTick
+
+  const canReanchorRef = useRef(options?.canReanchor)
+  canReanchorRef.current = options?.canReanchor
+
+  const volMultiplierRef = useRef(options?.volMultiplier ?? 1)
+  volMultiplierRef.current = options?.volMultiplier ?? 1
+
+  useEffect(() => {
+    const meta = LIVE_ASSET_MAP[assetId]
+    const seedState = createInitialHybridFeedState(assetId)
+    setState(seedState)
+
+    let disposed = false
+    const abortController = new AbortController()
+    let activeWs: WebSocket | null = null
+    let wsWatchdogTimer: ReturnType<typeof globalThis.setTimeout> | null = null
+    let restPollTimer: ReturnType<typeof globalThis.setInterval> | null = null
+    let hybridTimer: ReturnType<typeof globalThis.setInterval> | null = null
+    let reconnectProbeTimer: ReturnType<typeof globalThis.setTimeout> | null = null
+    let pendingCommitTimer: ReturnType<typeof globalThis.setTimeout> | null = null
+
+    let candles: MarketCandle[] = seedState.candles.map((c) => ({ ...c }))
+    let hasRealCandles = false
+    let hasRealAnchor = false
+    let currentPrice = seedState.price
+    let prevPrice = seedState.prevPrice
+    let realAnchorPrice = seedState.price
+    let open24hPrice = seedState.price
+    let change24hPct = 0
+    let status: MarketFeedStatus = 'connecting'
+    let sourceLabel = 'ANCHOR SYNC'
+    let activeSource: LiveTickEvent['source'] = 'sim'
+    let tickCount = 0
+    let lastTickTs = Date.now()
+    let lastCommitTs = 0
+    let consecutiveRestFailures = 0
+
+    let hybridState = createInitialHybridState(seedState.price, 0)
+    let deferredRealAnchor: { price: number; source: LiveTickEvent['source'] } | null = null
+    let deferredSnapshot: InitialSnapshotResult | null = null
+
+    const canSafelyReanchor = (): boolean => {
+      try {
+        return canReanchorRef.current ? canReanchorRef.current() : true
+      } catch {
+        return true
+      }
+    }
+
+    const commitState = (force = false) => {
+      if (disposed) return
+      const now = Date.now()
+      const elapsed = now - lastCommitTs
+      if (!force && elapsed < UI_COMMIT_MIN_MS) {
+        if (pendingCommitTimer === null) {
+          pendingCommitTimer = globalThis.setTimeout(() => {
+            pendingCommitTimer = null
+            commitState(true)
+          }, UI_COMMIT_MIN_MS - elapsed)
+        }
+        return
+      }
+      if (pendingCommitTimer !== null) {
+        globalThis.clearTimeout(pendingCommitTimer)
+        pendingCommitTimer = null
+      }
+      lastCommitTs = now
+      setState({
+        assetId,
+        price: currentPrice,
+        prevPrice,
+        realAnchorPrice,
+        anchorReady: hasRealAnchor,
+        change24hPct,
+        candles: candles.slice(),
+        status,
+        connectionStatus: status,
+        sourceLabel,
+        tickCount,
+        lastTickTs,
+      })
+    }
+
+    const appendCandleTick = (price: number, high: number, low: number, time: number) => {
+      const bucketTime = Math.floor(time / 60_000) * 60_000
+      const tip = candles[candles.length - 1]
+      if (!tip) {
+        candles = [{ open: price, high, low, close: price, time: bucketTime }]
+      } else if (bucketTime > tip.time) {
+        const nextOpen = tip.close
+        candles.push({
+          open: nextOpen,
+          high: Math.max(nextOpen, high, price),
+          low: Math.min(nextOpen, low, price),
+          close: price,
+          time: bucketTime,
+        })
+        if (candles.length > MAX_CANDLES) {
+          candles.shift()
+        }
+      } else {
+        tip.close = price
+        if (high > tip.high) tip.high = high
+        if (low < tip.low) tip.low = low
+      }
+    }
+
+    /**
+     * Smoothly re-centers historical provisional candles proportionally around the first
+     * real exchange price so there is ZERO vertical cliff candle on initial load.
+     */
+    const applyInitialRealReanchor = (
+      targetPrice: number,
+      source: LiveTickEvent['source'],
+      snapshot?: InitialSnapshotResult,
+    ) => {
+      if (disposed || !Number.isFinite(targetPrice) || targetPrice <= 0) return
+      const now = Date.now()
+      hasRealAnchor = true
+      realAnchorPrice = targetPrice
+      activeSource = source
+      deferredRealAnchor = null
+
+      if (snapshot) {
+        hasRealCandles = true
+        candles = sanitizeCandleContinuity(snapshot.candles)
+        open24hPrice = snapshot.open24hPrice
+        change24hPct = snapshot.change24hPct
+        deferredSnapshot = null
+      } else {
+        candles = rescaleCandlesToAnchor(candles, targetPrice)
+        open24hPrice = targetPrice
+        change24hPct = 0
+      }
+
+      prevPrice = targetPrice
+      currentPrice = targetPrice
+      hybridState = createInitialHybridState(targetPrice, hybridState.tickSeq)
+      lastTickTs = now
+
+      onTickRef.current?.({
+        assetId,
+        price: targetPrice,
+        high: targetPrice,
+        low: targetPrice,
+        realAnchorPrice: targetPrice,
+        time: now,
+        isBuyerMaker: false,
+        source,
+        anchorStatus: status,
+        wasReanchored: true,
+      })
+      commitState(true)
+    }
+
+    /**
+     * Updates the live real-exchange anchor price.
+     * NEVER slams `currentPrice` after initial re-anchor — the 250ms OU stepper glides smoothly.
+     */
+    const ingestRealAnchorQuote = (price: number, source: LiveTickEvent['source']) => {
+      if (disposed || !Number.isFinite(price) || price <= 0) return
+
+      if (!hasRealAnchor) {
+        if (canSafelyReanchor()) {
+          applyInitialRealReanchor(price, source)
+        } else {
+          deferredRealAnchor = { price, source }
+        }
+        return
+      }
+
+      // Reject absurd corrupted feed outliers (>25% single-frame jump vs established real anchor)
+      if (realAnchorPrice > 0 && Math.abs(price - realAnchorPrice) / realAnchorPrice > 0.25) {
+        return
+      }
+
+      realAnchorPrice = price
+      activeSource = source
+      if (open24hPrice > 0) {
+        change24hPct = ((price - open24hPrice) / open24hPrice) * 100
+      }
+    }
+
+    const ingestSnapshot = (snapshot: InitialSnapshotResult) => {
+      if (disposed) return
+
+      if (!hasRealAnchor) {
+        if (status === 'connecting') {
+          status = 'live-rest'
+          sourceLabel = snapshot.sourceLabel
+        }
+        if (canSafelyReanchor()) {
+          applyInitialRealReanchor(snapshot.price, snapshot.restSource, snapshot)
+        } else {
+          deferredSnapshot = snapshot
+        }
+        return
+      }
+
+      // Real WS anchor already arrived earlier: enrich 24h stats & seamlessly stitch real 1m history
+      open24hPrice = snapshot.open24hPrice
+      if (open24hPrice > 0) {
+        change24hPct = ((realAnchorPrice - open24hPrice) / open24hPrice) * 100
+      }
+
+      if (!hasRealCandles && canSafelyReanchor()) {
+        hasRealCandles = true
+        const cleanHistory = sanitizeCandleContinuity(snapshot.candles)
+        // Proportionally kiss the live hybrid price at the rightmost tip so ZERO visual jump occurs
+        const gap = Math.abs(currentPrice - snapshot.price) / Math.max(snapshot.price, 1e-9)
+        candles = gap <= 0.02 ? rescaleCandlesToAnchor(cleanHistory, currentPrice) : cleanHistory
+        if (gap > 0.02) {
+          currentPrice = snapshot.price
+          prevPrice = snapshot.price
+          realAnchorPrice = snapshot.price
+          hybridState = createInitialHybridState(snapshot.price, hybridState.tickSeq)
+        }
+        commitState(true)
+      }
+    }
+
+    const clearWatchdog = () => {
+      if (wsWatchdogTimer !== null) {
+        globalThis.clearTimeout(wsWatchdogTimer)
+        wsWatchdogTimer = null
+      }
+    }
+
+    const stopRestPolling = () => {
+      if (restPollTimer !== null) {
+        globalThis.clearInterval(restPollTimer)
+        restPollTimer = null
+      }
+    }
+
+    const closeSocket = () => {
+      if (activeWs) {
+        try {
+          activeWs.onopen = null
+          activeWs.onmessage = null
+          activeWs.onerror = null
+          activeWs.onclose = null
+          activeWs.close()
+        } catch {
+          // Ignore already-closed WebSocket errors.
+        }
+        activeWs = null
+      }
+    }
+
+    const markOfflineElasticFallback = () => {
+      if (disposed) return
+      stopRestPolling()
+      status = 'sim-fallback'
+      sourceLabel = 'ELASTIC ANCHOR'
+      activeSource = 'sim'
+      commitState(true)
+    }
+
+    const isWsLive = (): boolean => status === 'live-ws'
+
+    const pollRestOnce = async () => {
+      if (disposed || isWsLive()) return
+      const res = await fetchLiveRestPrice(meta, abortController.signal)
+      if (disposed || isWsLive()) return
+
+      if (res) {
+        consecutiveRestFailures = 0
+        status = 'live-rest'
+        sourceLabel = res.label
+        ingestRealAnchorQuote(res.price, res.source)
+        commitState(true)
+      } else {
+        consecutiveRestFailures += 1
+        if (consecutiveRestFailures >= 2) {
+          markOfflineElasticFallback()
+        }
+      }
+    }
+
+    const startRestFallback = () => {
+      if (disposed || isWsLive() || restPollTimer !== null) return
+      void pollRestOnce()
+      restPollTimer = globalThis.setInterval(() => {
+        void pollRestOnce()
+      }, REST_POLL_INTERVAL_MS)
+    }
+
+    const wsUrls = [
+      `wss://stream.binance.com:9443/ws/${meta.binanceSymbol.toLowerCase()}@aggTrade`,
+      `wss://data-stream.binance.vision/ws/${meta.binanceSymbol.toLowerCase()}@aggTrade`,
+    ]
+
+    const connectWebSocket = (urlIndex = 0) => {
+      if (disposed) return
+      if (typeof WebSocket === 'undefined') {
+        startRestFallback()
+        return
+      }
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        markOfflineElasticFallback()
+        return
+      }
+      if (urlIndex >= wsUrls.length) {
+        startRestFallback()
+        return
+      }
+
+      closeSocket()
+      clearWatchdog()
+
+      let opened = false
+      const wsUrl = wsUrls[urlIndex]
+      const attemptTimeoutMs =
+        urlIndex === 0 && wsUrls.length > 1 ? 2200 : Math.max(1800, WS_CONNECT_TIMEOUT_MS - 2200)
+
+      wsWatchdogTimer = globalThis.setTimeout(() => {
+        if (disposed || opened) return
+        closeSocket()
+        if (urlIndex + 1 < wsUrls.length) {
+          connectWebSocket(urlIndex + 1)
+        } else {
+          startRestFallback()
+        }
+      }, attemptTimeoutMs)
+
+      try {
+        const ws = new WebSocket(wsUrl)
+        activeWs = ws
+
+        ws.onopen = () => {
+          if (disposed) {
+            closeSocket()
+            return
+          }
+          opened = true
+          clearWatchdog()
+          stopRestPolling()
+          status = 'live-ws'
+          sourceLabel = 'BINANCE LIVE'
+          commitState(true)
+        }
+
+        ws.onmessage = (event: MessageEvent) => {
+          if (disposed) return
+          try {
+            const payload = JSON.parse(String(event.data)) as { p?: string }
+            const price = Number(payload.p)
+            if (Number.isFinite(price) && price > 0) {
+              if (status !== 'live-ws') {
+                status = 'live-ws'
+                sourceLabel = 'BINANCE LIVE'
+              }
+              ingestRealAnchorQuote(price, 'binance-ws')
+            }
+          } catch {
+            // Ignore malformed trade frames cleanly.
+          }
+        }
+
+        ws.onerror = () => {
+          if (disposed) return
+        }
+
+        ws.onclose = () => {
+          if (disposed) return
+          clearWatchdog()
+          if (activeWs === ws) {
+            activeWs = null
+          }
+          if (!opened && urlIndex + 1 < wsUrls.length) {
+            connectWebSocket(urlIndex + 1)
+            return
+          }
+          if (status === 'live-ws') {
+            status = 'live-rest'
+            sourceLabel = 'LIVE REST'
+            commitState(true)
+          }
+          startRestFallback()
+          if (reconnectProbeTimer === null) {
+            reconnectProbeTimer = globalThis.setTimeout(() => {
+              reconnectProbeTimer = null
+              if (!disposed && status !== 'live-ws') {
+                connectWebSocket(0)
+              }
+            }, 15_000)
+          }
+        }
+      } catch {
+        clearWatchdog()
+        if (urlIndex + 1 < wsUrls.length) {
+          connectWebSocket(urlIndex + 1)
+        } else {
+          startRestFallback()
+        }
+      }
+    }
+
+    // Continuous 250ms cliff-free Live Hybrid tick pump (always smooth & responsive)
+    hybridTimer = globalThis.setInterval(() => {
+      if (disposed) return
+
+      // Apply any deferred initial real-spot re-anchor as soon as trades close
+      if (!hasRealAnchor && canSafelyReanchor()) {
+        if (deferredSnapshot) {
+          applyInitialRealReanchor(
+            deferredSnapshot.price,
+            deferredSnapshot.restSource,
+            deferredSnapshot,
+          )
+          return
+        }
+        if (deferredRealAnchor) {
+          applyInitialRealReanchor(deferredRealAnchor.price, deferredRealAnchor.source)
+          return
+        }
+      }
+
+      const now = Date.now()
+      const step = stepLiveHybridTick({
+        state: hybridState,
+        realAnchorPrice,
+        assetId,
+        volMultiplier: volMultiplierRef.current,
+        seedScope: 'live-hybrid-engine',
+      })
+
+      prevPrice = currentPrice
+      currentPrice = step.nextPrice
+      hybridState = step.nextState
+      tickCount += 1
+      lastTickTs = now
+
+      if (open24hPrice > 0) {
+        change24hPct = ((currentPrice - open24hPrice) / open24hPrice) * 100
+      }
+
+      appendCandleTick(step.nextPrice, step.high, step.low, now)
+
+      onTickRef.current?.({
+        assetId,
+        price: step.nextPrice,
+        high: step.high,
+        low: step.low,
+        realAnchorPrice,
+        time: now,
+        isBuyerMaker: step.nextPrice < prevPrice,
+        source: activeSource,
+        anchorStatus: status,
+        wasReanchored: false,
+      })
+
+      commitState(tickCount <= 2)
+    }, HYBRID_TICK_INTERVAL_MS)
+
+    const handleOnline = () => {
+      if (disposed) return
+      consecutiveRestFailures = 0
+      connectWebSocket(0)
+    }
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', handleOnline)
+    }
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      markOfflineElasticFallback()
+    } else {
+      void fetchInitialSnapshot(meta, abortController.signal).then((snapshot) => {
+        if (disposed) return
+        if (snapshot) {
+          ingestSnapshot(snapshot)
+        } else if (status === 'connecting') {
+          consecutiveRestFailures += 1
+        }
+      })
+
+      connectWebSocket(0)
+    }
+
+    return () => {
+      disposed = true
+      abortController.abort()
+      clearWatchdog()
+      stopRestPolling()
+      closeSocket()
+      if (hybridTimer !== null) {
+        globalThis.clearInterval(hybridTimer)
+        hybridTimer = null
+      }
+      if (reconnectProbeTimer !== null) {
+        globalThis.clearTimeout(reconnectProbeTimer)
+        reconnectProbeTimer = null
+      }
+      if (pendingCommitTimer !== null) {
+        globalThis.clearTimeout(pendingCommitTimer)
+        pendingCommitTimer = null
+      }
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('online', handleOnline)
+      }
+    }
+  }, [assetId])
+
+  return state
+}
+
+/**
+ * Browser-safe real-time market price hook with zero API keys (backwards-compatible anchor feed).
  *
  * 1. Fetches 60 recent 1-minute OHLC candles from Binance REST (with Kraken / Coinbase fallback).
- * 2. Streams real sub-second `aggTrade` ticks via Binance WebSocket (`wss://stream.binance.com:9443/ws/...`).
- * 3. Automatically degrades to 2s REST polling if WS disconnects or fails within 4s,
- *    and degrades to deterministic `nextFloat` simulation (`sim-fallback`) when completely offline.
+ * 2. Streams real sub-second `aggTrade` ticks via Binance WebSocket.
+ * 3. Smoothly rescales initial provisional candles proportionally on first real spot arrival
+ *    to prevent vertical cliff spikes, and degrades cleanly to REST polling / elastic fallback offline.
  */
 export function useLiveMarketFeed(
   assetId: LiveAssetId,
@@ -517,7 +1386,7 @@ export function useLiveMarketFeed(
     let open24hPrice = seedState.price
     let change24hPct = 0
     let status: MarketFeedStatus = 'connecting'
-    let sourceLabel = 'CONNECTING'
+    let sourceLabel = 'ANCHOR SYNC'
     let tickCount = 0
     let lastTickTs = Date.now()
     let lastCommitTs = 0
@@ -573,12 +1442,11 @@ export function useLiveMarketFeed(
         source !== 'sim' &&
         !hasRealCandles &&
         lastTip &&
-        Math.abs(price - lastTip.close) / Math.max(price, 1e-9) > 0.02
+        Math.abs(price - lastTip.close) / Math.max(price, 1e-9) > 0.002
 
       if (isCrossSourceJump) {
-        // Re-anchor provisional fallback candles cleanly to the first live exchange price
-        // so a stale fallback quote (e.g. $88K) never creates a giant vertical spike against live price ($47K).
-        candles = buildFallbackCandles(assetId, price, 48)
+        // Proportionally rescale provisional seed candles smoothly around the first real spot price
+        candles = rescaleCandlesToAnchor(candles, price)
         prevPrice = price
         open24hPrice = price
         change24hPct = 0
@@ -667,7 +1535,7 @@ export function useLiveMarketFeed(
       if (disposed || simTimer !== null) return
       stopRestPolling()
       status = 'sim-fallback'
-      sourceLabel = 'OFFLINE SIM'
+      sourceLabel = 'ELASTIC ANCHOR'
       commitState(true)
 
       const anchor = currentPrice > 0 ? currentPrice : meta.fallbackBasePrice
@@ -799,7 +1667,6 @@ export function useLiveMarketFeed(
 
         ws.onerror = () => {
           if (disposed) return
-          // onclose always fires after onerror; let onclose coordinate fallback.
         }
 
         ws.onclose = () => {
@@ -848,16 +1715,14 @@ export function useLiveMarketFeed(
       window.addEventListener('online', handleOnline)
     }
 
-    // Immediate offline fast-path
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       startSimFallback()
     } else {
-      // 1. Kick off initial 60x 1m OHLC candles + 24h ticker fetch in parallel
       void fetchInitialSnapshot(meta, abortController.signal).then((snapshot) => {
         if (disposed) return
         if (snapshot) {
           hasRealCandles = true
-          candles = snapshot.candles
+          candles = sanitizeCandleContinuity(snapshot.candles)
           open24hPrice = snapshot.open24hPrice
           if (status !== 'live-ws' || tickCount === 0) {
             prevPrice = snapshot.price
@@ -868,12 +1733,9 @@ export function useLiveMarketFeed(
               sourceLabel = snapshot.sourceLabel
             }
           } else {
-            // Merge live tip into fresh historical candles only if price is coherent with exchange snapshot
             const tip = candles[candles.length - 1]
-            if (tip && Math.abs(currentPrice - tip.close) / Math.max(tip.close, 1e-9) < 0.05) {
-              tip.close = currentPrice
-              if (currentPrice > tip.high) tip.high = currentPrice
-              if (currentPrice < tip.low) tip.low = currentPrice
+            if (tip && Math.abs(currentPrice - tip.close) / Math.max(tip.close, 1e-9) < 0.02) {
+              candles = rescaleCandlesToAnchor(candles, currentPrice)
             } else {
               currentPrice = snapshot.price
               prevPrice = snapshot.price
@@ -888,7 +1750,6 @@ export function useLiveMarketFeed(
         }
       })
 
-      // 2. Simultaneously open live WebSocket stream
       connectWebSocket(0)
     }
 

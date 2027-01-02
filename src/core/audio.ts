@@ -31,6 +31,7 @@ export type AudioEvent =
     | 'caseRare'
     | 'caseKnife'
     | 'reelTick'
+    | 'slotKick'
     | 'slotStart'
     | 'slotStop'
     | 'slotAnticipation'
@@ -89,7 +90,9 @@ export type AmbientThemeId =
 
 export type AudioMixState = {
     muted: boolean
+    masterVolume: number
     sfxVolume: number
+    bgmVolume: number
     musicVolume: number
     musicEnabled: boolean
     activeTheme: string | null
@@ -126,6 +129,7 @@ export const AUDIO_MANIFEST: Record<AudioEvent, string> = {
     caseRare: '/audio/cases/rare.wav',
     caseKnife: '/audio/cases/knife.wav',
     reelTick: '/audio/slots/reelTick.wav',
+    slotKick: '/audio/slots/spinStart.wav',
     slotStart: '/audio/slots/spinStart.wav',
     slotStop: '/audio/slots/reelStop.wav',
     slotAnticipation: '/audio/slots/anticipation.wav',
@@ -292,13 +296,16 @@ type SoundHandle = {
 // ---------------------------------------------------------------------------
 
 type PersistedAudioMix = {
+    masterVolume?: number
     sfxVolume?: number
+    bgmVolume?: number
     musicVolume?: number
     musicEnabled?: boolean
 }
 
 function loadInitialMixState(): {
     muted: boolean
+    masterVolume: number
     sfxVolume: number
     musicVolume: number
     musicEnabled: boolean
@@ -307,13 +314,23 @@ function loadInitialMixState(): {
     const wallet = walletStore.getState()
     const stored = readStorage<PersistedAudioMix | null>(AUDIO_MIX_STORAGE_KEY, null)
     const hasStoredMix = Boolean(stored && typeof stored === 'object')
+    const masterVolume = stored && typeof stored.masterVolume === 'number' && Number.isFinite(stored.masterVolume)
+        ? clamp01(stored.masterVolume)
+        : Number.isFinite(wallet.volume)
+            ? clamp01(wallet.volume)
+            : 0.65
     const sfxVolume = stored && typeof stored.sfxVolume === 'number' && Number.isFinite(stored.sfxVolume)
         ? clamp01(stored.sfxVolume)
         : Number.isFinite(wallet.sfxVolume)
             ? clamp01(wallet.sfxVolume)
             : DEFAULT_SFX_VOLUME
-    const musicVolume = stored && typeof stored.musicVolume === 'number' && Number.isFinite(stored.musicVolume)
-        ? clamp01(stored.musicVolume)
+    const storedBgm = stored && typeof stored.bgmVolume === 'number' && Number.isFinite(stored.bgmVolume)
+        ? stored.bgmVolume
+        : stored && typeof stored.musicVolume === 'number' && Number.isFinite(stored.musicVolume)
+            ? stored.musicVolume
+            : null
+    const musicVolume = storedBgm !== null
+        ? clamp01(storedBgm)
         : Number.isFinite(wallet.bgmVolume)
             ? clamp01(wallet.bgmVolume)
             : DEFAULT_BGM_VOLUME
@@ -322,6 +339,7 @@ function loadInitialMixState(): {
         : Boolean(wallet.bgmEnabled)
     return {
         muted: Boolean(wallet.soundMuted),
+        masterVolume,
         sfxVolume,
         musicVolume,
         musicEnabled,
@@ -331,35 +349,50 @@ function loadInitialMixState(): {
 
 const initialMix = loadInitialMixState()
 let mixMuted = initialMix.muted
+let mixMasterVolume = initialMix.masterVolume
 let mixSfxVolume = initialMix.sfxVolume
 let mixMusicVolume = initialMix.musicVolume
 let mixMusicEnabled = initialMix.musicEnabled
 let activeAmbientTheme: AmbientThemeId | null = null
 let ambientDuckFactor = 1
+let ambientTensionFactor = 1
+let tensionDuckActive = false
 let isSyncingStoreFromAudio = false
 
 function persistAudioMix(): void {
     writeStorage(AUDIO_MIX_STORAGE_KEY, {
+        masterVolume: mixMasterVolume,
         sfxVolume: mixSfxVolume,
+        bgmVolume: mixMusicVolume,
         musicVolume: mixMusicVolume,
         musicEnabled: mixMusicEnabled,
     })
 }
 
 function resolveMasterVolume(): number {
-    const raw = walletStore.getState().volume
-    return Number.isFinite(raw) ? clamp01(raw) : 0
+    const walletVol = walletStore.getState().volume
+    if (Number.isFinite(walletVol)) {
+        mixMasterVolume = clamp01(walletVol)
+        return mixMasterVolume
+    }
+    return Number.isFinite(mixMasterVolume) ? clamp01(mixMasterVolume) : 0
 }
 
 // ---------------------------------------------------------------------------
-// Studio Layered WebAudio Synthesizer v2 (Independent Buses + Limiter)
+// Studio Layered WebAudio Synthesizer v2 (Independent Buses + Mastering Chain)
 // ---------------------------------------------------------------------------
+
+const SFX_POLISH_LP_HZ = 12000
+const SFX_LIMITER_THRESHOLD_DB = -6
+const SFX_LIMITER_KNEE_DB = 12
+const SFX_LIMITER_RATIO = 4
 
 type AudioBusGraph = {
     ctx: AudioContext
     masterGain: GainNode
     sfxGain: GainNode
     musicGain: GainNode
+    sfxPolishFilter: BiquadFilterNode | null
     sfxLimiter: DynamicsCompressorNode | null
     whiteNoiseBuffer: AudioBuffer | null
     pinkNoiseBuffer: AudioBuffer | null
@@ -367,6 +400,46 @@ type AudioBusGraph = {
 
 let audioGraph: AudioBusGraph | null = null
 let activeAudioCtor: (typeof AudioContext) | null = null
+const masteredHowlerContexts = new WeakSet<AudioContext>()
+
+function ensureHowlerMasterChain(): void {
+    try {
+        const howlerAny = Howler as unknown as {
+            usingWebAudio?: boolean
+            ctx?: AudioContext | null
+            masterGain?: GainNode | null
+        }
+        const ctx = howlerAny.ctx
+        const masterGain = howlerAny.masterGain
+        if (!howlerAny.usingWebAudio || !ctx || !masterGain) return
+        if (masteredHowlerContexts.has(ctx)) return
+        if (typeof ctx.createDynamicsCompressor !== 'function') return
+
+        const now = Number.isFinite(ctx.currentTime) ? ctx.currentTime : 0
+        const limiter = ctx.createDynamicsCompressor()
+        setAudioParamSafe(limiter.threshold, SFX_LIMITER_THRESHOLD_DB, now, 0)
+        setAudioParamSafe(limiter.knee, SFX_LIMITER_KNEE_DB, now, 0)
+        setAudioParamSafe(limiter.ratio, SFX_LIMITER_RATIO, now, 0)
+        setAudioParamSafe(limiter.attack, 0.003, now, 0)
+        setAudioParamSafe(limiter.release, 0.12, now, 0)
+
+        masterGain.disconnect()
+        if (typeof ctx.createBiquadFilter === 'function') {
+            const polish = ctx.createBiquadFilter()
+            polish.type = 'lowpass'
+            setAudioParamSafe(polish.frequency, SFX_POLISH_LP_HZ, now, 0)
+            if (polish.Q) setAudioParamSafe(polish.Q, 0.5, now, 0)
+            masterGain.connect(polish)
+            polish.connect(limiter)
+        } else {
+            masterGain.connect(limiter)
+        }
+        limiter.connect(ctx.destination)
+        masteredHowlerContexts.add(ctx)
+    } catch {
+        // Safe no-op in SSR/jsdom or HTML5 audio fallback.
+    }
+}
 
 function getAudioContextCtor(): (typeof AudioContext) | null {
     if (typeof window !== 'undefined') {
@@ -465,9 +538,10 @@ function syncWebAudioBuses(rampSeconds = 0.015): void {
     const now = Number.isFinite(audioGraph.ctx.currentTime) ? audioGraph.ctx.currentTime : 0
     const masterLevel = mixMuted ? 0 : resolveMasterVolume()
     const sfxLevel = clamp01(mixSfxVolume)
+    const combinedDuck = Math.min(ambientDuckFactor, ambientTensionFactor)
     const musicLevel = mixMuted || !mixMusicEnabled || isDocumentHidden()
         ? 0
-        : clamp01(mixMusicVolume * ambientDuckFactor)
+        : clamp01(mixMusicVolume * combinedDuck)
 
     setAudioParamSafe(audioGraph.masterGain.gain, masterLevel, now, rampSeconds)
     setAudioParamSafe(audioGraph.sfxGain.gain, sfxLevel, now, rampSeconds)
@@ -496,32 +570,53 @@ function ensureAudioGraph(): AudioBusGraph | null {
         const masterGain = ctx.createGain()
         const sfxGain = ctx.createGain()
         const musicGain = ctx.createGain()
+        const now = Number.isFinite(ctx.currentTime) ? ctx.currentTime : 0
 
         // Route masterGain -> destination and musicGain -> masterGain
         masterGain.connect(ctx.destination)
         musicGain.connect(masterGain)
 
-        // Subtle studio DynamicsCompressorNode limiter on the SFX bus so rapid
-        // Instant spins or coin showers stay crisp and never clip.
+        // Warm gentle 12 kHz low-pass shelving polish + soft studio limiter
+        // (threshold -6 dB, knee 12, ratio 4) on the master SFX bus so layered
+        // sounds stay silky and never distort.
+        let sfxPolishFilter: BiquadFilterNode | null = null
+        if (typeof ctx.createBiquadFilter === 'function') {
+            try {
+                sfxPolishFilter = ctx.createBiquadFilter()
+                sfxPolishFilter.type = 'lowpass'
+                setAudioParamSafe(sfxPolishFilter.frequency, SFX_POLISH_LP_HZ, now, 0)
+                if (sfxPolishFilter.Q) {
+                    setAudioParamSafe(sfxPolishFilter.Q, 0.5, now, 0)
+                }
+            } catch {
+                sfxPolishFilter = null
+            }
+        }
+
         let sfxLimiter: DynamicsCompressorNode | null = null
         if (typeof ctx.createDynamicsCompressor === 'function') {
             try {
-                const now = Number.isFinite(ctx.currentTime) ? ctx.currentTime : 0
                 sfxLimiter = ctx.createDynamicsCompressor()
-                setAudioParamSafe(sfxLimiter.threshold, -10, now, 0)
-                setAudioParamSafe(sfxLimiter.knee, 12, now, 0)
-                setAudioParamSafe(sfxLimiter.ratio, 8, now, 0)
+                setAudioParamSafe(sfxLimiter.threshold, SFX_LIMITER_THRESHOLD_DB, now, 0)
+                setAudioParamSafe(sfxLimiter.knee, SFX_LIMITER_KNEE_DB, now, 0)
+                setAudioParamSafe(sfxLimiter.ratio, SFX_LIMITER_RATIO, now, 0)
                 setAudioParamSafe(sfxLimiter.attack, 0.003, now, 0)
                 setAudioParamSafe(sfxLimiter.release, 0.12, now, 0)
-                sfxGain.connect(sfxLimiter)
-                sfxLimiter.connect(masterGain)
             } catch {
                 sfxLimiter = null
-                sfxGain.connect(masterGain)
             }
-        } else {
-            sfxGain.connect(masterGain)
         }
+
+        let sfxTail: AudioNode = sfxGain
+        if (sfxPolishFilter) {
+            sfxTail.connect(sfxPolishFilter)
+            sfxTail = sfxPolishFilter
+        }
+        if (sfxLimiter) {
+            sfxTail.connect(sfxLimiter)
+            sfxTail = sfxLimiter
+        }
+        sfxTail.connect(masterGain)
 
         const whiteNoiseBuffer = createDeterministicNoiseBuffer(ctx, 0.5, 'white', 0x51a7f3c9)
         const pinkNoiseBuffer = createDeterministicNoiseBuffer(ctx, 0.75, 'pink', 0x9b4d2e71)
@@ -531,6 +626,7 @@ function ensureAudioGraph(): AudioBusGraph | null {
             masterGain,
             sfxGain,
             musicGain,
+            sfxPolishFilter,
             sfxLimiter,
             whiteNoiseBuffer,
             pinkNoiseBuffer,
@@ -585,6 +681,7 @@ const FALLBACK_TONES: Record<AudioEvent, FallbackToneSpec> = {
     caseRare: { freq: 659.25, duration: 0.24, type: 'triangle', interval: 1.5 },
     caseKnife: { freq: 783.99, duration: 0.30, type: 'triangle', interval: 1.5 },
     reelTick: { freq: 720, duration: 0.028, type: 'triangle', interval: 2.0 },
+    slotKick: { freq: 112, duration: 0.11, type: 'triangle', interval: 1.5 },
     slotStart: { freq: 330, duration: 0.09, type: 'sine', interval: 1.5 },
     slotStop: { freq: 246.94, duration: 0.085, type: 'triangle', interval: 1.5 },
     slotAnticipation: { freq: 493.88, duration: 0.24, type: 'sine', interval: 1.5 },
@@ -666,6 +763,65 @@ function scheduleToneLayer(ctx: AudioContext, dest: AudioNode, params: ToneLayer
     env.connect(dest)
     osc.start(params.start)
     osc.stop(end + 0.012)
+}
+
+type FmBellLayerParams = {
+    freq: number
+    start: number
+    duration: number
+    peak: number
+    carrierType?: 'sine' | 'triangle'
+    modRatio?: number
+    modIndex?: number
+    detune?: number
+    attack?: number
+}
+
+/**
+ * Warm 2-operator sine/triangle FM bell / celesta voice.
+ * Produces glassy musical harmonics with smooth index decay (zero harsh square/saw).
+ */
+function scheduleFmBellLayer(ctx: AudioContext, dest: AudioNode, params: FmBellLayerParams): void {
+    const peak = clampRange(params.peak, 0, 0.28)
+    if (peak <= 0.0005) return
+    const dur = Math.max(0.025, params.duration)
+    const attack = Math.max(0.002, Math.min(params.attack ?? 0.004, dur * 0.35))
+    const baseFreq = clampRange(params.freq, 65, 6400)
+    const modRatio = clampRange(params.modRatio ?? 2.0, 1.0, 4.0)
+    const modIndex = clampRange(params.modIndex ?? 0.42, 0.05, 1.2)
+    const end = params.start + dur
+
+    const carrier = ctx.createOscillator()
+    const mod = ctx.createOscillator()
+    const modGain = ctx.createGain()
+    const env = ctx.createGain()
+
+    carrier.type = params.carrierType ?? 'sine'
+    carrier.frequency.setValueAtTime(baseFreq, params.start)
+    if (typeof params.detune === 'number' && carrier.detune) {
+        carrier.detune.setValueAtTime(params.detune, params.start)
+    }
+
+    mod.type = 'sine'
+    mod.frequency.setValueAtTime(clampRange(baseFreq * modRatio, 80, 11000), params.start)
+
+    const modDepthHz = Math.max(2, baseFreq * modIndex)
+    modGain.gain.setValueAtTime(modDepthHz, params.start)
+    modGain.gain.exponentialRampToValueAtTime(0.5, params.start + dur * 0.55)
+
+    env.gain.setValueAtTime(0.0001, params.start)
+    env.gain.linearRampToValueAtTime(peak, params.start + attack)
+    env.gain.exponentialRampToValueAtTime(0.0005, end)
+
+    mod.connect(modGain)
+    modGain.connect(carrier.frequency)
+    carrier.connect(env)
+    env.connect(dest)
+
+    mod.start(params.start)
+    carrier.start(params.start)
+    mod.stop(end + 0.012)
+    carrier.stop(end + 0.012)
 }
 
 type NoiseBurstParams = {
@@ -852,46 +1008,172 @@ function playStudioSynth(
                 return
             }
 
-            case 'slotStop': {
-                // Mechanical reel detent click + warm sub-thump
+            case 'slotKick':
+            case 'slotStart':
+            case 'spin': {
+                // Silky pneumatic air-whoosh + warm low wooden latch click
                 scheduleToneLayer(ctx, dest, {
-                    freq: 138 * safeRate,
-                    endFreq: 52,
+                    freq: 110 * safeRate,
+                    endFreq: 56,
                     type: 'sine',
                     start: now,
-                    duration: 0.085,
-                    peak: 0.21 * g,
-                    attack: 0.002,
+                    duration: 0.09,
+                    peak: 0.16 * g,
+                    attack: 0.0025,
                 })
                 scheduleToneLayer(ctx, dest, {
-                    freq: 420 * safeRate,
-                    endFreq: 185 * safeRate,
+                    freq: 860 * safeRate,
+                    endFreq: 380 * safeRate,
                     type: 'triangle',
                     start: now,
-                    duration: 0.032,
-                    peak: 0.11 * g,
-                    attack: 0.0015,
+                    duration: 0.024,
+                    peak: 0.08 * g,
+                    attack: 0.002,
                 })
                 scheduleNoiseBurst(graph, dest, {
-                    color: 'white',
-                    start: now,
-                    duration: 0.017,
-                    peak: 0.15 * g,
+                    color: 'pink',
+                    start: now + 0.004,
+                    duration: 0.13,
+                    peak: 0.14 * g,
                     filterType: 'bandpass',
-                    freq: 2420 * safeRate,
-                    q: 2.8,
-                    attack: 0.001,
-                    offset: 0.15,
+                    freq: 320 * safeRate,
+                    endFreq: 1380 * safeRate,
+                    q: 1.8,
+                    attack: 0.012,
+                    offset: 0.05,
                 })
                 return
             }
 
+            case 'slotStop': {
+                // Luxury cushioned reel drum thud (110 -> 55Hz) + crisp 900Hz wooden latch
+                scheduleToneLayer(ctx, dest, {
+                    freq: 110 * safeRate,
+                    endFreq: 55,
+                    type: 'sine',
+                    start: now,
+                    duration: 0.095,
+                    peak: 0.21 * g,
+                    attack: 0.002,
+                })
+                scheduleToneLayer(ctx, dest, {
+                    freq: 340 * safeRate,
+                    endFreq: 165 * safeRate,
+                    type: 'triangle',
+                    start: now,
+                    duration: 0.032,
+                    peak: 0.085 * g,
+                    attack: 0.002,
+                })
+                scheduleNoiseBurst(graph, dest, {
+                    color: 'pink',
+                    start: now,
+                    duration: 0.02,
+                    peak: 0.12 * g,
+                    filterType: 'bandpass',
+                    freq: 920 * safeRate,
+                    q: 2.4,
+                    attack: 0.0015,
+                    offset: 0.12,
+                })
+                return
+            }
+
+            case 'slotSlam': {
+                // Heavy velvet-damped brake lock (85Hz punch + soft damped brass click)
+                scheduleToneLayer(ctx, dest, {
+                    freq: 115 * safeRate,
+                    endFreq: 48,
+                    type: 'sine',
+                    start: now,
+                    duration: 0.15,
+                    peak: 0.24 * g,
+                    attack: 0.002,
+                })
+                scheduleToneLayer(ctx, dest, {
+                    freq: 85 * safeRate,
+                    type: 'triangle',
+                    start: now,
+                    duration: 0.11,
+                    peak: 0.11 * g,
+                    attack: 0.002,
+                })
+                scheduleNoiseBurst(graph, dest, {
+                    color: 'pink',
+                    start: now,
+                    duration: 0.035,
+                    peak: 0.13 * g,
+                    filterType: 'bandpass',
+                    freq: 820 * safeRate,
+                    endFreq: 340 * safeRate,
+                    q: 1.8,
+                    attack: 0.002,
+                    offset: 0.09,
+                })
+                return
+            }
+
+            case 'slotCascade': {
+                // Warm glassy marimba / celesta FM bell (scales cleanly across 12 pentatonic steps)
+                scheduleFmBellLayer(ctx, dest, {
+                    freq: 523.25 * safeRate,
+                    start: now,
+                    duration: 0.16,
+                    peak: 0.14 * g,
+                    carrierType: 'sine',
+                    modRatio: 2.0,
+                    modIndex: 0.32,
+                    detune: -3,
+                    attack: 0.0025,
+                })
+                scheduleFmBellLayer(ctx, dest, {
+                    freq: 523.25 * safeRate,
+                    start: now,
+                    duration: 0.16,
+                    peak: 0.12 * g,
+                    carrierType: 'triangle',
+                    modRatio: 2.0,
+                    modIndex: 0.22,
+                    detune: 3,
+                    attack: 0.0025,
+                })
+                return
+            }
+
+            case 'slotScatter': {
+                // Lush crystal-harp chord + warm sub chest thump
+                scheduleToneLayer(ctx, dest, {
+                    freq: 92,
+                    endFreq: 48,
+                    type: 'sine',
+                    start: now,
+                    duration: 0.18,
+                    peak: 0.18 * g,
+                    attack: 0.003,
+                })
+                const harpNotes = [523.25, 783.99, 1046.5]
+                for (let i = 0; i < harpNotes.length; i += 1) {
+                    scheduleFmBellLayer(ctx, dest, {
+                        freq: harpNotes[i] * safeRate,
+                        start: now + i * 0.02,
+                        duration: 0.28,
+                        peak: (0.11 - i * 0.015) * g,
+                        carrierType: 'sine',
+                        modRatio: 2.0,
+                        modIndex: 0.36,
+                        detune: i % 2 === 0 ? -3 : 3,
+                        attack: 0.003,
+                    })
+                }
+                return
+            }
+
             case 'slotAnticipation': {
-                // Rising tension shimmer chord scaling cleanly with rate
+                // Smooth 52Hz cinema heartbeat + warm rising shimmer pad (zero siren screech)
                 const chord = [
-                    { f0: 369.99, f1: 440.0, type: 'sine' as const, detune: -5 },
-                    { f0: 554.37, f1: 659.25, type: 'triangle' as const, detune: 5 },
-                    { f0: 739.99, f1: 880.0, type: 'sine' as const, detune: -3 },
+                    { f0: 293.66, f1: 329.63, type: 'sine' as const, detune: -4 },
+                    { f0: 440.0, f1: 493.88, type: 'triangle' as const, detune: 4 },
+                    { f0: 587.33, f1: 659.25, type: 'sine' as const, detune: -2 },
                 ]
                 for (const voice of chord) {
                     scheduleToneLayer(ctx, dest, {
@@ -899,61 +1181,74 @@ function playStudioSynth(
                         endFreq: voice.f1 * safeRate,
                         type: voice.type,
                         start: now,
-                        duration: 0.24,
-                        peak: 0.085 * g,
+                        duration: 0.26,
+                        peak: 0.068 * g,
                         detune: voice.detune,
-                        attack: 0.024,
+                        attack: 0.03,
                     })
                 }
+                // Warm 52Hz heartbeat double-pulse
+                scheduleToneLayer(ctx, dest, {
+                    freq: 56,
+                    endFreq: 48,
+                    type: 'sine',
+                    start: now,
+                    duration: 0.12,
+                    peak: 0.18 * g,
+                    attack: 0.004,
+                })
+                scheduleToneLayer(ctx, dest, {
+                    freq: 54,
+                    endFreq: 46,
+                    type: 'sine',
+                    start: now + 0.13,
+                    duration: 0.12,
+                    peak: 0.14 * g,
+                    attack: 0.004,
+                })
                 scheduleNoiseBurst(graph, dest, {
                     color: 'pink',
                     start: now,
-                    duration: 0.22,
-                    peak: 0.075 * g,
+                    duration: 0.24,
+                    peak: 0.068 * g,
                     filterType: 'bandpass',
-                    freq: 1150 * safeRate,
-                    endFreq: 3500 * safeRate,
-                    q: 3.4,
-                    attack: 0.03,
+                    freq: 520 * safeRate,
+                    endFreq: 1950 * safeRate,
+                    q: 2.4,
+                    attack: 0.04,
                     offset: 0.08,
                 })
                 return
             }
 
             case 'slotCoinShower': {
-                // Bright staggered metallic coin cascade chimes
-                const offsets = [0, 0.028, 0.055, 0.086, 0.118, 0.152]
-                const pitches = [1318.5, 1567.98, 1760.0, 2093.0, 2349.32, 2637.02]
+                // Warm glittering velvet coin cascade chimes (no piercing 7kHz shriek)
+                const offsets = [0, 0.032, 0.064, 0.098, 0.132, 0.168]
+                const pitches = [1174.66, 1318.5, 1567.98, 1760.0, 1975.53, 2093.0]
                 for (let i = 0; i < offsets.length; i += 1) {
                     const t = now + offsets[i]
                     const f = pitches[i] * safeRate
-                    scheduleToneLayer(ctx, dest, {
+                    scheduleFmBellLayer(ctx, dest, {
                         freq: f,
-                        type: 'sine',
                         start: t,
                         duration: 0.11,
-                        peak: 0.075 * g,
-                        detune: i % 2 === 0 ? -3 : 4,
+                        peak: 0.068 * g,
+                        carrierType: 'sine',
+                        modRatio: 2.0,
+                        modIndex: 0.28,
+                        detune: i % 2 === 0 ? -3 : 3,
                         attack: 0.002,
-                    })
-                    scheduleToneLayer(ctx, dest, {
-                        freq: f * 2.756,
-                        type: 'sine',
-                        start: t,
-                        duration: 0.06,
-                        peak: 0.038 * g,
-                        attack: 0.0015,
                     })
                 }
                 scheduleNoiseBurst(graph, dest, {
-                    color: 'white',
+                    color: 'pink',
                     start: now,
-                    duration: 0.14,
-                    peak: 0.055 * g,
+                    duration: 0.15,
+                    peak: 0.05 * g,
                     filterType: 'bandpass',
-                    freq: 4800 * safeRate,
-                    q: 6,
-                    attack: 0.005,
+                    freq: 2800 * safeRate,
+                    q: 3.5,
+                    attack: 0.008,
                     offset: 0.22,
                 })
                 return
@@ -1015,126 +1310,116 @@ function playStudioSynth(
 
             case 'thunder':
             case 'slotThunder': {
-                // Sharp lightning crack + rolling lowpass sub-thunder rumble
+                // Warm atmospheric snap + deep rolling lowpass sub-thunder rumble
                 scheduleNoiseBurst(graph, dest, {
-                    color: 'white',
+                    color: 'pink',
                     start: now,
-                    duration: 0.075,
-                    peak: 0.22 * g,
+                    duration: 0.085,
+                    peak: 0.18 * g,
                     filterType: 'bandpass',
-                    freq: 4200 * safeRate,
-                    endFreq: 900 * safeRate,
+                    freq: 2400 * safeRate,
+                    endFreq: 560 * safeRate,
                     q: 1.4,
-                    attack: 0.0015,
+                    attack: 0.002,
                     offset: 0.03,
                 })
                 scheduleNoiseBurst(graph, dest, {
                     color: 'pink',
                     start: now + 0.018,
-                    duration: 0.34,
-                    peak: 0.20 * g,
+                    duration: 0.36,
+                    peak: 0.22 * g,
                     filterType: 'lowpass',
-                    freq: 520,
-                    endFreq: 140,
-                    q: 1.2,
-                    attack: 0.012,
+                    freq: 380,
+                    endFreq: 110,
+                    q: 1.0,
+                    attack: 0.015,
                     offset: 0.12,
                 })
                 scheduleToneLayer(ctx, dest, {
-                    freq: 125 * safeRate,
-                    endFreq: 46,
-                    type: 'triangle',
+                    freq: 108 * safeRate,
+                    endFreq: 42,
+                    type: 'sine',
                     start: now,
-                    duration: 0.28,
-                    peak: 0.16 * g,
-                    attack: 0.005,
+                    duration: 0.30,
+                    peak: 0.18 * g,
+                    attack: 0.004,
                 })
                 return
             }
 
             case 'katana':
             case 'slotKatanaSlash': {
-                // Razor air-cut whoosh + forged steel harmonic shimmer
-                scheduleNoiseBurst(graph, dest, {
-                    color: 'white',
-                    start: now,
-                    duration: 0.125,
-                    peak: 0.19 * g,
-                    filterType: 'bandpass',
-                    freq: 3800 * safeRate,
-                    endFreq: 680 * safeRate,
-                    q: 3.2,
-                    attack: 0.004,
-                    offset: 0.09,
-                })
-                scheduleToneLayer(ctx, dest, {
-                    freq: 1760 * safeRate,
-                    endFreq: 1480 * safeRate,
-                    type: 'sine',
-                    start: now + 0.004,
-                    duration: 0.15,
-                    peak: 0.082 * g,
-                    detune: -4,
-                    attack: 0.003,
-                })
-                scheduleToneLayer(ctx, dest, {
-                    freq: 2960 * safeRate,
-                    endFreq: 2620 * safeRate,
-                    type: 'sine',
-                    start: now + 0.006,
-                    duration: 0.14,
-                    peak: 0.068 * g,
-                    detune: 5,
-                    attack: 0.003,
-                })
+                // Silky steel air-slice whoosh + warm singing tempered steel harmonic
                 scheduleNoiseBurst(graph, dest, {
                     color: 'pink',
                     start: now,
-                    duration: 0.032,
-                    peak: 0.12 * g,
-                    filterType: 'highpass',
-                    freq: 2200 * safeRate,
-                    q: 1.0,
-                    attack: 0.002,
-                    offset: 0.25,
+                    duration: 0.13,
+                    peak: 0.18 * g,
+                    filterType: 'bandpass',
+                    freq: 2800 * safeRate,
+                    endFreq: 520 * safeRate,
+                    q: 2.4,
+                    attack: 0.005,
+                    offset: 0.09,
+                })
+                scheduleFmBellLayer(ctx, dest, {
+                    freq: 1680 * safeRate,
+                    start: now + 0.005,
+                    duration: 0.14,
+                    peak: 0.072 * g,
+                    carrierType: 'sine',
+                    modRatio: 1.6,
+                    modIndex: 0.22,
+                    detune: -3,
+                    attack: 0.003,
+                })
+                scheduleToneLayer(ctx, dest, {
+                    freq: 2480 * safeRate,
+                    endFreq: 2240 * safeRate,
+                    type: 'sine',
+                    start: now + 0.007,
+                    duration: 0.11,
+                    peak: 0.046 * g,
+                    detune: 4,
+                    attack: 0.003,
                 })
                 return
             }
 
             case 'duel':
             case 'slotDuelShot': {
-                // Crisp revolver hammer snap + punchy western crack + dusty tail
+                // Crisp revolver hammer snap + punchy chest thump + warm dusty canyon tail
                 scheduleNoiseBurst(graph, dest, {
-                    color: 'white',
+                    color: 'pink',
                     start: now,
-                    duration: 0.065,
-                    peak: 0.23 * g,
+                    duration: 0.068,
+                    peak: 0.20 * g,
                     filterType: 'bandpass',
-                    freq: 3400 * safeRate,
-                    endFreq: 700 * safeRate,
-                    q: 1.8,
-                    attack: 0.001,
+                    freq: 2400 * safeRate,
+                    endFreq: 520 * safeRate,
+                    q: 1.6,
+                    attack: 0.002,
                     offset: 0.14,
                 })
                 scheduleToneLayer(ctx, dest, {
-                    freq: 260 * safeRate,
-                    endFreq: 62,
+                    freq: 155 * safeRate,
+                    endFreq: 50,
                     type: 'triangle',
                     start: now,
-                    duration: 0.11,
+                    duration: 0.12,
                     peak: 0.20 * g,
-                    attack: 0.0015,
+                    attack: 0.002,
                 })
                 scheduleNoiseBurst(graph, dest, {
                     color: 'pink',
-                    start: now + 0.015,
-                    duration: 0.17,
-                    peak: 0.11 * g,
+                    start: now + 0.016,
+                    duration: 0.18,
+                    peak: 0.10 * g,
                     filterType: 'lowpass',
-                    freq: 1200,
-                    endFreq: 260,
-                    q: 0.9,
-                    attack: 0.006,
+                    freq: 980,
+                    endFreq: 240,
+                    q: 0.85,
+                    attack: 0.008,
                     offset: 0.21,
                 })
                 return
@@ -1325,37 +1610,39 @@ function playStudioSynth(
             }
 
             default: {
-                // Warm dual-detuned fundamental voices (-4 / +4 cents) + harmonic fifth/octave voice
+                // Warm dual-detuned triangle/sine FM bell + gentle harmonic fifth/octave voice
                 const spec = FALLBACK_TONES[event]
-                const dur = Math.max(0.03, spec.duration)
-                const attack = Math.min(0.008, dur * 0.25)
-                const baseFreq = clampRange(spec.freq * safeRate, 60, 4800)
-                const peakBase = Math.min(0.18, 0.16 * g)
+                const dur = Math.max(0.035, spec.duration)
+                const attack = Math.min(0.006, dur * 0.25)
+                const baseFreq = clampRange(spec.freq * safeRate, 60, 4200)
+                const peakBase = Math.min(0.16, 0.14 * g)
 
-                scheduleToneLayer(ctx, dest, {
+                scheduleFmBellLayer(ctx, dest, {
                     freq: baseFreq,
-                    type: spec.type,
                     start: now,
                     duration: dur,
-                    peak: peakBase * 0.48,
-                    detune: -4,
+                    peak: peakBase * 0.56,
+                    carrierType: spec.type,
+                    modRatio: 2.0,
+                    modIndex: 0.30,
+                    detune: -3,
                     attack,
                 })
                 scheduleToneLayer(ctx, dest, {
                     freq: baseFreq,
-                    type: spec.type,
-                    start: now,
-                    duration: dur,
-                    peak: peakBase * 0.48,
-                    detune: 4,
-                    attack,
-                })
-                scheduleToneLayer(ctx, dest, {
-                    freq: clampRange(baseFreq * spec.interval, 80, 6400),
                     type: 'sine',
                     start: now,
                     duration: dur,
-                    peak: peakBase * 0.36,
+                    peak: peakBase * 0.42,
+                    detune: 3,
+                    attack,
+                })
+                scheduleToneLayer(ctx, dest, {
+                    freq: clampRange(baseFreq * spec.interval, 80, 5600),
+                    type: 'sine',
+                    start: now,
+                    duration: dur * 0.85,
+                    peak: peakBase * 0.28,
                     detune: 2,
                     attack,
                 })
@@ -1733,6 +2020,9 @@ function spawnAmbientRig(theme: AmbientThemeId): void {
             lfoOsc,
             lfoGain,
         }
+        if (tensionDuckActive) {
+            applyAmbientTensionFilter(true, 0)
+        }
         syncWebAudioBuses()
     } catch {
         teardownAmbientRig()
@@ -1793,6 +2083,30 @@ export function stopAmbientTheme(): void {
 // Exported Independent Mix Controls (Persisted via readStorage / writeStorage)
 // ---------------------------------------------------------------------------
 
+export function getMasterVolume(): number {
+    return resolveMasterVolume()
+}
+
+export function setMasterVolume(vol: number): void {
+    if (typeof vol !== 'number' || !Number.isFinite(vol)) return
+    const clamped = clamp01(vol)
+    mixMasterVolume = clamped
+    persistAudioMix()
+    if (walletStore.getState().volume !== clamped) {
+        isSyncingStoreFromAudio = true
+        try {
+            walletStore.getState().setAudioPrefs({ volume: clamped })
+        } finally {
+            isSyncingStoreFromAudio = false
+        }
+    }
+    audioEngine.setVolume(clamped)
+}
+
+export function getSfxVolume(): number {
+    return clamp01(Number.isFinite(mixSfxVolume) ? mixSfxVolume : DEFAULT_SFX_VOLUME)
+}
+
 export function setSfxVolume(vol: number): void {
     if (typeof vol !== 'number' || !Number.isFinite(vol)) return
     const clamped = clamp01(vol)
@@ -1810,7 +2124,15 @@ export function setSfxVolume(vol: number): void {
     }
 }
 
-export function setMusicVolume(vol: number): void {
+export function getBgmVolume(): number {
+    return clamp01(Number.isFinite(mixMusicVolume) ? mixMusicVolume : DEFAULT_BGM_VOLUME)
+}
+
+export function getMusicVolume(): number {
+    return getBgmVolume()
+}
+
+export function setBgmVolume(vol: number): void {
     if (typeof vol !== 'number' || !Number.isFinite(vol)) return
     const clamped = clamp01(vol)
     mixMusicVolume = clamped
@@ -1825,6 +2147,10 @@ export function setMusicVolume(vol: number): void {
         }
     }
     bgmEngine.syncVolume()
+}
+
+export function setMusicVolume(vol: number): void {
+    setBgmVolume(vol)
 }
 
 export function setMusicEnabled(enabled: boolean): void {
@@ -1854,7 +2180,9 @@ export function setMusicEnabled(enabled: boolean): void {
 export function getAudioMixState(): AudioMixState {
     return {
         muted: mixMuted,
+        masterVolume: resolveMasterVolume(),
         sfxVolume: mixSfxVolume,
+        bgmVolume: mixMusicVolume,
         musicVolume: mixMusicVolume,
         musicEnabled: mixMusicEnabled,
         activeTheme: activeAmbientTheme,
@@ -1934,6 +2262,8 @@ export const audioEngine = {
                 playStudioSynth(event, volumeScale, rate, pan, 1.0)
                 return null
             }
+            ensureHowlerMasterChain()
+            const isLoaded = typeof handle.state === 'function' && handle.state() === 'loaded'
             const id = handle.play()
             if (typeof id === 'number') {
                 if (rate !== 1 && typeof handle.rate === 'function') {
@@ -1943,8 +2273,11 @@ export const audioEngine = {
                 if (pan !== 0 && typeof handle.stereo === 'function') {
                     handle.stereo(pan, id)
                 }
-                if (LAYERED_FOLEY_EVENTS.has(event) && effectiveVolume > 0) {
-                    playStudioSynth(event, volumeScale, rate, pan, 0.42)
+                // Play warm studio fallback synth immediately when WAV hasn't finished
+                // loading yet; once loaded, let the remastered studio WAV play cleanly.
+                if (!isLoaded && effectiveVolume > 0) {
+                    const presence = LAYERED_FOLEY_EVENTS.has(event) ? 0.85 : 0.72
+                    playStudioSynth(event, volumeScale, rate, pan, presence)
                 }
                 return id
             }
@@ -1966,8 +2299,29 @@ export const audioEngine = {
         }
     },
 
+    getMasterVolume(): number {
+        return getMasterVolume()
+    },
+
+    setMasterVolume(volume: number) {
+        setMasterVolume(volume)
+    },
+
+    getSfxVolume(): number {
+        return getSfxVolume()
+    },
+
+    getBgmVolume(): number {
+        return getBgmVolume()
+    },
+
+    setBgmVolume(volume: number) {
+        setBgmVolume(volume)
+    },
+
     setVolume(volume: number) {
         const safeVolume = clamp01(Number.isFinite(volume) ? volume : 0)
+        mixMasterVolume = safeVolume
         const sfxVol = Number.isFinite(mixSfxVolume) ? clamp01(mixSfxVolume) : DEFAULT_SFX_VOLUME
         const effectiveSfx = clamp01(safeVolume * sfxVol)
         try { Howler.volume(safeVolume) } catch { /* silent fallback */ }
@@ -2015,8 +2369,13 @@ export const audioEngine = {
 const BGM_TARGET_VOLUME = 0.18
 const BGM_FADE_MS = 450
 const BGM_DUCK_FACTOR = 0.35
+const BGM_TENSION_DUCK_FACTOR = 0.38
 const BGM_DUCK_DOWN_MS = 140
 const BGM_DUCK_UP_MS = 420
+const BGM_TENSION_DOWN_MS = 180
+const BGM_TENSION_UP_MS = 360
+const BGM_TENSION_LP_HZ = 950
+const BGM_OPEN_LP_HZ = 18000
 
 type BgmMode = 'idle' | 'bonus'
 
@@ -2025,6 +2384,64 @@ let activeBgmKey: string | null = null
 let lastRequestedBgm: { folder: string; mode: BgmMode } = { folder: 'menu', mode: 'idle' }
 const retiringTimers = new Set<ReturnType<typeof setTimeout>>()
 let duckRestoreTimer: ReturnType<typeof setTimeout> | null = null
+let bgmTensionFilter: BiquadFilterNode | null = null
+let bgmTensionAttachedHowl: Howl | null = null
+
+function resolveActiveBgmGainFactor(): number {
+    return Math.min(ambientDuckFactor, ambientTensionFactor)
+}
+
+function detachBgmTensionFilter(): void {
+    bgmTensionFilter = null
+    bgmTensionAttachedHowl = null
+}
+
+function ensureBgmTensionFilter(howl: Howl | null): BiquadFilterNode | null {
+    if (!howl) return null
+    if (bgmTensionFilter && bgmTensionAttachedHowl === howl) {
+        return bgmTensionFilter
+    }
+    try {
+        const howlerAny = Howler as unknown as {
+            usingWebAudio?: boolean
+            ctx?: AudioContext | null
+            masterGain?: GainNode | null
+        }
+        const ctx = howlerAny.ctx
+        const masterGain = howlerAny.masterGain
+        if (!howlerAny.usingWebAudio || !ctx || !masterGain) return null
+        if (typeof ctx.createBiquadFilter !== 'function') return null
+
+        const soundNode = (howl as unknown as { _sounds?: Array<{ _node?: GainNode }> })._sounds?.[0]?._node
+        if (!soundNode || typeof soundNode.disconnect !== 'function') return null
+
+        const now = Number.isFinite(ctx.currentTime) ? ctx.currentTime : 0
+        const filter = ctx.createBiquadFilter()
+        filter.type = 'lowpass'
+        setAudioParamSafe(filter.frequency, tensionDuckActive ? BGM_TENSION_LP_HZ : BGM_OPEN_LP_HZ, now, 0)
+        if (filter.Q) setAudioParamSafe(filter.Q, 0.7, now, 0)
+
+        soundNode.disconnect()
+        soundNode.connect(filter)
+        filter.connect(masterGain)
+
+        bgmTensionFilter = filter
+        bgmTensionAttachedHowl = howl
+        return filter
+    } catch {
+        return null
+    }
+}
+
+function applyAmbientTensionFilter(active: boolean, rampSeconds: number): void {
+    if (!ambientRig?.filter || !audioGraph) return
+    const preset = AMBIENT_THEME_PRESETS[ambientRig.theme]
+    const now = Number.isFinite(audioGraph.ctx.currentTime) ? audioGraph.ctx.currentTime : 0
+    const targetHz = active
+        ? Math.max(180, Math.round(preset.filterHz * 0.48))
+        : preset.filterHz
+    setAudioParamSafe(ambientRig.filter.frequency, targetHz, now, rampSeconds)
+}
 
 /**
  * Resolves the Howl-level BGM target gain from `mixMusicVolume`.
@@ -2235,6 +2652,7 @@ export const bgmEngine = {
         }
 
         clearDuckTimer()
+        detachBgmTensionFilter()
         const outgoing = activeBgmHowl
         activeBgmHowl = null
         activeBgmKey = null
@@ -2248,6 +2666,7 @@ export const bgmEngine = {
                 onloaderror: () => {
                     if (activeBgmHowl === nextHowl) {
                         clearDuckTimer()
+                        detachBgmTensionFilter()
                         activeBgmHowl = null
                         activeBgmKey = null
                     }
@@ -2261,7 +2680,10 @@ export const bgmEngine = {
             activeBgmHowl = nextHowl
             activeBgmKey = key
             nextHowl.play()
-            nextHowl.fade(0, targetVol, BGM_FADE_MS)
+            if (tensionDuckActive) {
+                ensureBgmTensionFilter(nextHowl)
+            }
+            nextHowl.fade(0, targetVol * resolveActiveBgmGainFactor(), BGM_FADE_MS)
         } catch {
             // Audio is strictly optional; never surface errors to gameplay.
             activeBgmHowl = null
@@ -2273,11 +2695,56 @@ export const bgmEngine = {
         syncWebAudioBuses()
         if (!activeBgmHowl) return
         if (!mixMusicEnabled || mixMuted || walletStore.getState().soundMuted) return
-        const targetVol = duckRestoreTimer !== null
-            ? resolveBgmTargetVolume() * BGM_DUCK_FACTOR
-            : resolveBgmTargetVolume()
+        const targetVol = resolveBgmTargetVolume() * resolveActiveBgmGainFactor()
         try {
             activeBgmHowl.volume(targetVol)
+        } catch {
+            // Silent fail-safe.
+        }
+    },
+
+    isTensionDucked(): boolean {
+        return tensionDuckActive
+    },
+
+    /**
+     * Smoothly low-passes and ducks active BGM & ambient theme beds during
+     * 2-scatter anticipation teases, hold-and-win finales, or big-win countups.
+     */
+    setTensionDuck(active: boolean): void {
+        const next = Boolean(active)
+        if (next === tensionDuckActive) return
+        tensionDuckActive = next
+        ambientTensionFactor = next ? BGM_TENSION_DUCK_FACTOR : 1
+
+        const rampMs = next ? BGM_TENSION_DOWN_MS : BGM_TENSION_UP_MS
+        const rampSec = rampMs / 1000
+
+        // Smoothly low-pass and duck Web Audio generative ambient pad if active
+        if (ambientRig) {
+            applyAmbientTensionFilter(next, rampSec)
+            syncWebAudioBuses(rampSec)
+        }
+
+        // Smoothly low-pass and duck Howler BGM track if active
+        const target = activeBgmHowl
+        if (!target) return
+        if (!mixMusicEnabled || mixMuted || walletStore.getState().soundMuted) return
+
+        const filter = ensureBgmTensionFilter(target)
+        if (filter) {
+            const howlerCtx = (Howler as unknown as { ctx?: AudioContext | null }).ctx
+            const now = howlerCtx && Number.isFinite(howlerCtx.currentTime) ? howlerCtx.currentTime : 0
+            setAudioParamSafe(filter.frequency, next ? BGM_TENSION_LP_HZ : BGM_OPEN_LP_HZ, now, rampSec)
+        }
+
+        const baseVol = resolveBgmTargetVolume()
+        const nextVol = baseVol * resolveActiveBgmGainFactor()
+        try {
+            const currentVol = typeof target.volume() === 'number'
+                ? (target.volume() as number)
+                : baseVol
+            target.fade(currentVol, nextVol, rampMs)
         } catch {
             // Silent fail-safe.
         }
@@ -2294,7 +2761,7 @@ export const bgmEngine = {
         if (hasAmbient) syncWebAudioBuses(BGM_DUCK_DOWN_MS / 1000)
 
         const targetVol = resolveBgmTargetVolume()
-        const duckVol = targetVol * BGM_DUCK_FACTOR
+        const duckVol = targetVol * resolveActiveBgmGainFactor()
         if (target) {
             try {
                 const currentVol = typeof target.volume() === 'number'
@@ -2314,7 +2781,7 @@ export const bgmEngine = {
             }
             if (!target || activeBgmHowl !== target) return
             if (!mixMusicEnabled || mixMuted || walletStore.getState().soundMuted) return
-            const restoreVol = resolveBgmTargetVolume()
+            const restoreVol = resolveBgmTargetVolume() * resolveActiveBgmGainFactor()
             try {
                 const currentVol = typeof target.volume() === 'number'
                     ? (target.volume() as number)
@@ -2328,6 +2795,13 @@ export const bgmEngine = {
 
     stopBgm(): void {
         clearDuckTimer()
+        if (tensionDuckActive) {
+            tensionDuckActive = false
+            ambientTensionFactor = 1
+            applyAmbientTensionFilter(false, 0.05)
+            syncWebAudioBuses(0.05)
+        }
+        detachBgmTensionFilter()
         for (const timer of retiringTimers) {
             clearTimeout(timer)
         }
@@ -2359,13 +2833,15 @@ export function stopSound(event?: AudioEvent) {
 let previousAudio = walletStore.getState()
 if (initialMix.hasStoredMix) {
     if (
-        previousAudio.sfxVolume !== mixSfxVolume
+        previousAudio.volume !== mixMasterVolume
+        || previousAudio.sfxVolume !== mixSfxVolume
         || previousAudio.bgmVolume !== mixMusicVolume
         || previousAudio.bgmEnabled !== mixMusicEnabled
     ) {
         isSyncingStoreFromAudio = true
         try {
             walletStore.getState().setAudioPrefs({
+                volume: mixMasterVolume,
                 sfxVolume: mixSfxVolume,
                 bgmVolume: mixMusicVolume,
                 bgmEnabled: mixMusicEnabled,
@@ -2385,7 +2861,9 @@ walletStore.subscribe((state) => {
 
     let mixChanged = false
     if (state.volume !== prev.volume) {
-        audioEngine.setVolume(state.volume)
+        mixMasterVolume = clamp01(Number.isFinite(state.volume) ? state.volume : 0)
+        audioEngine.setVolume(mixMasterVolume)
+        mixChanged = true
     }
     if (state.sfxVolume !== prev.sfxVolume) {
         mixSfxVolume = clamp01(Number.isFinite(state.sfxVolume) ? state.sfxVolume : DEFAULT_SFX_VOLUME)

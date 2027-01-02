@@ -13,7 +13,9 @@ import {
 import { formatMultiplier, round2 } from '../../core/format'
 import { nextRange, nextRoll } from '../../core/rng'
 import { bgmEngine, playSound } from '../../core/audio'
-import { getOddsModeConfig, oddsBoostedRtp, oddsModeStore } from '../../core/oddsModeStore'
+import { triggerHaptic } from '../../core/haptics'
+import { getOddsModeConfig, oddsModeStore, type OddsMode } from '../../core/oddsModeStore'
+import { pushStreamEvent } from '../../core/streamHypeStore'
 import { useWalletStore } from '../../core/walletStore'
 import { useGameSpacebar } from '../../core/useGameSpacebar'
 import type { BetResult } from '../../core/types'
@@ -84,6 +86,27 @@ const PRACTICE_BOT_NAMES = [
 
 const TICKET_B_AUTO_PRESETS = [3, 5, 10, 25] as const
 
+export const CRASH_RTP_BY_MODE: Record<OddsMode, number> = {
+  strict: 0.97,
+  balanced: 0.985,
+  lucky: 0.992,
+}
+
+/**
+ * Provably-fair Pareto Crash stop-point distribution.
+ * In Strict mode (rtp = 0.97), ~3% of flights burst instantly at 1.00× and
+ * for every target multiplier M >= 1.02, P(crash >= M) * M === 0.97 exactly.
+ */
+export function computeCrashStopPoint(u: number, oddsMode: OddsMode = 'strict'): number {
+  const rtp = CRASH_RTP_BY_MODE[oddsMode] ?? 0.97
+  const safeU = Math.min(0.999999999999, Math.max(0, Number.isFinite(u) ? u : 0))
+  if (safeU < 1 - rtp) return 1.0
+  return Math.min(
+    10000,
+    Math.max(1.01, Math.floor((rtp / Math.max(0.000097, 1 - safeU)) * 100) / 100),
+  )
+}
+
 function readDockStake(fallback: number): number {
   if (typeof document === 'undefined') return fallback
   const el = document.getElementById('stake-crash') as HTMLInputElement | null
@@ -105,7 +128,8 @@ export function CrashGame() {
   const turboMode = useWalletStore((state) => state.turboMode)
   const oddsMode = oddsModeStore((state) => state.mode)
   const oddsCfg = getOddsModeConfig(oddsMode)
-  const effectiveRtpPct = oddsBoostedRtp(97, oddsMode)
+  const crashRtp = CRASH_RTP_BY_MODE[oddsMode] ?? 0.97
+  const effectiveRtpPct = round2(crashRtp * 100)
 
   const [active, setActive] = useState(false)
   const [crashed, setCrashed] = useState(false)
@@ -307,6 +331,16 @@ export function CrashGame() {
         cashoutFlashTimerRef.current = null
       }, turboMode ? 280 : 620)
       playSound('cashout')
+      triggerHaptic(exitMultiplier >= 10 ? 'bigWin' : 'cashout')
+      if (exitMultiplier < 1.5 && payout < 50) {
+        pushStreamEvent({
+          kind: 'cashout',
+          game: 'crash',
+          mult: exitMultiplier,
+          amount: payout,
+          stake: targetTicket.stake,
+        })
+      }
 
       const isDualFlight = updatedTickets.length > 1
       const now = Date.now()
@@ -372,10 +406,14 @@ export function CrashGame() {
 
   // Independent Auto-Target collect triggers for Ticket A & Ticket B
   useEffect(() => {
-    if (!active || crashed || multiplier >= crashAt) return
+    if (!active || crashed) return
     const flying = ticketsRef.current.filter((t) => t.status === 'flying')
     for (const ticket of flying) {
-      if (ticket.autoTarget !== null && multiplier >= ticket.autoTarget) {
+      if (
+        ticket.autoTarget !== null &&
+        ticket.autoTarget <= crashAt &&
+        multiplier >= ticket.autoTarget
+      ) {
         collectTicket(ticket.id, ticket.autoTarget)
       }
     }
@@ -383,10 +421,11 @@ export function CrashGame() {
 
   // Crash bust trigger — settles any still-flying tickets as losses
   useEffect(() => {
-    if (!active || crashed || multiplier < crashAt) return
+    if (!active || !activeRef.current || crashed || crashedRef.current || multiplier < crashAt) return
     crashedRef.current = true
     setCrashed(true)
     playSound('explode')
+    triggerHaptic('mineBoom')
     const now = Date.now()
 
     const losses: BetResult[] = []
@@ -414,6 +453,8 @@ export function CrashGame() {
     setTickets(bustedTickets)
     if (losses.length > 0) {
       setResults((current) => [...losses, ...current].slice(0, 12))
+      const lostStake = round2(losses.reduce((sum, item) => sum + item.stake, 0))
+      pushStreamEvent({ kind: 'tease', game: 'crash', stake: lostStake })
     }
     finalizeFlight(bustedTickets, crashAt)
   }, [active, crashed, multiplier, crashAt, finalizeFlight])
@@ -441,10 +482,7 @@ export function CrashGame() {
       setStrategyStake(safeStakeA)
 
       const stopRoll = nextRoll('crash:stop')
-      const rtpLift = effectiveRtpPct / 97
-      const rawStop = 1.05 + Math.pow(Math.max(0.015, 1 - stopRoll.roll), -0.45) * 0.62
-      const generatedStop = Number((rawStop * rtpLift).toFixed(2))
-      const cappedStop = Math.min(1000, Math.max(1.08, generatedStop))
+      const cappedStop = computeCrashStopPoint(stopRoll.roll, oddsMode)
 
       const initialTickets: CrashTicket[] = [
         {
@@ -515,13 +553,17 @@ export function CrashGame() {
       activeRef.current = true
       setActive(true)
       playSound('tick')
+      triggerHaptic('spinKick')
+      if (armedSecond > 0) {
+        pushStreamEvent({ kind: 'spin', game: 'crash', stake: totalRequired })
+      }
       return true
     },
     [
       autoTarget,
       creditReturn,
       dual,
-      effectiveRtpPct,
+      oddsMode,
       placeStake,
       secondStake,
       ticketBAutoEnabled,
@@ -630,12 +672,12 @@ export function CrashGame() {
                 id="crash-auto-target"
                 type="number"
                 min={1.1}
-                max={1000}
+                max={10000}
                 step={0.1}
                 disabled={active}
                 value={autoTarget}
                 onChange={(event) =>
-                  setAutoTarget(Math.min(1000, Math.max(1.1, Number(event.target.value) || 1.1)))
+                  setAutoTarget(Math.min(10000, Math.max(1.1, Number(event.target.value) || 1.1)))
                 }
                 className="w-full bg-transparent text-xs font-extrabold text-[var(--text-primary)] outline-none tabular-nums disabled:opacity-60"
               />
@@ -782,13 +824,13 @@ export function CrashGame() {
                       <input
                         type="number"
                         min={1.1}
-                        max={1000}
+                        max={10000}
                         step={0.1}
                         disabled={active}
                         aria-label="Ticket B auto cashout multiplier"
                         value={ticketBAutoTarget}
                         onChange={(event) =>
-                          setTicketBAutoTarget(Math.min(1000, Math.max(1.1, Number(event.target.value) || 1.1)))
+                          setTicketBAutoTarget(Math.min(10000, Math.max(1.1, Number(event.target.value) || 1.1)))
                         }
                         className="w-full bg-transparent text-xs font-extrabold text-[var(--text-primary)] outline-none tabular-nums disabled:opacity-60"
                       />
@@ -990,7 +1032,7 @@ export function CrashGame() {
               popBadges={popBadges}
               reducedMotion={reducedMotion}
               height={390}
-              maxMultiplier={1000}
+              maxMultiplier={10000}
             />
           </motion.div>
 

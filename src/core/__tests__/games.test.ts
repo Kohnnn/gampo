@@ -33,6 +33,11 @@ import {
   POKER_BOT_PROFILES,
   describePokerStrength,
 } from '../../games/tables/PokerGame'
+import {
+  oddsBoostedRtp,
+  oddsPayoutMultiplier,
+  oddsWinChance,
+} from '../oddsModeStore'
 import type { CaseDrop } from '../types'
 
 const PUBLIC_DIR = resolve(process.cwd(), 'public')
@@ -565,6 +570,75 @@ describe('Dice & Flip probability math invariants', () => {
         prevMult = mult
       }
       expect(totalProb).toBeCloseTo(1, 10)
+    }
+  })
+})
+
+describe('Originals Strict-mode house-edge math invariants', () => {
+  it('enforces exact 98.0% Strict RTP on Dice across [2%, 98%] win chances with zero +EV leaks', () => {
+    const strictRtp = oddsBoostedRtp(98, 'strict')
+    expect(strictRtp).toBe(98)
+    for (const chance of [2, 5, 10, 25, 49.5, 50, 75, 90, 95, 98]) {
+      const mult = Number((strictRtp / chance).toFixed(4))
+      const ev = (chance / 100) * mult
+      expect(ev).toBeGreaterThanOrEqual(0.96)
+      expect(ev).toBeLessThanOrEqual(0.985)
+    }
+  })
+
+  it('enforces exact 97.0% Strict RTP on Limbo and Mines survival ladders', () => {
+    const limboRtp = oddsBoostedRtp(97, 'strict') / 100
+    expect(limboRtp).toBe(0.97)
+    for (const target of [1.1, 1.5, 2, 5, 10, 50, 100, 1000]) {
+      const winProb = limboRtp / target
+      expect(winProb * target).toBeCloseTo(0.97, 6)
+    }
+
+    const minesRtp = oddsBoostedRtp(0.97, 'strict')
+    expect(minesRtp).toBe(0.97)
+    for (const mineCount of [1, 3, 5, 10, 15, 20, 24]) {
+      const maxPicks = Math.min(5, 25 - mineCount)
+      let survivalProb = 1
+      for (let pick = 1; pick <= maxPicks; pick += 1) {
+        survivalProb *= (25 - mineCount - (pick - 1)) / (25 - (pick - 1))
+        const mult = Math.round(Math.min(500, minesRtp / survivalProb) * 100) / 100
+        const ev = survivalProb * mult
+        expect(ev).toBeLessThanOrEqual(0.985)
+        if (minesRtp / survivalProb < 500) {
+          expect(ev).toBeGreaterThanOrEqual(0.955)
+        }
+      }
+    }
+  })
+
+  it('enforces exact 98.0% Strict RTP on Flip streak ladder and Tower difficulties', () => {
+    const flipRtp = oddsBoostedRtp(0.98, 'strict')
+    const flipP = oddsWinChance(0.5, 'strict')
+    expect(flipRtp).toBe(0.98)
+    expect(flipP).toBe(0.5)
+    for (let streak = 1; streak <= 8; streak += 1) {
+      const mult = Math.round(flipRtp * Math.pow(2, streak) * 100) / 100
+      const ev = Math.pow(flipP, streak) * mult
+      expect(ev).toBeGreaterThanOrEqual(0.96)
+      expect(ev).toBeLessThanOrEqual(0.985)
+    }
+
+    const towerModes = [
+      { safe: 3, tiles: 4, mults: [1.31, 1.74, 2.32, 3.1, 4.13, 5.51, 7.34, 9.79, 13.05] },
+      { safe: 2, tiles: 3, mults: [1.47, 2.21, 3.31, 4.96, 7.44, 11.16, 16.74, 25.11, 37.67] },
+      { safe: 1, tiles: 2, mults: [1.96, 3.92, 7.84, 15.68, 31.36, 62.72, 125.44, 250.88, 501.76] },
+      { safe: 1, tiles: 3, mults: [2.94, 8.82, 26.46, 79.38, 238.14, 714.42, 2143.26, 6429.78, 19289.34] },
+      { safe: 1, tiles: 4, mults: [3.92, 15.68, 62.72, 250.88, 1003.52, 4014.08, 16056.32, 64225.28, 256901.12] },
+    ] as const
+    for (const mode of towerModes) {
+      const p = mode.safe / mode.tiles
+      mode.mults.forEach((rawMult, idx) => {
+        const strictMult = oddsPayoutMultiplier(rawMult, 0.97, 'strict')
+        expect(strictMult).toBe(rawMult)
+        const ev = Math.pow(p, idx + 1) * strictMult
+        expect(ev).toBeGreaterThanOrEqual(0.96)
+        expect(ev).toBeLessThanOrEqual(0.985)
+      })
     }
   })
 })

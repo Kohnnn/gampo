@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
-  Activity,
   ArrowDownRight,
   ArrowUpRight,
   CheckCircle2,
@@ -9,7 +8,6 @@ import {
   Flame,
   Keyboard,
   Lock,
-  Radio,
   Repeat,
   Rocket,
   ShieldCheck,
@@ -25,12 +23,15 @@ import { playSound } from '../../core/audio'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
 import {
+  createInitialHybridState,
   formatAssetPrice,
   LIVE_ASSET_MAP,
   LIVE_ASSETS,
-  useLiveMarketFeed,
+  stepLiveHybridTick,
+  useLiveHybridMarketFeed,
+  type HybridTickState,
   type LiveAssetId,
-  type LiveTickEvent,
+  type LiveHybridTickEvent,
 } from '../../core/liveMarketFeed'
 import { getOddsModeConfig, oddsBoostedRtp, oddsModeStore } from '../../core/oddsModeStore'
 import {
@@ -54,13 +55,10 @@ import {
   getStreakParlayBonus,
   settleMultiAssetParlay,
   settleRound,
-  stepHybridPrice,
-  stepSimTurboPrice,
   type CrowdOrderEntry,
   type LightningZone,
   type MultiAssetParlayTicket,
   type PulseBinarySide,
-  type PulseFeedMode,
   type PulseTicket,
   type PulseTicketKind,
   type PulseWindowId,
@@ -153,8 +151,15 @@ function createInitialMultiAssetNumberMap(): Record<LiveAssetId, number> {
   }
 }
 
-function createZeroMultiAssetMap(): Record<LiveAssetId, number> {
-  return { BTC: 0, ETH: 0, SOL: 0, GOLD: 0, BNB: 0, DOGE: 0 }
+function createInitialMultiAssetHybridStateMap(): Record<LiveAssetId, HybridTickState> {
+  return {
+    BTC: createInitialHybridState(LIVE_ASSET_MAP.BTC.fallbackBasePrice),
+    ETH: createInitialHybridState(LIVE_ASSET_MAP.ETH.fallbackBasePrice),
+    SOL: createInitialHybridState(LIVE_ASSET_MAP.SOL.fallbackBasePrice),
+    GOLD: createInitialHybridState(LIVE_ASSET_MAP.GOLD.fallbackBasePrice),
+    BNB: createInitialHybridState(LIVE_ASSET_MAP.BNB.fallbackBasePrice),
+    DOGE: createInitialHybridState(LIVE_ASSET_MAP.DOGE.fallbackBasePrice),
+  }
 }
 
 function getAdaptiveQuickStakes(balance: number): QuickStakeChip[] {
@@ -206,7 +211,6 @@ export function PulseMarketsGame() {
 
   // Core market controls
   const [assetId, setAssetId] = useState<LiveAssetId>('BTC')
-  const [feedMode, setFeedMode] = useState<PulseFeedMode>('hybrid')
   const [windowId, setWindowId] = useState<PulseWindowId>('30s')
   const [stakeInput, setStakeInput] = useState<string>('50')
   const [spaceSide, setSpaceSide] = useState<PulseBinarySide>('YES')
@@ -255,7 +259,6 @@ export function PulseMarketsGame() {
 
   // Refs for real-time engine & canvas loop
   const assetIdRef = useRef<LiveAssetId>(assetId)
-  const feedModeRef = useRef<PulseFeedMode>(feedMode)
   const windowIdRef = useRef<PulseWindowId>(windowId)
   const oddsModeRef = useRef(oddsMode)
   const rolloverEnabledRef = useRef(rolloverEnabled)
@@ -263,7 +266,6 @@ export function PulseMarketsGame() {
   const hoverSideBetRef = useRef<'BULLSEYE' | 'BREAKOUT' | null>(hoverSideBet)
 
   assetIdRef.current = assetId
-  feedModeRef.current = feedMode
   windowIdRef.current = windowId
   oddsModeRef.current = oddsMode
   rolloverEnabledRef.current = rolloverEnabled
@@ -278,9 +280,6 @@ export function PulseMarketsGame() {
   const strikePriceRef = useRef<number>(initialAssetMeta.fallbackBasePrice)
   const displayPriceRef = useRef<number>(initialAssetMeta.fallbackBasePrice)
   const realAnchorPriceRef = useRef<number>(initialAssetMeta.fallbackBasePrice)
-  const simAnchorPriceRef = useRef<number>(initialAssetMeta.fallbackBasePrice)
-  const realSnapAppliedRef = useRef<boolean>(false)
-  const momentumRef = useRef<number>(0)
   const tickSeqRef = useRef<number>(0)
   const crowdSeqRef = useRef<number>(0)
   const lastHeartbeatSecRef = useRef<number>(-1)
@@ -290,7 +289,9 @@ export function PulseMarketsGame() {
   const assetPricesRef = useRef<Record<LiveAssetId, number>>(createInitialMultiAssetNumberMap())
   const assetStrikesRef = useRef<Record<LiveAssetId, number>>(createInitialMultiAssetNumberMap())
   const assetAnchorsRef = useRef<Record<LiveAssetId, number>>(createInitialMultiAssetNumberMap())
-  const assetMomentumRef = useRef<Record<LiveAssetId, number>>(createZeroMultiAssetMap())
+  const assetHybridStatesRef = useRef<Record<LiveAssetId, HybridTickState>>(
+    createInitialMultiAssetHybridStateMap(),
+  )
   const winStreakRef = useRef<number>(0)
   const lastBinarySideRef = useRef<PulseBinarySide>('YES')
   const pendingRolloverRef = useRef<{ side: PulseBinarySide; amount: number } | null>(null)
@@ -323,43 +324,40 @@ export function PulseMarketsGame() {
     [],
   )
 
-  // Live Binance / Kraken / Coinbase feed (disabled cleanly in SIM TURBO)
-  const handleLiveTick = useCallback((tick: LiveTickEvent) => {
+  const canSafelyReanchor = useCallback(
+    () => ticketsRef.current.length === 0 && parlaysRef.current.length === 0,
+    [],
+  )
+
+  // Unified Cliff-Free Live Hybrid feed (Binance/Kraken/Coinbase Anchor + 250ms Fast Ticks)
+  const handleLiveHybridTick = useCallback((tick: LiveHybridTickEvent) => {
     if (tick.assetId !== assetIdRef.current) return
     if (!Number.isFinite(tick.price) || tick.price <= 0) return
 
-    const prevReal = realAnchorPriceRef.current
-    realAnchorPriceRef.current = tick.price
+    realAnchorPriceRef.current = tick.realAnchorPrice
 
-    const isGenuineReal = tick.source !== 'sim'
-    const jumpedFar = prevReal > 0 && Math.abs(tick.price - prevReal) / prevReal > 0.004
+    // Smoothly re-center chart history proportionally on first real spot anchor arrival (zero cliff!)
+    if (tick.wasReanchored && canSafelyReanchor()) {
+      const now = tick.time
+      const prevPrice = displayPriceRef.current
+      const scaleRatio = prevPrice > 0 ? tick.price / prevPrice : 1
+      const scaledHistory =
+        priceHistoryRef.current.length > 0 && Number.isFinite(scaleRatio) && scaleRatio > 0
+          ? priceHistoryRef.current.map((pt) => ({ ...pt, price: pt.price * scaleRatio }))
+          : [{ timeMs: now, elapsedSec: 0, price: tick.price }]
 
-    // Snap initial chart anchor cleanly to real Binance price if no open tickets yet
-    if (
-      feedModeRef.current !== 'sim' &&
-      (!realSnapAppliedRef.current || (isGenuineReal && jumpedFar)) &&
-      ticketsRef.current.length === 0 &&
-      parlaysRef.current.length === 0
-    ) {
-      if (isGenuineReal) {
-        realSnapAppliedRef.current = true
-      }
-      const now = Date.now()
-      const elapsedSec = Math.max(0, (now - roundStartedAtRef.current) / 1000)
       displayPriceRef.current = tick.price
       strikePriceRef.current = tick.price
-      simAnchorPriceRef.current = tick.price
       assetPricesRef.current[tick.assetId] = tick.price
       assetStrikesRef.current[tick.assetId] = tick.price
-      assetAnchorsRef.current[tick.assetId] = tick.price
-      momentumRef.current = 0
+      assetAnchorsRef.current[tick.assetId] = tick.realAnchorPrice
       const freshZones = generateLightningZones({
         roundId: roundIdRef.current,
         assetId: tick.assetId,
         strikePrice: tick.price,
       })
       zonesRef.current = freshZones
-      priceHistoryRef.current = [{ timeMs: now, elapsedSec, price: tick.price }]
+      priceHistoryRef.current = scaledHistory
       yRangeRef.current = null
       setStrikePrice(tick.price)
       setDisplayPrice(tick.price)
@@ -371,23 +369,26 @@ export function PulseMarketsGame() {
       return
     }
 
-    // In PURE REAL mode, push live exchange ticks straight onto the curve
-    if (feedModeRef.current === 'real' && roundPhaseRef.current !== 'settled') {
-      const now = Date.now()
-      const spec = PULSE_WINDOW_MAP[windowIdRef.current]
-      const elapsedSec = Math.min(spec.durationSec, Math.max(0, (now - roundStartedAtRef.current) / 1000))
-      displayPriceRef.current = tick.price
-      assetPricesRef.current[tick.assetId] = tick.price
-      priceHistoryRef.current.push({ timeMs: now, elapsedSec, price: tick.price })
-      if (priceHistoryRef.current.length > MAX_PRICE_POINTS) {
-        priceHistoryRef.current.splice(0, priceHistoryRef.current.length - MAX_PRICE_POINTS)
-      }
-      setDisplayPrice(tick.price)
-    }
-  }, [])
+    if (roundPhaseRef.current === 'settled') return
 
-  const liveFeed = useLiveMarketFeed(assetId, feedMode !== 'sim', {
-    onTick: handleLiveTick,
+    const spec = PULSE_WINDOW_MAP[windowIdRef.current]
+    const elapsedSec = Math.min(
+      spec.durationSec,
+      Math.max(0, (tick.time - roundStartedAtRef.current) / 1000),
+    )
+    displayPriceRef.current = tick.price
+    assetPricesRef.current[tick.assetId] = tick.price
+    assetAnchorsRef.current[tick.assetId] = tick.realAnchorPrice
+    priceHistoryRef.current.push({ timeMs: tick.time, elapsedSec, price: tick.price })
+    if (priceHistoryRef.current.length > MAX_PRICE_POINTS) {
+      priceHistoryRef.current.splice(0, priceHistoryRef.current.length - MAX_PRICE_POINTS)
+    }
+    setDisplayPrice(tick.price)
+  }, [canSafelyReanchor])
+
+  const liveFeed = useLiveHybridMarketFeed(assetId, {
+    onTick: handleLiveHybridTick,
+    canReanchor: canSafelyReanchor,
   })
 
   // Start a fresh prediction round with locked Strike Price & 2 deterministic Lightning Zones
@@ -427,8 +428,6 @@ export function PulseMarketsGame() {
       settleEndsAtRef.current = 0
       strikePriceRef.current = safeAnchor
       displayPriceRef.current = safeAnchor
-      simAnchorPriceRef.current = safeAnchor
-      momentumRef.current = 0
       lastHeartbeatSecRef.current = -1
       zonesRef.current = freshZones
       ticketsRef.current = []
@@ -450,7 +449,10 @@ export function PulseMarketsGame() {
         assetPricesRef.current[item.id] = spot
         assetStrikesRef.current[item.id] = spot
         assetAnchorsRef.current[item.id] = spot
-        assetMomentumRef.current[item.id] = 0
+        assetHybridStatesRef.current[item.id] = createInitialHybridState(
+          spot,
+          assetHybridStatesRef.current[item.id]?.tickSeq ?? 0,
+        )
         freshMultiMap[item.id] = { price: spot, strike: spot }
       }
 
@@ -465,7 +467,7 @@ export function PulseMarketsGame() {
       setActiveParlays([])
       setMultiAssetQuotes(freshMultiMap)
 
-      // Seed 4 fresh crowd orders for immediate Polymarket room energy
+      // Seed 4 fresh crowd orders for immediate live trading floor energy
       const openingPricing = computeBinaryPricing({
         currentPrice: safeAnchor,
         strikePrice: safeAnchor,
@@ -846,7 +848,7 @@ export function PulseMarketsGame() {
     setActiveParlays([])
   }, [creditReturn, showBanner])
 
-  // 250ms Deterministic Micro-Tick Engine (Hybrid Live + Sim Turbo) & Crowd Tape Pulse
+  // 250ms Round Clock, Multi-Asset Parlay Hybrid Stepper & Crowd Tape Pulse
   useEffect(() => {
     const timer = window.setInterval(() => {
       const now = Date.now()
@@ -857,11 +859,11 @@ export function PulseMarketsGame() {
         const leftMs = settleEndsAtRef.current - now
         if (leftMs <= 0) {
           const nextAnchor =
-            feedModeRef.current === 'sim'
+            displayPriceRef.current > 0
               ? displayPriceRef.current
               : realAnchorPriceRef.current > 0
                 ? realAnchorPriceRef.current
-                : displayPriceRef.current
+                : LIVE_ASSET_MAP[assetIdRef.current].fallbackBasePrice
           startFreshRound({
             nextRoundId: roundIdRef.current + 1,
             targetAssetId: assetIdRef.current,
@@ -878,58 +880,11 @@ export function PulseMarketsGame() {
       const msLeft = roundEndsAtRef.current - now
       const secLeft = Math.max(0, msLeft / 1000)
       const elapsedSec = Math.min(spec.durationSec, Math.max(0, (now - roundStartedAtRef.current) / 1000))
+      tickSeqRef.current += 1
 
-      // Step price deterministically every 250ms in HYBRID LIVE & SIM TURBO modes
-      const mode = feedModeRef.current
-      let latestPrice = displayPriceRef.current
-
-      if (mode === 'hybrid') {
-        tickSeqRef.current += 1
-        const step = stepHybridPrice({
-          currentPrice: displayPriceRef.current,
-          realAnchorPrice: realAnchorPriceRef.current,
-          assetId: assetIdRef.current,
-          tickSeq: tickSeqRef.current,
-          prevMomentum: momentumRef.current,
-        })
-        latestPrice = step.nextPrice
-        momentumRef.current = step.nextMomentum
-        displayPriceRef.current = latestPrice
-        priceHistoryRef.current.push({ timeMs: now, elapsedSec, price: latestPrice })
-        if (priceHistoryRef.current.length > MAX_PRICE_POINTS) {
-          priceHistoryRef.current.splice(0, priceHistoryRef.current.length - MAX_PRICE_POINTS)
-        }
-        setDisplayPrice(latestPrice)
-      } else if (mode === 'sim') {
-        tickSeqRef.current += 1
-        const step = stepSimTurboPrice({
-          currentPrice: displayPriceRef.current,
-          anchorPrice: simAnchorPriceRef.current,
-          assetId: assetIdRef.current,
-          tickSeq: tickSeqRef.current,
-          prevMomentum: momentumRef.current,
-        })
-        latestPrice = step.nextPrice
-        momentumRef.current = step.nextMomentum
-        displayPriceRef.current = latestPrice
-        priceHistoryRef.current.push({ timeMs: now, elapsedSec, price: latestPrice })
-        if (priceHistoryRef.current.length > MAX_PRICE_POINTS) {
-          priceHistoryRef.current.splice(0, priceHistoryRef.current.length - MAX_PRICE_POINTS)
-        }
-        setDisplayPrice(latestPrice)
-      } else {
-        // PURE REAL: keep continuous time point on curve even between quiet exchange ticks
-        const hist = priceHistoryRef.current
-        const lastPt = hist[hist.length - 1]
-        if (!lastPt || now - lastPt.timeMs >= 240) {
-          hist.push({ timeMs: now, elapsedSec, price: latestPrice })
-          if (hist.length > MAX_PRICE_POINTS) {
-            hist.splice(0, hist.length - MAX_PRICE_POINTS)
-          }
-        }
-      }
-
-      // Step all 6 assets deterministically so Multi-Asset Parlay quotes & settlements stay live
+      // Primary asset price is driven cliff-free by useLiveHybridMarketFeed;
+      // step the other 5 assets through the same unified stepLiveHybridTick for Parlay quotes
+      const latestPrice = displayPriceRef.current
       assetPricesRef.current[assetIdRef.current] = latestPrice
       const nextQuotes = createInitialMultiAssetMap()
       for (const item of LIVE_ASSETS) {
@@ -940,27 +895,16 @@ export function PulseMarketsGame() {
           }
           continue
         }
-        const curr = assetPricesRef.current[item.id]
         const anchor = assetAnchorsRef.current[item.id]
-        const mom = assetMomentumRef.current[item.id]
-        const stepped =
-          mode === 'sim'
-            ? stepSimTurboPrice({
-                currentPrice: curr,
-                anchorPrice: anchor,
-                assetId: item.id,
-                tickSeq: tickSeqRef.current + 1,
-                prevMomentum: mom,
-              })
-            : stepHybridPrice({
-                currentPrice: curr,
-                realAnchorPrice: anchor,
-                assetId: item.id,
-                tickSeq: tickSeqRef.current + 1,
-                prevMomentum: mom,
-              })
+        const prevState = assetHybridStatesRef.current[item.id]
+        const stepped = stepLiveHybridTick({
+          state: prevState,
+          realAnchorPrice: anchor,
+          assetId: item.id,
+          seedScope: 'pulse-parlay-hybrid',
+        })
+        assetHybridStatesRef.current[item.id] = stepped.nextState
         assetPricesRef.current[item.id] = stepped.nextPrice
-        assetMomentumRef.current[item.id] = stepped.nextMomentum
         nextQuotes[item.id] = {
           price: stepped.nextPrice,
           strike: assetStrikesRef.current[item.id],
@@ -1493,7 +1437,7 @@ export function PulseMarketsGame() {
     )
   }, [creditReturn, showBanner])
 
-  // Switch Asset / Feed Mode / Prediction Window (blocked cleanly while tickets/parlays are open)
+  // Switch Asset / Prediction Window (blocked cleanly while tickets/parlays are open)
   const handleSelectAsset = useCallback(
     (nextAsset: LiveAssetId) => {
       if (nextAsset === assetIdRef.current) return
@@ -1509,7 +1453,6 @@ export function PulseMarketsGame() {
       }
       playSound('click')
       const meta = LIVE_ASSET_MAP[nextAsset]
-      realSnapAppliedRef.current = false
       realAnchorPriceRef.current = meta.fallbackBasePrice
       pendingRolloverRef.current = null
       assetIdRef.current = nextAsset
@@ -1519,40 +1462,6 @@ export function PulseMarketsGame() {
         targetAssetId: nextAsset,
         targetWindowId: windowIdRef.current,
         anchorPrice: meta.fallbackBasePrice,
-      })
-    },
-    [showBanner, startFreshRound],
-  )
-
-  const handleSelectFeedMode = useCallback(
-    (nextMode: PulseFeedMode) => {
-      if (nextMode === feedModeRef.current) return
-      if (ticketsRef.current.length > 0 || parlaysRef.current.length > 0) {
-        playSound('click')
-        showBanner(
-          'slate',
-          'ACTIVE TICKETS OPEN',
-          'Wait for round settlement before switching feed mode',
-          2200,
-        )
-        return
-      }
-      playSound('click')
-      feedModeRef.current = nextMode
-      setFeedMode(nextMode)
-      if (nextMode === 'sim') {
-        simAnchorPriceRef.current = displayPriceRef.current
-      } else {
-        realSnapAppliedRef.current = false
-      }
-      startFreshRound({
-        nextRoundId: roundIdRef.current + 1,
-        targetAssetId: assetIdRef.current,
-        targetWindowId: windowIdRef.current,
-        anchorPrice:
-          nextMode === 'sim'
-            ? displayPriceRef.current
-            : realAnchorPriceRef.current || LIVE_ASSET_MAP[assetIdRef.current].fallbackBasePrice,
       })
     },
     [showBanner, startFreshRound],
@@ -2175,47 +2084,13 @@ export function PulseMarketsGame() {
     }
   }, [])
 
-  // Status badge metadata for live feed source
-  const feedBadge = useMemo(() => {
-    if (feedMode === 'sim') {
-      return {
-        label: 'SIM TURBO',
-        dot: 'bg-violet-400',
-        tone: 'border-violet-400/35 bg-violet-500/15 text-violet-200',
-        pulse: true,
-      }
-    }
-    if (liveFeed.status === 'live-ws') {
-      return {
-        label: feedMode === 'hybrid' ? 'BINANCE 1m + MICRO-TICKS' : 'BINANCE LIVE WS',
-        dot: 'bg-[#00e701]',
-        tone: 'border-[#00e701]/35 bg-[#00e701]/15 text-[#86efac]',
-        pulse: true,
-      }
-    }
-    if (liveFeed.status === 'live-rest') {
-      return {
-        label: feedMode === 'hybrid' ? `${liveFeed.sourceLabel} + TICKS` : liveFeed.sourceLabel,
-        dot: 'bg-sky-400',
-        tone: 'border-sky-400/35 bg-sky-500/15 text-sky-200',
-        pulse: true,
-      }
-    }
-    if (liveFeed.status === 'sim-fallback') {
-      return {
-        label: 'OFFLINE SIM ANCHOR',
-        dot: 'bg-amber-400',
-        tone: 'border-amber-400/35 bg-amber-500/15 text-amber-200',
-        pulse: false,
-      }
-    }
-    return {
-      label: 'CONNECTING FEED...',
-      dot: 'bg-amber-300',
-      tone: 'border-amber-400/30 bg-amber-500/10 text-amber-200',
-      pulse: true,
-    }
-  }, [feedMode, liveFeed.sourceLabel, liveFeed.status])
+  // Live anchor source label for unified Live Hybrid status pill
+  const liveSourceLabel = useMemo(() => {
+    if (liveFeed.status === 'live-ws') return `${assetMeta.pairLabel} · Live Anchor (Binance WS)`
+    if (liveFeed.status === 'live-rest') return `${assetMeta.pairLabel} · Live Anchor (${liveFeed.sourceLabel})`
+    if (liveFeed.status === 'sim-fallback') return `${assetMeta.pairLabel} · Elastic Anchor`
+    return `${assetMeta.pairLabel} · Syncing Live Anchor`
+  }, [assetMeta.pairLabel, liveFeed.sourceLabel, liveFeed.status])
 
   const binaryTicketCount = useMemo(
     () => activeTickets.filter((t) => t.kind === 'YES' || t.kind === 'NO').length,
@@ -2248,43 +2123,24 @@ export function PulseMarketsGame() {
       results={results}
       turboMode={turboMode}
     >
-      <div className="mx-auto flex w-full max-w-[1380px] min-w-0 flex-col gap-3">
+      <div className="mx-auto flex w-full max-w-[1380px] min-w-0 flex-col gap-2.5">
         {/* TOP MARKET COMMAND BAR */}
-        <div className="flex flex-col gap-2.5 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-3 shadow-inner">
-          {/* Row 1: Feed Modes + Prediction Windows + Live Status */}
+        <div className="flex flex-col gap-2 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-2.5 shadow-inner">
+          {/* Row 1: Unified LIVE HYBRID Badge + Prediction Windows + Live Anchor Status */}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              {/* 3 Feed Modes */}
-              <div
-                role="group"
-                aria-label="Price feed mode"
-                className="inline-flex flex-wrap rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] p-0.5"
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
+              {/* Single Unified LIVE HYBRID Glowing Status Badge */}
+              <span
+                title={`Unified Live Hybrid · ${liveSourceLabel} · Anchor ${formatQuoteValue(liveFeed.realAnchorPrice, assetMeta.decimals)}`}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#00e701]/60 bg-[#00e701]/14 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-[#86efac] shadow-[0_0_16px_rgba(0,231,1,0.18)]"
               >
-                {(
-                  [
-                    { id: 'hybrid', label: 'HYBRID LIVE', icon: Radio, active: 'bg-[#00e701]/20 text-[#86efac]' },
-                    { id: 'real', label: 'PURE REAL', icon: Activity, active: 'bg-sky-500/20 text-sky-200' },
-                    { id: 'sim', label: 'SIM TURBO', icon: Zap, active: 'bg-violet-500/20 text-violet-200' },
-                  ] as const
-                ).map((opt) => {
-                  const Icon = opt.icon
-                  const active = feedMode === opt.id
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => handleSelectFeedMode(opt.id)}
-                      className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[10.5px] font-black uppercase tracking-wide transition ${
-                        active ? opt.active : 'text-[var(--text-muted)] hover:text-white'
-                      }`}
-                    >
-                      <Icon className="h-3.5 w-3.5 shrink-0" />
-                      <span>{opt.label}</span>
-                    </button>
-                  )
-                })}
-              </div>
+                <span
+                  className={`h-2 w-2 shrink-0 rounded-full bg-[#00e701] shadow-[0_0_8px_#00e701] ${
+                    !reducedMotion ? 'animate-pulse' : ''
+                  }`}
+                />
+                <span className="truncate">LIVE HYBRID · REAL-ANCHORED FAST TICKS</span>
+              </span>
 
               {/* 4 Prediction Windows (10s Flash / 30s Blitz / 1m Sprint / 5m Pulse) */}
               <div
@@ -2301,7 +2157,7 @@ export function PulseMarketsGame() {
                       type="button"
                       aria-pressed={active}
                       onClick={() => handleSelectWindow(win.id)}
-                      className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[10.5px] font-black uppercase tracking-wide transition ${
+                      className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-black uppercase tracking-wide transition sm:px-2.5 sm:py-1.5 ${
                         active
                           ? isFlash
                             ? 'bg-fuchsia-500/25 text-fuchsia-200 shadow-[0_0_14px_rgba(232,121,249,0.28)]'
@@ -2324,16 +2180,9 @@ export function PulseMarketsGame() {
             </div>
 
             {/* Right Status Cluster */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span
-                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-wider ${feedBadge.tone}`}
-              >
-                <span
-                  className={`h-2 w-2 rounded-full ${feedBadge.dot} ${
-                    feedBadge.pulse && !reducedMotion ? 'animate-pulse' : ''
-                  }`}
-                />
-                <span>{feedBadge.label}</span>
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <span className="inline-flex max-w-full items-center gap-1 rounded-full border border-cyan-400/30 bg-cyan-500/10 px-2.5 py-1 font-mono text-[10px] font-bold text-cyan-200">
+                <span className="truncate">{liveSourceLabel}</span>
               </span>
 
               <span
@@ -2354,7 +2203,7 @@ export function PulseMarketsGame() {
             </div>
           </div>
 
-          {/* Row 2: 6 Live Selectable Assets (Zero Clipping at 1440px & 390px) */}
+          {/* Row 2: 6 Live Selectable Assets (Zero Clipping at 360px -> 1920px) */}
           <div
             role="tablist"
             aria-label="Live prediction markets"
@@ -2371,7 +2220,7 @@ export function PulseMarketsGame() {
                   aria-selected={selected}
                   disabled={locked}
                   onClick={() => handleSelectAsset(item.id)}
-                  className={`flex min-w-0 items-center justify-between gap-1.5 rounded-xl border px-2.5 py-2 text-left transition ${
+                  className={`flex min-w-0 items-center justify-between gap-1.5 rounded-xl border px-2 py-1.5 text-left transition sm:px-2.5 ${
                     selected
                       ? 'border-[#00e701]/60 bg-[#00e701]/10 text-white shadow-[0_0_16px_rgba(0,231,1,0.14)]'
                       : locked
@@ -2397,14 +2246,14 @@ export function PulseMarketsGame() {
           </div>
         </div>
 
-        {/* MAIN 2-COLUMN TRADING + CASINO ARENA */}
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_372px]">
-          {/* LEFT COLUMN: LIVE POLYMARKET CHART + CROWD POOL + ACTIVE TICKETS */}
-          <div className="flex min-w-0 flex-col gap-3">
+        {/* MAIN 2-COLUMN TRADING + ARENA */}
+        <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-[minmax(0,1fr)_356px]">
+          {/* LEFT COLUMN: LIVE PULSE MARKETS CHART + CROWD POOL + ACTIVE TICKETS */}
+          <div className="flex min-w-0 flex-col gap-2.5">
             {/* LIVE CHART CARD */}
             <div className="relative overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] shadow-xl">
               {/* Top Telemetry Header */}
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[#08101d]/90 px-3.5 py-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[#08101d]/90 px-3 py-2">
                 <div className="flex min-w-0 flex-col gap-0.5">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-xs font-black uppercase tracking-wider text-slate-300">
@@ -2436,6 +2285,7 @@ export function PulseMarketsGame() {
 
                   <div className="flex flex-wrap items-baseline gap-3">
                     <span
+                      data-testid="pulse-live-price"
                       className={`font-mono text-2xl font-black tracking-tight tabular-nums sm:text-3xl ${
                         activeLightningZone
                           ? 'text-amber-300'
@@ -2507,7 +2357,7 @@ export function PulseMarketsGame() {
               {/* Live HTML5 Canvas Chart */}
               <div
                 ref={canvasWrapRef}
-                className="relative h-[320px] w-full select-none sm:h-[385px]"
+                className="relative h-[265px] w-full select-none sm:h-[320px] lg:h-[330px] 2xl:h-[380px]"
               >
                 <canvas
                   ref={canvasRef}
@@ -2555,8 +2405,8 @@ export function PulseMarketsGame() {
                 </AnimatePresence>
               </div>
 
-              {/* LIVE POLYMARKET CROWD LIQUIDITY POOL BAR + WHALE TAPE */}
-              <div className="border-t border-[var(--border)] bg-[#070d18] px-3.5 py-2.5">
+              {/* LIVE CROWD LIQUIDITY POOL BAR + WHALE TAPE */}
+              <div className="border-t border-[var(--border)] bg-[#070d18] px-3 py-2">
                 <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-black">
                   <span className="inline-flex items-center gap-1.5 text-[#86efac]">
                     <Users className="h-3.5 w-3.5 text-[#00e701]" />
@@ -2900,10 +2750,10 @@ export function PulseMarketsGame() {
             </div>
           </div>
 
-          {/* RIGHT COLUMN: ORDER TICKET + CASINO SIDE-BETS + STREAK PARLAY */}
-          <div className="flex min-w-0 flex-col gap-3">
-            {/* 1. POLYMARKET BINARY ORDER TICKET */}
-            <div className="flex flex-col gap-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-3.5 shadow-xl">
+          {/* RIGHT COLUMN: ORDER TICKET + SIDE-BETS + STREAK PARLAY */}
+          <div className="flex min-w-0 flex-col gap-2.5">
+            {/* 1. BINARY SHARE ORDER TICKET */}
+            <div className="flex flex-col gap-2.5 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-3 shadow-xl">
               {/* Stake Input + Adaptive Chips */}
               <div className="flex flex-col gap-1.5">
                 <div className="flex items-center justify-between text-[11px] font-bold">
@@ -2979,7 +2829,7 @@ export function PulseMarketsGame() {
                 </div>
               </div>
 
-              {/* Dual Polymarket YES ↑ vs NO ↓ Share Buy Buttons */}
+              {/* Dual Binary YES ↑ vs NO ↓ Share Buy Buttons */}
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"

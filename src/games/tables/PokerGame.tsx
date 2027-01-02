@@ -6,28 +6,55 @@ import {
   Calculator,
   ChevronDown,
   ChevronRight,
+  Coins,
+  Crown,
   Flame,
   Grid3X3,
   History,
   Layers,
+  LogOut,
   Play,
   Plus,
   RotateCcw,
+  ShieldAlert,
   Sparkles,
   Target,
   Trash2,
+  Trophy,
+  Users,
+  Vibrate,
   X,
+  Zap,
 } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { Live2DTableHost, type TableHostMood } from '../../ui/Live2DTableHost'
 import { nextFloat, shuffle } from '../../core/rng'
 import { playSound } from '../../core/audio'
+import { triggerHaptic, useHapticsStore } from '../../core/haptics'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { oddsBoostedRtp, oddsModeStore } from '../../core/oddsModeStore'
 import { formatCredits, round2 } from '../../core/format'
 import { useWalletStore } from '../../core/walletStore'
 import { useGameSpacebar } from '../../core/useGameSpacebar'
 import type { BetResult } from '../../core/types'
+import {
+  AI_ARCHETYPES,
+  BLIND_LEVELS,
+  HERO_SEAT_INDEX,
+  TOURNAMENT_TIERS,
+  applyTournamentAction,
+  computeHeroIcmEquity,
+  createTournamentState,
+  getCurrentBlindLevel,
+  getHandsUntilNextLevel,
+  getNextBlindLevel,
+  getTournamentPushFoldAdvice,
+  postBlindsAndAntes,
+  stepNextAiTurn,
+  type TournamentActionKind,
+  type TournamentState,
+  type TournamentTier,
+} from '../../core/pokerTournament'
 import {
   ALL_169_HANDS,
   buildRangeMatrix,
@@ -79,7 +106,7 @@ export interface PokerCard {
 }
 
 export type PokerStreet = 'idle' | 'preflop' | 'flop' | 'turn' | 'river' | 'showdown'
-type StudioMode = 'table' | 'solver' | 'trainer' | 'icm'
+type StudioMode = 'table' | 'tournament' | 'solver' | 'trainer' | 'icm'
 type SolverSubView = 'both' | 'preflop' | 'postflop'
 
 interface BotSeat {
@@ -283,7 +310,7 @@ function PokerCardFace({
 }: {
   card: PokerCard
   hidden?: boolean
-  size?: 'xs' | 'sm' | 'md' | 'lg'
+  size?: 'xs' | 'sm' | 'board' | 'md' | 'lg'
   index?: number
   turbo?: boolean
   activeGlow?: boolean
@@ -297,9 +324,11 @@ function PokerCardFace({
       ? 'h-[48px] w-[35px] rounded-[6px] p-0.5 sm:h-[54px] sm:w-[39px] sm:p-1'
       : size === 'sm'
         ? 'h-[66px] w-[48px] rounded-[8px] p-1 sm:h-[74px] sm:w-[54px]'
-        : size === 'lg'
-          ? 'h-[96px] w-[68px] rounded-[11px] p-1.5 sm:h-[118px] sm:w-[84px] sm:p-2'
-          : 'h-[82px] w-[56px] rounded-[9px] p-1 sm:h-[106px] sm:w-[76px] sm:rounded-[11px] sm:p-1.5'
+        : size === 'board'
+          ? 'h-[72px] w-[50px] rounded-[8px] p-1 min-[400px]:h-[80px] min-[400px]:w-[56px] sm:h-[104px] sm:w-[74px] sm:rounded-[11px] sm:p-1.5'
+          : size === 'lg'
+            ? 'h-[96px] w-[68px] rounded-[11px] p-1.5 sm:h-[118px] sm:w-[84px] sm:p-2'
+            : 'h-[82px] w-[56px] rounded-[9px] p-1 sm:h-[106px] sm:w-[76px] sm:rounded-[11px] sm:p-1.5'
 
   if (hidden) {
     return (
@@ -378,7 +407,7 @@ function PokerCardFace({
           {symbol}
         </span>
       </div>
-      {(size === 'md' || size === 'lg') && (
+      {(size === 'md' || size === 'lg' || size === 'board') && (
         <div className="relative z-10 flex rotate-180 flex-col items-start self-end leading-none">
           <span
             className={
@@ -413,7 +442,7 @@ function CardRow({
 }: {
   cards: PokerCard[]
   hidden?: boolean
-  size?: 'xs' | 'sm' | 'md' | 'lg'
+  size?: 'xs' | 'sm' | 'board' | 'md' | 'lg'
   turbo?: boolean
   activeGlow?: boolean
 }) {
@@ -592,10 +621,27 @@ export function PokerGame() {
   const [icmStacks, setIcmStacks] = useState<number[]>(() => [...ICM_PRESETS[1].stacks])
   const [icmPayouts, setIcmPayouts] = useState<number[]>(() => [...ICM_PRESETS[1].payouts])
 
+  // --- Mode 5: 6-Max Sit & Go Practice Championship Tournament State ---
+  const [tournament, setTournament] = useState<TournamentState | null>(null)
+  const [sngRaiseTo, setSngRaiseTo] = useState<number>(200)
+  const [sngPodiumOpen, setSngPodiumOpen] = useState(false)
+  const [sngScheduleOpen, setSngScheduleOpen] = useState(false)
+  const [sngForfeitConfirm, setSngForfeitConfirm] = useState(false)
+  const [sngBigWinMeta, setSngBigWinMeta] = useState<{
+    hitContext?: string
+    hitSubdetail?: string
+  } | null>(null)
+
   const currentDecisionsRef = useRef<GradedDecisionEntry[]>([])
   const handCounterRef = useRef(0)
   const timerRef = useRef<number | null>(null)
   const dealPulseTimerRef = useRef<number | null>(null)
+  const sngAiTimerRef = useRef<number | null>(null)
+  const settledTournamentIdRef = useRef<string | null>(null)
+  const lastCelebratedSngHandRef = useRef<string | null>(null)
+
+  const hapticsEnabled = useHapticsStore((s) => s.enabled)
+  const toggleHaptics = useHapticsStore((s) => s.toggle)
 
   const triggerDealPulse = () => {
     setDealPulse(true)
@@ -634,6 +680,7 @@ export function PokerGame() {
     () => () => {
       if (timerRef.current !== null) window.clearTimeout(timerRef.current)
       if (dealPulseTimerRef.current !== null) window.clearTimeout(dealPulseTimerRef.current)
+      if (sngAiTimerRef.current !== null) window.clearTimeout(sngAiTimerRef.current)
     },
     [],
   )
@@ -883,6 +930,7 @@ export function PokerGame() {
     if (dealtCode) setInspectedHand(dealtCode)
     setMessage('Pre-Flop · Fold, Call, or Raise')
     triggerDealPulse()
+    triggerHaptic('tap')
     playSound('deal')
   }
 
@@ -940,7 +988,11 @@ export function PokerGame() {
 
     const mult = committed > 0 ? round2(heroPayout / committed) : 0
     if (heroWinFlag && mult >= getBigWinThreshold('poker')) {
+      setSngBigWinMeta(null)
       setBigWin({ amount: heroPayout, multiplier: mult })
+      triggerHaptic('bigWin')
+    } else if (heroWinFlag) {
+      triggerHaptic('win')
     }
 
     const result: BetResult = {
@@ -1027,8 +1079,14 @@ export function PokerGame() {
         setHeroTurn(true)
         return
       }
+      if (action === 'raise' && resolvedRaise >= maxRaiseForAction) {
+        triggerHaptic('allIn')
+      } else {
+        triggerHaptic('tap')
+      }
       playSound('chip')
     } else {
+      triggerHaptic('tap')
       playSound('click')
     }
 
@@ -1070,7 +1128,11 @@ export function PokerGame() {
         creditReturn(winPot, 'poker', { reason: 'all-bots-folded', street })
         const mult = nextCommitted > 0 ? round2(winPot / nextCommitted) : 0
         if (mult >= getBigWinThreshold('poker')) {
+          setSngBigWinMeta(null)
           setBigWin({ amount: winPot, multiplier: mult })
+          triggerHaptic('bigWin')
+        } else {
+          triggerHaptic('win')
         }
         const result: BetResult = {
           id: `poker-${Date.now()}`,
@@ -1137,11 +1199,333 @@ export function PokerGame() {
   }
 
   const handleSyncIcmFromTable = () => {
+    if (tournament) {
+      const sngStacks = tournament.seats.map((s) => (s.eliminated ? 0 : Math.max(0, Math.round(s.chips))))
+      setIcmStacks(sngStacks)
+      setIcmPayouts([...tournament.tier.payoutsGc])
+      return
+    }
     const heroStack = Math.max(100, Math.min(2000, Math.round(balance)))
     const tableStacks = [heroStack, ...bots.map((b) => Math.max(50, Math.round(b.stack)))]
     setIcmStacks(tableStacks)
     setIcmPayouts([1950, 1050])
   }
+
+  // =========================================================================
+  // 6-MAX SIT & GO PRACTICE CHAMPIONSHIP TOURNAMENT ENGINE HOOKS & HANDLERS
+  // =========================================================================
+  const sngHeroSeat = tournament ? tournament.seats[HERO_SEAT_INDEX] : null
+  const sngLevel = tournament ? getCurrentBlindLevel(tournament) : BLIND_LEVELS[0]
+  const sngNextLevel = tournament ? getNextBlindLevel(tournament) : BLIND_LEVELS[1]
+  const sngHandsUntilNext = tournament ? getHandsUntilNextLevel(tournament) : 0
+  const sngIcmEquity = useMemo(
+    () => (tournament ? computeHeroIcmEquity(tournament) : null),
+    [tournament],
+  )
+  const sngCoachAdvice = useMemo(
+    () => (tournament ? getTournamentPushFoldAdvice(tournament) : null),
+    [tournament],
+  )
+
+  const sngHeroTurn = Boolean(
+    tournament &&
+      !tournament.heroFinished &&
+      !tournament.tournamentComplete &&
+      tournament.street !== 'idle' &&
+      tournament.street !== 'showdown' &&
+      tournament.activeSeatIndex === HERO_SEAT_INDEX &&
+      sngHeroSeat &&
+      !sngHeroSeat.folded &&
+      !sngHeroSeat.allIn,
+  )
+
+  const sngToCall =
+    tournament && sngHeroSeat ? Math.max(0, tournament.currentBet - sngHeroSeat.currentBet) : 0
+  const sngMaxTotalBet = sngHeroSeat ? sngHeroSeat.currentBet + sngHeroSeat.chips : 0
+  const sngMinRaiseTo = tournament
+    ? Math.min(sngMaxTotalBet, Math.max(sngLevel.bb, tournament.currentBet + tournament.minRaise))
+    : sngLevel.bb
+  const sngCanRaise = Boolean(
+    sngHeroTurn &&
+      tournament &&
+      sngHeroSeat &&
+      sngHeroSeat.chips > sngToCall &&
+      tournament.seats.some(
+        (s) => !s.isHero && !s.eliminated && !s.folded && !s.allIn && s.chips > 0,
+      ),
+  )
+  const clampedSngRaiseTo = Math.min(
+    sngMaxTotalBet,
+    Math.max(sngMinRaiseTo, sngRaiseTo),
+  )
+
+  // Keep raise slider bounded cleanly whenever Hero's turn begins or currentBet updates
+  useEffect(() => {
+    if (!sngHeroTurn) return
+    setSngRaiseTo((prev) => {
+      if (prev < sngMinRaiseTo || prev > sngMaxTotalBet) return sngMinRaiseTo
+      return prev
+    })
+  }, [sngHeroTurn, sngMinRaiseTo, sngMaxTotalBet])
+
+  // Automated smooth AI turn stepping during active SNG hands
+  useEffect(() => {
+    if (sngAiTimerRef.current !== null) {
+      window.clearTimeout(sngAiTimerRef.current)
+      sngAiTimerRef.current = null
+    }
+    if (
+      !tournament ||
+      tournament.heroFinished ||
+      tournament.tournamentComplete ||
+      tournament.street === 'idle' ||
+      tournament.street === 'showdown' ||
+      tournament.activeSeatIndex === null ||
+      tournament.activeSeatIndex === HERO_SEAT_INDEX
+    ) {
+      return undefined
+    }
+
+    const heroFoldedFast = Boolean(tournament.seats[HERO_SEAT_INDEX]?.folded)
+    const delayMs = turboMode ? 85 : heroFoldedFast ? 150 : 380
+
+    sngAiTimerRef.current = window.setTimeout(() => {
+      sngAiTimerRef.current = null
+      setTournament((prev) => {
+        if (!prev) return prev
+        const beforeStreet = prev.street
+        const next = stepNextAiTurn(prev)
+        if (next.street !== beforeStreet && next.street !== 'showdown') {
+          playSound('deal')
+        } else if (next.pot > prev.pot) {
+          playSound('chip')
+        }
+        return next
+      })
+    }, delayMs)
+
+    return () => {
+      if (sngAiTimerRef.current !== null) {
+        window.clearTimeout(sngAiTimerRef.current)
+        sngAiTimerRef.current = null
+      }
+    }
+  }, [tournament, turboMode])
+
+  // Haptic & audio celebration when Hero wins a non-final SNG pot at showdown
+  useEffect(() => {
+    if (!tournament || tournament.street !== 'showdown' || tournament.heroFinished) return
+    const key = `${tournament.tournamentId}:${tournament.handNumber}`
+    if (lastCelebratedSngHandRef.current === key) return
+    lastCelebratedSngHandRef.current = key
+    const heroWonPot = Boolean(
+      tournament.lastShowdownSummary?.winners.some((w) => w.seatIndex === HERO_SEAT_INDEX),
+    )
+    if (heroWonPot) {
+      triggerHaptic('win')
+      playSound('win')
+    }
+  }, [tournament])
+
+  // Settle Tournament Finish once Hero busts OR captures the 1st-place Championship Trophy
+  useEffect(() => {
+    if (!tournament || !tournament.heroFinished) return
+    if (settledTournamentIdRef.current === tournament.tournamentId) return
+    settledTournamentIdRef.current = tournament.tournamentId
+
+    const heroSeat = tournament.seats[HERO_SEAT_INDEX]
+    const finishRank = heroSeat?.finishRank ?? Math.max(1, tournament.activePlayersCount)
+    const prizeGc = heroSeat?.payoutGc ?? 0
+    const entryCommit = tournament.tier.entryCommitGc
+    const mult = entryCommit > 0 ? round2(prizeGc / entryCommit) : 0
+
+    if (prizeGc > 0) {
+      creditReturn(prizeGc, 'poker', {
+        mode: '6-max-sng-tournament',
+        tierId: tournament.tierId,
+        tierName: tournament.tier.name,
+        finishRank,
+        prizePoolGc: tournament.tier.prizePoolGc,
+        entryCommitGc: entryCommit,
+        multiplier: mult,
+      })
+    }
+
+    const result: BetResult = {
+      id: `poker-sng-${Date.now()}`,
+      game: 'poker',
+      stake: entryCommit,
+      payout: prizeGc,
+      net: round2(prizeGc - entryCommit),
+      multiplier: mult,
+      won: prizeGc > entryCommit,
+      createdAt: Date.now(),
+      meta: {
+        mode: '6-Max SNG Championship',
+        tier: tournament.tier.name,
+        finishRank,
+        handsPlayed: tournament.handNumber,
+      },
+    }
+    setResults((old) => [result, ...old].slice(0, 10))
+    setSngPodiumOpen(true)
+
+    if (finishRank === 1 && prizeGc > 0) {
+      triggerHaptic('bigWin')
+      playSound('bigwin')
+      setSngBigWinMeta({
+        hitContext: '🏆 1ST PLACE SNG CHAMPION',
+        hitSubdetail: `${tournament.tier.name} · ${formatCredits(tournament.tier.prizePoolGc)} Pool`,
+      })
+      setBigWin({ amount: prizeGc, multiplier: Math.max(3, mult) })
+    } else if (prizeGc > 0) {
+      triggerHaptic('win')
+      playSound('win')
+    } else {
+      triggerHaptic('slamStop')
+      playSound('lose')
+    }
+  }, [tournament, creditReturn])
+
+  const startTournamentSng = (tier: TournamentTier) => {
+    if (balance < tier.entryCommitGc) return
+    if (!placeStake(tier.entryCommitGc, 'poker')) return
+    settledTournamentIdRef.current = null
+    lastCelebratedSngHandRef.current = null
+    setSngPodiumOpen(false)
+    setSngForfeitConfirm(false)
+    setBigWin(null)
+    setSngBigWinMeta(null)
+
+    const created = createTournamentState(tier.id, 'You (Hero)')
+    const dealt = postBlindsAndAntes(created)
+    setTournament(dealt)
+    setSngRaiseTo(dealt.currentBet + dealt.minRaise)
+    setStudioMode('tournament')
+    triggerDealPulse()
+    triggerHaptic('tap')
+    playSound('chip')
+    playSound('deal')
+  }
+
+  const handleTournamentHeroAction = (action: TournamentActionKind, customRaiseTo?: number) => {
+    if (!tournament || !sngHeroTurn || !sngHeroSeat) return
+    const targetRaise = customRaiseTo ?? clampedSngRaiseTo
+    const isAllInMove =
+      action === 'all-in' ||
+      (action === 'raise' && targetRaise >= sngMaxTotalBet) ||
+      (action === 'call' && sngToCall >= sngHeroSeat.chips)
+
+    if (isAllInMove) {
+      triggerHaptic('allIn')
+      playSound('chip')
+    } else if (action === 'raise' || action === 'call') {
+      triggerHaptic('tap')
+      playSound('chip')
+    } else {
+      triggerHaptic('tap')
+      playSound('click')
+    }
+
+    setTournament((prev) => {
+      if (!prev) return prev
+      const next = applyTournamentAction(prev, HERO_SEAT_INDEX, {
+        action: isAllInMove && action === 'raise' ? 'all-in' : action,
+        raiseTo: targetRaise,
+      })
+      if (next.street !== prev.street && next.street !== 'showdown') {
+        triggerDealPulse()
+        playSound('deal')
+      }
+      return next
+    })
+  }
+
+  const handleTournamentNextHand = () => {
+    if (!tournament || tournament.street !== 'showdown' || tournament.heroFinished || tournament.tournamentComplete) {
+      return
+    }
+    const next = postBlindsAndAntes(tournament)
+    setTournament(next)
+    setSngRaiseTo(next.currentBet + next.minRaise)
+    triggerDealPulse()
+    if (next.blindJustEscalated) {
+      triggerHaptic('slamStop')
+      playSound('chip')
+    } else {
+      triggerHaptic('tap')
+    }
+    playSound('deal')
+  }
+
+  const handleTournamentForfeit = () => {
+    if (!tournament) return
+    if (sngAiTimerRef.current !== null) {
+      window.clearTimeout(sngAiTimerRef.current)
+      sngAiTimerRef.current = null
+    }
+    if (settledTournamentIdRef.current !== tournament.tournamentId) {
+      settledTournamentIdRef.current = tournament.tournamentId
+      const entryCommit = tournament.tier.entryCommitGc
+      const result: BetResult = {
+        id: `poker-sng-forfeit-${Date.now()}`,
+        game: 'poker',
+        stake: entryCommit,
+        payout: 0,
+        net: -entryCommit,
+        multiplier: 0,
+        won: false,
+        createdAt: Date.now(),
+        meta: {
+          mode: '6-Max SNG Championship',
+          tier: tournament.tier.name,
+          forfeited: true,
+          handsPlayed: tournament.handNumber,
+        },
+      }
+      setResults((old) => [result, ...old].slice(0, 10))
+    }
+    setTournament(null)
+    setSngPodiumOpen(false)
+    setSngForfeitConfirm(false)
+    triggerHaptic('tap')
+  }
+
+  const { sngHostMood, sngHostCallout } = useMemo<{
+    sngHostMood: TableHostMood
+    sngHostCallout: string | null
+  }>(() => {
+    if (!tournament) {
+      return { sngHostMood: 'idle', sngHostCallout: '6-MAX SNG CHAMPIONSHIP' }
+    }
+    if (tournament.heroFinished) {
+      const rank = tournament.seats[HERO_SEAT_INDEX].finishRank
+      if (rank === 1) return { sngHostMood: 'bigwin', sngHostCallout: '🏆 SNG CHAMPION!' }
+      if (rank === 2 || rank === 3) return { sngHostMood: 'win', sngHostCallout: `PODIUM FINISH #${rank}!` }
+      return { sngHostMood: 'bust', sngHostCallout: `ELIMINATED #${rank ?? 6}` }
+    }
+    if (tournament.blindJustEscalated && tournament.street === 'preflop') {
+      return { sngHostMood: 'tension', sngHostCallout: `BLINDS UP · L${sngLevel.level}!` }
+    }
+    if (tournament.isHeadsUp) {
+      return { sngHostMood: 'tension', sngHostCallout: '⚔️ HEADS-UP FINALE!' }
+    }
+    if (tournament.isBubble) {
+      return { sngHostMood: 'tension', sngHostCallout: '🫧 MONEY BUBBLE!' }
+    }
+    if (tournament.street === 'showdown') {
+      const heroWon = Boolean(
+        tournament.lastShowdownSummary?.winners.some((w) => w.seatIndex === HERO_SEAT_INDEX),
+      )
+      return heroWon
+        ? { sngHostMood: 'win', sngHostCallout: 'POT SHIPPED!' }
+        : { sngHostMood: 'idle', sngHostCallout: 'NEXT HAND READY' }
+    }
+    if (sngHeroTurn && sngCoachAdvice) {
+      return { sngHostMood: 'deal', sngHostCallout: sngCoachAdvice.badge }
+    }
+    return { sngHostMood: 'deal', sngHostCallout: `L${sngLevel.level} · ${sngLevel.sb}/${sngLevel.bb}` }
+  }, [tournament, sngLevel, sngHeroTurn, sngCoachAdvice])
 
   // --- Postflop Solver 52-Card Selector Handler ---
   const handlePickSolverCard = (code: string) => {
@@ -1576,15 +1960,33 @@ export function PokerGame() {
     </div>
   )
 
+  const canSpacebarSng = Boolean(
+    studioMode === 'tournament' &&
+      tournament &&
+      !sngPodiumOpen &&
+      ((tournament.street === 'showdown' && !tournament.heroFinished && !tournament.tournamentComplete) ||
+        sngHeroTurn),
+  )
+
   useGameSpacebar(() => {
     if (bigWin) {
       setBigWin(null)
       return
     }
+    if (studioMode === 'tournament' && tournament && !sngPodiumOpen) {
+      if (tournament.street === 'showdown' && !tournament.heroFinished && !tournament.tournamentComplete) {
+        handleTournamentNextHand()
+      } else if (sngHeroTurn) {
+        handleTournamentHeroAction(sngToCall > 0 ? 'call' : 'check')
+      }
+      return
+    }
     if (studioMode === 'table' && !roundActive && balance >= stake) {
       dealNewHand(stake)
     }
-  }, Boolean(bigWin) || (studioMode === 'table' && !roundActive && balance >= stake))
+  }, Boolean(bigWin) || canSpacebarSng || (studioMode === 'table' && !roundActive && balance >= stake))
+
+  const activeSngRunning = Boolean(tournament && !tournament.heroFinished)
 
   return (
     <GameWorkspace
@@ -1592,13 +1994,13 @@ export function PokerGame() {
       onPlay={dealNewHand}
       results={results}
       hideBetDock
-      activeRound={roundActive}
+      activeRound={roundActive || activeSngRunning}
       supportsAuto={false}
       expectedMultiplier={expectedMult}
       turboMode={turboMode}
     >
       <div className="space-y-3">
-        {/* TOP 4-MODE PRO SWITCHER BAR — FULL-WIDTH CINEMA ARENA HEADER */}
+        {/* TOP 5-MODE PRO SWITCHER BAR — FULL-WIDTH CINEMA ARENA HEADER */}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] px-2.5 py-2 shadow-[0_8px_24px_rgba(0,0,0,0.28)] sm:px-3">
           <div
             role="tablist"
@@ -1608,6 +2010,7 @@ export function PokerGame() {
             {(
               [
                 { id: 'table', label: '6-Max Table + Live GTO', shortLabel: 'Table + GTO', icon: Layers },
+                { id: 'tournament', label: '🏆 Tournament (SNG)', shortLabel: '🏆 SNG', icon: Trophy },
                 { id: 'solver', label: 'GTO Range & Postflop Solver', shortLabel: 'GTO Solver', icon: Grid3X3 },
                 { id: 'trainer', label: 'Spot Trainer Drills', shortLabel: 'Spot Drills', icon: Target },
                 { id: 'icm', label: 'ICM Calculator', shortLabel: 'ICM Calc', icon: Calculator },
@@ -1615,28 +2018,64 @@ export function PokerGame() {
             ).map((tab) => {
               const Icon = tab.icon
               const active = studioMode === tab.id
+              const isTournamentTab = tab.id === 'tournament'
               return (
                 <button
                   key={tab.id}
                   type="button"
                   role="tab"
                   aria-selected={active}
-                  onClick={() => setStudioMode(tab.id)}
-                  className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-[11px] font-black transition ${
+                  onClick={() => {
+                    triggerHaptic('tap')
+                    setStudioMode(tab.id)
+                  }}
+                  className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-black transition sm:px-3 ${
                     active
-                      ? 'border-[var(--accent-primary)]/70 bg-[var(--accent-primary)]/18 text-[var(--accent-primary)] shadow-[0_0_14px_rgba(0,231,1,0.16)]'
-                      : 'border-[var(--border)]/80 bg-[var(--bg-canvas)]/75 text-[var(--text-secondary)] hover:border-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                      ? isTournamentTab
+                        ? 'border-[#ffce00]/80 bg-gradient-to-r from-[#ffce00]/22 to-[#00e701]/18 text-[#ffd54f] shadow-[0_0_18px_rgba(255,206,0,0.24)]'
+                        : 'border-[var(--accent-primary)]/70 bg-[var(--accent-primary)]/18 text-[var(--accent-primary)] shadow-[0_0_14px_rgba(0,231,1,0.16)]'
+                      : isTournamentTab
+                        ? 'border-[#ffce00]/40 bg-[#ffce00]/8 text-[#ffd54f] hover:border-[#ffce00]/75 hover:bg-[#ffce00]/16'
+                        : 'border-[var(--border)]/80 bg-[var(--bg-canvas)]/75 text-[var(--text-secondary)] hover:border-[var(--text-muted)] hover:text-[var(--text-primary)]'
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5 shrink-0" />
                   <span className="hidden sm:inline">{tab.label}</span>
                   <span className="sm:hidden">{tab.shortLabel}</span>
+                  {isTournamentTab && activeSngRunning && tournament && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#00e701]/20 px-1.5 py-0.5 text-[9px] font-black text-[#00e701] tabular-nums">
+                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#00e701]" />
+                      {tournament.activePlayersCount}/6
+                    </span>
+                  )}
                 </button>
               )
             })}
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                toggleHaptics()
+                playSound('click')
+                if (!hapticsEnabled) {
+                  // Provide immediate tactile confirmation when enabling vibration
+                  window.setTimeout(() => triggerHaptic('tap'), 10)
+                }
+              }}
+              aria-pressed={hapticsEnabled}
+              title="Toggle tactile vibration feedback on phones & haptic devices"
+              className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-extrabold transition ${
+                hapticsEnabled
+                  ? 'border-[#ffce00]/55 bg-[#ffce00]/12 text-[#ffd54f]'
+                  : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <Vibrate className="h-3.5 w-3.5 shrink-0" />
+              <span className="hidden md:inline">Haptics: {hapticsEnabled ? 'ON' : 'OFF'}</span>
+              <span className="md:hidden">{hapticsEnabled ? 'Vibe' : 'Off'}</span>
+            </button>
             {studioMode === 'table' && (
               <>
                 <button
@@ -1707,7 +2146,13 @@ export function PokerGame() {
                     key={item}
                     type="button"
                     disabled={roundActive}
-                    onClick={() => setMode(item)}
+                    onClick={() => {
+                      setMode(item)
+                      if (item === '6-Max SNG') {
+                        triggerHaptic('tap')
+                        setStudioMode('tournament')
+                      }
+                    }}
                     className={`min-h-[36px] rounded-lg px-3 py-1 text-xs font-extrabold transition ${
                       mode === item
                         ? 'bg-[var(--accent-primary)]/18 text-[var(--accent-primary)] ring-1 ring-[var(--accent-primary)]/50'
@@ -2456,6 +2901,1128 @@ export function PokerGame() {
                 </motion.section>
               )}
             </AnimatePresence>
+          </div>
+        )}
+
+        {/* =================================================================== */}
+        {/* MODE 1B: 6-MAX SIT & GO PRACTICE CHAMPIONSHIP TOURNAMENT ARENA      */}
+        {/* =================================================================== */}
+        {studioMode === 'tournament' && (
+          <div className="space-y-3">
+            {/* TOURNAMENT LOBBY VIEW (WHEN NO ACTIVE SNG) */}
+            {!tournament && (
+              <section
+                aria-label="6-Max Sit and Go Practice Championship Lobby"
+                className="space-y-3.5"
+              >
+                {/* Championship Hero Header */}
+                <div className="relative overflow-hidden rounded-2xl border border-[#ffce00]/45 bg-gradient-to-br from-[#102431] via-[#0c1a25] to-[#08131c] p-4 shadow-[0_14px_38px_rgba(0,0,0,0.42)] sm:p-5">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-[#ffce00]/60 bg-[#ffce00]/16 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#ffd54f]">
+                          <Trophy className="h-3 w-3" />
+                          6-Max Sit &amp; Go Practice Championships
+                        </span>
+                        <span className="rounded-full border border-[#00e701]/45 bg-[#00e701]/12 px-2 py-0.5 text-[10px] font-black uppercase text-[#5eff60]">
+                          100% Virtual Practice GC
+                        </span>
+                      </div>
+                      <h2 className="text-base font-black tracking-tight text-white sm:text-xl">
+                        Fixed-Stack Entry Commit · Escalating Blinds &amp; Antes · Top-3 Payouts
+                      </h2>
+                      <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                        Commit a single fixed Practice GC entry upfront — zero mid-tournament rebuys or top-ups. Outlast 5 distinct AI pros through 8 escalating blind &amp; ante levels to claim 50% / 30% / 20% of the virtual prize pool.
+                      </p>
+                    </div>
+                    <div className="shrink-0 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/90 px-3.5 py-2.5 text-left sm:text-right">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                        Practice Balance
+                      </p>
+                      <p className="text-lg font-black text-[var(--accent-gold)] tabular-nums">
+                        {formatCredits(balance)}
+                      </p>
+                      <p className="text-[10px] font-semibold text-[var(--text-secondary)]">
+                        1st 50% · 2nd 30% · 3rd 20%
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 4-Card Championship Selector Grid */}
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                  {TOURNAMENT_TIERS.map((tier) => {
+                    const canAfford = balance >= tier.entryCommitGc
+                    const startingBb = Math.round(tier.startingChips / BLIND_LEVELS[0].bb)
+                    return (
+                      <article
+                        key={tier.id}
+                        className="flex min-w-0 flex-col justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-4 shadow-[0_12px_30px_rgba(0,0,0,0.34)] transition hover:border-[#ffce00]/60"
+                      >
+                        <div className="space-y-3">
+                          {/* Tier Title & Speed Pill */}
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <span
+                                style={{
+                                  borderColor: `${tier.accentHex}66`,
+                                  color: tier.accentHex,
+                                  backgroundColor: `${tier.accentHex}18`,
+                                }}
+                                className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-black uppercase"
+                              >
+                                <Zap className="h-3 w-3" />
+                                {tier.speedLabel}
+                              </span>
+                              <h3 className="mt-1.5 text-sm font-black tracking-tight text-white">
+                                {tier.name}
+                              </h3>
+                            </div>
+                            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-[#ffce00]/40 bg-[#ffce00]/12 text-[#ffd54f]">
+                              <Trophy className="h-4 w-4" />
+                            </span>
+                          </div>
+
+                          <p className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                            {tier.tagline}
+                          </p>
+
+                          {/* Fixed Entry Commit + Starting Stack Metrics */}
+                          <div className="grid grid-cols-2 gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/85 p-2.5 tabular-nums">
+                            <div>
+                              <p className="text-[9px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                                Practice Entry Commit
+                              </p>
+                              <p className="text-sm font-black text-white">
+                                {formatCredits(tier.entryCommitGc)}
+                              </p>
+                            </div>
+                            <div>
+                              <p className="text-[9px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                                Starting Stack
+                              </p>
+                              <p className="text-sm font-black text-[#5eff60]">
+                                {tier.startingChips.toLocaleString('en-US')}{' '}
+                                <span className="text-[10px] font-bold text-[var(--text-secondary)]">
+                                  ({startingBb} BB)
+                                </span>
+                              </p>
+                            </div>
+                          </div>
+
+                          {/* Top-3 Virtual Prize Pool Breakdown */}
+                          <div className="space-y-1.5 rounded-xl border border-[#ffce00]/30 bg-[#ffce00]/6 p-2.5 tabular-nums">
+                            <div className="flex items-center justify-between text-[11px]">
+                              <span className="font-bold uppercase tracking-wider text-[#ffd54f]">
+                                Prize Pool (6 Seats)
+                              </span>
+                              <strong className="text-xs font-black text-white">
+                                {formatCredits(tier.prizePoolGc)}
+                              </strong>
+                            </div>
+                            <div className="grid grid-cols-3 gap-1 text-center text-[10px]">
+                              <div className="rounded-lg bg-[#0a1822]/85 px-1 py-1">
+                                <p className="font-black text-[#ffd54f]">1st · 50%</p>
+                                <p className="font-extrabold text-white">
+                                  {tier.payoutsGc[0].toLocaleString('en-US')}
+                                </p>
+                              </div>
+                              <div className="rounded-lg bg-[#0a1822]/85 px-1 py-1">
+                                <p className="font-black text-[#cbd5e1]">2nd · 30%</p>
+                                <p className="font-extrabold text-white">
+                                  {tier.payoutsGc[1].toLocaleString('en-US')}
+                                </p>
+                              </div>
+                              <div className="rounded-lg bg-[#0a1822]/85 px-1 py-1">
+                                <p className="font-black text-[#fb923c]">3rd · 20%</p>
+                                <p className="font-extrabold text-white">
+                                  {tier.payoutsGc[2].toLocaleString('en-US')}
+                                </p>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Commit Entry CTA */}
+                        <div className="space-y-1 pt-1">
+                          <button
+                            type="button"
+                            disabled={!canAfford}
+                            onClick={() => startTournamentSng(tier)}
+                            className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#00e701] to-[#10d978] px-3 py-2 text-xs font-black uppercase tracking-wider text-[#04180a] shadow-[0_6px_20px_rgba(0,231,1,0.28)] transition hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            <Coins className="h-4 w-4 shrink-0" />
+                            <span>Commit Entry &amp; Join Table</span>
+                          </button>
+                          {!canAfford && (
+                            <p className="text-center text-[10px] font-bold text-[#ff8fa3]">
+                              Need {formatCredits(tier.entryCommitGc)} Practice GC to commit
+                            </p>
+                          )}
+                        </div>
+                      </article>
+                    )
+                  })}
+                </div>
+
+                {/* Collapsible 8-Level Blind/Ante Structure & 5 AI Archetypes Preview */}
+                <div className="rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-3.5">
+                  <button
+                    type="button"
+                    onClick={() => setSngScheduleOpen((v) => !v)}
+                    className="flex w-full items-center justify-between gap-2 text-left"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-black uppercase tracking-wider text-white">
+                        8-Level Blind &amp; Ante Structure + 5 AI Archetype Opponents
+                      </span>
+                      <span className="rounded-full border border-[var(--border)] bg-[var(--bg-canvas)] px-2 py-0.5 text-[10px] font-bold text-[var(--text-secondary)]">
+                        L1 50/100 (A15) → L8 1,500/3,000 (A500)
+                      </span>
+                    </div>
+                    <ChevronDown
+                      className={`h-4 w-4 shrink-0 text-[var(--text-secondary)] transition-transform ${
+                        sngScheduleOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+
+                  {sngScheduleOpen && (
+                    <div className="mt-3 grid gap-3 lg:grid-cols-2">
+                      {/* 8 Blind & Ante Levels */}
+                      <div className="overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 p-2.5">
+                        <p className="mb-2 text-[10px] font-black uppercase tracking-wider text-[var(--accent-gold)]">
+                          Escalating Blind &amp; Ante Schedule
+                        </p>
+                        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 tabular-nums">
+                          {BLIND_LEVELS.map((lvl) => (
+                            <div
+                              key={lvl.level}
+                              className="rounded-lg border border-[var(--border)] bg-[var(--bg-panel)]/80 px-2 py-1.5 text-[11px]"
+                            >
+                              <p className="text-[10px] font-black text-[#ffce00]">Level {lvl.level}</p>
+                              <p className="font-extrabold text-white">
+                                {lvl.sb.toLocaleString('en-US')}/{lvl.bb.toLocaleString('en-US')}
+                              </p>
+                              <p className="text-[10px] text-[var(--text-secondary)]">
+                                Ante {lvl.ante}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* 5 AI Opponent Profiles */}
+                      <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 p-2.5">
+                        <p className="mb-2 text-[10px] font-black uppercase tracking-wider text-[#5eff60]">
+                          6-Max Table Lineup (5 AI Archetypes)
+                        </p>
+                        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                          {AI_ARCHETYPES.map((ai) => (
+                            <div
+                              key={ai.id}
+                              className="flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)]/80 px-2 py-1.5"
+                            >
+                              <img
+                                src={ai.avatar}
+                                alt={`${ai.name} avatar`}
+                                className="h-8 w-8 shrink-0 rounded-full border border-[#d4af37]/60 object-cover"
+                              />
+                              <div className="min-w-0">
+                                <p className="truncate text-xs font-black text-white">
+                                  {ai.name}{' '}
+                                  <span className="text-[10px] font-bold text-[#ffd54f]">
+                                    ({ai.archetype})
+                                  </span>
+                                </p>
+                                <p className="text-[10px] font-semibold text-[var(--text-muted)] tabular-nums">
+                                  VPIP {Math.round(ai.vpip * 100)}% · PFR {Math.round(ai.pfr * 100)}% · Jam ≤{ai.shortStackShoveBb} BB
+                                </p>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </section>
+            )}
+
+            {/* LIVE 6-MAX TOURNAMENT TABLE VIEW */}
+            {tournament && sngHeroSeat && (
+              <section
+                aria-label="Live 6-Max Sit and Go Tournament Table"
+                className="space-y-3"
+              >
+                {/* TOP CHAMPIONSHIP HUD BAR */}
+                <div className="space-y-2.5 rounded-2xl border border-[#ffce00]/40 bg-[var(--bg-panel)]/95 p-2.5 shadow-[0_12px_30px_rgba(0,0,0,0.38)] sm:p-3">
+                  {/* Row 1: Dealer Host + Blind Level + Progress + Players Left + ICM + Leave */}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Live2DTableHost
+                      hostId="poker"
+                      mood={sngHostMood}
+                      callout={sngHostCallout}
+                      compact
+                      className="w-full sm:w-auto sm:max-w-[245px]"
+                    />
+
+                    {/* Key Championship Metric Pills */}
+                    <div className="grid w-full grid-cols-2 gap-1.5 sm:flex sm:w-auto sm:flex-1 sm:flex-wrap sm:items-center sm:justify-end">
+                      {/* Blind & Ante Pill */}
+                      <div
+                        className={`min-w-0 rounded-xl border px-2.5 py-1.5 tabular-nums ${
+                          tournament.blindJustEscalated
+                            ? 'border-[#ffce00] bg-[#ffce00]/18 shadow-[0_0_16px_rgba(255,206,0,0.28)]'
+                            : 'border-[var(--border)] bg-[var(--bg-canvas)]'
+                        }`}
+                      >
+                        <p className="text-[9px] font-bold uppercase tracking-wider text-[#ffd54f]">
+                          L{sngLevel.level} Blinds &amp; Ante
+                        </p>
+                        <p className="truncate text-xs font-black text-white">
+                          {sngLevel.sb.toLocaleString('en-US')}/{sngLevel.bb.toLocaleString('en-US')} · A{sngLevel.ante}
+                        </p>
+                      </div>
+
+                      {/* Players Left */}
+                      <div className="min-w-0 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 py-1.5 tabular-nums">
+                        <p className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                          <Users className="h-3 w-3 text-[#7cc4ff]" />
+                          Players Left
+                        </p>
+                        <p className="text-xs font-black text-white">
+                          {tournament.activePlayersCount}/6{' '}
+                          <span className="text-[10px] font-bold text-[var(--text-secondary)]">
+                            · Top 3 Paid
+                          </span>
+                        </p>
+                      </div>
+
+                      {/* Hero BB Stack */}
+                      <div className="min-w-0 rounded-xl border border-[#00e701]/40 bg-[#00e701]/10 px-2.5 py-1.5 tabular-nums">
+                        <p className="text-[9px] font-bold uppercase tracking-wider text-[#5eff60]">
+                          Your Stack
+                        </p>
+                        <p className="truncate text-xs font-black text-white">
+                          {sngIcmEquity ? sngIcmEquity.heroBbStack.toFixed(1) : '0.0'} BB{' '}
+                          <span className="text-[10px] font-bold text-[#9cb6cf]">
+                            ({sngHeroSeat.chips.toLocaleString('en-US')})
+                          </span>
+                        </p>
+                      </div>
+
+                      {/* Live ICM Equity Pill */}
+                      {sngIcmEquity && (
+                        <div className="min-w-0 rounded-xl border border-[#ffce00]/45 bg-[#ffce00]/12 px-2.5 py-1.5 tabular-nums">
+                          <p className="text-[9px] font-bold uppercase tracking-wider text-[#ffd54f]">
+                            ICM Equity ({sngIcmEquity.heroPrizeSharePct.toFixed(1)}%)
+                          </p>
+                          <p className="truncate text-xs font-black text-white">
+                            ICM EV: {formatCredits(sngIcmEquity.heroGcEv)}
+                          </p>
+                        </div>
+                      )}
+
+                      {/* Leave / Forfeit Button */}
+                      {!tournament.heroFinished && (
+                        <div className="col-span-2 flex items-center justify-end sm:col-span-1">
+                          {sngForfeitConfirm ? (
+                            <div className="flex items-center gap-1 rounded-xl border border-[#ed4163]/70 bg-[#ed4163]/16 px-2 py-1">
+                              <span className="text-[10px] font-black text-[#ff9bb0]">Forfeit?</span>
+                              <button
+                                type="button"
+                                onClick={handleTournamentForfeit}
+                                className="rounded-lg bg-[#ed4163] px-2 py-1 text-[10px] font-black text-white"
+                              >
+                                Yes
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setSngForfeitConfirm(false)}
+                                className="rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] px-2 py-1 text-[10px] font-bold text-[var(--text-secondary)]"
+                              >
+                                No
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setSngForfeitConfirm(true)}
+                              title="Leave SNG (forfeits entry commit)"
+                              className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-[10px] font-extrabold text-[var(--text-muted)] transition hover:border-[#ed4163]/60 hover:text-[#ff9bb0]"
+                            >
+                              <LogOut className="h-3.5 w-3.5" />
+                              <span>Leave</span>
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Row 2: Hands-to-Next-Level Progress Bar + Dramatic BUBBLE / HEADS-UP / ITM Badges */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)]/60 pt-2">
+                    <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                      <span className="shrink-0 text-[10px] font-black uppercase tracking-wider text-[var(--text-secondary)] tabular-nums">
+                        Hand #{tournament.handNumber}
+                      </span>
+                      <div className="h-2 min-w-[72px] flex-1 overflow-hidden rounded-full bg-[var(--bg-canvas)]">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-[#00e701] via-[#ffce00] to-[#f59e0b] transition-all duration-300"
+                          style={{
+                            width: sngNextLevel
+                              ? `${Math.min(100, Math.round((tournament.handsAtCurrentLevel / tournament.tier.handsPerLevel) * 100))}%`
+                              : '100%',
+                          }}
+                        />
+                      </div>
+                      <span className="shrink-0 text-[10px] font-bold text-[var(--text-muted)] tabular-nums">
+                        {sngNextLevel
+                          ? `${sngHandsUntilNext} ${sngHandsUntilNext === 1 ? 'hand' : 'hands'} → L${sngNextLevel.level} (${sngNextLevel.sb}/${sngNextLevel.bb} A${sngNextLevel.ante})`
+                          : 'MAX BLINDS (L8)'}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="rounded-full border border-[#ffce00]/40 bg-[#ffce00]/10 px-2.5 py-0.5 text-[10px] font-black text-[#ffd54f] tabular-nums">
+                        {tournament.tier.shortName} · Pool {formatCredits(tournament.tier.prizePoolGc)}
+                      </span>
+                      {tournament.isBubble && (
+                        <span className="inline-flex animate-pulse items-center gap-1 rounded-full border border-[#f59e0b] bg-[#f59e0b]/22 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#fde68a] shadow-[0_0_14px_rgba(245,158,11,0.4)]">
+                          <ShieldAlert className="h-3.5 w-3.5" />
+                          BUBBLE ALERT · 4 LEFT
+                        </span>
+                      )}
+                      {tournament.inTheMoney && !tournament.isHeadsUp && !tournament.tournamentComplete && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-[#00e701]/70 bg-[#00e701]/18 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#5eff60]">
+                          <Coins className="h-3 w-3" />
+                          IN THE MONEY · TOP 3
+                        </span>
+                      )}
+                      {tournament.isHeadsUp && !tournament.tournamentComplete && (
+                        <span className="inline-flex animate-pulse items-center gap-1 rounded-full border border-[#ffce00] bg-gradient-to-r from-[#ffce00]/28 to-[#00e701]/24 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#fff3bf] shadow-[0_0_16px_rgba(255,206,0,0.45)]">
+                          <Crown className="h-3.5 w-3.5 text-[#ffce00]" />
+                          HEADS-UP FINALE · 2 LEFT
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* 6-SEAT OVAL EMERALD FELT TOURNAMENT TABLE */}
+                <div className="relative overflow-hidden rounded-[26px] border-[3px] border-[#b98b3e]/80 bg-gradient-to-b from-[#4c2716] via-[#2e150c] to-[#1a0b06] p-1.5 shadow-[0_24px_60px_rgba(0,0,0,0.62),inset_0_2px_4px_rgba(255,215,128,0.28)] sm:rounded-[72px] sm:p-3 lg:rounded-[104px]">
+                  <div className="relative flex min-h-[450px] flex-col justify-between gap-2.5 overflow-hidden rounded-[20px] border-2 border-[#d4af37]/55 bg-[radial-gradient(ellipse_at_50%_40%,#177c50_0%,#0f5737_46%,#083421_82%,#052115_100%)] px-2 py-2.5 shadow-[inset_0_0_64px_rgba(0,0,0,0.58),inset_0_1px_0_rgba(255,255,255,0.14)] sm:min-h-[520px] sm:gap-4 sm:rounded-[60px] sm:px-5 sm:py-4 lg:rounded-[90px]">
+                    {/* Inner brass betting oval */}
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-2.5 rounded-[14px] border border-[#f5c451]/18 sm:inset-5 sm:rounded-[50px] lg:rounded-[78px]"
+                    />
+
+                    {/* Top Status Ribbon & Street Pills */}
+                    <div className="relative z-10 flex flex-wrap items-center justify-between gap-1.5 px-0.5">
+                      <span className="max-w-full truncate rounded-full border border-white/15 bg-[#071520]/90 px-3 py-1 text-[10px] font-bold text-white shadow sm:text-[11px]">
+                        {tournament.statusMessage}
+                      </span>
+
+                      <div className="flex items-center gap-0.5 rounded-full border border-white/15 bg-[#071520]/90 p-0.5 text-[9px] font-extrabold uppercase shadow">
+                        {STREETS.map((s) => (
+                          <span
+                            key={`sng-st-${s}`}
+                            className={`rounded-full px-1.5 py-0.5 transition sm:px-2 ${
+                              tournament.street === s
+                                ? 'bg-[#ffce00] text-[#171204]'
+                                : 'text-[#8ea5bc]'
+                            }`}
+                          >
+                            {s === 'preflop' ? 'Pre' : s === 'showdown' ? 'Show' : s}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* 5 AI OPPONENTS AROUND THE UPPER OVAL ARC */}
+                    <div className="relative z-10 flex flex-wrap justify-center gap-1.5 sm:grid sm:grid-cols-5 sm:items-start sm:gap-2.5">
+                      {tournament.seats.slice(0, 5).map((seat, idx) => {
+                        const isDealer = tournament.dealerSeatIndex === seat.seatIndex && !seat.eliminated
+                        const isActiveTurn = tournament.activeSeatIndex === seat.seatIndex
+                        const stackBb = round2(seat.chips / Math.max(1, sngLevel.bb))
+                        const arcOffset =
+                          idx === 0 || idx === 4
+                            ? 'sm:mt-6'
+                            : idx === 1 || idx === 3
+                              ? 'sm:mt-1.5'
+                              : 'sm:mt-0'
+
+                        return (
+                          <div
+                            key={seat.id}
+                            className={`relative flex w-[calc(33.333%-4px)] min-w-0 flex-col items-center rounded-2xl border px-1.5 py-1.5 text-center backdrop-blur-md transition sm:w-auto sm:px-2 sm:py-2.5 ${arcOffset} ${
+                              seat.eliminated
+                                ? 'border-white/10 bg-[#071018]/65 opacity-45 grayscale'
+                                : seat.isWinner
+                                  ? 'border-[#ffce00] bg-[#16281c]/95 ring-2 ring-[#ffce00]/60 shadow-[0_0_24px_rgba(255,206,0,0.45)]'
+                                  : isActiveTurn
+                                    ? 'border-[#00e701] bg-[#0b1f2a]/95 ring-2 ring-[#00e701]/60 shadow-[0_0_20px_rgba(0,231,1,0.38)]'
+                                    : seat.folded
+                                      ? 'border-white/10 bg-[#08131d]/70 opacity-60'
+                                      : 'border-white/20 bg-[#091824]/92 shadow-[0_8px_20px_rgba(0,0,0,0.42)]'
+                            }`}
+                          >
+                            {/* Dealer Puck */}
+                            {isDealer && (
+                              <motion.span
+                                layoutId="sng-dealer-puck"
+                                className="absolute -right-1.5 -top-1.5 z-20 grid h-5 w-5 place-items-center rounded-full border-2 border-[#08141e] bg-[#ffce00] text-[9px] font-black text-[#171204] shadow-md sm:h-6 sm:w-6 sm:text-[10px]"
+                                title="Dealer Button"
+                              >
+                                D
+                              </motion.span>
+                            )}
+
+                            {/* SB / BB Blind Tag */}
+                            {seat.blindTag && !seat.eliminated && (
+                              <span
+                                className={`absolute -left-1.5 -top-1.5 z-20 rounded-full border px-1.5 py-0.5 text-[8px] font-black uppercase shadow sm:text-[9px] ${
+                                  seat.blindTag === 'BB'
+                                    ? 'border-[#f59e0b] bg-[#f59e0b] text-[#171204]'
+                                    : 'border-[#38bdf8] bg-[#38bdf8] text-[#051824]'
+                                }`}
+                              >
+                                {seat.blindTag}
+                              </span>
+                            )}
+
+                            {/* Avatar */}
+                            <div
+                              className={`relative rounded-full p-0.5 ${
+                                seat.eliminated
+                                  ? 'bg-slate-600/50'
+                                  : seat.isWinner
+                                    ? 'bg-gradient-to-tr from-[#ffce00] to-[#fff0a6]'
+                                    : isActiveTurn
+                                      ? 'bg-gradient-to-tr from-[#00e701] to-[#69ff97]'
+                                      : 'bg-gradient-to-tr from-[#d4af37]/75 to-white/35'
+                              }`}
+                            >
+                              {seat.avatar && (
+                                <img
+                                  src={seat.avatar}
+                                  alt={`${seat.name} avatar`}
+                                  className="h-8 w-8 rounded-full bg-[#0e2030] object-cover sm:h-10 sm:w-10"
+                                  draggable={false}
+                                />
+                              )}
+                            </div>
+
+                            {/* Name & Archetype */}
+                            <p className="mt-1 max-w-full truncate text-[10px] font-extrabold tracking-tight text-white sm:text-xs">
+                              {seat.name}
+                            </p>
+                            {seat.archetype && (
+                              <p className="max-w-full truncate text-[8px] font-bold uppercase tracking-wider text-[#9cb6cf] sm:text-[9px]">
+                                {seat.archetype.shortTag}
+                              </p>
+                            )}
+
+                            {/* Stack (BB + chips) OR Eliminated BUST #N */}
+                            {seat.eliminated ? (
+                              <span className="mt-1 inline-flex items-center rounded-full border border-[#ed4163]/65 bg-[#ed4163]/20 px-2 py-0.5 text-[9px] font-black uppercase text-[#ff8fa3]">
+                                BUST #{seat.finishRank ?? 6}
+                              </span>
+                            ) : (
+                              <>
+                                <span className="mt-0.5 inline-flex items-center gap-1 rounded-full border border-[#f5c451]/55 bg-[#10212e] px-1.5 py-0.5 text-[9px] font-black text-[#ffd54f] tabular-nums sm:px-2 sm:text-[10px]">
+                                  <span>{stackBb.toFixed(1)} BB</span>
+                                  <span className="hidden text-[#9cb6cf] sm:inline">
+                                    · {seat.chips.toLocaleString('en-US')}
+                                  </span>
+                                </span>
+                                <span className="text-[8px] font-bold text-[#9cb6cf] tabular-nums sm:hidden">
+                                  {seat.chips.toLocaleString('en-US')}
+                                </span>
+
+                                {/* Action / Street Bet Badge */}
+                                <span
+                                  className={`mt-1 inline-flex max-w-full truncate rounded-full border px-1.5 py-0.5 text-[8px] font-black uppercase tracking-wide sm:px-2 sm:text-[9px] ${
+                                    seat.allIn
+                                      ? 'border-[#ffce00] bg-[#ffce00]/25 text-[#fff3bf]'
+                                      : botActionBadgeTone(seat.handName ?? seat.lastAction)
+                                  }`}
+                                >
+                                  {seat.handName ?? seat.lastAction}
+                                </span>
+                              </>
+                            )}
+
+                            {/* Opponent Cards (facedown during hand, face-up at showdown) */}
+                            {!seat.eliminated && !seat.folded && seat.cards.length > 0 && (
+                              <div className="mt-1">
+                                <CardRow
+                                  cards={seat.cards}
+                                  hidden={tournament.street !== 'showdown'}
+                                  size="xs"
+                                  turbo={turboMode}
+                                />
+                              </div>
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+
+                    {/* CENTER FELT: POT + ANTE/BLIND CHIPS + COMMUNITY BOARD */}
+                    <div className="relative z-10 mx-auto flex w-full max-w-[500px] flex-col items-center gap-2 rounded-3xl border border-[#f5c451]/25 bg-[#062318]/75 px-2 py-2.5 shadow-[inset_0_2px_18px_rgba(0,0,0,0.42)] backdrop-blur-[2px] sm:px-5 sm:py-3.5">
+                      <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
+                        <motion.div
+                          key={tournament.pot}
+                          initial={{ scale: 1.08 }}
+                          animate={{ scale: 1 }}
+                          transition={{ type: 'spring', stiffness: 320, damping: 18 }}
+                          className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#ffce00]/75 bg-[#081621]/95 px-3.5 py-1 shadow-[0_6px_18px_rgba(0,0,0,0.45)]"
+                        >
+                          <span className="h-2 w-2 rounded-full bg-[#ffce00] shadow-[0_0_8px_#ffce00]" />
+                          <span className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-[#ffd54f]">
+                            Pot
+                          </span>
+                          <strong className="text-sm font-black text-white tabular-nums sm:text-base">
+                            {(tournament.street === 'showdown'
+                              ? tournament.lastShowdownSummary?.totalPot ?? 0
+                              : tournament.pot
+                            ).toLocaleString('en-US')}
+                          </strong>
+                          <span className="text-[10px] font-bold text-[#9cb6cf] tabular-nums">
+                            (
+                            {round2(
+                              (tournament.street === 'showdown'
+                                ? tournament.lastShowdownSummary?.totalPot ?? 0
+                                : tournament.pot) / Math.max(1, sngLevel.bb),
+                            ).toFixed(1)}{' '}
+                            BB)
+                          </span>
+                        </motion.div>
+
+                        <span className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-[#081a14]/90 px-2.5 py-1 text-[10px] font-bold text-[#9cb6cf] tabular-nums">
+                          SB {sngLevel.sb} · BB {sngLevel.bb} · ANTE {sngLevel.ante}
+                        </span>
+                      </div>
+
+                      {/* Community Board Cards (360px-safe responsive `board` size) */}
+                      <div className="flex min-h-[78px] items-center justify-center gap-1 sm:min-h-[110px] sm:gap-2">
+                        {tournament.board.length > 0 ? (
+                          <CardRow
+                            cards={tournament.board}
+                            size="board"
+                            turbo={turboMode}
+                            activeGlow={tournament.street !== 'idle'}
+                          />
+                        ) : (
+                          Array.from({ length: 5 }, (_, slot) => (
+                            <div
+                              key={`sng-slot-${slot}`}
+                              className="grid h-[72px] w-[50px] place-items-center rounded-[8px] border border-dashed border-[#f5c451]/35 bg-[#041b12]/65 text-[8px] font-black tracking-wider text-[#8cc7ab] min-[400px]:h-[80px] min-[400px]:w-[56px] sm:h-[104px] sm:w-[74px] sm:rounded-[11px] sm:text-[10px]"
+                            >
+                              {slot < 3 ? 'FLOP' : slot === 3 ? 'TURN' : 'RIVER'}
+                            </div>
+                          ))
+                        )}
+                      </div>
+
+                      {/* Side-Pot Pills when multi-way all-in created >1 pot */}
+                      {tournament.lastShowdownSummary && tournament.lastShowdownSummary.pots.length > 1 && (
+                        <div className="flex flex-wrap items-center justify-center gap-1.5 text-[10px] font-bold tabular-nums">
+                          {tournament.lastShowdownSummary.pots.map((sp) => (
+                            <span
+                              key={`sp-${sp.potIndex}`}
+                              className="rounded-full border border-[#ffce00]/40 bg-[#081621]/90 px-2 py-0.5 text-[#ffd54f]"
+                            >
+                              {sp.potIndex === 0 ? 'Main Pot' : `Side Pot ${sp.potIndex}`}:{' '}
+                              {sp.amount.toLocaleString('en-US')}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* BOTTOM-CENTER: HERO SEAT + HOLE CARDS + LIVE GTO PUSH/FOLD COACH PILL */}
+                    <div className="relative z-10 flex flex-col items-center gap-2">
+                      {/* Live GTO Push/Fold Coach Pill */}
+                      {sngCoachAdvice && !sngHeroSeat.eliminated && (
+                        <div
+                          className={`inline-flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-full border px-3 py-1 text-[10px] font-black shadow-lg backdrop-blur-md sm:text-[11px] ${
+                            sngCoachAdvice.tone === 'shove'
+                              ? 'border-[#ffce00] bg-[#ffce00]/22 text-[#fff3bf] shadow-[0_0_16px_rgba(255,206,0,0.3)]'
+                              : sngCoachAdvice.tone === 'raise'
+                                ? 'border-[#00e701]/75 bg-[#00e701]/18 text-[#5eff60]'
+                                : sngCoachAdvice.tone === 'call'
+                                  ? 'border-[#38bdf8]/70 bg-[#1475e1]/22 text-[#93c5fd]'
+                                  : sngCoachAdvice.tone === 'fold'
+                                    ? 'border-[#ed4163]/70 bg-[#ed4163]/20 text-[#ff9bb0]'
+                                    : 'border-white/25 bg-[#0a1c2a]/90 text-white'
+                          }`}
+                        >
+                          <Brain className="h-3.5 w-3.5 shrink-0" />
+                          <span>{sngCoachAdvice.badge}</span>
+                          <span className="hidden text-[10px] font-semibold opacity-85 sm:inline">
+                            · {sngCoachAdvice.detail}
+                          </span>
+                        </div>
+                      )}
+
+                      <div
+                        className={`relative flex flex-wrap items-center justify-center gap-3 rounded-2xl border-2 px-3.5 py-2 backdrop-blur-md transition sm:gap-5 sm:px-5 sm:py-3 ${
+                          sngHeroSeat.eliminated
+                            ? 'border-[#ed4163]/65 bg-[#200c14]/90 opacity-80'
+                            : sngHeroSeat.isWinner
+                              ? 'border-[#00e701] bg-[#092418]/95 ring-2 ring-[#00e701]/55 shadow-[0_0_28px_rgba(0,231,1,0.38)]'
+                              : sngHeroTurn
+                                ? 'border-[#ffce00] bg-[#091824]/95 ring-2 ring-[#ffce00]/50 shadow-[0_0_26px_rgba(255,206,0,0.34)]'
+                                : 'border-white/25 bg-[#091824]/92 shadow-[0_12px_28px_rgba(0,0,0,0.48)]'
+                        }`}
+                      >
+                        {tournament.dealerSeatIndex === HERO_SEAT_INDEX && !sngHeroSeat.eliminated && (
+                          <motion.span
+                            layoutId="sng-dealer-puck"
+                            className="absolute -right-2 -top-2 z-20 grid h-6 w-6 place-items-center rounded-full border-2 border-[#08141e] bg-[#ffce00] text-[10px] font-black text-[#171204] shadow-md"
+                            title="Dealer Button"
+                          >
+                            D
+                          </motion.span>
+                        )}
+                        {sngHeroSeat.blindTag && !sngHeroSeat.eliminated && (
+                          <span
+                            className={`absolute -left-2 -top-2 z-20 rounded-full border px-2 py-0.5 text-[9px] font-black uppercase shadow ${
+                              sngHeroSeat.blindTag === 'BB'
+                                ? 'border-[#f59e0b] bg-[#f59e0b] text-[#171204]'
+                                : 'border-[#38bdf8] bg-[#38bdf8] text-[#051824]'
+                            }`}
+                          >
+                            {sngHeroSeat.blindTag}
+                          </span>
+                        )}
+
+                        <div className="space-y-1 text-left">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="text-xs font-black tracking-tight text-white sm:text-sm">
+                              {sngHeroSeat.name}
+                            </p>
+                            <span className="rounded-md border border-[#ffce00]/55 bg-[#ffce00]/18 px-1.5 py-0.5 text-[10px] font-black text-[#ffce00]">
+                              {sngHeroSeat.position}
+                            </span>
+                            {sngHeroTurn && (
+                              <span className="rounded-full bg-[#00e701] px-2 py-0.5 text-[9px] font-black uppercase text-[#04180a]">
+                                Your Turn
+                              </span>
+                            )}
+                            {sngHeroSeat.allIn && !sngHeroSeat.eliminated && (
+                              <span className="rounded-full bg-[#ffce00] px-2 py-0.5 text-[9px] font-black uppercase text-[#171204]">
+                                ALL-IN
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] font-extrabold text-[#5eff60] sm:text-xs">
+                            {sngHeroSeat.handName ??
+                              describePokerStrength(sngHeroSeat.cards, tournament.board)}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold tabular-nums sm:text-[11px]">
+                            <span className="rounded-full border border-[#f5c451]/50 bg-[#10212e] px-2 py-0.5 text-[#ffd54f]">
+                              {round2(sngHeroSeat.chips / Math.max(1, sngLevel.bb)).toFixed(1)} BB ·{' '}
+                              {sngHeroSeat.chips.toLocaleString('en-US')}
+                            </span>
+                            {sngHeroSeat.currentBet > 0 && (
+                              <span className="text-[#9cb6cf]">
+                                Bet {sngHeroSeat.currentBet.toLocaleString('en-US')}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {sngHeroSeat.cards.length > 0 ? (
+                          <CardRow
+                            cards={sngHeroSeat.cards}
+                            size="lg"
+                            turbo={turboMode}
+                            activeGlow={sngHeroTurn || Boolean(sngHeroSeat.isWinner)}
+                          />
+                        ) : (
+                          <div className="flex gap-2">
+                            {[0, 1].map((i) => (
+                              <div
+                                key={`sng-hero-empty-${i}`}
+                                className="grid h-[96px] w-[68px] place-items-center rounded-[11px] border border-dashed border-[#f5c451]/40 bg-[#051822]/70 text-[10px] font-extrabold text-[#8ea8c2]"
+                              >
+                                HERO
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* STICKY BOTTOM BETTING TRAY ON MOBILE (360px/390px) · STATIC ON DESKTOP */}
+                <div className="sticky bottom-0 z-20 space-y-2.5 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)]/95 p-2.5 pb-[max(0.65rem,env(safe-area-inset-bottom))] shadow-[0_14px_34px_rgba(0,0,0,0.48)] backdrop-blur-md sm:p-3 lg:static">
+                  {tournament.heroFinished ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs font-black text-white">
+                        Tournament Finished · Place #{sngHeroSeat.finishRank ?? 6}
+                        {sngHeroSeat.payoutGc > 0
+                          ? ` · Won ${formatCredits(sngHeroSeat.payoutGc)}`
+                          : ''}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setSngPodiumOpen(true)}
+                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#ffce00] px-4 py-2 text-xs font-black uppercase text-[#171204]"
+                        >
+                          <Trophy className="h-4 w-4" />
+                          View Podium
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTournament(null)
+                            setSngPodiumOpen(false)
+                          }}
+                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] px-4 py-2 text-xs font-black uppercase text-white"
+                        >
+                          SNG Lobby
+                        </button>
+                      </div>
+                    </div>
+                  ) : tournament.street === 'showdown' ? (
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-black text-white sm:text-sm">
+                          {tournament.statusMessage}
+                        </p>
+                        {tournament.lastShowdownSummary &&
+                          tournament.lastShowdownSummary.eliminatedThisHand.length > 0 && (
+                            <p className="text-[11px] font-bold text-[#ffd54f]">
+                              Eliminated:{' '}
+                              {tournament.lastShowdownSummary.eliminatedThisHand
+                                .map((e) => `${e.name} (#${e.finishRank})`)
+                                .join(', ')}
+                            </p>
+                          )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleTournamentNextHand}
+                        className="inline-flex min-h-[46px] shrink-0 items-center justify-center gap-2 rounded-xl bg-[#00e701] px-5 py-2 text-xs font-black uppercase tracking-wider text-[#04180a] shadow-[0_0_20px_rgba(0,231,1,0.34)] transition hover:brightness-110 active:scale-[0.98]"
+                      >
+                        <Play className="h-4 w-4 fill-current" />
+                        <span>Deal Next Hand (Space)</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      {/* Primary 3 Action Buttons */}
+                      <div className="grid grid-cols-3 gap-2">
+                        <button
+                          type="button"
+                          disabled={!sngHeroTurn || sngToCall === 0}
+                          onClick={() => handleTournamentHeroAction('fold')}
+                          className="min-h-[44px] rounded-xl border border-[#ed4163]/75 bg-[#ed4163]/20 px-2 py-2 text-xs font-black uppercase tracking-wider text-[#ff9bb0] transition hover:bg-[#ed4163] hover:text-white active:scale-[0.98] disabled:opacity-35 sm:text-sm"
+                        >
+                          Fold
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!sngHeroTurn}
+                          onClick={() =>
+                            handleTournamentHeroAction(sngToCall > 0 ? 'call' : 'check')
+                          }
+                          className={`min-h-[44px] rounded-xl px-2 py-2 text-xs font-black uppercase tracking-wider shadow-[0_4px_14px_rgba(20,117,225,0.32)] transition hover:brightness-110 active:scale-[0.98] disabled:opacity-35 sm:text-sm ${
+                            sngToCall > 0 && sngToCall >= sngHeroSeat.chips
+                              ? 'bg-[#ffce00] text-[#171204]'
+                              : 'bg-[#1475e1] text-white'
+                          }`}
+                        >
+                          {sngToCall === 0
+                            ? 'Check'
+                            : sngToCall >= sngHeroSeat.chips
+                              ? `Call All-In`
+                              : `Call ${sngToCall.toLocaleString('en-US')}`}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!sngHeroTurn || !sngCanRaise}
+                          onClick={() =>
+                            handleTournamentHeroAction(
+                              clampedSngRaiseTo >= sngMaxTotalBet ? 'all-in' : 'raise',
+                              clampedSngRaiseTo,
+                            )
+                          }
+                          className={`min-h-[44px] rounded-xl px-2 py-2 text-xs font-black uppercase tracking-wider transition hover:brightness-110 active:scale-[0.98] disabled:opacity-35 sm:text-sm ${
+                            clampedSngRaiseTo >= sngMaxTotalBet
+                              ? 'bg-gradient-to-r from-[#ffce00] to-[#f59e0b] text-[#171204] shadow-[0_4px_18px_rgba(255,206,0,0.38)]'
+                              : 'bg-[#00e701] text-[#051a08] shadow-[0_4px_16px_rgba(0,231,1,0.32)]'
+                          }`}
+                        >
+                          {clampedSngRaiseTo >= sngMaxTotalBet
+                            ? `ALL-IN ${sngMaxTotalBet.toLocaleString('en-US')}`
+                            : tournament.currentBet === 0
+                              ? `Bet ${clampedSngRaiseTo.toLocaleString('en-US')}`
+                              : `Raise ${clampedSngRaiseTo.toLocaleString('en-US')}`}
+                        </button>
+                      </div>
+
+                      {/* Raise Slider + Quick Sizing Presets */}
+                      <div className="flex flex-col gap-2 border-t border-[var(--border)]/60 pt-2 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="flex min-w-0 flex-1 items-center gap-2">
+                          <span className="shrink-0 text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+                            Size
+                          </span>
+                          <input
+                            type="range"
+                            aria-label="Tournament raise amount"
+                            min={sngMinRaiseTo}
+                            max={Math.max(sngMinRaiseTo, sngMaxTotalBet)}
+                            step={Math.max(25, Math.round(sngLevel.sb / 2))}
+                            value={clampedSngRaiseTo}
+                            onChange={(e) => setSngRaiseTo(Number(e.target.value))}
+                            disabled={!sngCanRaise}
+                            className="h-2 min-w-0 flex-1 cursor-pointer accent-[#ffce00] disabled:opacity-40"
+                          />
+                          <span className="shrink-0 rounded-md border border-[var(--border)] bg-[var(--bg-canvas)] px-2 py-0.5 text-[11px] font-black text-[#ffd54f] tabular-nums">
+                            {round2(clampedSngRaiseTo / Math.max(1, sngLevel.bb)).toFixed(1)} BB
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-1 sm:flex sm:flex-wrap sm:items-center">
+                          {[
+                            { label: 'Min', val: sngMinRaiseTo, allIn: false },
+                            { label: '2.2×', val: Math.round(sngLevel.bb * 2.2), allIn: false },
+                            { label: '3×', val: Math.round(sngLevel.bb * 3), allIn: false },
+                            {
+                              label: '½ Pot',
+                              val: Math.round(tournament.currentBet + tournament.pot * 0.5),
+                              allIn: false,
+                            },
+                            {
+                              label: 'Pot',
+                              val: Math.round(tournament.currentBet + tournament.pot),
+                              allIn: false,
+                            },
+                            { label: 'ALL-IN', val: sngMaxTotalBet, allIn: true },
+                          ].map((preset) => (
+                            <button
+                              key={`sng-preset-${preset.label}`}
+                              type="button"
+                              disabled={
+                                !sngHeroTurn ||
+                                (!sngCanRaise && (!preset.allIn || sngHeroSeat.chips > sngToCall))
+                              }
+                              onClick={() => {
+                                if (preset.allIn) {
+                                  handleTournamentHeroAction('all-in', sngMaxTotalBet)
+                                } else {
+                                  triggerHaptic('tap')
+                                  setSngRaiseTo(
+                                    Math.min(sngMaxTotalBet, Math.max(sngMinRaiseTo, preset.val)),
+                                  )
+                                }
+                              }}
+                              className={`min-h-[38px] rounded-lg border px-2 py-1 text-[10px] font-black uppercase transition active:scale-[0.97] disabled:opacity-35 sm:px-2.5 sm:text-[11px] ${
+                                preset.allIn
+                                  ? 'border-[#ffce00]/75 bg-[#ffce00]/18 text-[#ffd54f] hover:bg-[#ffce00] hover:text-[#171204]'
+                                  : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-white/35 hover:text-white'
+                              }`}
+                            >
+                              {preset.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                {/* TOURNAMENT FINISH PODIUM MODAL */}
+                <AnimatePresence>
+                  {sngPodiumOpen && tournament.heroFinished && (
+                    <div
+                      role="dialog"
+                      aria-modal="true"
+                      aria-label="Tournament Finish Podium"
+                      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5"
+                    >
+                      <motion.div
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        onClick={() => setSngPodiumOpen(false)}
+                        className="absolute inset-0 bg-black/75 backdrop-blur-xs"
+                      />
+                      <motion.div
+                        initial={{ opacity: 0, scale: 0.92, y: 18 }}
+                        animate={{ opacity: 1, scale: 1, y: 0 }}
+                        exit={{ opacity: 0, scale: 0.94, y: 12 }}
+                        transition={{ type: 'spring', stiffness: 320, damping: 26 }}
+                        className="relative z-10 max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-3xl border-2 border-[#ffce00]/65 bg-gradient-to-b from-[#112533] via-[#0c1a24] to-[#08121a] p-5 shadow-[0_24px_64px_rgba(0,0,0,0.75)]"
+                      >
+                        {(() => {
+                          const heroRank = sngHeroSeat.finishRank ?? 6
+                          const heroPrize = sngHeroSeat.payoutGc
+                          const isChampion = heroRank === 1
+                          const isPodium = heroRank >= 1 && heroRank <= 3
+                          const netGc = round2(heroPrize - tournament.tier.entryCommitGc)
+                          const sortedStandings = [...tournament.seats].sort((a, b) => {
+                            if (a.finishRank !== null && b.finishRank !== null) {
+                              return a.finishRank - b.finishRank
+                            }
+                            if (a.finishRank === null && b.finishRank !== null) return -1
+                            if (a.finishRank !== null && b.finishRank === null) return 1
+                            return b.chips - a.chips
+                          })
+
+                          return (
+                            <div className="space-y-4">
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="flex items-center gap-3">
+                                  <div
+                                    className={`grid h-12 w-12 shrink-0 place-items-center rounded-2xl border-2 ${
+                                      isChampion
+                                        ? 'border-[#ffce00] bg-[#ffce00]/20 text-[#ffce00]'
+                                        : isPodium
+                                          ? 'border-[#00e701] bg-[#00e701]/18 text-[#5eff60]'
+                                          : 'border-[#ed4163]/65 bg-[#ed4163]/16 text-[#ff9bb0]'
+                                    }`}
+                                  >
+                                    {isChampion ? (
+                                      <Crown className="h-6 w-6" />
+                                    ) : (
+                                      <Trophy className="h-6 w-6" />
+                                    )}
+                                  </div>
+                                  <div>
+                                    <p className="text-[10px] font-black uppercase tracking-wider text-[#ffd54f]">
+                                      {tournament.tier.name}
+                                    </p>
+                                    <h3 className="text-lg font-black text-white">
+                                      {isChampion
+                                        ? 'CHAMPION · 1ST PLACE!'
+                                        : heroRank === 2
+                                          ? 'RUNNER-UP · 2ND PLACE!'
+                                          : heroRank === 3
+                                            ? 'PODIUM · 3RD PLACE!'
+                                            : heroRank === 4
+                                              ? 'BUBBLE FINISH · 4TH PLACE'
+                                              : `ELIMINATED · #${heroRank} PLACE`}
+                                    </h3>
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => setSngPodiumOpen(false)}
+                                  aria-label="Close podium modal"
+                                  className="grid h-8 w-8 place-items-center rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-muted)] hover:text-white"
+                                >
+                                  <X className="h-4 w-4" />
+                                </button>
+                              </div>
+
+                              {/* Payout Summary Card */}
+                              <div className="grid grid-cols-3 gap-2 rounded-2xl border border-[var(--border)] bg-[var(--bg-canvas)]/85 p-3 text-center tabular-nums">
+                                <div>
+                                  <p className="text-[9px] font-bold uppercase text-[var(--text-muted)]">
+                                    Entry Commit
+                                  </p>
+                                  <p className="text-xs font-black text-white sm:text-sm">
+                                    {formatCredits(tournament.tier.entryCommitGc)}
+                                  </p>
+                                </div>
+                                <div>
+                                  <p className="text-[9px] font-bold uppercase text-[#ffd54f]">
+                                    Prize Credited
+                                  </p>
+                                  <p className="text-xs font-black text-[#00e701] sm:text-sm">
+                                    {formatCredits(heroPrize)}
+                                  </p>
+                                </div>
+                                <div>
+                                  <p className="text-[9px] font-bold uppercase text-[var(--text-muted)]">
+                                    Net Practice GC
+                                  </p>
+                                  <p
+                                    className={`text-xs font-black sm:text-sm ${
+                                      netGc >= 0 ? 'text-[#5eff60]' : 'text-[#ff8fa3]'
+                                    }`}
+                                  >
+                                    {netGc >= 0 ? '+' : ''}
+                                    {formatCredits(netGc)}
+                                  </p>
+                                </div>
+                              </div>
+
+                              {/* 6-Seat Standings */}
+                              <div className="space-y-1.5 rounded-2xl border border-[var(--border)] bg-[var(--bg-canvas)]/75 p-3">
+                                <p className="text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+                                  Championship Standings · {tournament.handNumber} Hands · L{sngLevel.level}
+                                </p>
+                                <div className="divide-y divide-[var(--border)]/50 text-xs tabular-nums">
+                                  {sortedStandings.map((s) => (
+                                    <div
+                                      key={`podium-${s.id}`}
+                                      className={`flex items-center justify-between py-1.5 ${
+                                        s.isHero ? 'font-black text-[#ffd54f]' : 'text-[var(--text-secondary)]'
+                                      }`}
+                                    >
+                                      <div className="flex items-center gap-2">
+                                        <span className="w-8 font-black text-white">
+                                          {s.finishRank ? `#${s.finishRank}` : 'LIVE'}
+                                        </span>
+                                        <span>
+                                          {s.name}
+                                          {s.archetype ? ` (${s.archetype.shortTag})` : ''}
+                                        </span>
+                                      </div>
+                                      <span className="font-black text-white">
+                                        {s.payoutGc > 0
+                                          ? formatCredits(s.payoutGc)
+                                          : s.eliminated
+                                            ? '0 GC'
+                                            : `${s.chips.toLocaleString('en-US')} chips`}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+
+                              {/* Podium CTAs */}
+                              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                <button
+                                  type="button"
+                                  disabled={balance < tournament.tier.entryCommitGc}
+                                  onClick={() => startTournamentSng(tournament.tier)}
+                                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#00e701] px-4 py-2 text-xs font-black uppercase tracking-wider text-[#04180a] transition hover:brightness-110 disabled:opacity-40"
+                                >
+                                  <RotateCcw className="h-4 w-4" />
+                                  Commit Again ({formatCredits(tournament.tier.entryCommitGc)})
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setTournament(null)
+                                    setSngPodiumOpen(false)
+                                  }}
+                                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] px-4 py-2 text-xs font-black uppercase tracking-wider text-white transition hover:border-white/40"
+                                >
+                                  Back to SNG Lobby
+                                </button>
+                              </div>
+                            </div>
+                          )
+                        })()}
+                      </motion.div>
+                    </div>
+                  )}
+                </AnimatePresence>
+              </section>
+            )}
           </div>
         )}
 
@@ -3517,7 +5084,12 @@ export function PokerGame() {
         multiplier={bigWin?.multiplier}
         gameSlug="poker"
         gameTitle="Poker"
-        onClose={() => setBigWin(null)}
+        hitContext={sngBigWinMeta?.hitContext}
+        hitSubdetail={sngBigWinMeta?.hitSubdetail}
+        onClose={() => {
+          setBigWin(null)
+          setSngBigWinMeta(null)
+        }}
       />
     </GameWorkspace>
   )

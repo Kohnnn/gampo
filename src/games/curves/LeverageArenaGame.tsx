@@ -10,7 +10,6 @@ import {
   Keyboard,
   Layers,
   LineChart,
-  Radio,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
@@ -31,12 +30,12 @@ import {
   formatAssetPrice,
   LIVE_ASSET_MAP,
   LIVE_ASSETS,
-  useLiveMarketFeed,
+  rescaleCandlesToAnchor,
+  useLiveHybridMarketFeed,
   type LiveAssetId,
-  type LiveAssetMeta,
-  type LiveTickEvent,
+  type LiveHybridTickEvent,
 } from '../../core/liveMarketFeed'
-import { getFairnessState, nextFloat, nextRoll, verifyRoll } from '../../core/rng'
+import { getFairnessState, nextRoll, verifyRoll } from '../../core/rng'
 import { bgmEngine, playSound } from '../../core/audio'
 import { getOddsModeConfig, oddsBoostedRtp, oddsModeStore } from '../../core/oddsModeStore'
 import { useGameSpacebar } from '../../core/useGameSpacebar'
@@ -46,10 +45,9 @@ import type { BetResult, FairnessReceipt, GameSlug } from '../../core/types'
 const GAME_SLUG = 'leverage-arena' as GameSlug
 const CATALOG_BASE_RTP_PCT = getGame(GAME_SLUG).rtpPct
 const MAX_CANDLES = 60
-const TICKS_PER_CANDLE = 6
 const MAX_CANVAS_POSITION_LINES = 6
 
-type FeedMode = 'hybrid' | 'live' | 'sim'
+type FeedMode = 'hybrid'
 type TradeDirection = 'LONG' | 'SHORT'
 type ChartDisplayMode = 'hybrid' | 'candles' | 'line'
 type ChartTimeframe = '1s' | '5s' | '15s' | '1m'
@@ -68,14 +66,13 @@ interface TimeframeOption {
   id: ChartTimeframe
   label: string
   bucketMs: number
-  simTicksPerCandle: number
 }
 
 const TIMEFRAME_OPTIONS: readonly TimeframeOption[] = [
-  { id: '1s', label: '1s', bucketMs: 1_000, simTicksPerCandle: 2 },
-  { id: '5s', label: '5s', bucketMs: 5_000, simTicksPerCandle: 6 },
-  { id: '15s', label: '15s', bucketMs: 15_000, simTicksPerCandle: 12 },
-  { id: '1m', label: '1m', bucketMs: 60_000, simTicksPerCandle: 24 },
+  { id: '1s', label: '1s', bucketMs: 1_000 },
+  { id: '5s', label: '5s', bucketMs: 5_000 },
+  { id: '15s', label: '15s', bucketMs: 15_000 },
+  { id: '1m', label: '1m', bucketMs: 60_000 },
 ]
 
 const TIMEFRAME_MAP: Record<ChartTimeframe, TimeframeOption> = {
@@ -118,7 +115,7 @@ const ASSET_INDEX_SEED: Record<LiveAssetId, number> = {
   DOGE: 6,
 }
 
-interface SimTickSample {
+interface LiveTickSample {
   price: number
   high: number
   low: number
@@ -278,118 +275,13 @@ function getAdaptiveQuickMargins(balance: number): QuickMarginChip[] {
 }
 
 /**
- * Deterministic seeded price-tick step driven strictly by SHA-256 `verifyRoll`
- * from `src/core/rng.ts`. Used exclusively in SIM TURBO mode.
- */
-function deterministicTickStep(
-  streamSeed: string,
-  asset: LiveAssetMeta,
-  tickIndex: number,
-  prevPrice: number,
-  prevMomentum: number,
-): { nextPrice: number; nextMomentum: number; wickUp: number; wickDown: number } {
-  const u1 = Math.max(1e-7, verifyRoll(streamSeed, asset.id, tickIndex, 'lev:u1'))
-  const u2 = verifyRoll(streamSeed, asset.id, tickIndex, 'lev:u2')
-  const u3 = verifyRoll(streamSeed, asset.id, tickIndex, 'lev:u3')
-
-  const gaussian = Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2)
-  const clampedZ = Math.max(-3.3, Math.min(3.3, gaussian))
-  const burstMultiplier = u3 > 0.92 ? 1.85 : u3 < 0.08 ? 0.62 : 1.0
-
-  const basePrice = asset.fallbackBasePrice
-  const deviation = (prevPrice - basePrice) / basePrice
-  const meanReversion = -deviation * 0.008
-
-  const nextMomentum = prevMomentum * 0.42 + clampedZ * asset.simTickVol * 0.24
-  const pctChange = clampedZ * asset.simTickVol * burstMultiplier + nextMomentum + meanReversion
-
-  const minFloor = basePrice * 0.45
-  const maxCeil = basePrice * 1.95
-  const nextPrice = Math.min(maxCeil, Math.max(minFloor, prevPrice * (1 + pctChange)))
-
-  const wickSpread = Math.abs(clampedZ) * asset.simTickVol * 0.42 * prevPrice
-  const wickUp = Math.max(prevPrice, nextPrice) + wickSpread * (0.3 + u2 * 0.7)
-  const wickDown = Math.max(
-    minFloor,
-    Math.min(prevPrice, nextPrice) - wickSpread * (0.3 + (1 - u2) * 0.7),
-  )
-
-  return { nextPrice, nextMomentum, wickUp, wickDown }
-}
-
-function buildInitialSimHistory(
-  streamSeed: string,
-  asset: LiveAssetMeta,
-): {
-  candles: Candle[]
-  ticks: SimTickSample[]
-  price: number
-  momentum: number
-  tickIndex: number
-  subTick: number
-} {
-  const ticks: SimTickSample[] = []
-  let price = asset.fallbackBasePrice
-  let momentum = 0
-  let tickIndex = 0
-  const totalTicks = 420
-  const now = Date.now()
-
-  for (let i = 0; i < totalTicks; i += 1) {
-    tickIndex += 1
-    const step = deterministicTickStep(streamSeed, asset, tickIndex, price, momentum)
-    price = step.nextPrice
-    momentum = step.nextMomentum
-    ticks.push({
-      price,
-      high: step.wickUp,
-      low: step.wickDown,
-      time: now - (totalTicks - i) * 200,
-    })
-  }
-
-  const candles = aggregateSimTicksToCandles(ticks, TICKS_PER_CANDLE)
-  return { candles, ticks, price, momentum, tickIndex, subTick: 0 }
-}
-
-function aggregateSimTicksToCandles(
-  ticks: readonly SimTickSample[],
-  ticksPerCandle: number,
-): Candle[] {
-  if (ticks.length === 0) return []
-  const step = Math.max(1, ticksPerCandle)
-  const needed = Math.min(ticks.length, MAX_CANDLES * step)
-  const start = ticks.length - needed
-  const out: Candle[] = []
-
-  for (let i = start; i < ticks.length; i += step) {
-    const first = ticks[i]
-    const open = out.length > 0 ? out[out.length - 1].close : first.price
-    let high = Math.max(open, first.high)
-    let low = Math.min(open, first.low)
-    let close = first.price
-    let time = first.time
-    const end = Math.min(ticks.length, i + step)
-    for (let j = i + 1; j < end; j += 1) {
-      const sample = ticks[j]
-      if (sample.high > high) high = sample.high
-      if (sample.low < low) low = sample.low
-      close = sample.price
-      time = sample.time
-    }
-    out.push({ open, high, low, close, time })
-  }
-  return out.slice(-MAX_CANDLES)
-}
-
-/**
- * Deterministically resamples 1m live market candles + buffered real ticks
+ * Deterministically resamples 1m real-anchored candles + buffered 250ms Live Hybrid ticks
  * into the selected timeframe bucket (1s / 5s / 15s / 1m) while locking the
- * rightmost candle close to the live spot price.
+ * rightmost candle close to the live hybrid price with crisp wicks.
  */
 function resampleLiveCandles(
   baseOneMinCandles: readonly Candle[],
-  liveTicks: readonly { price: number; time: number }[],
+  liveTicks: readonly LiveTickSample[],
   timeframe: ChartTimeframe,
   currentPrice: number,
 ): Candle[] {
@@ -444,22 +336,24 @@ function resampleLiveCandles(
   for (const tk of liveTicks) {
     if (!isCoherent(tk.price)) continue
     const bTime = Math.floor(tk.time / bucketMs) * bucketMs
+    const tkHigh = isCoherent(tk.high) ? Math.max(tk.price, tk.high) : tk.price
+    const tkLow = isCoherent(tk.low) ? Math.min(tk.price, tk.low) : tk.price
     const tip = out[out.length - 1]
     if (!tip) {
-      out.push({ open: tk.price, high: tk.price, low: tk.price, close: tk.price, time: bTime })
+      out.push({ open: tk.price, high: tkHigh, low: tkLow, close: tk.price, time: bTime })
     } else if (bTime > tip.time) {
       const nextOpen = tip.close
       out.push({
         open: nextOpen,
-        high: Math.max(nextOpen, tk.price),
-        low: Math.min(nextOpen, tk.price),
+        high: Math.max(nextOpen, tkHigh),
+        low: Math.min(nextOpen, tkLow),
         close: tk.price,
         time: bTime,
       })
     } else {
       tip.close = tk.price
-      if (tk.price > tip.high) tip.high = tk.price
-      if (tk.price < tip.low) tip.low = tk.price
+      if (tkHigh > tip.high) tip.high = tkHigh
+      if (tkLow < tip.low) tip.low = tkLow
     }
   }
 
@@ -568,9 +462,6 @@ export function LeverageArenaGame() {
     [effectiveRtpPct],
   )
 
-  const [feedMode, setFeedMode] = useState<FeedMode>(() =>
-    typeof navigator !== 'undefined' && navigator.onLine === false ? 'sim' : 'hybrid',
-  )
   const [assetId, setAssetId] = useState<LiveAssetId>('BTC')
   const [direction, setDirection] = useState<TradeDirection>('LONG')
   const [margin, setMargin] = useState<number>(25)
@@ -588,7 +479,6 @@ export function LeverageArenaGame() {
 
   const [positions, setPositions] = useState<ActivePosition[]>([])
   const [livePrice, setLivePrice] = useState<number>(LIVE_ASSET_MAP.BTC.fallbackBasePrice)
-  const [simChangePct, setSimChangePct] = useState<number>(0)
   const [results, setResults] = useState<BetResult[]>([])
   const [tradeTape, setTradeTape] = useState<ClosedTradeEntry[]>([])
   const [bigWin, setBigWin] = useState<LeverageBigWinState | null>(null)
@@ -615,26 +505,17 @@ export function LeverageArenaGame() {
   // Refs for 60fps canvas rendering & exact zero-drift price locking
   const canvasHostRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const feedModeRef = useRef<FeedMode>(feedMode)
   const assetIdRef = useRef<LiveAssetId>(assetId)
   const timeframeRef = useRef<ChartTimeframe>(timeframe)
   const showEmaRef = useRef<boolean>(showEma)
   const showFloorTapeRef = useRef<boolean>(showFloorTape)
   const streamSeedRef = useRef<string>('')
   const candlesRef = useRef<Candle[]>([])
-  const simTickBufferRef = useRef<SimTickSample[]>([])
   const liveBaseCandlesRef = useRef<Candle[]>([])
-  const liveTickBufferRef = useRef<Array<{ price: number; time: number }>>([])
+  const liveTickBufferRef = useRef<LiveTickSample[]>([])
   const priceRef = useRef<number>(LIVE_ASSET_MAP.BTC.fallbackBasePrice)
-  const realAnchorPriceRef = useRef<number>(LIVE_ASSET_MAP.BTC.fallbackBasePrice)
-  const hybridOffsetRef = useRef<number>(0)
-  const hybridVelRef = useRef<number>(0)
-  const hybridTickSeqRef = useRef<number>(0)
   const prevTickPriceRef = useRef<number>(LIVE_ASSET_MAP.BTC.fallbackBasePrice)
-  const anchorPriceRef = useRef<number>(LIVE_ASSET_MAP.BTC.fallbackBasePrice)
-  const momentumRef = useRef<number>(0)
   const tickIndexRef = useRef<number>(0)
-  const subTickRef = useRef<number>(0)
   const yBoundsRef = useRef<{ min: number; max: number } | null>(null)
   const positionsRef = useRef<ActivePosition[]>([])
   const burstRef = useRef<ShockwaveBurst | null>(null)
@@ -646,7 +527,6 @@ export function LeverageArenaGame() {
   const lastPriceCommitRef = useRef<number>(0)
   const trailingPriceTimerRef = useRef<number | null>(null)
 
-  feedModeRef.current = feedMode
   assetIdRef.current = assetId
   timeframeRef.current = timeframe
   showEmaRef.current = showEma
@@ -665,7 +545,7 @@ export function LeverageArenaGame() {
     const cadenceHit = tickIndexRef.current % 8 === 0 && absRel > 0
     if (!sharpMove && !cadenceHit) return
 
-    const seedBase = streamSeedRef.current || 'gampo-rollbit-floor-v1'
+    const seedBase = streamSeedRef.current || 'gampo-trading-floor-v1'
     const n = tickIndexRef.current
     const uHandle = verifyRoll(seedBase, assetIdRef.current, n, 'ghost:handle')
     const uKind = verifyRoll(seedBase, assetIdRef.current, n, 'ghost:kind')
@@ -766,7 +646,7 @@ export function LeverageArenaGame() {
 
       const now = Date.now()
       const spec = LIVE_ASSET_MAP[activePos.assetId]
-      const showPrefix = activePos.feedMode !== 'sim'
+      const showPrefix = true
       const remainingOpen = nextList.length
 
       if (!silent) {
@@ -1013,15 +893,20 @@ export function LeverageArenaGame() {
     [settlePosition],
   )
 
-  // Shared candle & header publisher for both PURE REAL and HYBRID LIVE ticks
+  // Unified candle & header publisher for cliff-free Live Hybrid 250ms ticks
   const applyMarketTickToChart = useCallback(
-    (nextPrice: number, tickTimeMs: number) => {
+    (nextPrice: number, tickHigh: number, tickLow: number, tickTimeMs: number) => {
       const prevPrice = prevTickPriceRef.current
       prevTickPriceRef.current = nextPrice
       priceRef.current = nextPrice
       tickIndexRef.current += 1
 
-      liveTickBufferRef.current.push({ price: nextPrice, time: tickTimeMs })
+      liveTickBufferRef.current.push({
+        price: nextPrice,
+        high: tickHigh,
+        low: tickLow,
+        time: tickTimeMs,
+      })
       if (liveTickBufferRef.current.length > 480) {
         liveTickBufferRef.current.shift()
       }
@@ -1032,22 +917,22 @@ export function LeverageArenaGame() {
       const tip = candles[candles.length - 1]
       if (!tip) {
         candlesRef.current = [
-          { open: nextPrice, high: nextPrice, low: nextPrice, close: nextPrice, time: bucketTime },
+          { open: nextPrice, high: tickHigh, low: tickLow, close: nextPrice, time: bucketTime },
         ]
       } else if (bucketTime > tip.time) {
         const nextOpen = tip.close
         candles.push({
           open: nextOpen,
-          high: Math.max(nextOpen, nextPrice),
-          low: Math.min(nextOpen, nextPrice),
+          high: Math.max(nextOpen, tickHigh, nextPrice),
+          low: Math.min(nextOpen, tickLow, nextPrice),
           close: nextPrice,
           time: bucketTime,
         })
         if (candles.length > MAX_CANDLES) candles.shift()
       } else {
         tip.close = nextPrice
-        if (nextPrice > tip.high) tip.high = nextPrice
-        if (nextPrice < tip.low) tip.low = nextPrice
+        if (tickHigh > tip.high) tip.high = tickHigh
+        if (tickLow < tip.low) tip.low = tickLow
       }
 
       maybeSpawnFloorGhost(nextPrice, prevPrice)
@@ -1070,54 +955,48 @@ export function LeverageArenaGame() {
         }, Math.max(16, 50 - elapsed))
       }
 
+      setStreamMeta((prev) => ({ ...prev, tick: prev.tick + 1 }))
       evaluateOpenPositions(nextPrice)
     },
     [evaluateOpenPositions, maybeSpawnFloorGhost],
   )
 
-  // Low-latency tick callback directly from WebSocket / REST / Sim-Fallback feed
-  const handleLiveFeedTick = useCallback(
-    (tick: LiveTickEvent) => {
-      if (feedModeRef.current === 'sim' || tick.assetId !== assetIdRef.current) return
-      realAnchorPriceRef.current = tick.price
+  const canSafelyReanchor = useCallback(() => positionsRef.current.length === 0, [])
 
-      if (feedModeRef.current === 'hybrid') {
-        // Keep real 1m Binance price as live anchor; compose with bounded micro-oscillation offset
-        const anchoredPrice = tick.price * (1 + hybridOffsetRef.current)
-        applyMarketTickToChart(anchoredPrice, tick.time)
+  // Low-latency tick callback directly from Unified Live Hybrid Engine
+  const handleLiveHybridTick = useCallback(
+    (tick: LiveHybridTickEvent) => {
+      if (tick.assetId !== assetIdRef.current) return
+
+      if (tick.wasReanchored) {
+        liveTickBufferRef.current = []
+        if (candlesRef.current.length > 0) {
+          candlesRef.current = rescaleCandlesToAnchor(candlesRef.current, tick.price)
+        }
+        if (liveBaseCandlesRef.current.length > 0) {
+          liveBaseCandlesRef.current = rescaleCandlesToAnchor(liveBaseCandlesRef.current, tick.price)
+        }
+        yBoundsRef.current = null
+        prevTickPriceRef.current = tick.price
+        priceRef.current = tick.price
+        setLivePrice(tick.price)
         return
       }
 
-      applyMarketTickToChart(tick.price, tick.time)
+      applyMarketTickToChart(tick.price, tick.high, tick.low, tick.time)
     },
     [applyMarketTickToChart],
   )
 
-  // Real Live Market Feed (active in both HYBRID LIVE and PURE REAL modes)
-  const liveFeed = useLiveMarketFeed(assetId, feedMode !== 'sim', {
-    onTick: handleLiveFeedTick,
+  // Unified Cliff-Free Live Hybrid Market Feed (Real Binance/Kraken/Coinbase Anchor + 250ms Fast Ticks)
+  const liveFeed = useLiveHybridMarketFeed(assetId, {
+    onTick: handleLiveHybridTick,
+    canReanchor: canSafelyReanchor,
   })
 
-  // Sync liveFeed candles & real anchor snapshots into Canvas refs (when initial 60 Binance klines load)
+  // Sync real-anchored 1m candles cleanly into Canvas refs when initial history loads or updates
   useEffect(() => {
-    if (feedMode === 'sim') return
     if (liveFeed.assetId !== assetId) return
-
-    const prevAnchor = realAnchorPriceRef.current
-    const largeAnchorShift =
-      prevAnchor > 0 &&
-      Math.abs(liveFeed.price - prevAnchor) / Math.max(liveFeed.price, 1e-9) > 0.025
-
-    if (largeAnchorShift) {
-      liveTickBufferRef.current = []
-      hybridOffsetRef.current = 0
-      hybridVelRef.current = 0
-      yBoundsRef.current = null
-    }
-
-    realAnchorPriceRef.current = liveFeed.price
-    const effectivePrice =
-      feedMode === 'hybrid' ? liveFeed.price * (1 + hybridOffsetRef.current) : liveFeed.price
 
     if (liveFeed.candles.length > 0) {
       liveBaseCandlesRef.current = liveFeed.candles.map((c) => ({
@@ -1127,82 +1006,43 @@ export function LeverageArenaGame() {
         close: c.close,
         time: c.time,
       }))
+      const currentTip = priceRef.current
+      const feedTip = liveFeed.price
+      const useFeedTip =
+        positionsRef.current.length === 0 &&
+        Math.abs(feedTip - currentTip) / Math.max(feedTip, 1e-9) > 0.02
+      const lockedTip = useFeedTip ? feedTip : currentTip > 0 ? currentTip : feedTip
+      if (useFeedTip) {
+        liveTickBufferRef.current = []
+        yBoundsRef.current = null
+        prevTickPriceRef.current = lockedTip
+        priceRef.current = lockedTip
+        setLivePrice(lockedTip)
+      }
       candlesRef.current = resampleLiveCandles(
         liveBaseCandlesRef.current,
         liveTickBufferRef.current,
         timeframeRef.current,
-        effectivePrice,
+        lockedTip,
       )
     }
-    prevTickPriceRef.current = largeAnchorShift ? effectivePrice : priceRef.current
-    priceRef.current = effectivePrice
-    setLivePrice(effectivePrice)
-    setStreamMeta((prev) => ({ ...prev, tick: liveFeed.tickCount }))
-    evaluateOpenPositions(effectivePrice)
-  }, [
-    assetId,
-    evaluateOpenPositions,
-    feedMode,
-    liveFeed.assetId,
-    liveFeed.candles,
-    liveFeed.price,
-    liveFeed.tickCount,
-  ])
+  }, [assetId, liveFeed.assetId, liveFeed.candles, liveFeed.price])
 
-  // HYBRID LIVE ~250ms deterministic nextFloat sub-second oscillator anchored to real live 1m Binance price
+  // Reset chart Y-bounds & tick buffers cleanly whenever asset switches
   useEffect(() => {
-    if (feedMode !== 'hybrid' || liveFeed.status === 'connecting') return
-    const timer = window.setInterval(() => {
-      const anchor = realAnchorPriceRef.current
-      if (!Number.isFinite(anchor) || anchor <= 0) return
-
-      hybridTickSeqRef.current += 1
-      const seq = hybridTickSeqRef.current
-      const uDir = nextFloat(`lev-hybrid:dir:${assetId}:${seq}`)
-      const uAmp = nextFloat(`lev-hybrid:amp:${assetId}:${seq}`)
-
-      // Realistic 0.04%–0.12% bursts with mean-reversion back to real 1m Binance anchor
-      const dirSign = uDir >= 0.5 ? 1 : -1
-      const burstPct = 0.0004 + Math.pow(uAmp, 1.35) * 0.0008
-      const meanReversion = -hybridOffsetRef.current * 0.24
-      const nextVel = hybridVelRef.current * 0.34 + dirSign * burstPct * 0.72
-      const nextOffset = Math.max(
-        -0.0032,
-        Math.min(0.0032, hybridOffsetRef.current + nextVel + meanReversion),
-      )
-
-      hybridVelRef.current = nextVel
-      hybridOffsetRef.current = nextOffset
-
-      const nextHybridPrice = anchor * (1 + nextOffset)
-      applyMarketTickToChart(nextHybridPrice, Date.now())
-      setStreamMeta((prev) => ({ ...prev, tick: prev.tick + 1 }))
-    }, 250)
-
-    return () => window.clearInterval(timer)
-  }, [applyMarketTickToChart, assetId, feedMode, liveFeed.status])
-
-  // Reset chart Y-bounds & tick buffers cleanly whenever asset or feed mode switches
-  useEffect(() => {
+    const base = LIVE_ASSET_MAP[assetId].fallbackBasePrice
+    priceRef.current = base
+    prevTickPriceRef.current = base
+    setLivePrice(base)
     yBoundsRef.current = null
     burstRef.current = null
     ghostBubblesRef.current = []
     liveTickBufferRef.current = []
-    hybridOffsetRef.current = 0
-    hybridVelRef.current = 0
-  }, [assetId, feedMode])
+  }, [assetId])
 
   // Immediately re-aggregate candles whenever timeframe (1s / 5s / 15s / 1m) changes
   useEffect(() => {
-    if (feedMode === 'sim') {
-      if (simTickBufferRef.current.length > 0) {
-        candlesRef.current = aggregateSimTicksToCandles(
-          simTickBufferRef.current,
-          TIMEFRAME_MAP[timeframe].simTicksPerCandle,
-        )
-        subTickRef.current = 0
-      }
-    } else if (liveBaseCandlesRef.current.length > 0 || liveTickBufferRef.current.length > 0) {
+    if (liveBaseCandlesRef.current.length > 0 || liveTickBufferRef.current.length > 0) {
       candlesRef.current = resampleLiveCandles(
         liveBaseCandlesRef.current,
         liveTickBufferRef.current,
@@ -1211,7 +1051,7 @@ export function LeverageArenaGame() {
       )
     }
     yBoundsRef.current = null
-  }, [feedMode, timeframe])
+  }, [timeframe])
 
   // Clear ghost bubbles immediately when user toggles Floor Tape OFF
   useEffect(() => {
@@ -1219,108 +1059,6 @@ export function LeverageArenaGame() {
       ghostBubblesRef.current = []
     }
   }, [showFloorTape])
-
-  // Initialize deterministic SIM TURBO history when in SIM mode or changing asset
-  useEffect(() => {
-    if (feedMode !== 'sim') return
-    const spec = LIVE_ASSET_MAP[assetId]
-    const receipt = nextRoll(`leverage-arena:stream:${assetId}`)
-    const seed = receipt.digest ?? `${receipt.serverSeedHash}:${receipt.clientSeed}:${receipt.nonce}`
-    streamSeedRef.current = seed
-
-    const init = buildInitialSimHistory(seed, spec)
-    simTickBufferRef.current = init.ticks
-    candlesRef.current = aggregateSimTicksToCandles(
-      init.ticks,
-      TIMEFRAME_MAP[timeframeRef.current].simTicksPerCandle,
-    )
-    priceRef.current = init.price
-    prevTickPriceRef.current = init.price
-    anchorPriceRef.current = candlesRef.current[0]?.open ?? spec.fallbackBasePrice
-    momentumRef.current = init.momentum
-    tickIndexRef.current = init.tickIndex
-    subTickRef.current = init.subTick
-    yBoundsRef.current = null
-    burstRef.current = null
-    ghostBubblesRef.current = []
-
-    setLivePrice(init.price)
-    setSimChangePct(round2(((init.price - anchorPriceRef.current) / anchorPriceRef.current) * 100))
-    setStreamMeta({
-      seedHash: receipt.serverSeedHash.slice(0, 12),
-      clientSeed: receipt.clientSeed.slice(0, 12),
-      nonce: receipt.nonce,
-      tick: init.tickIndex,
-    })
-  }, [assetId, feedMode])
-
-  // SIM TURBO deterministic tick loop (inactive when in LIVE REAL PRICE mode)
-  useEffect(() => {
-    if (feedMode !== 'sim') return
-    const tickIntervalMs = turboMode ? 95 : reducedMotion ? 220 : 160
-    const timer = window.setInterval(() => {
-      const spec = LIVE_ASSET_MAP[assetId]
-      const seed = streamSeedRef.current
-      if (!seed) return
-
-      const nextTick = tickIndexRef.current + 1
-      tickIndexRef.current = nextTick
-
-      const prevPrice = priceRef.current
-      const step = deterministicTickStep(seed, spec, nextTick, prevPrice, momentumRef.current)
-      prevTickPriceRef.current = prevPrice
-      priceRef.current = step.nextPrice
-      momentumRef.current = step.nextMomentum
-
-      const nowMs = Date.now()
-      simTickBufferRef.current.push({
-        price: step.nextPrice,
-        high: step.wickUp,
-        low: step.wickDown,
-        time: nowMs,
-      })
-      if (simTickBufferRef.current.length > 960) {
-        simTickBufferRef.current.shift()
-      }
-
-      const simTicksPerCandle = TIMEFRAME_MAP[timeframeRef.current].simTicksPerCandle
-      const candles = candlesRef.current
-      if (candles.length === 0 || subTickRef.current >= simTicksPerCandle) {
-        subTickRef.current = 1
-        const openPrice = candles.length > 0 ? candles[candles.length - 1].close : step.nextPrice
-        candles.push({
-          open: openPrice,
-          high: Math.max(openPrice, step.wickUp),
-          low: Math.min(openPrice, step.wickDown),
-          close: step.nextPrice,
-          time: nowMs,
-        })
-        if (candles.length > MAX_CANDLES) {
-          candles.shift()
-        }
-      } else {
-        subTickRef.current += 1
-        const currentCandle = candles[candles.length - 1]
-        currentCandle.close = step.nextPrice
-        if (step.wickUp > currentCandle.high) currentCandle.high = step.wickUp
-        if (step.wickDown < currentCandle.low) currentCandle.low = step.wickDown
-        currentCandle.time = nowMs
-      }
-
-      maybeSpawnFloorGhost(step.nextPrice, prevPrice)
-
-      setLivePrice(step.nextPrice)
-      if (anchorPriceRef.current > 0) {
-        setSimChangePct(
-          round2(((step.nextPrice - anchorPriceRef.current) / anchorPriceRef.current) * 100),
-        )
-      }
-      setStreamMeta((prev) => ({ ...prev, tick: nextTick }))
-      evaluateOpenPositions(step.nextPrice)
-    }, tickIntervalMs)
-
-    return () => window.clearInterval(timer)
-  }, [assetId, evaluateOpenPositions, feedMode, maybeSpawnFloorGhost, reducedMotion, turboMode])
 
   // Escalate BGM tension while any high-leverage position is open
   useEffect(() => {
@@ -1364,7 +1102,7 @@ export function LeverageArenaGame() {
 
     const draw = (nowMs: number) => {
       const spec = LIVE_ASSET_MAP[assetId]
-      const isLiveMode = feedMode !== 'sim'
+      const isLiveMode = true
       const candles = candlesRef.current
       // Exact live tick price locked 1:1 with the header readout (ZERO drift!)
       const exactPrice = priceRef.current
@@ -2058,7 +1796,7 @@ export function LeverageArenaGame() {
       window.cancelAnimationFrame(rafId)
       observer?.disconnect()
     }
-  }, [assetId, chartMode, feedMode, reducedMotion])
+  }, [assetId, chartMode, reducedMotion])
 
   // Preview levels for the next order
   const previewLevels = useMemo(() => {
@@ -2208,7 +1946,7 @@ export function LeverageArenaGame() {
       id: `lev-${openedAt}-${receipt.nonce}`,
       slotNumber,
       assetId,
-      feedMode,
+      feedMode: 'hybrid',
       direction,
       margin: safeMargin,
       leverage,
@@ -2247,7 +1985,6 @@ export function LeverageArenaGame() {
     assetId,
     blitzTimerSec,
     direction,
-    feedMode,
     houseEdge,
     leverage,
     margin,
@@ -2364,7 +2101,7 @@ export function LeverageArenaGame() {
       showBanner(
         'info',
         `⇄ FLIPPED #${preservedSlot} TO ${nextDirection} ${preservedLeverage}×`,
-        `Prev leg ${priorMetrics.unrealizedPnl >= 0 ? '+' : ''}${formatCredits(priorMetrics.unrealizedPnl)} · Entry ${formatQuotePrice(flipPrice, spec.decimals, target.feedMode !== 'sim')}`,
+        `Prev leg ${priorMetrics.unrealizedPnl >= 0 ? '+' : ''}${formatCredits(priorMetrics.unrealizedPnl)} · Entry ${formatQuotePrice(flipPrice, spec.decimals, true)}`,
       )
     },
     [placeStake, settlePosition, showBanner],
@@ -2449,86 +2186,16 @@ export function LeverageArenaGame() {
     [assetId, showBanner],
   )
 
-  const handleFeedModeSwitch = useCallback(
-    (nextMode: FeedMode) => {
-      if (nextMode === feedMode) return
-      if (positionsRef.current.length > 0) {
-        playSound('click')
-        showBanner(
-          'info',
-          'POSITIONS ACTIVE',
-          'Close open Practice GC positions before switching Live vs Sim mode.',
-        )
-        return
-      }
-      playSound('click')
-      setFeedMode(nextMode)
-    },
-    [feedMode, showBanner],
-  )
-
   const safeMargin = round2(Math.min(Math.max(1, margin), Math.max(1, balance)))
   const canOpenMore = safeMargin >= 1 && safeMargin <= balance
-  const isLiveFeed = feedMode !== 'sim'
-  const isHybridFeed = feedMode === 'hybrid'
-  const headerChangePct = isLiveFeed ? liveFeed.change24hPct : simChangePct
+  const headerChangePct = liveFeed.change24hPct
 
-  const liveBadge = useMemo(() => {
-    if (feedMode === 'sim') {
-      return {
-        label: 'SIM TURBO',
-        tone: 'border-cyan-400/45 bg-cyan-500/12 text-cyan-200',
-        dot: 'bg-cyan-400',
-        pulse: false,
-      }
-    }
-    if (feedMode === 'hybrid') {
-      if (liveFeed.status === 'sim-fallback') {
-        return {
-          label: 'HYBRID · OFFLINE SIM',
-          tone: 'border-amber-400/45 bg-amber-500/12 text-amber-200',
-          dot: 'bg-amber-400',
-          pulse: false,
-        }
-      }
-      return {
-        label: 'HYBRID LIVE · 1M REAL + FAST TICKS',
-        tone: 'border-[#00e701]/55 bg-[#00e701]/14 text-[#86efac]',
-        dot: 'bg-[#00e701]',
-        pulse: true,
-      }
-    }
-    if (liveFeed.status === 'live-ws') {
-      return {
-        label: 'BINANCE PURE REAL',
-        tone: 'border-emerald-400/55 bg-emerald-500/14 text-emerald-200',
-        dot: 'bg-emerald-400',
-        pulse: true,
-      }
-    }
-    if (liveFeed.status === 'live-rest') {
-      return {
-        label: 'PURE REAL REST',
-        tone: 'border-emerald-400/50 bg-emerald-500/14 text-emerald-200',
-        dot: 'bg-emerald-400',
-        pulse: true,
-      }
-    }
-    if (liveFeed.status === 'connecting') {
-      return {
-        label: 'CONNECTING',
-        tone: 'border-amber-400/45 bg-amber-500/12 text-amber-200',
-        dot: 'bg-amber-400',
-        pulse: true,
-      }
-    }
-    return {
-      label: 'OFFLINE SIM',
-      tone: 'border-amber-400/45 bg-amber-500/12 text-amber-200',
-      dot: 'bg-amber-400',
-      pulse: false,
-    }
-  }, [feedMode, liveFeed.status])
+  const liveSourceLabel = useMemo(() => {
+    if (liveFeed.status === 'live-ws') return `${asset.pairLabel} · Live Anchor (Binance WS)`
+    if (liveFeed.status === 'live-rest') return `${asset.pairLabel} · Live Anchor (${liveFeed.sourceLabel})`
+    if (liveFeed.status === 'sim-fallback') return `${asset.pairLabel} · Elastic Anchor`
+    return `${asset.pairLabel} · Syncing Live Anchor`
+  }, [asset.pairLabel, liveFeed.sourceLabel, liveFeed.status])
 
   return (
     <GameWorkspace
@@ -2538,72 +2205,26 @@ export function LeverageArenaGame() {
       results={results}
       turboMode={turboMode}
     >
-      <div className="mx-auto flex w-full max-w-[1380px] min-w-0 flex-col gap-3">
-        {/* Top Live Market Mode Toggle + Responsive 6-Asset Grid (Zero Clipping at 1440px & 390px) */}
-        <div className="flex flex-col gap-2 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-2.5 shadow-inner">
-          {/* Row 1: Feed Mode Switcher + Status Badge + Practice GC Pill */}
+      <div className="mx-auto flex w-full max-w-[1380px] min-w-0 flex-col gap-2.5">
+        {/* Top Live Hybrid Status + Responsive 6-Asset Bar (Zero Clipping 360px -> 1920px) */}
+        <div className="flex flex-col gap-2 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-2 shadow-inner">
+          {/* Row 1: Unified LIVE HYBRID Glowing Badge + Live Anchor Label + Practice GC Pill */}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <div
-                role="group"
-                aria-label="Market price feed mode"
-                className="inline-flex flex-wrap rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] p-0.5"
-              >
-                <button
-                  type="button"
-                  aria-pressed={isHybridFeed}
-                  onClick={() => handleFeedModeSwitch('hybrid')}
-                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[10px] font-black uppercase tracking-wide transition ${
-                    isHybridFeed
-                      ? 'bg-[#00e701]/20 text-[#86efac] shadow-[0_0_14px_rgba(0,231,1,0.2)]'
-                      : 'text-[var(--text-muted)] hover:text-white'
-                  }`}
-                >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  <span>HYBRID LIVE</span>
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={feedMode === 'live'}
-                  onClick={() => handleFeedModeSwitch('live')}
-                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[10px] font-black uppercase tracking-wide transition ${
-                    feedMode === 'live'
-                      ? 'bg-emerald-500/20 text-emerald-200 shadow-[0_0_14px_rgba(16,185,129,0.2)]'
-                      : 'text-[var(--text-muted)] hover:text-white'
-                  }`}
-                >
-                  <Radio className="h-3.5 w-3.5" />
-                  <span>PURE REAL</span>
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={feedMode === 'sim'}
-                  onClick={() => handleFeedModeSwitch('sim')}
-                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[10px] font-black uppercase tracking-wide transition ${
-                    feedMode === 'sim'
-                      ? 'bg-cyan-500/20 text-cyan-200 shadow-[0_0_14px_rgba(34,211,238,0.2)]'
-                      : 'text-[var(--text-muted)] hover:text-white'
-                  }`}
-                >
-                  <Zap className="h-3.5 w-3.5" />
-                  <span>SIM TURBO</span>
-                </button>
-              </div>
-
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
               <span
-                title={
-                  isLiveFeed
-                    ? `Active feed source: ${liveFeed.sourceLabel}`
-                    : 'Deterministic SHA-256 practice turbo simulator'
-                }
-                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-wider ${liveBadge.tone}`}
+                title={`Unified Live Hybrid · ${liveSourceLabel} · Anchor ${formatQuotePrice(liveFeed.realAnchorPrice, asset.decimals, true)}`}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#00e701]/60 bg-[#00e701]/14 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-[#86efac] shadow-[0_0_16px_rgba(0,231,1,0.18)]"
               >
                 <span
-                  className={`h-2 w-2 rounded-full ${liveBadge.dot} ${
-                    liveBadge.pulse && !reducedMotion ? 'animate-pulse' : ''
+                  className={`h-2 w-2 shrink-0 rounded-full bg-[#00e701] shadow-[0_0_8px_#00e701] ${
+                    !reducedMotion ? 'animate-pulse' : ''
                   }`}
                 />
-                <span>{liveBadge.label}</span>
+                <span className="truncate">LIVE HYBRID · REAL-ANCHORED FAST TICKS</span>
+              </span>
+
+              <span className="inline-flex max-w-full items-center gap-1 rounded-full border border-cyan-400/30 bg-cyan-500/10 px-2.5 py-1 font-mono text-[10px] font-bold text-cyan-200">
+                <span className="truncate">{liveSourceLabel}</span>
               </span>
             </div>
 
@@ -2618,8 +2239,8 @@ export function LeverageArenaGame() {
           {/* Row 2: All 6 Live Market Asset Tabs cleanly visible without clipping */}
           <div
             role="tablist"
-            aria-label="Live and simulated practice assets"
-            className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 md:grid-cols-6"
+            aria-label="Live hybrid market assets"
+            className="grid grid-cols-3 gap-1.5 md:grid-cols-6"
           >
             {LIVE_ASSETS.map((item) => {
               const selected = item.id === assetId
@@ -2632,7 +2253,7 @@ export function LeverageArenaGame() {
                   aria-selected={selected}
                   disabled={lockedByPos}
                   onClick={() => handleAssetSelect(item.id)}
-                  className={`flex min-w-0 items-center gap-2 rounded-xl border px-2.5 py-1.5 text-left transition disabled:cursor-not-allowed disabled:opacity-45 ${
+                  className={`flex min-w-0 items-center gap-1.5 rounded-xl border px-2 py-1.5 text-left transition disabled:cursor-not-allowed disabled:opacity-45 sm:gap-2 sm:px-2.5 ${
                     selected
                       ? 'border-[var(--accent-primary)]/70 bg-[var(--bg-surface)] text-white shadow-[0_0_16px_rgba(0,231,1,0.16)]'
                       : 'border-[var(--border)] bg-[var(--bg-canvas)]/70 text-[var(--text-secondary)] hover:border-[var(--text-muted)] hover:text-white'
@@ -2647,7 +2268,7 @@ export function LeverageArenaGame() {
                       {item.shortLabel}
                     </div>
                     <div className="truncate text-[9px] font-semibold text-[var(--text-muted)]">
-                      {isLiveFeed ? item.pairLabel : item.badge}
+                      {item.pairLabel}
                     </div>
                   </div>
                 </button>
@@ -2657,11 +2278,11 @@ export function LeverageArenaGame() {
         </div>
 
         {/* Main Split Layout: Stage-First Canvas (Right on Desktop) + Pro Trading Cockpit (Left on Desktop) */}
-        <div className="grid min-w-0 gap-3.5 lg:grid-cols-[332px_minmax(0,1fr)] lg:items-start">
+        <div className="grid min-w-0 gap-3 lg:grid-cols-[324px_minmax(0,1fr)] lg:items-start">
           {/* LEFT: Trading Cockpit (order-2 on mobile so live chart stays stage-first!) */}
           <section
             aria-label="Practice leverage trading cockpit"
-            className="order-2 flex min-w-0 flex-col gap-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-surface)] p-3.5 shadow-[0_14px_34px_rgba(0,0,0,0.4)] lg:order-1"
+            className="order-2 flex min-w-0 flex-col gap-2.5 rounded-2xl border border-[var(--border)] bg-[var(--bg-surface)] p-3 shadow-[0_14px_34px_rgba(0,0,0,0.4)] lg:order-1"
           >
             {/* Direction Toggle: LONG ▲ / SHORT ▼ */}
             <div>
@@ -3018,14 +2639,14 @@ export function LeverageArenaGame() {
               <div className="flex items-center justify-between">
                 <span className="text-[var(--text-muted)]">Est. Entry</span>
                 <span className="font-mono font-bold text-cyan-300 tabular-nums">
-                  {formatQuotePrice(livePrice, asset.decimals, isLiveFeed)}
+                  {formatQuotePrice(livePrice, asset.decimals, true)}
                 </span>
               </div>
               {previewLevels.tpPrice !== null && (
                 <div className="flex items-center justify-between">
                   <span className="text-[#86efac]">Take-Profit</span>
                   <span className="font-mono font-extrabold text-[#00e701] tabular-nums">
-                    {formatQuotePrice(previewLevels.tpPrice, asset.decimals, isLiveFeed)}
+                    {formatQuotePrice(previewLevels.tpPrice, asset.decimals, true)}
                   </span>
                 </div>
               )}
@@ -3033,7 +2654,7 @@ export function LeverageArenaGame() {
                 <div className="flex items-center justify-between">
                   <span className="text-amber-300">Stop-Loss</span>
                   <span className="font-mono font-extrabold text-amber-400 tabular-nums">
-                    {formatQuotePrice(previewLevels.slPrice, asset.decimals, isLiveFeed)}
+                    {formatQuotePrice(previewLevels.slPrice, asset.decimals, true)}
                   </span>
                 </div>
               )}
@@ -3054,7 +2675,7 @@ export function LeverageArenaGame() {
                   Est. Liquidation
                 </span>
                 <span className="font-mono font-extrabold text-[#f43f5e] tabular-nums">
-                  {formatQuotePrice(previewLevels.liqPrice, asset.decimals, isLiveFeed)}{' '}
+                  {formatQuotePrice(previewLevels.liqPrice, asset.decimals, true)}{' '}
                   <span className="text-[10px] opacity-80">
                     ({previewLevels.liqMovePct.toFixed(2)}%)
                   </span>
@@ -3123,7 +2744,7 @@ export function LeverageArenaGame() {
                       : 'border-cyan-400/45 bg-cyan-500/12 text-cyan-200'
                   }`}
                 >
-                  {quickCloseOnSpace ? 'Open / Quick-Close' : 'Stack Up To 3×'}
+                  {quickCloseOnSpace ? 'Open / Quick-Close' : 'Stack Unlimited'}
                 </button>
               </div>
             </div>
@@ -3135,8 +2756,7 @@ export function LeverageArenaGame() {
                   className="h-1.5 w-1.5 rounded-full"
                   style={{ backgroundColor: oddsCfg.accentHex }}
                 />
-                {oddsCfg.shortLabel} · {isLiveFeed ? 'Live Spread' : 'Practice Spread'}{' '}
-                {(houseEdge * 100).toFixed(2)}%
+                {oddsCfg.shortLabel} · Live Spread {(houseEdge * 100).toFixed(2)}%
               </span>
               <span className="tabular-nums" style={{ color: oddsCfg.accentHex }}>
                 {effectiveRtpPct.toFixed(1)}% RTP
@@ -3145,23 +2765,23 @@ export function LeverageArenaGame() {
           </section>
 
           {/* RIGHT: Live 60fps Canvas Price Arena + Multi-Position Strip + Closed Trade Tape */}
-          <div className="order-1 flex min-w-0 flex-col gap-3 lg:order-2">
+          <div className="order-1 flex min-w-0 flex-col gap-2.5 lg:order-2">
             {/* Price Ticker & Chart Display Controls */}
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] px-3.5 py-2.5">
-              <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
-                <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-2">
+              <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                <div className="flex items-center gap-1.5">
                   <span className="text-sm font-black tracking-tight text-white">
-                    {isLiveFeed ? asset.pairLabel : `${asset.id}-SIM`}
+                    {asset.pairLabel}
                   </span>
-                  <span className="text-[11px] font-semibold text-[var(--text-muted)]">
-                    {isLiveFeed ? asset.displayName : 'Turbo Practice Index'}
+                  <span className="hidden text-[11px] font-semibold text-[var(--text-muted)] sm:inline">
+                    {asset.displayName}
                   </span>
                 </div>
                 <span
                   data-testid="leverage-live-price"
-                  className="font-mono text-xl font-black tracking-tight text-white tabular-nums sm:text-2xl"
+                  className="font-mono text-lg font-black tracking-tight text-white tabular-nums sm:text-2xl"
                 >
-                  {formatQuotePrice(livePrice, asset.decimals, isLiveFeed)}
+                  {formatQuotePrice(livePrice, asset.decimals, true)}
                 </span>
                 <span
                   className={`inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[11px] font-extrabold tabular-nums ${
@@ -3177,9 +2797,7 @@ export function LeverageArenaGame() {
                   )}
                   {headerChangePct >= 0 ? '+' : ''}
                   {headerChangePct.toFixed(2)}%
-                  <span className="ml-0.5 text-[9.5px] opacity-75">
-                    {isLiveFeed ? '24h' : 'sim'}
-                  </span>
+                  <span className="ml-0.5 text-[9.5px] opacity-75">24h</span>
                 </span>
               </div>
 
@@ -3315,7 +2933,7 @@ export function LeverageArenaGame() {
               </div>
             </div>
 
-            {/* Multi-Position Active Trades Strip (Up to 3 Simultaneous Long/Short Positions!) */}
+            {/* Multi-Position Active Trades Strip (Unlimited Simultaneous Long/Short Positions) */}
             <AnimatePresence>
               {positionSnapshots.length > 0 && (
                 <motion.div
@@ -3360,7 +2978,7 @@ export function LeverageArenaGame() {
                     {positionSnapshots.map(({ pos, metrics }) => {
                       const inProfit = metrics.unrealizedPnl >= 0
                       const isLong = pos.direction === 'LONG'
-                      const showPrefix = pos.feedMode !== 'sim'
+                      const showPrefix = true
                       const isDanger = metrics.safetyRatio < 0.25
                       const blitzLeftSec =
                         pos.expiresAt !== null
@@ -3507,7 +3125,7 @@ export function LeverageArenaGame() {
             <div className="relative overflow-hidden rounded-2xl border border-[var(--border)] bg-[#090e14] shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_18px_40px_rgba(0,0,0,0.45)]">
               <div
                 ref={canvasHostRef}
-                className="relative h-[320px] w-full sm:h-[390px] lg:h-[430px]"
+                className="relative h-[265px] w-full sm:h-[320px] lg:h-[335px] 2xl:h-[390px]"
               >
                 <canvas
                   ref={canvasRef}
@@ -3516,11 +3134,11 @@ export function LeverageArenaGame() {
                 />
               </div>
 
-              {/* Offline Fallback Subtle Corner Notice */}
-              {isLiveFeed && liveFeed.status === 'sim-fallback' && (
+              {/* Offline Elastic Anchor Subtle Corner Notice */}
+              {liveFeed.status === 'sim-fallback' && (
                 <div className="pointer-events-none absolute bottom-2 left-3 inline-flex items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-950/85 px-2.5 py-1 text-[10px] font-bold text-amber-200 backdrop-blur-sm">
                   <WifiOff className="h-3 w-3" />
-                  <span>Network unavailable · running deterministic Practice Sim fallback</span>
+                  <span>Network offline · Live Hybrid elastic anchor active</span>
                 </div>
               )}
 
@@ -3575,11 +3193,7 @@ export function LeverageArenaGame() {
                 <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 truncate font-mono text-[10px] font-semibold text-[var(--text-muted)]">
                   <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#00e701]" />
                   <span className="truncate">
-                    {isHybridFeed
-                      ? `HYBRID LIVE (${liveFeed.sourceLabel} 1m Anchor) · ${asset.pairLabel} · Ticks #${streamMeta.tick} · Practice GC`
-                      : isLiveFeed
-                        ? `${liveFeed.sourceLabel} · ${asset.pairLabel} · Ticks #${liveFeed.tickCount} · Practice GC`
-                        : `Seed ${streamMeta.seedHash}… · Nonce #${streamMeta.nonce} · Tick #${streamMeta.tick}`}
+                    {`LIVE HYBRID (${liveFeed.sourceLabel} Anchor ${formatQuotePrice(liveFeed.realAnchorPrice, asset.decimals, true)}) · ${asset.pairLabel} · Ticks #${streamMeta.tick} · Practice GC`}
                   </span>
                 </span>
               </div>

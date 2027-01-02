@@ -8,6 +8,7 @@ import {
   LOCKOUT_SECONDS,
   MAX_IMPLIED_PROB,
   MIN_IMPLIED_PROB,
+  PARLAY_STRICT_MAX_EV,
   PULSE_BASE_RTP_PCT,
   PULSE_WINDOW_MAP,
   PULSE_WINDOWS,
@@ -75,7 +76,7 @@ describe('pulseMarkets pricing & odds engine', () => {
     })
     expect(atStrike.yesCents).toBe(50)
     expect(atStrike.noCents).toBe(50)
-    expect(atStrike.yesMultiplier).toBe(1.93)
+    expect(atStrike.yesMultiplier).toBe(1.92)
 
     const surge = computeBinaryPricing({
       currentPrice: 90_045,
@@ -96,7 +97,7 @@ describe('pulseMarkets pricing & odds engine', () => {
       entryPrice: 90_000,
       entryProb: 0.5,
       entryCents: 50,
-      entryMultiplier: 1.93,
+      entryMultiplier: 1.92,
       createdAt: 1000,
       elapsedSec: 2,
     }
@@ -142,9 +143,10 @@ describe('pulseMarkets pricing & odds engine', () => {
     expect(pricing.yesCents).toBe(50)
     expect(pricing.noCents).toBe(50)
     expect(pricing.yesCents + pricing.noCents).toBe(100)
-    expect(pricing.yesMultiplier).toBe(1.93)
-    expect(pricing.noMultiplier).toBe(1.93)
+    expect(pricing.yesMultiplier).toBe(1.92)
+    expect(pricing.noMultiplier).toBe(1.92)
     expect(pricing.effectiveRtpPct).toBe(PULSE_BASE_RTP_PCT)
+    expect(PULSE_BASE_RTP_PCT).toBe(96.0)
   })
 
   it('increases YES probability monotonically with price above strike and shrinking time', () => {
@@ -203,7 +205,7 @@ describe('pulseMarkets pricing & odds engine', () => {
     expect(crash.yesCents + crash.noCents).toBe(100)
   })
 
-  it('respects oddsBoostedRtp(96.5, oddsMode) across strict < balanced < lucky', () => {
+  it('respects oddsBoostedRtp(96.0, oddsMode) across strict < balanced < lucky', () => {
     const strict = computeBinaryPricing({
       currentPrice: 90_030,
       strikePrice: 90_000,
@@ -226,11 +228,28 @@ describe('pulseMarkets pricing & odds engine', () => {
       oddsMode: 'lucky',
     })
 
-    expect(strict.effectiveRtpPct).toBe(96.5)
+    expect(strict.effectiveRtpPct).toBe(96.0)
     expect(balanced.effectiveRtpPct).toBeGreaterThan(strict.effectiveRtpPct)
     expect(lucky.effectiveRtpPct).toBeGreaterThan(balanced.effectiveRtpPct)
     expect(lucky.yesMultiplier).toBeGreaterThanOrEqual(balanced.yesMultiplier)
     expect(balanced.yesMultiplier).toBeGreaterThanOrEqual(strict.yesMultiplier)
+  })
+
+  it('enforces strict 96.0% base RTP (<= 96.5% EV with rounding) across the full [0.05, 0.95] binary curve', () => {
+    const strike = 90_000
+    for (let delta = -400; delta <= 400; delta += 20) {
+      const snap = computeBinaryPricing({
+        currentPrice: strike + delta,
+        strikePrice: strike,
+        remainingSec: 15,
+        durationSec: 30,
+        assetId: 'BTC',
+        oddsMode: 'strict',
+      })
+      expect(snap.effectiveRtpPct).toBe(96.0)
+      expect(snap.pYes * snap.yesMultiplier).toBeLessThanOrEqual(0.965)
+      expect(snap.pNo * snap.noMultiplier).toBeLessThanOrEqual(0.965)
+    }
   })
 
   it('scales volatility cleanly across low-vol GOLD and high-vol DOGE', () => {
@@ -238,11 +257,13 @@ describe('pulseMarkets pricing & odds engine', () => {
     expect(getAssetVolScale('DOGE')).toBeGreaterThan(getAssetVolScale('BTC'))
   })
 
-  it('quotes Bullseye Pin (6.5×) and Breakout Surge (8.5×) respecting oddsMode', () => {
+  it('quotes Bullseye Pin (5.8×) and Breakout Surge (7.2×) respecting oddsMode', () => {
     const strict = computeSideBetQuotes('strict')
     const lucky = computeSideBetQuotes('lucky')
     expect(strict.bullseyeMultiplier).toBe(BULLSEYE_BASE_MULTIPLIER)
     expect(strict.breakoutMultiplier).toBe(BREAKOUT_BASE_MULTIPLIER)
+    expect(strict.bullseyeMultiplier).toBe(5.8)
+    expect(strict.breakoutMultiplier).toBe(7.2)
     expect(strict.bullseyeBandPct).toBe(BULLSEYE_BAND_PCT)
     expect(strict.breakoutBandPct).toBe(BREAKOUT_BAND_PCT)
     expect(lucky.bullseyeMultiplier).toBeGreaterThan(strict.bullseyeMultiplier)
@@ -332,7 +353,7 @@ describe('pulseMarkets early cash-out mark-to-market', () => {
       entryPrice: 90_000,
       entryProb: 0.5,
       entryCents: 50,
-      entryMultiplier: 1.93,
+      entryMultiplier: 1.92,
       createdAt: 1000,
       elapsedSec: 2,
     }
@@ -735,11 +756,11 @@ describe('pulseMarkets hybrid/sim price engine, crowd tape & clock', () => {
 })
 
 describe('pulseMarkets Multi-Asset Parlay Slip pricing & settlement', () => {
-  it('computes Parlay Boost ladder (2L +5%, 3L +15%, 4L +30%) and quotes combined multipliers', () => {
+  it('computes Parlay Boost ladder (2L +4%, 3L +8%, 4L +13%) and never exceeds 97.5% EV in Strict mode', () => {
     expect(getParlayBoostPct(1)).toBe(0)
-    expect(getParlayBoostPct(2)).toBe(5)
-    expect(getParlayBoostPct(3)).toBe(15)
-    expect(getParlayBoostPct(4)).toBe(30)
+    expect(getParlayBoostPct(2)).toBe(4)
+    expect(getParlayBoostPct(3)).toBe(8)
+    expect(getParlayBoostPct(4)).toBe(13)
 
     const single = computeMultiAssetParlayQuote({
       legs: [{ assetId: 'BTC', side: 'YES', strikePrice: 90_000, currentPrice: 90_000 }],
@@ -750,7 +771,7 @@ describe('pulseMarkets Multi-Asset Parlay Slip pricing & settlement', () => {
     expect(single.valid).toBe(false)
     expect(single.boostPct).toBe(0)
 
-    // 3 at-strike legs: 1.93^3 = 7.189057 -> * 1.15 boost = 8.27x
+    // 3 at-strike legs: 1.92^3 = 7.077888 -> * 1.08 boost = 7.64x (EV = 0.125 * 7.64 = 95.5% <= 97.5%)
     const threeLeg = computeMultiAssetParlayQuote({
       legs: [
         { assetId: 'BTC', side: 'YES', strikePrice: 90_000, currentPrice: 90_000 },
@@ -763,11 +784,11 @@ describe('pulseMarkets Multi-Asset Parlay Slip pricing & settlement', () => {
     })
     expect(threeLeg.valid).toBe(true)
     expect(threeLeg.legCount).toBe(3)
-    expect(threeLeg.boostPct).toBe(15)
-    expect(threeLeg.baseMultiplier).toBe(7.19)
-    expect(threeLeg.combinedMultiplier).toBe(8.27)
+    expect(threeLeg.boostPct).toBe(8)
+    expect(threeLeg.baseMultiplier).toBe(7.08)
+    expect(threeLeg.combinedMultiplier).toBe(7.64)
     expect(threeLeg.label).toContain('3-Leg Parlay')
-    expect(threeLeg.label).toContain('+ 15% Parlay Boost!')
+    expect(threeLeg.label).toContain('+ 8% Parlay Boost!')
 
     // Deduplicates repeated assetId and caps at 4 distinct assets
     const fiveInput = computeMultiAssetParlayQuote({
@@ -785,8 +806,36 @@ describe('pulseMarkets Multi-Asset Parlay Slip pricing & settlement', () => {
     })
     expect(fiveInput.valid).toBe(true)
     expect(fiveInput.legCount).toBe(4)
-    expect(fiveInput.boostPct).toBe(30)
+    expect(fiveInput.boostPct).toBe(13)
     expect(fiveInput.legs.map((l) => l.assetId)).toEqual(['BTC', 'ETH', 'SOL', 'GOLD'])
+
+    // Sweep 2, 3, and 4 legs across at-strike, favorite, and underdog prices: Strict EV MUST stay <= 97.5%
+    const scenarios = [
+      [1.0, 1.0, 1.0, 1.0],
+      [1.001, 0.999, 1.0015, 0.9985],
+      [1.005, 1.005, 1.005, 1.005],
+      [0.997, 1.003, 0.996, 1.004],
+    ] as const
+    const assets = ['BTC', 'ETH', 'SOL', 'GOLD'] as const
+    for (const ratios of scenarios) {
+      for (const legCount of [2, 3, 4]) {
+        const q = computeMultiAssetParlayQuote({
+          legs: assets.slice(0, legCount).map((assetId, idx) => ({
+            assetId,
+            side: idx % 2 === 0 ? 'YES' : 'NO',
+            strikePrice: 100,
+            currentPrice: 100 * ratios[idx],
+          })),
+          remainingSec: 15,
+          durationSec: 30,
+          oddsMode: 'strict',
+        })
+        const jointProb = q.legs.reduce((acc, l) => acc * l.impliedProb, 1)
+        const expectedValue = jointProb * q.combinedMultiplier
+        expect(expectedValue).toBeLessThanOrEqual(PARLAY_STRICT_MAX_EV + 1e-6)
+        expect(expectedValue).toBeGreaterThanOrEqual(0.84)
+      }
+    }
   })
 
   it('settles Multi-Asset Parlays accurately across full win, single-leg loss, partial tie void, and full tie push', () => {
@@ -820,8 +869,8 @@ describe('pulseMarkets Multi-Asset Parlay Slip pricing & settlement', () => {
     })
     expect(fullWin.outcome).toBe('win')
     expect(fullWin.effectiveMultiplier).toBe(quote.combinedMultiplier)
-    expect(fullWin.payout).toBe(827)
-    expect(fullWin.pnl).toBe(727)
+    expect(fullWin.payout).toBe(764)
+    expect(fullWin.pnl).toBe(664)
     expect(fullWin.legOutcomes.every((l) => l.outcome === 'win')).toBe(true)
 
     // 2. One leg misses (SOL drops) -> parlay loses completely
@@ -834,16 +883,16 @@ describe('pulseMarkets Multi-Asset Parlay Slip pricing & settlement', () => {
     expect(oneLoss.pnl).toBe(-100)
     expect(oneLoss.legOutcomes[2].outcome).toBe('loss')
 
-    // 3. One leg ties (SOL flat), other 2 win -> voids tied leg and pays 2-leg (+5% boost)
+    // 3. One leg ties (SOL flat), other 2 win -> voids tied leg and pays 2-leg (+4% boost)
     const partialPush = settleMultiAssetParlay({
       ticket,
       closePrices: { BTC: 90_050, ETH: 2_990, SOL: 180 },
     })
     expect(partialPush.outcome).toBe('win')
     expect(partialPush.legOutcomes[2].outcome).toBe('push')
-    // 1.93 * 1.93 * 1.05 = 3.911145 -> 3.91x
-    expect(partialPush.effectiveMultiplier).toBe(3.91)
-    expect(partialPush.payout).toBe(391)
+    // 1.92 * 1.92 * 1.04 = 3.833856 -> 3.83x
+    expect(partialPush.effectiveMultiplier).toBe(3.83)
+    expect(partialPush.payout).toBe(383)
 
     // 4. All legs tie -> 1.00x stake refund push
     const allPush = settleMultiAssetParlay({

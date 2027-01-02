@@ -3,13 +3,14 @@ import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Howler } from 'howler'
 import {
+  ArrowRight,
   BarChart3,
-  Check,
   Crown,
   Keyboard,
   Play,
   ShieldCheck,
   Sparkles,
+  Trophy,
   X,
   Zap,
 } from 'lucide-react'
@@ -92,12 +93,241 @@ function formatMultiplierChip(mult: number, display?: string): string {
 
 interface PillarVisualProps {
   pillar: GameGuidePillar
+  pillarIndex: 0 | 1 | 2
+  isDuplicateArtwork: boolean
+  guide: GameGuideSpec
+  effectiveRtpPct: number
+  oddsShortLabel: string
+  oddsAccentHex: string
   coverUrl: string
   accentHex: string
   isSpotlight: boolean
 }
 
-function PillarVisual({ pillar, coverUrl, accentHex, isSpotlight }: PillarVisualProps) {
+function extractMultiplierHighlights(guide: GameGuideSpec, pillar: GameGuidePillar): string[] {
+  const tags: string[] = []
+  const push = (val: string) => {
+    const clean = val.trim()
+    if (!clean || tags.includes(clean)) return
+    tags.push(clean)
+  }
+
+  for (const row of guide.paytableRows) {
+    const topTier = row.tiers[row.tiers.length - 1]
+    if (topTier && topTier.multiplier > 0) {
+      push(formatMultiplierChip(topTier.multiplier, topTier.display))
+    }
+    if (tags.length >= 3) break
+  }
+
+  if (pillar.chips) {
+    for (const chip of pillar.chips) {
+      push(chip)
+      if (tags.length >= 4) break
+    }
+  }
+
+  return tags.slice(0, 4)
+}
+
+function PillarMechanicSchematic({
+  pillar,
+  guide,
+  effectiveRtpPct,
+  accentHex,
+}: {
+  pillar: GameGuidePillar
+  guide: GameGuideSpec
+  effectiveRtpPct: number
+  accentHex: string
+}) {
+  const multTags = extractMultiplierHighlights(guide, pillar)
+  const flowSteps = (
+    pillar.chips && pillar.chips.length >= 2
+      ? pillar.chips.slice(0, 3)
+      : ['STAKE', `${guide.engine.toUpperCase()} ROLL`, guide.maxWin]
+  ).slice(0, 3)
+
+  return (
+    <div
+      data-pillar-schematic="mechanic"
+      className="relative flex h-36 w-full flex-col justify-between overflow-hidden rounded-xl border border-white/12 p-3 sm:h-40"
+      style={{
+        background: `radial-gradient(circle at 82% 18%, ${accentHex}2a 0%, transparent 56%), linear-gradient(145deg, rgba(13,18,28,0.96) 0%, rgba(8,12,19,0.98) 100%)`,
+      }}
+    >
+      {/* Subtle blueprint grid lines */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 opacity-20"
+        style={{
+          backgroundImage:
+            'linear-gradient(to right, rgba(255,255,255,0.08) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.08) 1px, transparent 1px)',
+          backgroundSize: '20px 20px',
+        }}
+      />
+
+      {/* Top Schematic Bar: RTP Badge + Volatility Bolts */}
+      <div className="relative z-10 flex items-center justify-between gap-1.5">
+        <span
+          className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-black tabular-nums"
+          style={{
+            borderColor: `${accentHex}55`,
+            backgroundColor: `${accentHex}1c`,
+            color: accentHex,
+          }}
+        >
+          {effectiveRtpPct.toFixed(1)}% RTP
+        </span>
+        <span
+          className="inline-flex items-center gap-0.5 rounded-md border border-white/10 bg-black/45 px-1.5 py-0.5"
+          aria-label={`Volatility ${guide.volatilityLevel} of 5`}
+        >
+          {[1, 2, 3, 4, 5].map((bolt) => (
+            <Zap
+              key={bolt}
+              className={`h-3 w-3 ${
+                bolt <= guide.volatilityLevel
+                  ? 'fill-amber-400 text-amber-300'
+                  : 'text-slate-600/70'
+              }`}
+            />
+          ))}
+        </span>
+      </div>
+
+      {/* Center Mechanic Flow Pills */}
+      <div className="relative z-10 flex items-center justify-center gap-1">
+        {flowSteps.map((step, idx) => (
+          <div key={`${step}-${idx}`} className="flex min-w-0 items-center gap-1">
+            <span
+              className="truncate rounded-lg border px-2 py-1 text-[10px] font-black tracking-wide uppercase"
+              style={
+                idx === 1
+                  ? {
+                      borderColor: `${accentHex}65`,
+                      backgroundColor: `${accentHex}22`,
+                      color: '#ffffff',
+                    }
+                  : {
+                      borderColor: 'rgba(255,255,255,0.12)',
+                      backgroundColor: 'rgba(255,255,255,0.05)',
+                      color: '#cbd5e1',
+                    }
+              }
+            >
+              {step}
+            </span>
+            {idx < flowSteps.length - 1 && (
+              <ArrowRight className="h-3 w-3 shrink-0 text-slate-500" aria-hidden="true" />
+            )}
+          </div>
+        ))}
+      </div>
+
+      {/* Bottom Key Multiplier Tags */}
+      <div className="relative z-10 flex flex-wrap items-center justify-between gap-1">
+        <div className="flex flex-wrap items-center gap-1">
+          {multTags.slice(0, 3).map((tag) => (
+            <span
+              key={tag}
+              className="rounded border border-emerald-400/30 bg-emerald-500/12 px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-emerald-300 tabular-nums"
+            >
+              {tag}
+            </span>
+          ))}
+        </div>
+        <span className="text-[9px] font-extrabold tracking-widest text-slate-400 uppercase">
+          {guide.engine} LAB
+        </span>
+      </div>
+    </div>
+  )
+}
+
+function PillarTrophyCrest({
+  pillar,
+  guide,
+  oddsShortLabel,
+  oddsAccentHex,
+}: {
+  pillar: GameGuidePillar
+  guide: GameGuideSpec
+  oddsShortLabel: string
+  oddsAccentHex: string
+}) {
+  const primaryControl = guide.controls[0]
+  const shortcutLabel = primaryControl
+    ? `${primaryControl.keys} = Play`
+    : 'Space = Play'
+  const headlineMax = pillar.maxWinHighlight ?? guide.maxWin
+
+  return (
+    <div
+      data-pillar-schematic="trophy-crest"
+      className="relative flex h-36 w-full flex-col items-center justify-between overflow-hidden rounded-xl border border-amber-400/35 p-3 sm:h-40"
+      style={{
+        background:
+          'radial-gradient(circle at 50% 34%, rgba(245,196,81,0.28) 0%, rgba(15,20,31,0.94) 68%)',
+      }}
+    >
+      {/* Subtle geometric crest rings */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-10 h-36 w-36 rounded-full border border-amber-300/15"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-6 h-28 w-28 rounded-full bg-amber-400/15 blur-2xl"
+      />
+
+      {/* Glowing Trophy Emblem + Monumental MAX WIN */}
+      <div className="relative z-10 flex flex-col items-center text-center">
+        <div className="grid h-10 w-10 place-items-center rounded-xl border border-amber-300/60 bg-gradient-to-br from-amber-400/30 to-amber-600/20 text-amber-300 shadow-[0_0_22px_rgba(245,196,81,0.38)]">
+          <Trophy className="h-5 w-5" />
+        </div>
+        <span className="mt-1.5 text-[9px] font-black tracking-[0.2em] text-amber-200/85 uppercase">
+          MAX WIN CEILING
+        </span>
+        <strong className="bg-gradient-to-b from-amber-200 via-yellow-300 to-amber-500 bg-clip-text text-2xl font-black tracking-tight text-transparent tabular-nums">
+          {headlineMax}
+        </strong>
+      </div>
+
+      {/* Controls + Active Odds Mode Crest Badges */}
+      <div className="relative z-10 flex w-full flex-wrap items-center justify-center gap-1.5">
+        <span className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-black/55 px-2 py-0.5 font-mono text-[10px] font-bold text-slate-100">
+          <Keyboard className="h-3 w-3 text-sky-300" />
+          {shortcutLabel}
+        </span>
+        <span
+          className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-extrabold"
+          style={{
+            borderColor: `${oddsAccentHex}55`,
+            backgroundColor: `${oddsAccentHex}1c`,
+            color: oddsAccentHex,
+          }}
+        >
+          <ShieldCheck className="h-3 w-3" />
+          {oddsShortLabel} Odds
+        </span>
+      </div>
+    </div>
+  )
+}
+
+function PillarVisual({
+  pillar,
+  pillarIndex,
+  isDuplicateArtwork,
+  guide,
+  effectiveRtpPct,
+  oddsShortLabel,
+  oddsAccentHex,
+  coverUrl,
+  accentHex,
+  isSpotlight,
+}: PillarVisualProps) {
   const candidates = useMemo(() => {
     const list = [pillar.visualUrl, pillar.fallbackVisualUrl, coverUrl].filter(
       (url): url is string => Boolean(url),
@@ -110,16 +340,39 @@ function PillarVisual({ pillar, coverUrl, accentHex, isSpotlight }: PillarVisual
     setCandidateIdx(0)
   }, [pillar.visualUrl, pillar.fallbackVisualUrl, coverUrl])
 
+  const handleError = useCallback(() => {
+    setCandidateIdx((prev) => prev + 1)
+  }, [])
+
+  // Eliminate 3× duplicated cover artwork on non-slot guides with rich schematic & crest cards
+  if (pillarIndex === 1 && isDuplicateArtwork) {
+    return (
+      <PillarMechanicSchematic
+        pillar={pillar}
+        guide={guide}
+        effectiveRtpPct={effectiveRtpPct}
+        accentHex={accentHex}
+      />
+    )
+  }
+
+  if (pillarIndex === 2 && isDuplicateArtwork && !pillar.isMascotPortrait) {
+    return (
+      <PillarTrophyCrest
+        pillar={pillar}
+        guide={guide}
+        oddsShortLabel={oddsShortLabel}
+        oddsAccentHex={oddsAccentHex}
+      />
+    )
+  }
+
   const activeSrc = candidates[candidateIdx]
   const isVignetteOrCover =
     Boolean(activeSrc) &&
     (activeSrc.includes('/vignettes/') ||
       activeSrc.includes('/covers/') ||
       activeSrc.includes('/backdrops/'))
-
-  const handleError = useCallback(() => {
-    setCandidateIdx((prev) => prev + 1)
-  }, [])
 
   if (pillar.isMascotPortrait) {
     return (
@@ -250,12 +503,10 @@ export function GameFeatureSplash({
   onRequestOpen,
   initialTab = 'guide',
   currentStake,
-  presentation = 'stage',
+  presentation = 'modal',
 }: GameFeatureSplashProps) {
   const guide: GameGuideSpec = useMemo(() => getGameGuide(slug), [slug])
   const reducedMotion = walletStore((s) => s.reducedMotion)
-  const isDismissed = walletStore((s) => s.dismissedIntros.includes(guide.slug))
-  const setIntroDismissed = walletStore((s) => s.setIntroDismissed)
 
   const oddsMode = oddsModeStore((s) => s.mode)
   const setOddsMode = oddsModeStore((s) => s.setMode)
@@ -377,15 +628,6 @@ export function GameFeatureSplash({
     }
   }, [isVisible])
 
-  const handleToggleDismissForever = useCallback(
-    (checked: boolean) => {
-      unlockStudioAudio()
-      playSound('click')
-      setIntroDismissed(guide.slug, checked)
-    },
-    [guide.slug, setIntroDismissed],
-  )
-
   const handleSwitchTab = useCallback((next: GameFeatureSplashTab) => {
     unlockStudioAudio()
     playSound('click')
@@ -393,6 +635,7 @@ export function GameFeatureSplash({
   }, [])
 
   const isModal = effectivePresentation === 'modal'
+  const pillar0Url = guide.pillars[0]?.visualUrl?.trim() ?? ''
 
   const overlayContent = (
     <AnimatePresence>
@@ -661,9 +904,18 @@ export function GameFeatureSplash({
                             </span>
                           </div>
 
-                          {/* Illustrated Visual Showcase */}
+                          {/* Illustrated Visual Showcase (3 distinct panels: Hero Artwork, Mechanic Schematic, Trophy Crest) */}
                           <PillarVisual
                             pillar={pillar}
+                            pillarIndex={index as 0 | 1 | 2}
+                            isDuplicateArtwork={
+                              index > 0 &&
+                              (!pillar.visualUrl?.trim() || pillar.visualUrl.trim() === pillar0Url)
+                            }
+                            guide={guide}
+                            effectiveRtpPct={effectiveRtpPct}
+                            oddsShortLabel={oddsCfg.shortLabel}
+                            oddsAccentHex={oddsCfg.accentHex}
                             coverUrl={guide.coverUrl}
                             accentHex={isSpotlight ? '#f5c451' : guide.accentHex}
                             isSpotlight={isSpotlight}
@@ -875,37 +1127,17 @@ export function GameFeatureSplash({
 
               {/* Bottom Action Strip */}
               <div className="mt-4 flex flex-col items-center justify-between gap-3 border-t border-white/10 pt-3.5 sm:flex-row">
-                <label className="inline-flex cursor-pointer select-none items-center gap-2 text-xs font-semibold text-slate-300 transition hover:text-white">
-                  <span className="relative inline-flex h-4 w-4 items-center justify-center">
-                    <input
-                      type="checkbox"
-                      checked={isDismissed}
-                      onChange={(event) => {
-                        handleToggleDismissForever(event.target.checked)
-                        event.currentTarget.blur()
-                      }}
-                      className="peer sr-only"
-                    />
-                    <span
-                      className={`grid h-4 w-4 place-items-center rounded border transition ${
-                        isDismissed
-                          ? 'border-emerald-400 bg-emerald-500 text-[#041d08]'
-                          : 'border-white/25 bg-black/50 text-transparent'
-                      }`}
-                    >
-                      <Check className="h-3 w-3 stroke-[3]" />
-                    </span>
-                  </span>
-                  <span>Don&apos;t show intro again for this game</span>
-                </label>
+                <span className="text-xs font-semibold text-slate-400">
+                  Press <kbd className="rounded border border-white/15 bg-white/8 px-1.5 py-0.5 font-mono text-[10px] text-slate-200">Esc</kbd> or click outside to return to the game stage
+                </span>
 
                 <button
                   type="button"
                   onClick={handleDismiss}
-                  className="gampo-cta-primary group relative inline-flex w-full items-center justify-center gap-2.5 overflow-hidden rounded-xl px-6 py-3 text-xs font-black tracking-[0.14em] uppercase sm:w-auto sm:min-w-[320px] sm:text-sm"
+                  className="gampo-cta-primary group relative inline-flex w-full items-center justify-center gap-2.5 overflow-hidden rounded-xl px-6 py-3 text-xs font-black tracking-[0.14em] uppercase sm:w-auto sm:min-w-[260px] sm:text-sm"
                 >
                   <Play className="h-4 w-4 fill-current transition-transform group-hover:scale-110" />
-                  <span>CLICK OR PRESS SPACE TO CONTINUE</span>
+                  <span>BACK TO GAME (SPACE)</span>
                 </button>
               </div>
             </div>

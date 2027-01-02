@@ -9,10 +9,14 @@ import { shuffle } from '../../core/rng'
 import { useWalletStore } from '../../core/walletStore'
 import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { playSound } from '../../core/audio'
+import { triggerHaptic } from '../../core/haptics'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
 import type { BetResult } from '../../core/types'
 
-type KenoRisk = 'classic' | 'low' | 'medium' | 'high'
+export type KenoRisk = 'classic' | 'low' | 'medium' | 'high'
+
+export const KENO_STRICT_RTP = 0.97
+const KENO_MAX_MULTIPLIER = 1000
 
 const RISK_OPTIONS: ReadonlyArray<{ id: KenoRisk; label: string }> = [
   { id: 'classic', label: 'Classic' },
@@ -20,6 +24,13 @@ const RISK_OPTIONS: ReadonlyArray<{ id: KenoRisk; label: string }> = [
   { id: 'medium', label: 'Medium' },
   { id: 'high', label: 'High' },
 ]
+
+const KENO_RISK_EXPONENT: Record<KenoRisk, number> = {
+  low: 0.62,
+  classic: 0.78,
+  medium: 0.9,
+  high: 1.05,
+}
 
 function combinations(n: number, k: number): number {
   if (k < 0 || k > n) return 0
@@ -32,37 +43,85 @@ function combinations(n: number, k: number): number {
   return result
 }
 
-function hypergeometricProb(picked: number, hits: number): number {
+export function hypergeometricProb(picked: number, hits: number): number {
   if (picked <= 0 || hits < 0 || hits > picked || hits > 10) return 0
   return (combinations(picked, hits) * combinations(40 - picked, 10 - hits)) / combinations(40, 10)
 }
 
-function payoutFor(risk: KenoRisk, picked: number, matches: number, oddsMode: OddsMode = 'strict'): number {
-  if (picked <= 0 || matches <= 0) return 0
-  const prob = hypergeometricProb(picked, matches)
-  if (prob <= 0) return 0
-  const riskExponent =
-    risk === 'low' ? 0.62 : risk === 'classic' ? 0.78 : risk === 'medium' ? 0.92 : 1.08
-  const riskFloor =
-    risk === 'low'
-      ? 1
-      : risk === 'classic'
-        ? picked >= 5
-          ? 2
-          : 1
-        : risk === 'medium'
-          ? picked >= 4
-            ? 2
-            : 1
-          : Math.min(picked, picked >= 5 ? 3 : 2)
-  if (matches < riskFloor) {
-    return risk === 'low' && matches === 1 ? oddsPayoutMultiplier(0.5, 0.95, oddsMode) : 0
+function kenoRiskFloor(risk: KenoRisk, picked: number): number {
+  if (risk === 'low') return picked <= 6 ? 1 : 2
+  if (risk === 'classic') return picked <= 4 ? 1 : picked <= 8 ? 2 : 3
+  if (risk === 'medium') return picked <= 3 ? 1 : picked <= 7 ? 2 : 3
+  return picked === 1 ? 1 : picked <= 4 ? 2 : picked <= 7 ? 3 : 4
+}
+
+/**
+ * Exact hypergeometric cap-aware payout normalization so every (risk, picked)
+ * table (1..10 picks across low | classic | medium | high) is strictly
+ * monotonic in hits and delivers exact 97.0% Strict RTP.
+ */
+function buildKenoStrictTable(risk: KenoRisk, picked: number): readonly number[] {
+  const probs = Array.from({ length: picked + 1 }, (_, hits) => hypergeometricProb(picked, hits))
+  const floor = kenoRiskFloor(risk, picked)
+  const tailProbs = Array<number>(picked + 1).fill(0)
+  let tailAcc = 0
+  for (let hits = picked; hits >= 0; hits -= 1) {
+    tailAcc += probs[hits]
+    tailProbs[hits] = tailAcc
   }
-  const raw =
-    Math.pow(1 / prob, riskExponent) *
-    (risk === 'low' ? 0.65 : risk === 'classic' ? 0.68 : risk === 'medium' ? 0.64 : 0.62)
-  const base = round2(Math.min(1000, Math.max(risk === 'low' ? 0.5 : 1, raw)))
-  return oddsPayoutMultiplier(base, 0.95, oddsMode)
+
+  const alpha = KENO_RISK_EXPONENT[risk]
+  const weights = probs.map((_, hits) =>
+    hits < floor || tailProbs[hits] <= 0 ? 0 : Math.pow(1 / tailProbs[hits], alpha),
+  )
+
+  const capped = new Set<number>()
+  const raw = Array<number>(picked + 1).fill(0)
+  for (let iter = 0; iter <= picked; iter += 1) {
+    let cappedEv = 0
+    let freeRawEv = 0
+    for (let hits = floor; hits <= picked; hits += 1) {
+      if (capped.has(hits)) {
+        cappedEv += probs[hits] * KENO_MAX_MULTIPLIER
+      } else {
+        freeRawEv += probs[hits] * weights[hits]
+      }
+    }
+    if (freeRawEv <= 0) break
+    const scale = Math.max(0, (KENO_STRICT_RTP - cappedEv) / freeRawEv)
+    let newlyCapped = false
+    for (let hits = floor; hits <= picked; hits += 1) {
+      if (capped.has(hits)) {
+        raw[hits] = KENO_MAX_MULTIPLIER
+        continue
+      }
+      const scaled = weights[hits] * scale
+      if (scaled > KENO_MAX_MULTIPLIER) {
+        capped.add(hits)
+        raw[hits] = KENO_MAX_MULTIPLIER
+        newlyCapped = true
+      } else {
+        raw[hits] = scaled
+      }
+    }
+    if (!newlyCapped) break
+  }
+
+  return raw.map((val, hits) => (hits < floor ? 0 : round2(Math.min(KENO_MAX_MULTIPLIER, val))))
+}
+
+const KENO_STRICT_TABLES: Record<KenoRisk, ReadonlyArray<readonly number[]>> = {
+  low: Array.from({ length: 11 }, (_, picked) => (picked === 0 ? [0] : buildKenoStrictTable('low', picked))),
+  classic: Array.from({ length: 11 }, (_, picked) => (picked === 0 ? [0] : buildKenoStrictTable('classic', picked))),
+  medium: Array.from({ length: 11 }, (_, picked) => (picked === 0 ? [0] : buildKenoStrictTable('medium', picked))),
+  high: Array.from({ length: 11 }, (_, picked) => (picked === 0 ? [0] : buildKenoStrictTable('high', picked))),
+}
+
+export function payoutFor(risk: KenoRisk, picked: number, matches: number, oddsMode: OddsMode = 'strict'): number {
+  if (picked <= 0 || picked > 10 || matches <= 0 || matches > picked) return 0
+  const base = KENO_STRICT_TABLES[risk]?.[picked]?.[matches] ?? 0
+  if (base <= 0) return 0
+  return oddsPayoutMultiplier(base, KENO_STRICT_RTP, oddsMode)
 }
 
 function readDockStake(game: string, fallback: number): number {
@@ -140,7 +199,11 @@ export function KenoGame() {
         const next = current + 1
         const nextBall = balls[next - 1]
         const picks = activePicksRef.current.length ? activePicksRef.current : selected
-        playSound(picks.includes(nextBall) ? 'flip' : 'tick', { step: next })
+        const ballMatched = picks.includes(nextBall)
+        playSound(ballMatched ? 'flip' : 'tick', { step: next })
+        if (ballMatched && next < 10) {
+          triggerHaptic('tap')
+        }
 
         if (next >= 10) {
           const finalBalls = balls.slice(0, 10)
@@ -155,11 +218,13 @@ export function KenoGame() {
             if (finalMultiplier >= getBigWinThreshold('keno')) {
               setBigWin({ amount: payout, multiplier: finalMultiplier })
               playSound('bigwin')
+              triggerHaptic('bigWin')
               if (!reducedMotion) {
                 confetti({ particleCount: 70, spread: 65, origin: { y: 0.6 } })
               }
             } else {
               playSound('win')
+              triggerHaptic('win')
             }
           } else {
             setWinBanner(null)
@@ -205,6 +270,7 @@ export function KenoGame() {
           : current,
     )
     playSound('click')
+    triggerHaptic('tap')
   }
 
   const autoPick = useCallback(() => {
@@ -221,6 +287,7 @@ export function KenoGame() {
     setWinBanner(null)
     setSelected(picks)
     playSound('spin')
+    triggerHaptic('tap')
     return picks
   }, [inRound, selected.length])
 

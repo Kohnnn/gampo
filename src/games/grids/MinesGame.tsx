@@ -9,6 +9,7 @@ import { getOddsModeConfig, oddsBoostedRtp, oddsModeStore } from '../../core/odd
 import { useWalletStore } from '../../core/walletStore'
 import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { playSound } from '../../core/audio'
+import { triggerHaptic } from '../../core/haptics'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
 import type { BetResult } from '../../core/types'
 
@@ -474,6 +475,7 @@ export function MinesGame() {
 
       if (isBomb) {
         playSound('explode')
+        triggerHaptic('mineBoom')
         setDetonatedOrigin({ xPct: nx * 100, yPct: ny * 100 })
         setDetonationSeq((seq) => seq + 1)
         const revealedBoard = makeInitialTiles().map((tile, idx) =>
@@ -511,8 +513,10 @@ export function MinesGame() {
       if (sweepMultiplier >= getBigWinThreshold('mines')) {
         setBigWin({ amount: payout, multiplier: sweepMultiplier })
         playSound('bigwin')
+        triggerHaptic('bigWin')
       } else {
         playSound('cashout')
+        triggerHaptic('cashout')
       }
       const revealedWin = makeInitialTiles().map((tile, idx) =>
         idx === chosen
@@ -564,8 +568,10 @@ export function MinesGame() {
       if (effectiveMultiplier >= getBigWinThreshold('mines')) {
         setBigWin({ amount: payout, multiplier: effectiveMultiplier })
         playSound('bigwin')
+        triggerHaptic('bigWin')
       } else {
         playSound('cashout')
+        triggerHaptic('cashout')
       }
       backdropRef.current?.triggerBurst(0.5, 0.5, '#00e701', 'win')
       finish(payout, true, {
@@ -610,6 +616,7 @@ export function MinesGame() {
       if (isBomb) {
         clearPatternTimer()
         playSound('explode')
+        triggerHaptic('mineBoom')
         setDetonatedOrigin({ xPct: nx * 100, yPct: ny * 100 })
         setDetonationSeq((seq) => seq + 1)
         const revealedLoss = cellsRef.current.map((tile, idx) => {
@@ -644,6 +651,7 @@ export function MinesGame() {
         step: Math.max(0, nextPicks - 1),
         rate: semitoneRate,
       })
+      triggerHaptic('tap')
 
       const nextCells = cellsRef.current.map((tile, idx): TileState =>
         idx === index ? { ...tile, revealed: true, kind: 'gem' } : tile,

@@ -21,8 +21,9 @@ import {
   X,
   Zap,
 } from 'lucide-react'
-import { pentatonicRateForStep, playSound } from '../../core/audio'
+import { bgmEngine, pentatonicRateForStep, playSound } from '../../core/audio'
 import { formatCredits, round2 } from '../../core/format'
+import { triggerHaptic } from '../../core/haptics'
 import {
   getOddsModeConfig,
   oddsBoostedRtp,
@@ -32,11 +33,13 @@ import {
 } from '../../core/oddsModeStore'
 import { formatCompactGc } from '../../core/progressionStore'
 import { nextFloat, nextRoll } from '../../core/rng'
+import { pushStreamEvent } from '../../core/streamHypeStore'
 import type { BetResult, FairnessReceipt, GameSlug } from '../../core/types'
 import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { useWalletStore, walletStore } from '../../core/walletStore'
 import { PixiLive2DMascot, type PixiLive2DMascotProps } from '../../engines/slot/PixiLive2DMascot'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { AnimeCutInOverlay, type AnimeCutInPayload } from '../../ui/AnimeCutInOverlay'
 
 // ---------------------------------------------------------------------------
 // Types & Calibrated Constants (~96.5% RTP Base & ~96.2% across all 3 80× Buys)
@@ -54,7 +57,10 @@ const SUPER_FEATURE_BUY_MULT = 180
 const SUPER_FS_START_MULT = 5
 const SUPER_FS_EXTRA_SPINS = 2
 const MAX_FS_SPINS_CAP = 20
-const BASE_GIRL_POWER_CHANCE = 0.48
+// Calibrated disciplined Strict-mode cadence (~30.5% hit rate, ~96.4% total RTP)
+const BASE_NATURAL_GRID_CHANCE = 0.36
+const FS_NATURAL_GRID_CHANCE = 0.24
+const BASE_GIRL_POWER_CHANCE = 0.14
 
 type HeroineId = 'ruby' | 'sapphire' | 'amethyst'
 type LowSymbolId = 'star-bell' | 'crimson-heart' | 'lunar-ribbon' | 'storm-crystal'
@@ -222,17 +228,17 @@ const SYMBOL_RANK: Record<Exclude<SymbolId, 'wild'>, number> = {
   'ruby-emblem': 7,
 }
 
-// Calibrated Paytable (multipliers of base stake for [3, 4, 5] matches)
+// Calibrated Strict-mode Paytable (~30.2% hit rate, ~96.4% total RTP; multipliers of base stake for [3, 4, 5] matches)
 const PAYTABLE: Record<PayKey, readonly [number, number, number]> = {
-  wild: [0.56, 1.65, 11.0],
-  'ruby-emblem': [0.19, 0.56, 2.9],
-  'sapphire-emblem': [0.19, 0.56, 2.9],
-  'amethyst-emblem': [0.19, 0.56, 2.9],
-  'mixed-heroine': [0.09, 0.25, 1.14],
-  'star-bell': [0.07, 0.18, 0.8],
-  'crimson-heart': [0.07, 0.18, 0.8],
-  'lunar-ribbon': [0.045, 0.125, 0.57],
-  'storm-crystal': [0.045, 0.125, 0.57],
+  wild: [2.0, 5.9, 39.0],
+  'ruby-emblem': [0.68, 2.0, 10.3],
+  'sapphire-emblem': [0.68, 2.0, 10.3],
+  'amethyst-emblem': [0.68, 2.0, 10.3],
+  'mixed-heroine': [0.315, 0.91, 4.1],
+  'star-bell': [0.25, 0.64, 2.85],
+  'crimson-heart': [0.25, 0.64, 2.85],
+  'lunar-ribbon': [0.158, 0.45, 2.05],
+  'storm-crystal': [0.158, 0.45, 2.05],
 }
 
 const SYMBOL_LABELS: Record<
@@ -386,10 +392,14 @@ function isLowSymbol(id: SymbolId): id is LowSymbolId {
   )
 }
 
-function drawRegularSymbol(scope: string, highBoost: number): Exclude<SymbolId, 'wild'> {
+function drawRegularSymbol(
+  scope: string,
+  highBoost: number,
+  forbidden?: ReadonlySet<Exclude<SymbolId, 'wild'>>,
+): Exclude<SymbolId, 'wild'> {
   const hw = 8.2 * Math.min(1.12, highBoost)
   const lw = 18.85
-  const weights: ReadonlyArray<readonly [Exclude<SymbolId, 'wild'>, number]> = [
+  const allWeights: ReadonlyArray<readonly [Exclude<SymbolId, 'wild'>, number]> = [
     ['ruby-emblem', hw],
     ['sapphire-emblem', hw],
     ['amethyst-emblem', hw],
@@ -398,6 +408,10 @@ function drawRegularSymbol(scope: string, highBoost: number): Exclude<SymbolId, 
     ['lunar-ribbon', lw],
     ['storm-crystal', lw],
   ]
+  const filtered = forbidden && forbidden.size > 0
+    ? allWeights.filter(([id]) => !forbidden.has(id))
+    : allWeights
+  const weights = filtered.length > 0 ? filtered : allWeights
   let total = 0
   for (const [, w] of weights) total += w
   let r = nextFloat(scope) * total
@@ -405,18 +419,62 @@ function drawRegularSymbol(scope: string, highBoost: number): Exclude<SymbolId, 
     r -= w
     if (r <= 0) return id
   }
-  return 'storm-crystal'
+  return weights[weights.length - 1][0]
 }
 
-function createFreshGrid(scope: string, highBoost: number): BoardGrid {
-  return Array.from({ length: GRID_SIZE }, (_, r) =>
-    Array.from({ length: GRID_SIZE }, (_, c) => ({
-      uid: nextTileUid(),
-      id: drawRegularSymbol(`${scope}:r${r}:c${c}`, highBoost),
-      isNew: true,
-      fallSteps: 0,
-    })),
+function createFreshGrid(scope: string, highBoost: number, naturalMatchChance = 1): BoardGrid {
+  const allowNatural = naturalMatchChance >= 1 || nextFloat(`${scope}:cadence`) < naturalMatchChance
+  if (allowNatural) {
+    return Array.from({ length: GRID_SIZE }, (_, r) =>
+      Array.from({ length: GRID_SIZE }, (_, c) => ({
+        uid: nextTileUid(),
+        id: drawRegularSymbol(`${scope}:r${r}:c${c}`, highBoost),
+        isNew: true,
+        fallSteps: 0,
+      })),
+    )
+  }
+
+  // Provably-fair anti-clump deal avoids accidental initial 3-in-a-row micro-matches on dead base cadence
+  const grid: BoardGrid = Array.from({ length: GRID_SIZE }, () =>
+    Array.from({ length: GRID_SIZE }, () => null),
   )
+  for (let r = 0; r < GRID_SIZE; r += 1) {
+    for (let c = 0; c < GRID_SIZE; c += 1) {
+      const forbidden = new Set<Exclude<SymbolId, 'wild'>>()
+      if (c >= 2) {
+        const a = grid[r][c - 2]?.id
+        const b = grid[r][c - 1]?.id
+        if (a && b && a !== 'wild' && b !== 'wild') {
+          if (a === b) forbidden.add(a)
+          if (isHeroineSymbol(a) && isHeroineSymbol(b)) {
+            forbidden.add('ruby-emblem')
+            forbidden.add('sapphire-emblem')
+            forbidden.add('amethyst-emblem')
+          }
+        }
+      }
+      if (r >= 2) {
+        const a = grid[r - 2][c]?.id
+        const b = grid[r - 1][c]?.id
+        if (a && b && a !== 'wild' && b !== 'wild') {
+          if (a === b) forbidden.add(a)
+          if (isHeroineSymbol(a) && isHeroineSymbol(b)) {
+            forbidden.add('ruby-emblem')
+            forbidden.add('sapphire-emblem')
+            forbidden.add('amethyst-emblem')
+          }
+        }
+      }
+      grid[r][c] = {
+        uid: nextTileUid(),
+        id: drawRegularSymbol(`${scope}:r${r}:c${c}`, highBoost, forbidden),
+        isNew: true,
+        fallSteps: 0,
+      }
+    }
+  }
+  return grid
 }
 
 function createOpeningGrid(): BoardGrid {
@@ -993,7 +1051,8 @@ export function MoonlightTrinityGame() {
   const [winCelebrateActive, setWinCelebrateActive] = useState(false)
   const [mascotLook, setMascotLook] = useState<{ x: number; y: number }>({ x: -0.24, y: 0.04 })
 
-  // Workspace Results & BigWinOverlay
+  // Workspace Results, Anime Cut-In & BigWinOverlay
+  const [cutInPayload, setCutInPayload] = useState<AnimeCutInPayload | null>(null)
   const [results, setResults] = useState<BetResult[]>([])
   const [bigWin, setBigWin] = useState<{
     amount: number
@@ -1006,6 +1065,7 @@ export function MoonlightTrinityGame() {
   } | null>(null)
 
   const mountedRef = useRef(true)
+  const cutInIdRef = useRef(0)
   const timerIdsRef = useRef<number[]>([])
   const autoStopRef = useRef(false)
   const fastForwardRef = useRef(false)
@@ -1029,7 +1089,34 @@ export function MoonlightTrinityGame() {
       window.clearTimeout(winCelebrateTimerRef.current)
       winCelebrateTimerRef.current = null
     }
+    bgmEngine.setTensionDuck(false)
   }, [])
+
+  const triggerCutIn = useCallback(
+    (spec: {
+      heroine: HeroineId
+      title: string
+      subtitle?: string
+      badge?: string
+      accentHex?: string
+      secondaryHex?: string
+      durationMs?: number
+    }) => {
+      const hSpec = HEROINES[spec.heroine]
+      cutInIdRef.current += 1
+      setCutInPayload({
+        id: `mt-${cutInIdRef.current}`,
+        title: spec.title,
+        subtitle: spec.subtitle,
+        badge: spec.badge,
+        mascotSrc: hSpec.winArtUrl,
+        accentHex: spec.accentHex ?? hSpec.accent,
+        secondaryHex: spec.secondaryHex ?? '#312e81',
+        durationMs: spec.durationMs ?? 860,
+      })
+    },
+    [],
+  )
 
   const sleep = useCallback((ms: number) => {
     return new Promise<void>((resolve) => {
@@ -1253,7 +1340,16 @@ export function MoonlightTrinityGame() {
           const prevMeter = meter
           meter = Math.min(3, meter + meterAdded)
           setTrinityMeter(meter)
-          if (meter > prevMeter) playSound('slotMeterCharge', { step: meter })
+          if (meter > prevMeter) {
+            playSound('slotMeterCharge', { step: meter })
+            if (meter === 2) {
+              triggerHaptic('teasePulse')
+              bgmEngine.setTensionDuck(true)
+              pushStreamEvent({ kind: 'tease', game: GAME_SLUG })
+            } else if (meter === 3) {
+              triggerHaptic('scatter')
+            }
+          }
         }
 
         const stepGc = round2(stepWinMult * params.baseStake)
@@ -1282,6 +1378,7 @@ export function MoonlightTrinityGame() {
           rate: pentatonicRateForStep(steps),
           volumeScale: Math.min(1.2, 0.94 + (steps - 1) * 0.05),
         })
+        triggerHaptic('cascade')
 
         mult = Math.min(MAX_CASCADE_MULT, mult + 1)
         setCascadeMult(mult)
@@ -1305,6 +1402,11 @@ export function MoonlightTrinityGame() {
         if (remainingNow > 0 && remainingNow <= 8) {
           const teaseRate = Math.min(1.55, 1.15 + ((8 - remainingNow) / 7) * 0.4)
           playSound('tick', { rate: teaseRate, volumeScale: 0.46 })
+          if (remainingNow <= 6) {
+            triggerHaptic('teasePulse')
+            bgmEngine.setTensionDuck(true)
+            pushStreamEvent({ kind: 'tease', game: GAME_SLUG })
+          }
           setHeroineCallout(
             remainingNow <= 4
               ? `Only ${remainingNow} tile${remainingNow === 1 ? '' : 's'} left — CLEAR THE GRID!`
@@ -1382,6 +1484,8 @@ export function MoonlightTrinityGame() {
       if (!trigger || fsActive) return
 
       playSound('slotBonusIntro')
+      triggerHaptic('bigWin')
+      bgmEngine.setTensionDuck(false)
       fastForwardRef.current = false
       setPendingBonus(null)
       setFsActive(true)
@@ -1391,6 +1495,18 @@ export function MoonlightTrinityGame() {
       const spec = HEROINES[chosen]
       const bonusStartMult = Math.max(1, trigger.startMult ?? 1)
       const bonusExtraSpins = Math.max(0, trigger.extraSpins ?? 0)
+      triggerCutIn({
+        heroine: chosen,
+        title:
+          bonusStartMult > 1
+            ? `${spec.name.toUpperCase()} ECLIPSE SUPER!`
+            : `${spec.name.toUpperCase()} FREE SPINS!`,
+        subtitle: `${Math.min(MAX_FS_SPINS_CAP, spec.fsSpins + bonusExtraSpins)} SPINS · PERSISTENT MULTIPLIER UP TO 20×`,
+        badge: 'MOONLIGHT BONUS',
+        accentHex: spec.accent,
+        secondaryHex: '#312e81',
+        durationMs: turboMode ? 580 : 900,
+      })
       let spinsLeft = Math.min(MAX_FS_SPINS_CAP, spec.fsSpins + bonusExtraSpins)
       let totalAwarded = spinsLeft
       let persistentMult = bonusStartMult
@@ -1435,6 +1551,7 @@ export function MoonlightTrinityGame() {
         const fresh = createFreshGrid(
           `mt:${trigger.receipt.nonce}:fs:${chosen}:${spinIndex}`,
           mods.highPayBoost,
+          FS_NATURAL_GRID_CHANCE,
         )
         setBoard(cloneBoard(fresh))
         playSound('slotStop')
@@ -1489,6 +1606,16 @@ export function MoonlightTrinityGame() {
           spinMultWon = round2(spinMultWon + GRID_CLEAR_BONUS_MULT)
           setGridClearBanner(`FULL GRID CLEAR! +${GRID_CLEAR_BONUS_MULT}× BONUS!`)
           playSound('slotJackpot')
+          triggerHaptic('bigWin')
+          triggerCutIn({
+            heroine: chosen,
+            title: `FULL GRID CLEAR +${GRID_CLEAR_BONUS_MULT}×!`,
+            subtitle: `${spec.name.toUpperCase()} CLEARED THE MOONLIT BOARD`,
+            badge: 'GRID CLEAR',
+            accentHex: '#fde047',
+            secondaryHex: spec.accent,
+            durationMs: fastForwardRef.current || turboMode ? 540 : 860,
+          })
           confetti({ particleCount: 70, spread: 70, origin: { y: 0.55 } })
           await sleep(fastForwardRef.current || turboMode ? 450 : 1050)
           if (!mountedRef.current) break
@@ -1507,7 +1634,21 @@ export function MoonlightTrinityGame() {
           setLastReturnGc(spinGc)
           setLastReturnMult(boostedSpinMult)
           playSound(boostedSpinMult >= 20 ? 'slotCoinShower' : 'win')
+          triggerHaptic(boostedSpinMult >= 15 ? 'bigWin' : 'win')
+          if (boostedSpinMult >= 25) {
+            pushStreamEvent({ kind: 'bigwin', game: GAME_SLUG, mult: boostedSpinMult, amount: spinGc, stake: trigger.baseStake })
+            triggerCutIn({
+              heroine: chosen,
+              title: boostedSpinMult >= 100 ? 'MOONLIGHT MIRACLE!' : 'LUNAR MEGA HIT!',
+              subtitle: `${boostedSpinMult.toFixed(1)}× · +${formatCompactGc(spinGc)}`,
+              badge: `${boostedSpinMult.toFixed(1)}× HIT`,
+              accentHex: '#fde047',
+              secondaryHex: spec.accent,
+              durationMs: fastForwardRef.current || turboMode ? 520 : 840,
+            })
+          }
         }
+        bgmEngine.setTensionDuck(false)
 
         // Retrigger on Full 3-Segment Trinity Meter (up to 20 total spins)
         if (meter >= 3 && totalAwarded < MAX_FS_SPINS_CAP) {
@@ -1524,6 +1665,16 @@ export function MoonlightTrinityGame() {
             accent: spec.accent,
           })
           playSound('slotBonusIntro')
+          triggerHaptic('scatter')
+          triggerCutIn({
+            heroine: chosen,
+            title: `TRINITY RETRIGGER +${add}!`,
+            subtitle: `${spec.name.toUpperCase()} RECHARGED THE TRINITY METER`,
+            badge: 'RETRIGGER',
+            accentHex: spec.accent,
+            secondaryHex: '#4f46e5',
+            durationMs: fastForwardRef.current || turboMode ? 500 : 800,
+          })
           await sleep(fastForwardRef.current || turboMode ? 420 : 950)
           if (!mountedRef.current) break
           setFsOverlayBanner(null)
@@ -1579,6 +1730,19 @@ export function MoonlightTrinityGame() {
 
       if (finalTotalMult >= 20) {
         playSound('slotJackpot')
+        triggerHaptic('bigWin')
+        pushStreamEvent({ kind: 'bigwin', game: GAME_SLUG, mult: finalTotalMult, amount: cumulativeGc, stake: trigger.baseStake })
+        if (finalTotalMult >= 25) {
+          triggerCutIn({
+            heroine: chosen,
+            title: finalTotalMult >= 100 ? 'MOONLIGHT MIRACLE!' : 'TRINITY BONUS FINALE!',
+            subtitle: `${finalTotalMult.toFixed(1)}× · +${formatCompactGc(cumulativeGc)}`,
+            badge: `${finalTotalMult.toFixed(1)}× BONUS`,
+            accentHex: '#fde047',
+            secondaryHex: spec.accent,
+            durationMs: 920,
+          })
+        }
         setBigWin({
           amount: cumulativeGc,
           multiplier: finalTotalMult,
@@ -1591,15 +1755,17 @@ export function MoonlightTrinityGame() {
         confetti({ particleCount: 115, spread: 84, origin: { y: 0.55 } })
       } else {
         playSound('win')
+        triggerHaptic('win')
       }
 
+      bgmEngine.setTensionDuck(false)
       await sleep(turboMode ? 850 : 1900)
       if (!mountedRef.current) return
       setFsOverlayBanner(null)
       setFsActive(false)
       setSpinning(false)
     },
-    [animateSpellCast, fsActive, pendingBonus, runAnimatedCascades, sleep, turboMode],
+    [animateSpellCast, fsActive, pendingBonus, runAnimatedCascades, sleep, triggerCutIn, turboMode],
   )
 
   // ---------------------------------------------------------------------------
@@ -1634,11 +1800,13 @@ export function MoonlightTrinityGame() {
     setWinCelebrateActive(false)
     setSpinning(true)
     if (!fromAuto) setBigWin(null)
+    setCutInPayload(null)
     setSpinWonGc(0)
     setCascadeMult(1)
     setTrinityMeter(boostTrinityOverdrive ? 3 : 0)
     setTrinitySpinActive(false)
     setGridClearBanner(null)
+    bgmEngine.setTensionDuck(false)
 
     const receipt = nextRoll(
       boostTrinityOverdrive ? 'moonlight-trinity:boost' : 'moonlight-trinity:base',
@@ -1651,9 +1819,14 @@ export function MoonlightTrinityGame() {
         ? 'Trinity Overdrive Charged — All 3 Heroines Ready!'
         : HEROINES[curHeroine].idleLine,
     )
-    playSound('slotStart')
+    playSound('slotKick')
+    triggerHaptic('spinKick')
 
-    const startBoard = createFreshGrid(`mt:${receipt.nonce}:base`, mods.highPayBoost)
+    const startBoard = createFreshGrid(
+      `mt:${receipt.nonce}:base`,
+      mods.highPayBoost,
+      boostTrinityOverdrive ? 1 : BASE_NATURAL_GRID_CHANCE,
+    )
     setBoard(cloneBoard(startBoard))
     await sleep(turboMode ? 140 : 300)
     if (!mountedRef.current) return false
@@ -1727,6 +1900,17 @@ export function MoonlightTrinityGame() {
         accent: '#fde047',
       })
       playSound('slotBonusIntro')
+      triggerHaptic('bigWin')
+      bgmEngine.setTensionDuck(false)
+      triggerCutIn({
+        heroine: curHeroine,
+        title: 'TRINITY OVERDRIVE!',
+        subtitle: 'RUBY → SAPPHIRE → AMETHYST BACK-TO-BACK SPELLS',
+        badge: '3/3 METER FULL',
+        accentHex: '#fde047',
+        secondaryHex: '#9333ea',
+        durationMs: turboMode ? 580 : 900,
+      })
       await sleep(turboMode ? 550 : 1250)
       if (!mountedRef.current) return false
       setFsOverlayBanner(null)
@@ -1799,6 +1983,17 @@ export function MoonlightTrinityGame() {
       const preBonusGc = round2(boostedTriggerMult * stake)
       setGridClearBanner(`FULL GRID CLEAR! +${GRID_CLEAR_BONUS_MULT}× BONUS + FREE SPINS!`)
       playSound('slotJackpot')
+      triggerHaptic('bigWin')
+      bgmEngine.setTensionDuck(false)
+      triggerCutIn({
+        heroine: curHeroine,
+        title: `FULL GRID CLEAR +${GRID_CLEAR_BONUS_MULT}×!`,
+        subtitle: 'CHOOSE YOUR MOONLIGHT FREE SPINS HEROINE',
+        badge: 'FREE SPINS UNLOCKED',
+        accentHex: '#fde047',
+        secondaryHex: '#7c3aed',
+        durationMs: turboMode ? 600 : 920,
+      })
       confetti({ particleCount: 95, spread: 80, origin: { y: 0.55 } })
       await sleep(turboMode ? 650 : 1400)
       if (!mountedRef.current) return false
@@ -1858,6 +2053,19 @@ export function MoonlightTrinityGame() {
     if (payoutGc > 0) {
       if (boostedMult >= 15) {
         playSound('bigwin')
+        triggerHaptic('bigWin')
+        pushStreamEvent({ kind: 'bigwin', game: GAME_SLUG, mult: boostedMult, amount: payoutGc, stake })
+        if (boostedMult >= 25) {
+          triggerCutIn({
+            heroine: curHeroine,
+            title: boostedMult >= 100 ? 'MOONLIGHT MIRACLE!' : 'LUNAR MEGA HIT!',
+            subtitle: `${boostedMult.toFixed(1)}× · +${formatCompactGc(payoutGc)}`,
+            badge: `${boostedMult.toFixed(1)}× HIT`,
+            accentHex: '#fde047',
+            secondaryHex: HEROINES[curHeroine].accent,
+            durationMs: 880,
+          })
+        }
         triggerWinCelebrate(2600)
         setHeroineCallout(`Moonlight Jackpot! +${formatCompactGc(payoutGc)}!`)
         setBigWin({
@@ -1875,14 +2083,16 @@ export function MoonlightTrinityGame() {
         confetti({ particleCount: 90, spread: 72, origin: { y: 0.58 } })
       } else {
         playSound('win')
+        triggerHaptic('win')
         triggerWinCelebrate(1650)
         setHeroineCallout(`Lunar Return +${formatCompactGc(payoutGc)}!`)
       }
     }
 
+    bgmEngine.setTensionDuck(false)
     setSpinning(false)
     return true
-  }, [animateSpellCast, fsActive, pendingBonus, runAnimatedCascades, sleep, spinning, stake, triggerWinCelebrate, turboMode])
+  }, [animateSpellCast, fsActive, pendingBonus, runAnimatedCascades, sleep, spinning, stake, triggerCutIn, triggerWinCelebrate, turboMode])
 
   // ---------------------------------------------------------------------------
   // Feature Buy (25× Trinity Overdrive / 80× Standard / 180× Super Moonlight FS)
@@ -1908,7 +2118,9 @@ export function MoonlightTrinityGame() {
     setSpinning(true)
     setBigWin(null)
     const receipt = nextRoll(isSuper ? 'moonlight-trinity:super-buy' : 'moonlight-trinity:buy')
+    playSound('slotKick')
     playSound('slotBonusIntro')
+    triggerHaptic('spinKick')
 
     setPendingBonus({
       baseStake: stake,
@@ -2001,10 +2213,12 @@ export function MoonlightTrinityGame() {
       ? 3
       : Math.min(3, Math.max(0, trinityMeter))
 
+  const hasWinFocus = matchedCoords.size > 0 || spellCoords.size > 0
+
   return (
     <GameWorkspace game={GAME_SLUG} hideBetDock results={results}>
       <div
-        className="relative w-full max-w-full overflow-hidden rounded-2xl border border-purple-300/35 bg-[radial-gradient(ellipse_at_80%_10%,rgba(168,85,247,0.3),transparent_48%),radial-gradient(ellipse_at_20%_15%,rgba(56,189,248,0.22),transparent_46%),linear-gradient(180deg,#090d24_0%,#17113a_48%,#241242_80%,#0d0c24_100%)] p-2.5 shadow-[0_0_52px_rgba(168,85,247,0.22)] sm:p-4"
+        className="relative w-full max-w-full overflow-x-clip overflow-hidden rounded-2xl border border-purple-300/35 bg-[radial-gradient(ellipse_at_80%_10%,rgba(168,85,247,0.3),transparent_48%),radial-gradient(ellipse_at_20%_15%,rgba(56,189,248,0.22),transparent_46%),linear-gradient(180deg,#090d24_0%,#17113a_48%,#241242_80%,#0d0c24_100%)] p-2 shadow-[0_0_52px_rgba(168,85,247,0.22)] sm:p-2.5 lg:p-3"
       >
         {/* Full Moon Halo & Enchanted Starfield Backdrop */}
         <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
@@ -2030,9 +2244,9 @@ export function MoonlightTrinityGame() {
           ))}
         </div>
 
-        <div className="relative z-10 flex flex-col gap-3">
+        <div className="relative z-10 flex flex-col gap-2">
           {/* Top Header Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-purple-300/30 bg-slate-950/65 px-3 py-2 backdrop-blur-md">
+          <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-xl border border-purple-300/30 bg-slate-950/65 px-2.5 py-1.5 backdrop-blur-md">
             <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-purple-300/50 bg-gradient-to-r from-rose-500/25 via-sky-500/25 to-purple-500/25 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-widest text-amber-100">
                 <Moon className="h-3 w-3 text-amber-300" />
@@ -2179,11 +2393,11 @@ export function MoonlightTrinityGame() {
           </div>
 
           {/* Main Theater: Left 3-Segment Trinity Meter + Center 5×5 Gravity Grid + Right Swapping 3-Heroine Stage */}
-          <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-[minmax(0,1fr)_280px] xl:grid-cols-[minmax(0,1fr)_310px]">
+          <div className="grid grid-cols-1 items-start gap-2 lg:grid-cols-[minmax(0,1fr)_260px] xl:grid-cols-[minmax(0,1fr)_290px]">
             {/* LEFT/CENTER: 5×5 Crystal Gravity Grid + Cascade Mult + Trinity Meter */}
-            <div className="min-w-0 flex flex-col gap-2.5">
+            <div className="min-w-0 flex flex-col gap-1.5">
               {/* Top HUD Bar: Cascade Multiplier (1×→20×), 3-Segment Trinity Meter, Grid Remaining / Free Spins */}
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-purple-300/35 bg-slate-950/75 px-3 py-2">
+              <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-xl border border-purple-300/35 bg-slate-950/75 px-2.5 py-1.5">
                 {/* Escalating Cascade Multiplier Badge */}
                 <motion.div
                   key={cascadeMult}
@@ -2290,12 +2504,12 @@ export function MoonlightTrinityGame() {
                 )}
               </div>
 
-              {/* 5×5 Moonlit Crystal Grid Container */}
+              {/* 5×5 Moonlit Crystal Grid Container (Strict 100dvh laptop fit) */}
               <div
                 ref={gridStageRef}
                 onPointerMove={handleGridPointerMove}
                 onPointerLeave={handleGridPointerLeave}
-                className={`relative mx-auto w-full max-w-[540px] overflow-hidden rounded-2xl border-2 bg-[radial-gradient(circle_at_50%_45%,rgba(168,85,247,0.16),transparent_68%),linear-gradient(180deg,rgba(10,14,38,0.94)_0%,rgba(22,12,48,0.96)_100%)] p-2 transition-all duration-300 sm:p-3 ${
+                className={`relative mx-auto w-full max-w-[460px] lg:max-w-[min(450px,calc(100dvh-330px))] overflow-hidden rounded-2xl border-2 bg-[radial-gradient(circle_at_50%_45%,rgba(168,85,247,0.16),transparent_68%),linear-gradient(180deg,rgba(10,14,38,0.94)_0%,rgba(22,12,48,0.96)_100%)] p-1.5 transition-all duration-300 sm:p-2 ${
                   nearClearLevel === 'hot'
                     ? 'ring-2 ring-cyan-300/80 shadow-[inset_0_0_38px_rgba(250,204,21,0.28),0_0_38px_rgba(250,204,21,0.48),0_0_26px_rgba(56,189,248,0.45)]'
                     : nearClearLevel === 'warm'
@@ -2478,6 +2692,7 @@ export function MoonlightTrinityGame() {
                       const isMatched = matchedCoords.has(coordKey)
                       const isWildSpawn = wildSpawnCoords.has(coordKey)
                       const isSpelled = spellCoords.has(coordKey)
+                      const isDimmedByWin = hasWinFocus && !isMatched && !isWildSpawn && !isSpelled
                       const isFreshSpinDrop = Boolean(tile?.isNew)
                       const gravityRows = tile?.fallSteps ?? 0
                       const rowStagger = (GRID_SIZE - 1 - r) * (turboMode ? 0.008 : 0.015)
@@ -2514,7 +2729,7 @@ export function MoonlightTrinityGame() {
                                       }
                                     : isSpelled
                                       ? { y: 0, scale: [1, 1.16, 1], rotate: [0, -6, 6, 0], opacity: 1 }
-                                      : { y: 0, opacity: 1, scale: 1 }
+                                      : { y: 0, opacity: isDimmedByWin ? 0.45 : 1, scale: 1 }
                                 }
                                 exit={
                                   reducedMotion
@@ -2529,21 +2744,23 @@ export function MoonlightTrinityGame() {
                                     mass: 0.78,
                                     delay: colDelay,
                                   },
-                                  opacity: { duration: turboMode ? 0.09 : 0.14, delay: colDelay },
+                                  opacity: { duration: turboMode ? 0.09 : 0.14, delay: isDimmedByWin ? 0 : colDelay },
                                   scale: { duration: turboMode ? 0.15 : 0.26, ease: 'easeOut' },
                                 }}
-                                className={`relative flex h-full w-full items-center justify-center rounded-lg border bg-gradient-to-br p-1 ${SYMBOL_LABELS[tile.id].bg} ${
+                                className={`relative flex h-full w-full items-center justify-center rounded-lg border bg-gradient-to-br p-1 transition-[opacity,border-color,box-shadow] duration-150 ${SYMBOL_LABELS[tile.id].bg} ${
                                   isWildSpawn
                                     ? 'z-20 overflow-visible border-yellow-200 ring-2 ring-amber-300 shadow-[0_0_24px_rgba(254,240,138,0.95)]'
                                     : isMatched
                                       ? 'z-20 overflow-visible border-amber-200 ring-2 ring-amber-300 shadow-[0_0_24px_rgba(250,204,21,0.88)]'
                                       : isSpelled
                                         ? 'z-20 overflow-visible border-white ring-2 ring-cyan-300 shadow-[0_0_22px_rgba(56,189,248,0.92)]'
-                                        : nearClearLevel === 'hot'
-                                          ? 'z-10 overflow-hidden border-amber-200/90 ring-1 ring-cyan-300/75 shadow-[0_0_16px_rgba(250,204,21,0.55)]'
-                                          : tile.id === 'wild'
-                                            ? 'overflow-hidden border-amber-300/80 shadow-[0_0_14px_rgba(254,240,138,0.45)]'
-                                            : 'overflow-hidden border-white/10'
+                                        : isDimmedByWin
+                                          ? 'overflow-hidden border-white/10 opacity-45'
+                                          : nearClearLevel === 'hot'
+                                            ? 'z-10 overflow-hidden border-amber-200/90 ring-1 ring-cyan-300/75 shadow-[0_0_16px_rgba(250,204,21,0.55)]'
+                                            : tile.id === 'wild'
+                                              ? 'overflow-hidden border-amber-300/80 shadow-[0_0_14px_rgba(254,240,138,0.45)]'
+                                              : 'overflow-hidden border-white/10'
                                 }`}
                               >
                                 {/* Subtle GPU vertical motion-blur shimmer during ballistic spin & gravity drops */}
@@ -2791,10 +3008,10 @@ export function MoonlightTrinityGame() {
               </div>
             </div>
 
-            {/* RIGHT (Desktop lg+): Grounded Luminous Moonlit 3-Heroine Stage */}
-            <aside className="hidden flex-col gap-2.5 lg:flex">
+            {/* RIGHT (Desktop lg+): Grounded Luminous Moonlit 3-Heroine Stage (Strict 100dvh laptop fit) */}
+            <aside className="hidden flex-col gap-2 lg:flex">
               <div
-                className="relative flex min-h-[404px] flex-col items-center justify-between overflow-hidden rounded-2xl border p-3 shadow-xl transition-all duration-500"
+                className="relative flex h-[min(calc(100dvh-315px),425px)] min-h-[290px] flex-col items-center justify-between overflow-hidden rounded-2xl border p-2.5 shadow-xl transition-all duration-500"
                 style={{
                   borderColor: `${currentHeroineSpec.accent}66`,
                   background: currentHeroineSpec.stageGrad,
@@ -2947,7 +3164,7 @@ export function MoonlightTrinityGame() {
                         x: { type: 'spring', stiffness: 300, damping: 24 },
                         scale: { duration: 0.24 },
                       }}
-                      className="relative z-10 h-[282px] w-full"
+                      className="relative z-10 h-[min(calc(100dvh-475px),250px)] min-h-[164px] w-full"
                     >
                       <button
                         type="button"
@@ -3060,7 +3277,7 @@ export function MoonlightTrinityGame() {
           </div>
 
           {/* Unified Bottom Betting Console (Adaptive High-Roller Stakes + Auto-Spin + Primary SPIN CTA) */}
-          <div className="flex flex-col gap-2.5 rounded-2xl border border-purple-300/30 bg-slate-950/75 p-3 backdrop-blur-md">
+          <div className="flex flex-col gap-1.5 rounded-2xl border border-purple-300/30 bg-slate-950/75 p-2 backdrop-blur-md sm:p-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                 <div className="flex items-center gap-1 rounded-xl border border-white/15 bg-slate-900/90 px-2 py-1">
@@ -3592,6 +3809,12 @@ export function MoonlightTrinityGame() {
           )}
         </AnimatePresence>
       </div>
+
+      <AnimeCutInOverlay
+        payload={cutInPayload}
+        onComplete={() => setCutInPayload(null)}
+        reducedMotion={reducedMotion}
+      />
 
       <BigWinOverlay
         open={Boolean(bigWin)}

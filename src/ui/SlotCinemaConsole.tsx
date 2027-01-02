@@ -33,6 +33,7 @@ import {
 } from '../core/audio'
 import { computeHuntSummary, useBonusHuntStore } from '../core/bonusHuntStore'
 import { formatCredits, round2 } from '../core/format'
+import { triggerHaptic } from '../core/haptics'
 import { getOddsModeConfig, oddsBoostedRtp, oddsModeStore } from '../core/oddsModeStore'
 import { useWalletStore } from '../core/walletStore'
 import {
@@ -215,6 +216,7 @@ export function SlotCinemaConsole({
   const navigate = useNavigate()
   const soundMuted = useWalletStore((s) => s.soundMuted)
   const bgmEnabled = useWalletStore((s) => s.bgmEnabled)
+  const reducedMotion = useWalletStore((s) => s.reducedMotion)
   const setAudioPrefs = useWalletStore((s) => s.setAudioPrefs)
   const toggleBgm = useWalletStore((s) => s.toggleBgm)
 
@@ -229,10 +231,12 @@ export function SlotCinemaConsole({
   const [switcherQuery, setSwitcherQuery] = useState('')
   const [stakeDraft, setStakeDraft] = useState(() => String(stake))
   const [winFlashing, setWinFlashing] = useState(false)
+  const [slamRingFlash, setSlamRingFlash] = useState(false)
   const [mixSnapshot, setMixSnapshot] = useState(() => getAudioMixState())
 
   const autoPopoverRef = useRef<HTMLDivElement>(null)
   const autoMobilePopoverRef = useRef<HTMLDivElement>(null)
+  const slamRingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const musicEnabled = bgmEnabled || mixSnapshot.musicEnabled
   const musicActive = musicEnabled && !soundMuted
@@ -249,6 +253,7 @@ export function SlotCinemaConsole({
 
   useEffect(() => () => {
     stopAmbientTheme()
+    if (slamRingTimerRef.current) clearTimeout(slamRingTimerRef.current)
   }, [])
 
   useEffect(() => {
@@ -393,9 +398,17 @@ export function SlotCinemaConsole({
 
   const handlePrimarySpinClick = () => {
     if (spinning && !isHoldAndWin) {
+      triggerHaptic('slamStop')
+      setSlamRingFlash(true)
+      if (slamRingTimerRef.current) clearTimeout(slamRingTimerRef.current)
+      slamRingTimerRef.current = setTimeout(() => {
+        slamRingTimerRef.current = null
+        setSlamRingFlash(false)
+      }, 280)
       onSlamStop()
       return
     }
+    triggerHaptic('tap')
     onSpin()
   }
 
@@ -571,9 +584,19 @@ export function SlotCinemaConsole({
   return (
     <>
       <div
-        className="relative overflow-x-clip border-t border-white/12 bg-gradient-to-b from-[#111829] via-[#0a0f1c] to-[#060912] px-2.5 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-slate-100 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] sm:px-3 sm:py-1.5 sm:pb-1.5"
+        className="relative overflow-x-clip border-t border-white/12 bg-gradient-to-b from-[#111829] via-[#0a0f1c] to-[#060912] px-2 pt-2 pb-[max(0.6rem,env(safe-area-inset-bottom))] text-slate-100 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] sm:px-3 sm:py-1.5 sm:pb-1.5"
         aria-label="Slot cinema control console"
       >
+        <style>{`
+          @keyframes gampoSpinChargeOrbit {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+          }
+          @keyframes gampoSlamRingBurst {
+            0% { transform: scale(0.92); opacity: 0.95; }
+            100% { transform: scale(1.32); opacity: 0; }
+          }
+        `}</style>
         {/* MOBILE THUMB-ZONE BOTTOM SPIN DECK (< 640px) */}
         <div
           ref={autoMobilePopoverRef}
@@ -877,65 +900,120 @@ export function SlotCinemaConsole({
               </button>
             </div>
 
-            {/* Giant Ergonomic Circular Mobile SPIN Button (h-14 w-14 thumb target) */}
-            <button
-              type="button"
-              data-testid="slot-spin-btn-mobile"
-              onClick={handlePrimarySpinClick}
-              aria-label={
-                isHoldAndWin
-                  ? `Respin vault (${holdAndWinRespinsLeft} left)`
-                  : isFreeSpins
-                    ? `Free spin ${freeSpinCurrent} of ${freeSpinDenom}`
-                    : spinning
-                      ? 'Slam stop reels'
-                      : 'Spin reels'
-              }
-              style={
-                !spinning && !isFreeSpins && !isHoldAndWin
-                  ? {
-                      boxShadow: `0 0 24px ${accentHex}66, inset 0 1px 1px rgba(255,255,255,0.4)`,
-                    }
-                  : undefined
-              }
-              className={`group relative flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-full border-2 font-black tracking-wide transition-all duration-150 active:scale-95 ${
-                isHoldAndWin
-                  ? 'border-amber-200 bg-gradient-to-b from-amber-300 via-amber-500 to-orange-600 text-slate-950 shadow-[0_0_24px_rgba(251,191,36,0.65)]'
-                  : isFreeSpins
-                    ? 'border-amber-200 bg-gradient-to-b from-yellow-300 via-amber-400 to-amber-600 text-slate-950 shadow-[0_0_24px_rgba(251,191,36,0.6)]'
-                    : spinning
-                      ? 'border-rose-300 bg-gradient-to-b from-rose-500 via-red-600 to-rose-800 text-white shadow-[0_0_24px_rgba(244,63,94,0.65)]'
-                      : 'border-emerald-200/90 bg-gradient-to-b from-emerald-300 via-emerald-500 to-teal-700 text-slate-950'
-              }`}
-            >
-              {isHoldAndWin ? (
-                <>
-                  <RotateCw className="h-4 w-4 animate-spin" />
-                  <span className="mt-0.5 text-[8px] font-black uppercase leading-none">
-                    RS {holdAndWinRespinsLeft}/3
-                  </span>
-                </>
-              ) : isFreeSpins ? (
-                <>
-                  <span className="text-[8px] font-black uppercase tracking-wider leading-none">
-                    FREE
-                  </span>
-                  <span className="mt-0.5 text-xs font-black leading-none tabular-nums">
-                    {freeSpinCurrent}/{freeSpinDenom}
-                  </span>
-                </>
-              ) : spinning ? (
-                <>
-                  <Square className="h-4 w-4 fill-current" />
-                  <span className="mt-0.5 text-[9px] font-black uppercase leading-none">STOP</span>
-                </>
-              ) : (
-                <>
-                  <RotateCw className="h-5 w-5" />
-                  <span className="mt-0.5 text-[9px] font-black uppercase leading-none">SPIN</span>
-                </>
+            {/* Giant Ergonomic Circular Mobile SPIN Button (h-14 w-14 thumb target) with Glowing Energy Charge Ring */}
+            <div className="relative flex h-[62px] w-[62px] shrink-0 items-center justify-center">
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 68 68"
+                className="pointer-events-none absolute inset-0 h-full w-full"
+                style={{
+                  animation:
+                    spinning && !reducedMotion
+                      ? 'gampoSpinChargeOrbit 0.85s linear infinite'
+                      : undefined,
+                }}
+              >
+                <circle
+                  cx="34"
+                  cy="34"
+                  r="31"
+                  fill="none"
+                  stroke={spinning ? 'rgba(244,63,94,0.28)' : `${accentHex}38`}
+                  strokeWidth="2.5"
+                />
+                <circle
+                  cx="34"
+                  cy="34"
+                  r="31"
+                  fill="none"
+                  stroke={
+                    isHoldAndWin || isFreeSpins
+                      ? '#fde047'
+                      : spinning
+                        ? '#fb7185'
+                        : accentHex
+                  }
+                  strokeWidth={spinning ? '3.4' : '2.4'}
+                  strokeLinecap="round"
+                  strokeDasharray={spinning ? '62 132' : '195 0'}
+                  opacity={spinning ? 0.96 : 0.58}
+                  style={{
+                    filter: `drop-shadow(0 0 ${spinning ? '6px' : '3px'} ${
+                      isHoldAndWin || isFreeSpins
+                        ? '#fde047'
+                        : spinning
+                          ? '#f43f5e'
+                          : accentHex
+                    })`,
+                  }}
+                />
+              </svg>
+              {slamRingFlash && !reducedMotion && (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 rounded-full border-2 border-amber-200 shadow-[0_0_20px_rgba(251,191,36,0.9)]"
+                  style={{ animation: 'gampoSlamRingBurst 260ms ease-out forwards' }}
+                />
               )}
-            </button>
+              <button
+                type="button"
+                data-testid="slot-spin-btn-mobile"
+                onClick={handlePrimarySpinClick}
+                aria-label={
+                  isHoldAndWin
+                    ? `Respin vault (${holdAndWinRespinsLeft} left)`
+                    : isFreeSpins
+                      ? `Free spin ${freeSpinCurrent} of ${freeSpinDenom}`
+                      : spinning
+                        ? 'Slam stop reels'
+                        : 'Spin reels'
+                }
+                style={
+                  !spinning && !isFreeSpins && !isHoldAndWin
+                    ? {
+                        boxShadow: `0 0 24px ${accentHex}66, inset 0 1px 1px rgba(255,255,255,0.4)`,
+                      }
+                    : undefined
+                }
+                className={`group relative flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-full border-2 font-black tracking-wide transition-all duration-150 active:scale-95 ${
+                  isHoldAndWin
+                    ? 'border-amber-200 bg-gradient-to-b from-amber-300 via-amber-500 to-orange-600 text-slate-950 shadow-[0_0_24px_rgba(251,191,36,0.65)]'
+                    : isFreeSpins
+                      ? 'border-amber-200 bg-gradient-to-b from-yellow-300 via-amber-400 to-amber-600 text-slate-950 shadow-[0_0_24px_rgba(251,191,36,0.6)]'
+                      : spinning
+                        ? 'border-rose-300 bg-gradient-to-b from-rose-500 via-red-600 to-rose-800 text-white shadow-[0_0_24px_rgba(244,63,94,0.65)]'
+                        : 'border-emerald-200/90 bg-gradient-to-b from-emerald-300 via-emerald-500 to-teal-700 text-slate-950'
+                }`}
+              >
+                {isHoldAndWin ? (
+                  <>
+                    <RotateCw className="h-4 w-4 animate-spin" />
+                    <span className="mt-0.5 text-[8px] font-black uppercase leading-none">
+                      RS {holdAndWinRespinsLeft}/3
+                    </span>
+                  </>
+                ) : isFreeSpins ? (
+                  <>
+                    <span className="text-[8px] font-black uppercase tracking-wider leading-none">
+                      FREE
+                    </span>
+                    <span className="mt-0.5 text-xs font-black leading-none tabular-nums">
+                      {freeSpinCurrent}/{freeSpinDenom}
+                    </span>
+                  </>
+                ) : spinning ? (
+                  <>
+                    <Square className="h-4 w-4 fill-current" />
+                    <span className="mt-0.5 text-[9px] font-black uppercase leading-none">STOP</span>
+                  </>
+                ) : (
+                  <>
+                    <RotateCw className="h-5 w-5" />
+                    <span className="mt-0.5 text-[9px] font-black uppercase leading-none">SPIN</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
 
           {autoSpinPopoverContent}
@@ -1231,10 +1309,10 @@ export function SlotCinemaConsole({
                 aria-label="Quick practice stake presets"
                 className="flex flex-wrap items-center justify-center gap-1"
               >
-                <span className="text-[9px] font-black uppercase tracking-[0.16em] text-amber-300/85">
+                <span className="text-[8.5px] font-black uppercase tracking-[0.14em] text-amber-300/85">
                   {balance >= 1_000_000 ? 'VIP Stakes' : 'Quick Stakes'}
                 </span>
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-0.5">
                   {quickStakes.map((chip) => {
                     const isSelected = Math.abs(stake - chip.amount) < 0.01
                     const disabled = controlsLocked || chip.amount > balance
@@ -1246,7 +1324,7 @@ export function SlotCinemaConsole({
                         title={`Set practice stake to ${formatCredits(chip.amount)}`}
                         aria-label={`Quick stake ${chip.label} (${formatCredits(chip.amount)})`}
                         onClick={() => adjustStake(chip.amount)}
-                        className={`min-w-[38px] rounded-md border px-2 py-1 text-[10px] font-black leading-none tabular-nums transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-35 ${
+                        className={`min-w-[34px] rounded-md border px-1.5 py-0.5 text-[9.5px] font-black leading-none tabular-nums transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-35 ${
                           isSelected
                             ? 'border-amber-300/80 bg-amber-400/22 text-amber-200 shadow-[0_0_10px_rgba(251,191,36,0.22)]'
                             : chip.isPct
@@ -1326,65 +1404,147 @@ export function SlotCinemaConsole({
               </div>
             </div>
 
-            {/* GLOWING CIRCULAR SPIN / STOP / FREE X/Y BUTTON */}
-            <button
-              type="button"
-              data-testid="slot-spin-btn"
-              onClick={handlePrimarySpinClick}
-              aria-label={
-                isHoldAndWin
-                  ? `Respin vault (${holdAndWinRespinsLeft} left)`
-                  : isFreeSpins
-                    ? `Free spin ${freeSpinCurrent} of ${freeSpinDenom}`
-                    : spinning
-                      ? 'Slam stop reels'
-                      : 'Spin reels'
-              }
-              style={
-                !spinning && !isFreeSpins && !isHoldAndWin
-                  ? {
-                      boxShadow: `0 0 24px ${accentHex}66, inset 0 1px 1px rgba(255,255,255,0.4)`,
-                    }
-                  : undefined
-              }
-              className={`group relative flex h-[58px] w-[58px] shrink-0 flex-col items-center justify-center rounded-full border-2 font-black tracking-wide transition-all duration-150 active:scale-95 sm:h-[62px] sm:w-[62px] ${
-                isHoldAndWin
-                  ? 'border-amber-200 bg-gradient-to-b from-amber-300 via-amber-500 to-orange-600 text-slate-950 shadow-[0_0_26px_rgba(251,191,36,0.65)]'
-                  : isFreeSpins
-                    ? 'border-amber-200 bg-gradient-to-b from-yellow-300 via-amber-400 to-amber-600 text-slate-950 shadow-[0_0_28px_rgba(251,191,36,0.6)]'
-                    : spinning
-                      ? 'border-rose-300 bg-gradient-to-b from-rose-500 via-red-600 to-rose-800 text-white shadow-[0_0_26px_rgba(244,63,94,0.65)]'
-                      : 'border-emerald-200/90 bg-gradient-to-b from-emerald-300 via-emerald-500 to-teal-700 text-slate-950 hover:brightness-110'
-              }`}
-            >
-              {isHoldAndWin ? (
-                <>
-                  <RotateCw className="h-4 w-4 animate-spin" />
-                  <span className="mt-0.5 text-[8.5px] font-black uppercase leading-none">
-                    RS {holdAndWinRespinsLeft}/3
-                  </span>
-                </>
-              ) : isFreeSpins ? (
-                <>
-                  <span className="text-[8.5px] font-black uppercase tracking-wider leading-none">
-                    FREE
-                  </span>
-                  <span className="mt-0.5 text-xs font-black leading-none tabular-nums">
-                    {freeSpinCurrent}/{freeSpinDenom}
-                  </span>
-                </>
-              ) : spinning ? (
-                <>
-                  <Square className="h-4 w-4 fill-current" />
-                  <span className="mt-0.5 text-[9.5px] font-black uppercase leading-none">STOP</span>
-                </>
-              ) : (
-                <>
-                  <RotateCw className="h-5 w-5 transition-transform duration-300 group-hover:rotate-180" />
-                  <span className="mt-0.5 text-[9.5px] font-black uppercase leading-none">SPIN</span>
-                </>
+            {/* GLOWING CIRCULAR SPIN / STOP / FREE X/Y BUTTON WITH ANIMATED ENERGY CHARGE RING */}
+            <div className="relative flex h-[64px] w-[64px] shrink-0 items-center justify-center sm:h-[68px] sm:w-[68px]">
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 74 74"
+                data-spin-charge-ring={spinning ? 'charging' : 'ready'}
+                className="pointer-events-none absolute inset-0 h-full w-full"
+                style={{
+                  animation:
+                    spinning && !reducedMotion
+                      ? 'gampoSpinChargeOrbit 0.85s linear infinite'
+                      : undefined,
+                }}
+              >
+                {/* Base ambient track */}
+                <circle
+                  cx="37"
+                  cy="37"
+                  r="33.5"
+                  fill="none"
+                  stroke={
+                    isHoldAndWin || isFreeSpins
+                      ? 'rgba(253,224,71,0.3)'
+                      : spinning
+                        ? 'rgba(244,63,94,0.26)'
+                        : `${accentHex}34`
+                  }
+                  strokeWidth="2.6"
+                />
+                {/* Primary glowing charge arc */}
+                <circle
+                  cx="37"
+                  cy="37"
+                  r="33.5"
+                  fill="none"
+                  stroke={
+                    isHoldAndWin || isFreeSpins
+                      ? '#fde047'
+                      : spinning
+                        ? '#fb7185'
+                        : accentHex
+                  }
+                  strokeWidth={spinning ? '3.6' : '2.4'}
+                  strokeLinecap="round"
+                  strokeDasharray={spinning ? '70 140' : '211 0'}
+                  opacity={spinning ? 0.98 : 0.6}
+                  style={{
+                    filter: `drop-shadow(0 0 ${spinning ? '7px' : '4px'} ${
+                      isHoldAndWin || isFreeSpins
+                        ? '#fde047'
+                        : spinning
+                          ? '#f43f5e'
+                          : accentHex
+                    })`,
+                  }}
+                />
+                {/* Secondary golden-white comet spark opposite arc during active spin */}
+                {spinning && (
+                  <circle
+                    cx="37"
+                    cy="37"
+                    r="33.5"
+                    fill="none"
+                    stroke="#fff3bf"
+                    strokeWidth="2.6"
+                    strokeLinecap="round"
+                    strokeDasharray="18 192"
+                    strokeDashoffset="-105"
+                    style={{ filter: 'drop-shadow(0 0 6px #fef08a)' }}
+                  />
+                )}
+              </svg>
+
+              {/* Slam-stop impact shockwave flash */}
+              {slamRingFlash && !reducedMotion && (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 rounded-full border-2 border-amber-200 shadow-[0_0_24px_rgba(251,191,36,0.95)]"
+                  style={{ animation: 'gampoSlamRingBurst 260ms ease-out forwards' }}
+                />
               )}
-            </button>
+
+              <button
+                type="button"
+                data-testid="slot-spin-btn"
+                onClick={handlePrimarySpinClick}
+                aria-label={
+                  isHoldAndWin
+                    ? `Respin vault (${holdAndWinRespinsLeft} left)`
+                    : isFreeSpins
+                      ? `Free spin ${freeSpinCurrent} of ${freeSpinDenom}`
+                      : spinning
+                        ? 'Slam stop reels'
+                        : 'Spin reels'
+                }
+                style={
+                  !spinning && !isFreeSpins && !isHoldAndWin
+                    ? {
+                        boxShadow: `0 0 24px ${accentHex}66, inset 0 1px 1px rgba(255,255,255,0.4)`,
+                      }
+                    : undefined
+                }
+                className={`group relative flex h-[56px] w-[56px] shrink-0 flex-col items-center justify-center rounded-full border-2 font-black tracking-wide transition-all duration-150 active:scale-95 sm:h-[58px] sm:w-[58px] ${
+                  isHoldAndWin
+                    ? 'border-amber-200 bg-gradient-to-b from-amber-300 via-amber-500 to-orange-600 text-slate-950 shadow-[0_0_26px_rgba(251,191,36,0.65)]'
+                    : isFreeSpins
+                      ? 'border-amber-200 bg-gradient-to-b from-yellow-300 via-amber-400 to-amber-600 text-slate-950 shadow-[0_0_28px_rgba(251,191,36,0.6)]'
+                      : spinning
+                        ? 'border-rose-300 bg-gradient-to-b from-rose-500 via-red-600 to-rose-800 text-white shadow-[0_0_26px_rgba(244,63,94,0.65)]'
+                        : 'border-emerald-200/90 bg-gradient-to-b from-emerald-300 via-emerald-500 to-teal-700 text-slate-950 hover:brightness-110'
+                }`}
+              >
+                {isHoldAndWin ? (
+                  <>
+                    <RotateCw className="h-4 w-4 animate-spin" />
+                    <span className="mt-0.5 text-[8.5px] font-black uppercase leading-none">
+                      RS {holdAndWinRespinsLeft}/3
+                    </span>
+                  </>
+                ) : isFreeSpins ? (
+                  <>
+                    <span className="text-[8.5px] font-black uppercase tracking-wider leading-none">
+                      FREE
+                    </span>
+                    <span className="mt-0.5 text-xs font-black leading-none tabular-nums">
+                      {freeSpinCurrent}/{freeSpinDenom}
+                    </span>
+                  </>
+                ) : spinning ? (
+                  <>
+                    <Square className="h-4 w-4 fill-current" />
+                    <span className="mt-0.5 text-[9.5px] font-black uppercase leading-none">STOP</span>
+                  </>
+                ) : (
+                  <>
+                    <RotateCw className="h-5 w-5 transition-transform duration-300 group-hover:rotate-180" />
+                    <span className="mt-0.5 text-[9.5px] font-black uppercase leading-none">SPIN</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </div>
       </div>

@@ -203,13 +203,10 @@ export function GameWorkspace({
   const [infoOpen, setInfoOpen] = useState(false)
   const [statsOpen, setStatsOpen] = useState(false)
   const [theater, setTheater] = useState(false)
-  const [splashOpen, setSplashOpen] = useState<boolean>(() => {
-    const dismissed = walletStore.getState().dismissedIntros
-    return !dismissed.includes(game) && !dismissed.includes(info.slug)
-  })
+  const [splashOpen, setSplashOpen] = useState<boolean>(false)
   const [splashTab, setSplashTab] = useState<GameFeatureSplashTab>('guide')
   const [splashPresentation, setSplashPresentation] =
-    useState<GameFeatureSplashPresentation>('stage')
+    useState<GameFeatureSplashPresentation>('modal')
   const [hypeChip, setHypeChip] = useState<HypeReaction | null>(null)
   const infoPopoverRef = useRef<HTMLDivElement>(null)
   const lastReactedRoundRef = useRef<{ slug: GameSlug; id: string; seeded: boolean }>({
@@ -291,11 +288,9 @@ export function GameWorkspace({
   }, [info.slug])
 
   useEffect(() => {
-    const dismissed = walletStore.getState().dismissedIntros
-    const alreadyDismissed = dismissed.includes(info.slug) || dismissed.includes(game)
     setSplashTab('guide')
-    setSplashPresentation('stage')
-    setSplashOpen(!alreadyDismissed)
+    setSplashPresentation('modal')
+    setSplashOpen(false)
   }, [game, info.slug])
 
   useEffect(() => {

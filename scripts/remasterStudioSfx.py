@@ -1,47 +1,49 @@
 #!/usr/bin/env python3
 """
-GamPo Studio Audio / DSP Offline SFX Remastering & Synthesis Pipeline.
+GamPo Studio Foley & Acoustic Physical-Modeling DSP Remastering Pipeline.
 
-Synthesizes 54 studio-mastered 44.1 kHz, 16-bit Stereo PCM WAV sound effects
-across common, slots, plinko, mines, crash, dice, and cases packs using pure
-NumPy + stdlib wave (zero external APIs, deterministic reproducible seeds).
+Synthesizes 31 warm, organic, studio-mastered 32 kHz, 16-bit Stereo PCM WAV
+sound effects across slots (24), common (5), and plinko (2) using pure Python +
+NumPy + SciPy + stdlib wave (zero external APIs, deterministic seeds).
 
-DSP Chain:
-- Multi-voice FM crystalline bell / celesta / marimba harmonics with gentle
-  L/R chorus detune (±3–6 cents stereo width)
-- Warm 55–90 Hz 808 sub-bass pitch-drop impacts with clean attack transient
-- FFT-based Butterworth spectral & swept overlap-add bandpass noise bursts
-- Multi-tap stereo Schroeder comb + allpass hall reverb (120–280 ms room)
-- DC-block high-pass (26 Hz) + soft-knee tanh master limiter + peak
-  normalization to -1.5 dBFS (0.8414) + click-free cosine fade edges
+Acoustic & Mastering Chain:
+- Physical-modeling modal wood/mahogany taps, silky pink-noise pneumatic
+  whooshes, warm celesta/rosewood marimba harmonic bells, plucked crystal-harp
+  chords, cushioned 110->55 Hz physical reel drum thuds, and velvet gold coins
+- Zero raw square/sawtooth waves, zero high-index metallic FM clang, zero
+  metallic comb-filter ringing (true sparse Velvet Noise studio room IR)
+- Causal Butterworth DC-block (28 Hz) + warm studio air-silk low-pass +
+  gentle 3.8 kHz presence de-harshing EQ + soft-knee analog mastering limiter
+- Exact -3.0 dBFS peak ceiling, smooth >= 2.0 ms raised-cosine fade-in,
+  exponential/cosine tail fade-out, near-zero DC offset, subtle stereo width
 """
 
 from __future__ import annotations
 
 import math
-import os
 import wave
 from pathlib import Path
 from typing import Callable, Dict, List, Tuple
 
 import numpy as np
+from scipy import signal
 
-SR = 44100
+SR = 32000
 TWO_PI = 2.0 * math.pi
-PEAK_TARGET_DBFS = -1.5
-PEAK_TARGET_LIN = 10.0 ** (PEAK_TARGET_DBFS / 20.0)  # ~0.8414
+PEAK_CEILING_DBFS = -3.0
+PEAK_CEILING_LIN = 10.0 ** (PEAK_CEILING_DBFS / 20.0)  # ~0.70795
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 AUDIO_ROOT = REPO_ROOT / "public" / "audio"
 
 
 # ---------------------------------------------------------------------------
-# Core DSP Primitives (Pure NumPy)
+# Core DSP & Acoustic Filter Primitives
 # ---------------------------------------------------------------------------
 
 
 def n_samples(duration_s: float) -> int:
-    return max(64, int(round(duration_s * SR)))
+    return max(96, int(round(duration_s * SR)))
 
 
 def time_axis(n: int) -> np.ndarray:
@@ -52,97 +54,111 @@ def cents_ratio(cents: float) -> float:
     return 2.0 ** (cents / 1200.0)
 
 
-def env_ad(n: int, attack_s: float, decay_s: float, curve: float = 1.6) -> np.ndarray:
+def midi_hz(note: float) -> float:
+    return 440.0 * (2.0 ** ((note - 69.0) / 12.0))
+
+
+def env_ad(n: int, attack_s: float, decay_s: float, curve: float = 1.45) -> np.ndarray:
     """Smooth raised-cosine attack + exponential-power decay envelope."""
     t = time_axis(n)
-    a = max(1e-4, attack_s)
-    d = max(1e-4, decay_s)
+    a = max(0.002, attack_s)
+    d = max(0.002, decay_s)
     attack = np.where(t < a, 0.5 - 0.5 * np.cos(math.pi * np.clip(t / a, 0.0, 1.0)), 1.0)
-    decay = np.exp(-((np.maximum(0.0, t - a * 0.5) / d) ** curve))
+    decay = np.exp(-((np.maximum(0.0, t - a * 0.45) / d) ** curve))
     return attack * decay
 
 
-def env_exp_decay(n: int, attack_s: float, tau_s: float) -> np.ndarray:
-    """Fast smooth attack with pure exponential decay time constant tau_s."""
+def env_exp(n: int, attack_s: float, tau_s: float) -> np.ndarray:
+    """Smooth raised-cosine onset with velvety pure exponential decay."""
     t = time_axis(n)
-    a = max(1e-4, attack_s)
+    a = max(0.0018, attack_s)
+    tau = max(0.0015, tau_s)
     attack = np.where(t < a, 0.5 - 0.5 * np.cos(math.pi * np.clip(t / a, 0.0, 1.0)), 1.0)
-    decay = np.exp(-np.maximum(0.0, t - a * 0.35) / max(1e-4, tau_s))
+    decay = np.exp(-np.maximum(0.0, t - a * 0.35) / tau)
     return attack * decay
 
 
-def fft_filter_mono(
+def sos_filter_mono(
     x: np.ndarray,
     lo_hz: float | None = None,
     hi_hz: float | None = None,
-    order: int = 3,
+    order: int = 2,
 ) -> np.ndarray:
-    """Smooth Butterworth-magnitude zero-phase spectral filter via rFFT."""
-    n = x.shape[-1]
-    nfft = 1 << (n - 1).bit_length()
-    spec = np.fft.rfft(x, n=nfft)
-    freqs = np.fft.rfftfreq(nfft, d=1.0 / SR)
-    gain = np.ones_like(freqs)
-    if lo_hz is not None and lo_hz > 0.0:
-        ratio = np.maximum(freqs, 1e-6) / lo_hz
-        gain *= 1.0 / np.sqrt(1.0 + np.power(ratio, -2 * order))
-        gain[0] = 0.0
-    if hi_hz is not None and hi_hz > 0.0:
-        ratio = freqs / hi_hz
-        gain *= 1.0 / np.sqrt(1.0 + np.power(ratio, 2 * order))
-    out = np.fft.irfft(spec * gain, n=nfft)[:n]
-    return out
+    """Causal Butterworth SOS filter (preserves crisp natural transients, zero pre-ring)."""
+    nyq = SR * 0.5
+    y = x.astype(np.float64, copy=True)
+    if lo_hz is not None and 2.0 < lo_hz < nyq * 0.92:
+        sos_hp = signal.butter(order, lo_hz / nyq, btype="highpass", output="sos")
+        y = signal.sosfilt(sos_hp, y)
+    if hi_hz is not None and 20.0 < hi_hz < nyq * 0.95:
+        sos_lp = signal.butter(order, hi_hz / nyq, btype="lowpass", output="sos")
+        y = signal.sosfilt(sos_lp, y)
+    return y
 
 
-def fft_filter_stereo(
+def sos_filter_stereo(
     stereo: np.ndarray,
     lo_hz: float | None = None,
     hi_hz: float | None = None,
-    order: int = 3,
+    order: int = 2,
 ) -> np.ndarray:
     return np.vstack(
         [
-            fft_filter_mono(stereo[0], lo_hz=lo_hz, hi_hz=hi_hz, order=order),
-            fft_filter_mono(stereo[1], lo_hz=lo_hz, hi_hz=hi_hz, order=order),
+            sos_filter_mono(stereo[0], lo_hz=lo_hz, hi_hz=hi_hz, order=order),
+            sos_filter_mono(stereo[1], lo_hz=lo_hz, hi_hz=hi_hz, order=order),
         ]
     )
 
 
-def swept_bandpass_noise(
-    n: int,
-    f_start: float,
-    f_end: float,
-    q: float,
-    rng: np.random.Generator,
-    curve: float = 1.0,
-) -> np.ndarray:
-    """Overlap-add Hann-windowed swept bandpass noise burst."""
-    win_len = 512
-    hop = 128
-    pad = win_len
-    raw = rng.standard_normal(n + pad * 2)
-    out = np.zeros(n + pad * 2, dtype=np.float64)
-    window = np.hanning(win_len)
-    freqs = np.fft.rfftfreq(win_len, d=1.0 / SR)
-    n_frames = max(1, (n + pad - win_len) // hop + 1)
+def biquad_peaking_mono(x: np.ndarray, fc_hz: float, q: float, gain_db: float) -> np.ndarray:
+    """Audio EQ Cookbook peaking bell filter for surgical warmth / de-harshing."""
+    if abs(gain_db) < 0.05 or fc_hz <= 20.0 or fc_hz >= SR * 0.47:
+        return x
+    a_amp = 10.0 ** (gain_db / 40.0)
+    w0 = TWO_PI * fc_hz / SR
+    alpha = math.sin(w0) / (2.0 * max(0.25, q))
+    cos_w0 = math.cos(w0)
 
-    for idx in range(n_frames):
-        pos = idx * hop
-        frac = min(1.0, max(0.0, pos / max(1, n)))
-        shaped = frac**curve
-        fc = f_start * ((f_end / max(20.0, f_start)) ** shaped)
-        bw = max(80.0, fc / max(0.4, q))
-        seg = raw[pos : pos + win_len] * window
-        spec = np.fft.rfft(seg)
-        # Smooth resonant bandpass shape
-        resp = np.exp(-0.5 * ((freqs - fc) / (bw * 0.55)) ** 2)
-        resp[0] = 0.0
-        filtered = np.fft.irfft(spec * resp, n=win_len) * window
-        out[pos : pos + win_len] += filtered
+    b0 = 1.0 + alpha * a_amp
+    b1 = -2.0 * cos_w0
+    b2 = 1.0 - alpha * a_amp
+    a0 = 1.0 + alpha / a_amp
+    a1 = -2.0 * cos_w0
+    a2 = 1.0 - alpha / a_amp
 
-    result = out[pad : pad + n]
-    peak = np.max(np.abs(result)) + 1e-9
-    return result / peak
+    b = np.array([b0 / a0, b1 / a0, b2 / a0], dtype=np.float64)
+    a = np.array([1.0, a1 / a0, a2 / a0], dtype=np.float64)
+    return signal.lfilter(b, a, x)
+
+
+def biquad_peaking_stereo(stereo: np.ndarray, fc_hz: float, q: float, gain_db: float) -> np.ndarray:
+    return np.vstack(
+        [
+            biquad_peaking_mono(stereo[0], fc_hz, q, gain_db),
+            biquad_peaking_mono(stereo[1], fc_hz, q, gain_db),
+        ]
+    )
+
+
+def pink_noise(n: int, rng: np.random.Generator) -> np.ndarray:
+    """Warm -3 dB/octave acoustic pink noise (never harsh white fizz)."""
+    white = rng.standard_normal(n + 256)
+    # Paul Kellet 3-pole pinking filter coefficients (accurate across audio band)
+    b = np.array([0.049922035, -0.095993537, 0.050612699, -0.004408786], dtype=np.float64)
+    a = np.array([1.0, -2.494956002, 2.017265875, -0.522189400], dtype=np.float64)
+    y = signal.lfilter(b, a, white)[256:]
+    y -= np.mean(y)
+    peak = float(np.max(np.abs(y))) + 1e-9
+    return y / peak
+
+
+def brown_noise(n: int, rng: np.random.Generator) -> np.ndarray:
+    """Deep -6 dB/octave warm atmospheric rumble noise."""
+    white = rng.standard_normal(n + 256)
+    y = signal.lfilter([0.04], [1.0, -0.96], white)[256:]
+    y = sos_filter_mono(y, lo_hz=30.0, hi_hz=900.0, order=2)
+    peak = float(np.max(np.abs(y))) + 1e-9
+    return y / peak
 
 
 def pan_mono(mono: np.ndarray, pan: float = 0.0) -> np.ndarray:
@@ -150,6 +166,26 @@ def pan_mono(mono: np.ndarray, pan: float = 0.0) -> np.ndarray:
     p = float(np.clip(pan, -1.0, 1.0))
     angle = (p + 1.0) * 0.25 * math.pi
     return np.vstack([mono * math.cos(angle), mono * math.sin(angle)])
+
+
+def haas_widen(mono: np.ndarray, delay_ms: float = 0.45, pan: float = 0.0) -> np.ndarray:
+    """Subtle studio acoustic width via tiny Haas micro-offset + soft L/R tilt."""
+    n = mono.shape[-1]
+    d = max(1, int(round(abs(delay_ms) * 0.001 * SR)))
+    delayed = np.zeros(n, dtype=np.float64)
+    if d < n:
+        delayed[d:] = mono[:-d]
+    # Gentle air damping on the delayed side so width feels natural and warm
+    delayed = sos_filter_mono(delayed, hi_hz=7200.0, order=1)
+    p = float(np.clip(pan, -1.0, 1.0))
+    ang = (p + 1.0) * 0.25 * math.pi
+    if delay_ms >= 0:
+        left = mono * math.cos(ang)
+        right = (0.72 * mono + 0.28 * delayed) * math.sin(ang)
+    else:
+        left = (0.72 * mono + 0.28 * delayed) * math.cos(ang)
+        right = mono * math.sin(ang)
+    return np.vstack([left, right])
 
 
 def mix_into(
@@ -167,7 +203,9 @@ def mix_into(
         if pan is not None:
             p = float(np.clip(pan, -1.0, 1.0))
             angle = (p + 1.0) * 0.25 * math.pi
-            stereo = np.vstack([stereo[0] * math.cos(angle) * 1.414, stereo[1] * math.sin(angle) * 1.414])
+            stereo = np.vstack(
+                [stereo[0] * math.cos(angle) * 1.414, stereo[1] * math.sin(angle) * 1.414]
+            )
 
     start_idx = max(0, int(round(start_s * SR)))
     total_n = canvas.shape[1]
@@ -177,279 +215,410 @@ def mix_into(
     canvas[:, start_idx : start_idx + avail] += stereo[:, :avail] * gain
 
 
+def swept_pink_whoosh(
+    n: int,
+    f_start: float,
+    f_end: float,
+    q: float,
+    rng: np.random.Generator,
+    curve: float = 1.0,
+    f_mid: float | None = None,
+) -> np.ndarray:
+    """Silky overlap-add resonant swept bandpass pink-noise air whoosh."""
+    win_len = 384
+    hop = 96
+    pad = win_len
+    raw = pink_noise(n + pad * 2, rng)
+    out = np.zeros(n + pad * 2, dtype=np.float64)
+    window = np.hanning(win_len)
+    freqs = np.fft.rfftfreq(win_len, d=1.0 / SR)
+    n_frames = max(1, (n + pad - win_len) // hop + 1)
+
+    for idx in range(n_frames):
+        pos = idx * hop
+        frac = min(1.0, max(0.0, pos / max(1, n)))
+        if f_mid is not None:
+            if frac < 0.45:
+                u = (frac / 0.45) ** curve
+                fc = f_start * ((f_mid / max(30.0, f_start)) ** u)
+            else:
+                u = ((frac - 0.45) / 0.55) ** curve
+                fc = f_mid * ((f_end / max(30.0, f_mid)) ** u)
+        else:
+            u = frac**curve
+            fc = f_start * ((f_end / max(30.0, f_start)) ** u)
+        bw = max(90.0, fc / max(0.45, q))
+        seg = raw[pos : pos + win_len] * window
+        spec = np.fft.rfft(seg)
+        resp = np.exp(-0.5 * ((freqs - fc) / (bw * 0.58)) ** 2)
+        resp[0] = 0.0
+        filtered = np.fft.irfft(spec * resp, n=win_len) * window
+        out[pos : pos + win_len] += filtered
+
+    result = out[pad : pad + n]
+    peak = float(np.max(np.abs(result))) + 1e-9
+    return result / peak
+
+
 # ---------------------------------------------------------------------------
-# Studio Instrument & Synthesis Building Blocks
+# Acoustic Physical-Modeling Instruments & Studio Foley Primitives
 # ---------------------------------------------------------------------------
 
 
-def fm_bell_voice(
+def mahogany_wood_tap(
     duration_s: float,
-    freq_hz: float,
-    mod_ratio: float = 2.0,
-    mod_index: float = 2.0,
-    mod_decay_s: float = 0.11,
-    decay_s: float = 0.28,
-    attack_s: float = 0.0025,
-    detune_cents: float = 4.5,
-    warmth: float = 0.30,
-    shimmer: float = 0.14,
+    body_hz: float = 340.0,
+    knock_hz: float = 1080.0,
+    decay_s: float = 0.011,
+    felt_gain: float = 0.34,
+    rng: np.random.Generator | None = None,
+    pan: float = 0.0,
 ) -> np.ndarray:
     """
-    Stereo multi-voice FM crystalline bell / celesta voice.
-    L/R detuned by ±detune_cents for natural studio chorus width.
+    Physical modal model of a struck warm mahogany/rosewood mechanical block.
+    Higher acoustic modes decay proportionally faster than the wooden cavity.
     """
     n = n_samples(duration_s)
     t = time_axis(n)
-    amp_env = env_exp_decay(n, attack_s, decay_s)
-    mod_env = env_exp_decay(n, attack_s * 0.6, mod_decay_s)
-    warm_env = env_exp_decay(n, attack_s * 1.8, decay_s * 1.15)
-    shim_env = env_exp_decay(n, attack_s * 0.5, decay_s * 0.48)
+    local_rng = rng if rng is not None else np.random.default_rng(int(knock_hz * 10))
+
+    # 3 damped acoustic wood modes with gentle organic frequency relaxation
+    f1 = body_hz * (1.0 + 0.08 * np.exp(-t / 0.004))
+    f2 = knock_hz * (1.0 + 0.06 * np.exp(-t / 0.003))
+    f3 = knock_hz * 1.68
+
+    m1 = np.sin(TWO_PI * np.cumsum(f1) / SR) * env_exp(n, 0.0018, decay_s * 1.25)
+    m2 = np.sin(TWO_PI * np.cumsum(f2) / SR + 0.2) * env_exp(n, 0.0015, decay_s * 0.62)
+    m3 = np.sin(TWO_PI * f3 * t + 0.5) * env_exp(n, 0.0015, decay_s * 0.28)
+    wood = 0.52 * m1 + 0.62 * m2 + 0.16 * m3
+
+    if felt_gain > 0.0:
+        impulse = pink_noise(n, local_rng)
+        impulse = sos_filter_mono(impulse, lo_hz=knock_hz * 0.55, hi_hz=min(4200.0, knock_hz * 2.4), order=2)
+        impulse *= env_exp(n, 0.0015, max(0.0022, decay_s * 0.32))
+        impulse /= float(np.max(np.abs(impulse))) + 1e-9
+        wood += felt_gain * impulse
+
+    wood = sos_filter_mono(wood, lo_hz=90.0, hi_hz=4400.0, order=2)
+    wood /= float(np.max(np.abs(wood))) + 1e-9
+    return haas_widen(wood, delay_ms=0.35, pan=pan)
+
+
+def cushioned_thud(
+    duration_s: float,
+    f_start: float = 110.0,
+    f_end: float = 55.0,
+    pitch_tau: float = 0.024,
+    amp_tau: float = 0.052,
+    warmth_2nd: float = 0.14,
+    latch_hz: float | None = 900.0,
+    latch_gain: float = 0.26,
+    rng: np.random.Generator | None = None,
+) -> np.ndarray:
+    """
+    Luxury physical drum / cabinet cushioned thud (110Hz -> 55Hz) with subtle
+    wooden-mechanical latch click. Warm, weighty, zero harsh clipping.
+    """
+    n = n_samples(duration_s)
+    t = time_axis(n)
+    freq = f_end + (f_start - f_end) * np.exp(-t / max(0.004, pitch_tau))
+    phase = TWO_PI * np.cumsum(freq) / SR
+    amp = env_exp(n, 0.002, amp_tau)
+
+    body = np.sin(phase) * amp
+    body += warmth_2nd * np.sin(2.0 * phase + 0.15) * env_exp(n, 0.0022, amp_tau * 0.52)
+    # Ultra-gentle analog soft-knee glue
+    body = np.tanh(body * 1.12) / math.tanh(1.12)
+    stereo = np.vstack([body, body])
+
+    if latch_hz is not None and latch_gain > 0.0:
+        local_rng = rng if rng is not None else np.random.default_rng(int(latch_hz))
+        latch = mahogany_wood_tap(
+            min(duration_s, 0.055),
+            body_hz=latch_hz * 0.36,
+            knock_hz=latch_hz,
+            decay_s=0.009,
+            felt_gain=0.38,
+            rng=local_rng,
+            pan=0.04,
+        )
+        mix_into(stereo, latch, 0.001, gain=latch_gain)
+
+    return stereo
+
+
+def celesta_marimba_bell(
+    duration_s: float,
+    freq_hz: float,
+    decay_s: float = 0.13,
+    mallet_gain: float = 0.14,
+    brightness: float = 1.0,
+    detune_cents: float = 3.2,
+    rng: np.random.Generator | None = None,
+) -> np.ndarray:
+    """
+    Warm glassy rosewood marimba / celesta harmonic bell.
+    Clean fundamental + gentle 2nd/3rd harmonics with velvety exponential decay.
+    Transposes cleanly up 12 pentatonic steps with zero shrillness.
+    """
+    n = n_samples(duration_s)
+    t = time_axis(n)
+    e1 = env_exp(n, 0.0022, decay_s)
+    e2 = env_exp(n, 0.0020, decay_s * 0.52)
+    e3 = env_exp(n, 0.0018, decay_s * 0.28)
+    e4 = env_exp(n, 0.0018, decay_s * 0.15)
 
     channels: List[np.ndarray] = []
-    for sign, phase_off in ((-1.0, 0.0), (1.0, 0.37)):
-        f = freq_hz * cents_ratio(sign * detune_cents)
-        fm = np.sin(TWO_PI * (f * mod_ratio) * t + phase_off) * (mod_index * mod_env)
-        carrier = np.sin(TWO_PI * f * t + fm)
-        # Warm 2nd harmonic + gentle crystalline 3rd/4th sparkle
-        body = np.sin(TWO_PI * f * t + phase_off * 0.5) * 0.45 + np.sin(TWO_PI * (f * 2.0) * t) * 0.18
-        air = np.sin(TWO_PI * (f * 3.0) * t + 0.15) * 0.55 + np.sin(TWO_PI * (f * 4.01) * t) * 0.35
-        sig = carrier * amp_env + warmth * body * warm_env + shimmer * air * shim_env
+    for sign, ph_off in ((-1.0, 0.0), (1.0, 0.05)):
+        f = freq_hz * cents_ratio(sign * min(2.4, detune_cents))
+        sig = np.sin(TWO_PI * f * t + ph_off) * e1
+        if f * 2.0 < SR * 0.42:
+            sig += (0.21 * brightness) * np.sin(TWO_PI * (f * 2.0) * t + ph_off) * e2
+        if f * 3.0 < SR * 0.42:
+            sig += (0.082 * brightness) * np.sin(TWO_PI * (f * 3.0) * t + 0.08) * e3
+        if f * 4.0 < SR * 0.40:
+            sig += (0.032 * brightness) * np.sin(TWO_PI * (f * 4.0) * t) * e4
         channels.append(sig)
 
+    stereo = np.vstack(channels)
+
+    if mallet_gain > 0.0:
+        local_rng = rng if rng is not None else np.random.default_rng(int(freq_hz * 13))
+        m_n = min(n, n_samples(0.025))
+        knock = pink_noise(m_n, local_rng)
+        knock = sos_filter_mono(knock, lo_hz=650.0, hi_hz=2600.0, order=2)
+        knock *= env_exp(m_n, 0.0015, 0.0032)
+        knock /= float(np.max(np.abs(knock))) + 1e-9
+        mix_into(stereo, knock, 0.0, gain=mallet_gain)
+
+    return stereo
+
+
+def crystal_harp_voice(
+    duration_s: float,
+    freq_hz: float,
+    decay_s: float = 0.24,
+    detune_cents: float = 2.6,
+) -> np.ndarray:
+    """Lush plucked crystal-harp voice with natural 1/k^1.6 harmonic taper."""
+    n = n_samples(duration_s)
+    t = time_axis(n)
+    channels: List[np.ndarray] = []
+    for sign, ph_off in ((-1.0, 0.0), (1.0, 0.06)):
+        f = freq_hz * cents_ratio(sign * min(2.8, detune_cents))
+        sig = np.zeros(n, dtype=np.float64)
+        for k, (amp, tau_mult) in enumerate(
+            [(1.0, 1.0), (0.32, 0.64), (0.14, 0.38), (0.055, 0.22), (0.024, 0.14)],
+            start=1,
+        ):
+            fk = f * k
+            if fk < SR * 0.44:
+                sig += amp * np.sin(TWO_PI * fk * t + ph_off) * env_exp(n, 0.0022, decay_s * tau_mult)
+        channels.append(sig)
     return np.vstack(channels)
 
 
-def marimba_hit(
+def velvet_coin(
     duration_s: float,
-    freq_hz: float,
-    decay_s: float = 0.11,
-    mallet_click: float = 0.28,
-    detune_cents: float = 3.5,
-    rng: np.random.Generator | None = None,
-) -> np.ndarray:
-    """Warm rosewood marimba / glass-bar pluck with stereo micro-detune."""
-    n = n_samples(duration_s)
-    t = time_axis(n)
-    env1 = env_exp_decay(n, 0.0012, decay_s)
-    env2 = env_exp_decay(n, 0.0008, decay_s * 0.26)
-    env3 = env_exp_decay(n, 0.0006, decay_s * 0.12)
-
-    ch = []
-    for sign in (-1.0, 1.0):
-        f = freq_hz * cents_ratio(sign * detune_cents)
-        bar = (
-            np.sin(TWO_PI * f * t) * env1
-            + 0.24 * np.sin(TWO_PI * (f * 3.98) * t) * env2
-            + 0.09 * np.sin(TWO_PI * (f * 9.15) * t) * env3
-        )
-        ch.append(bar)
-    stereo = np.vstack(ch)
-
-    if mallet_click > 0.0:
-        local_rng = rng if rng is not None else np.random.default_rng(int(freq_hz * 10))
-        click_n = min(n, n_samples(0.014))
-        burst = fft_filter_mono(local_rng.standard_normal(click_n), lo_hz=800.0, hi_hz=3600.0, order=2)
-        burst *= env_exp_decay(click_n, 0.0004, 0.0028)
-        burst /= np.max(np.abs(burst)) + 1e-9
-        mix_into(stereo, burst, 0.0, gain=mallet_click)
-
-    return stereo
-
-
-def sub_808_impact(
-    duration_s: float,
-    f_start: float = 135.0,
-    f_end: float = 58.0,
-    pitch_decay_s: float = 0.038,
-    amp_decay_s: float = 0.18,
-    drive: float = 1.45,
-    click_gain: float = 0.22,
-    rng: np.random.Generator | None = None,
-) -> np.ndarray:
-    """Warm 55–90 Hz 808 sub-bass pitch-drop impact with punchy attack transient."""
-    n = n_samples(duration_s)
-    t = time_axis(n)
-    # Instantaneous frequency sweeping exponentially from f_start -> f_end
-    freq = f_end + (f_start - f_end) * np.exp(-t / max(1e-4, pitch_decay_s))
-    phase = TWO_PI * np.cumsum(freq) / SR
-    amp = env_exp_decay(n, 0.0018, amp_decay_s)
-    sub = np.tanh(np.sin(phase) * drive) / math.tanh(drive) * amp
-    # Add subtle 2nd harmonic warmth so it translates on laptop/phone speakers
-    sub += 0.16 * np.sin(2.0 * phase) * env_exp_decay(n, 0.002, amp_decay_s * 0.55)
-    stereo = np.vstack([sub, sub])
-
-    if click_gain > 0.0:
-        local_rng = rng if rng is not None else np.random.default_rng(808)
-        cn = min(n, n_samples(0.02))
-        tr = fft_filter_mono(local_rng.standard_normal(cn), lo_hz=450.0, hi_hz=3400.0, order=2)
-        tr *= env_exp_decay(cn, 0.0004, 0.0038)
-        tr /= np.max(np.abs(tr)) + 1e-9
-        mix_into(stereo, tr, 0.0, gain=click_gain)
-
-    return stereo
-
-
-def metallic_coin(
-    duration_s: float,
-    base_hz: float = 2480.0,
-    decay_s: float = 0.11,
+    base_hz: float = 1860.0,
+    decay_s: float = 0.095,
     pan: float = 0.0,
 ) -> np.ndarray:
-    """Realistic silver/gold coin clink using bright inharmonic alloy partials."""
+    """Warm glittering velvet gold/brass coin chime (rich, zero harshness)."""
     n = n_samples(duration_s)
     t = time_axis(n)
-    partials = [(1.0, 1.0, 1.0), (1.53, 0.65, 0.85), (2.26, 0.45, 0.68), (3.11, 0.28, 0.50), (4.09, 0.16, 0.36)]
+    partials = [
+        (1.00, 1.00, 1.00),
+        (1.498, 0.42, 0.72),
+        (2.14, 0.24, 0.48),
+        (2.96, 0.10, 0.28),
+    ]
     sig = np.zeros(n, dtype=np.float64)
     for ratio, amp, d_mult in partials:
         f = base_hz * ratio
-        if f < SR * 0.44:
-            sig += amp * np.sin(TWO_PI * f * t + ratio * 0.9) * env_exp_decay(n, 0.0006, decay_s * d_mult)
-    # Initial metallic strike ping
-    ping = np.sin(TWO_PI * (base_hz * 0.68) * t) * env_exp_decay(n, 0.0003, 0.006)
-    sig = sig * 0.72 + ping * 0.35
-    sig /= np.max(np.abs(sig)) + 1e-9
-    return pan_mono(sig, pan)
+        if f < 7200.0:
+            sig += amp * np.sin(TWO_PI * f * t + ratio * 0.7) * env_exp(n, 0.0018, decay_s * d_mult)
+    # Warm lower brass body resonance
+    body = np.sin(TWO_PI * (base_hz * 0.5) * t) * env_exp(n, 0.0018, decay_s * 0.35)
+    sig = sig * 0.80 + body * 0.26
+    sig = sos_filter_mono(sig, lo_hz=320.0, hi_hz=6400.0, order=2)
+    sig /= float(np.max(np.abs(sig))) + 1e-9
+    return haas_widen(sig, delay_ms=0.4, pan=pan)
 
 
-def warm_chord_bloom(
+def warm_shimmer_pad(
     duration_s: float,
     freqs: List[float],
-    attack_s: float = 0.025,
-    decay_s: float = 0.32,
-    detune_cents: float = 5.5,
+    attack_s: float = 0.04,
+    decay_s: float = 0.28,
+    lp_hz: float = 2200.0,
+    detune_cents: float = 4.5,
 ) -> np.ndarray:
-    """Lush stereo warm harmonic pad chord (sine + subtle triangle warmth)."""
+    """Silky low-passed warm harmonic pad bed (zero buzz)."""
     n = n_samples(duration_s)
     t = time_axis(n)
-    env = env_ad(n, attack_s, decay_s, curve=1.4)
+    env = env_ad(n, attack_s, decay_s, curve=1.35)
     out = np.zeros((2, n), dtype=np.float64)
+    n_notes = max(1, len(freqs))
     for idx, f in enumerate(freqs):
-        pan = -0.35 + 0.70 * (idx / max(1, len(freqs) - 1)) if len(freqs) > 1 else 0.0
+        pan = -0.34 + 0.68 * (idx / max(1, n_notes - 1)) if n_notes > 1 else 0.0
         for sign in (-1.0, 1.0):
             fd = f * cents_ratio(sign * detune_cents)
-            v = (np.sin(TWO_PI * fd * t) + 0.22 * np.sin(TWO_PI * 2.0 * fd * t) * 0.5) * env
-            mix_into(out, v, 0.0, gain=0.5 / max(1, len(freqs)), pan=pan + sign * 0.14)
-    return out
+            v = (np.sin(TWO_PI * fd * t) + 0.14 * np.sin(TWO_PI * 2.0 * fd * t)) * env
+            mix_into(out, v, 0.0, gain=0.5 / n_notes, pan=pan + sign * 0.12)
+    return sos_filter_stereo(out, lo_hz=55.0, hi_hz=lp_hz, order=2)
 
 
 # ---------------------------------------------------------------------------
-# Stereo Schroeder Multi-Comb + Allpass Hall Reverb (FFT Convolved)
+# True Velvet-Noise Studio Room Reverb (Zero Metallic Comb Ringing)
 # ---------------------------------------------------------------------------
 
-_REVERB_IR_CACHE: Dict[Tuple[int, int], np.ndarray] = {}
+_VELVET_IR_CACHE: Dict[Tuple[int, int], np.ndarray] = {}
 
 
-def _build_schroeder_ir(rt60_s: float, damping_hz: float) -> np.ndarray:
-    """Synthesize a true stereo Schroeder comb + allpass studio room IR."""
-    key = (int(round(rt60_s * 1000)), int(round(damping_hz)))
-    if key in _REVERB_IR_CACHE:
-        return _REVERB_IR_CACHE[key]
+def _build_velvet_ir(rt60_s: float, damp_hz: float) -> np.ndarray:
+    """
+    Synthesize a sparse Velvet Noise stereo wooden studio room impulse response.
+    Velvet noise avoids periodic comb modes, delivering silky organic acoustics.
+    """
+    key = (int(round(rt60_s * 1000)), int(round(damp_hz)))
+    if key in _VELVET_IR_CACHE:
+        return _VELVET_IR_CACHE[key]
 
-    ir_len = n_samples(max(0.14, min(0.45, rt60_s * 1.45)))
-    # Prime-length comb delays (ms) slightly offset L vs R for lush stereo width
-    comb_ms_l = [19.3, 25.7, 31.1, 37.9]
-    comb_ms_r = [20.9, 27.1, 32.9, 39.7]
-    # Early reflection taps (ms, gain)
-    early_l = [(5.2, 0.42), (9.8, 0.30), (14.6, 0.22)]
-    early_r = [(6.1, 0.40), (11.3, 0.28), (16.4, 0.20)]
-
+    ir_len = n_samples(max(0.11, min(0.36, rt60_s * 1.35)))
     ir = np.zeros((2, ir_len), dtype=np.float64)
-    for ch_idx, (combs, early) in enumerate(((comb_ms_l, early_l), (comb_ms_r, early_r))):
+
+    early_l = [(4.8, 0.34), (9.4, 0.24), (15.1, 0.16)]
+    early_r = [(5.9, 0.32), (11.1, 0.22), (16.8, 0.15)]
+    grid_samp = max(16, int(round(0.00085 * SR)))  # ~1176 pulses/sec sparse velvet density
+    start_samp = int(round(0.008 * SR))
+
+    for ch_idx, early in enumerate((early_l, early_r)):
         buf = np.zeros(ir_len, dtype=np.float64)
         for ms, g in early:
             pos = int(round(ms * 0.001 * SR))
             if pos < ir_len:
                 buf[pos] += g
-        # Sum decaying Schroeder comb impulse trains
-        for c_i, ms in enumerate(combs):
-            d_samp = max(32, int(round(ms * 0.001 * SR)))
-            # Feedback gain g such that decay reaches -60dB at rt60_s
-            fb = 10.0 ** (-3.0 * (d_samp / SR) / max(0.05, rt60_s))
-            sign = 1.0 if (c_i % 2 == 0) else -1.0
-            k = 1
-            while k * d_samp < ir_len:
-                buf[k * d_samp] += sign * (fb**k) * 0.32
-                k += 1
-        # Add subtle velvet-noise late diffusion so tail is silky smooth, never metallic
-        diff_rng = np.random.default_rng(7700 + ch_idx * 97 + key[0])
-        t = time_axis(ir_len)
-        velvet = diff_rng.standard_normal(ir_len) * np.exp(-6.9 * t / max(0.06, rt60_s))
-        velvet[: int(0.007 * SR)] = 0.0
-        buf += velvet * 0.14
-        # High-frequency air absorption damping
-        buf = fft_filter_mono(buf, lo_hz=110.0, hi_hz=damping_hz, order=2)
-        rms = math.sqrt(float(np.mean(buf * buf)) + 1e-12)
-        ir[ch_idx] = buf / (rms * 14.0)
 
-    _REVERB_IR_CACHE[key] = ir
+        rng = np.random.default_rng(9100 + ch_idx * 131 + key[0])
+        for base in range(start_samp, ir_len - grid_samp, grid_samp):
+            offset = int(rng.integers(0, grid_samp))
+            pos = base + offset
+            t_pos = pos / SR
+            env = math.exp(-6.907755 * t_pos / max(0.05, rt60_s))
+            sign = 1.0 if rng.random() >= 0.5 else -1.0
+            buf[pos] += sign * env * 0.26
+
+        # Warm wooden-room air absorption damping
+        buf = sos_filter_mono(buf, lo_hz=120.0, hi_hz=damp_hz, order=2)
+        rms = math.sqrt(float(np.mean(buf * buf)) + 1e-12)
+        ir[ch_idx] = buf / (rms * 15.0)
+
+    _VELVET_IR_CACHE[key] = ir
     return ir
 
 
-def schroeder_reverb(
+def velvet_room_reverb(
     stereo: np.ndarray,
-    rt60_s: float = 0.20,
-    wet: float = 0.22,
-    damping_hz: float = 5400.0,
+    rt60_s: float = 0.18,
+    wet: float = 0.18,
+    damp_hz: float = 4200.0,
 ) -> np.ndarray:
-    """Apply lush short studio-room Schroeder stereo reverb via fast FFT convolution."""
+    """Apply silky studio wooden-room velvet reverb via FFT convolution."""
     if wet <= 0.0:
         return stereo
-    ir = _build_schroeder_ir(rt60_s, damping_hz)
+    ir = _build_velvet_ir(rt60_s, damp_hz)
     n = stereo.shape[1]
     nfft = 1 << (n + ir.shape[1] - 1).bit_length()
     out = np.empty_like(stereo)
     for ch in range(2):
         conv = np.fft.irfft(np.fft.rfft(stereo[ch], n=nfft) * np.fft.rfft(ir[ch], n=nfft), n=nfft)[:n]
-        out[ch] = stereo[ch] * (1.0 - wet * 0.35) + conv * wet
+        out[ch] = stereo[ch] * (1.0 - wet * 0.30) + conv * wet
     return out
 
 
 # ---------------------------------------------------------------------------
-# Master Bus: DC-Block -> Soft-Knee Limiter -> -1.5 dBFS Norm -> Clean Fades
+# Warm Studio Master Bus:
+# DC-Block -> Air-Silk Low-Pass -> Presence De-Harsh -> Soft-Knee Limiter
+# -> <= -3.0 dBFS Ceiling -> Smooth >= 2.0ms Fade-In / Clean Tail Fade-Out
 # ---------------------------------------------------------------------------
 
 
 def master_bus(
     stereo: np.ndarray,
-    peak_lin: float = PEAK_TARGET_LIN,
-    fade_in_ms: float = 1.5,
+    target_dbfs: float = PEAK_CEILING_DBFS,
+    air_lp_hz: float = 11200.0,
+    deharsh_db: float = -1.6,
+    fade_in_ms: float = 2.0,
     fade_out_ms: float = 14.0,
-    drive: float = 1.18,
+    drive: float = 1.12,
+    max_stereo_width: float = 0.44,
 ) -> np.ndarray:
-    """Studio master chain ensuring zero DC, zero clipping, warm glue, clean edges."""
-    # 1. DC-block high-pass at 26 Hz + gentle ultra-high polish at 17.5 kHz
-    sig = fft_filter_stereo(stereo, lo_hz=26.0, hi_hz=17500.0, order=2)
+    """Studio Foley master chain: zero DC, silky highs, mono-safe stereo width, <= -3 dBFS."""
+    # Enforce hard -3.0 dBFS ceiling
+    capped_dbfs = min(PEAK_CEILING_DBFS, target_dbfs)
+    peak_lin = 10.0 ** (capped_dbfs / 20.0)
 
-    # 2. Pre-normalize before soft-knee tanh limiter so drive behaves consistently
+    # 1. Causal DC-block (28 Hz) + warm studio air-silk low-pass
+    sig = sos_filter_stereo(stereo, lo_hz=28.0, hi_hz=min(12000.0, air_lp_hz), order=2)
+
+    # 2. Gentle presence de-harshing dip at 3.8 kHz so SFX never fatigue ears
+    if abs(deharsh_db) > 0.05:
+        sig = biquad_peaking_stereo(sig, fc_hz=3800.0, q=1.1, gain_db=deharsh_db)
+
+    # 2b. Mono-compatible studio Mid/Side stereo width stabilizer
+    mid = 0.5 * (sig[0] + sig[1])
+    side = 0.5 * (sig[0] - sig[1])
+    mid_rms = math.sqrt(float(np.mean(mid * mid)) + 1e-12)
+    side_rms = math.sqrt(float(np.mean(side * side)) + 1e-12)
+    if side_rms > max_stereo_width * mid_rms:
+        side = side * ((max_stereo_width * mid_rms) / side_rms)
+    sig = np.vstack([mid + side, mid - side])
+
+    # 3. Remove residual DC mean before dynamic shaping
+    sig = sig - np.mean(sig, axis=1, keepdims=True)
+
     pre_peak = float(np.max(np.abs(sig)))
     if pre_peak < 1e-9:
         return sig
     sig = sig / pre_peak
 
-    # 3. Gentle soft-knee tanh saturation / master limiter
+    # 4. Gentle soft-knee analog saturation / studio glue
     sig = np.tanh(sig * drive) / math.tanh(drive)
 
-    # 4. Exact peak normalization to -1.5 dBFS
+    # 5. Normalize cleanly to target ceiling (<= -3.0 dBFS)
     post_peak = float(np.max(np.abs(sig)))
     if post_peak > 1e-9:
         sig = sig * (peak_lin / post_peak)
 
-    # 5. Click-free cosine fade-in and fade-out
+    # 6. Click-free >= 2.0 ms raised-cosine fade-in & smooth tail fade-out
     n = sig.shape[1]
-    fi = min(n // 4, max(8, int(round(fade_in_ms * 0.001 * SR))))
-    fo = min(n // 2, max(16, int(round(fade_out_ms * 0.001 * SR))))
+    safe_fi_ms = max(2.0, fade_in_ms)
+    fi = min(n // 4, max(16, int(round(safe_fi_ms * 0.001 * SR))))
+    fo = min(n // 2, max(24, int(round(fade_out_ms * 0.001 * SR))))
+    edge_win = np.ones(n, dtype=np.float64)
     if fi > 0:
-        ramp_in = 0.5 - 0.5 * np.cos(math.pi * np.linspace(0.0, 1.0, fi))
-        sig[:, :fi] *= ramp_in
+        edge_win[:fi] = 0.5 - 0.5 * np.cos(math.pi * np.linspace(0.0, 1.0, fi))
     if fo > 0:
-        ramp_out = 0.5 + 0.5 * np.cos(math.pi * np.linspace(0.0, 1.0, fo))
-        sig[:, n - fo :] *= ramp_out
+        edge_win[n - fo :] *= 0.5 + 0.5 * np.cos(math.pi * np.linspace(0.0, 1.0, fo))
+    sig *= edge_win
 
-    return np.clip(sig, -0.999, 0.999)
+    # Exact zero-DC projection that preserves exact 0.0 start/end fade edges
+    win_mean = float(np.mean(edge_win))
+    if win_mean > 0.1:
+        dc_vec = np.mean(sig, axis=1, keepdims=True)
+        sig = sig - (dc_vec / win_mean) * edge_win
+
+    # Final safety guard on ceiling
+    final_peak = float(np.max(np.abs(sig)))
+    if final_peak > PEAK_CEILING_LIN:
+        sig *= PEAK_CEILING_LIN / final_peak
+
+    return np.clip(sig, -PEAK_CEILING_LIN, PEAK_CEILING_LIN)
 
 
-def write_wav_stereo(path: Path, stereo: np.ndarray) -> Tuple[float, float, int]:
-    """Write 44.1 kHz, 16-bit Stereo PCM WAV and return (rms_db, peak_db, n_bytes)."""
+def write_wav_stereo(path: Path, stereo: np.ndarray) -> Tuple[float, float, float, float, int]:
+    """Write 32 kHz 16-bit Stereo PCM WAV and return metrics."""
     path.parent.mkdir(parents=True, exist_ok=True)
     pcm = np.round(np.clip(stereo, -1.0, 1.0) * 32767.0).astype(np.int16)
     interleaved = np.empty(pcm.shape[1] * 2, dtype=np.int16)
@@ -462,1082 +631,794 @@ def write_wav_stereo(path: Path, stereo: np.ndarray) -> Tuple[float, float, int]
         wf.setframerate(SR)
         wf.writeframes(interleaved.tobytes())
 
+    mono = 0.5 * (stereo[0] + stereo[1])
     rms = math.sqrt(float(np.mean(stereo * stereo)) + 1e-12)
     peak = float(np.max(np.abs(stereo)) + 1e-12)
-    return 20.0 * math.log10(rms), 20.0 * math.log10(peak), path.stat().st_size
+    dc = float(np.max(np.abs(np.mean(stereo, axis=1))))
+    spec = np.abs(np.fft.rfft(mono))
+    freqs = np.fft.rfftfreq(len(mono), d=1.0 / SR)
+    centroid = float(np.sum(freqs * spec) / (np.sum(spec) + 1e-12))
+    return (
+        20.0 * math.log10(rms),
+        20.0 * math.log10(peak),
+        dc,
+        centroid,
+        path.stat().st_size,
+    )
 
 
 # ---------------------------------------------------------------------------
-# Musical Pitch Helper
-# ---------------------------------------------------------------------------
-
-
-def midi_hz(note: float) -> float:
-    return 440.0 * (2.0 ** ((note - 69.0) / 12.0))
-
-
-# ---------------------------------------------------------------------------
-# 1. COMMON SFX (5 WAVs)
-# ---------------------------------------------------------------------------
-
-
-def sfx_common_click() -> np.ndarray:
-    rng = np.random.default_rng(101)
-    n = n_samples(0.055)
-    t = time_axis(n)
-    buf = np.zeros((2, n), dtype=np.float64)
-    # Crisp tactile wood/key tap with pitch-drop body
-    f_body = 920.0 + 780.0 * np.exp(-t / 0.004)
-    body = np.sin(TWO_PI * np.cumsum(f_body) / SR) * env_exp_decay(n, 0.0004, 0.009)
-    overtone = np.sin(TWO_PI * 2680.0 * t) * env_exp_decay(n, 0.0003, 0.005)
-    snap = fft_filter_mono(rng.standard_normal(n), lo_hz=1500.0, hi_hz=6200.0, order=2)
-    snap *= env_exp_decay(n, 0.0003, 0.0032)
-    mix_into(buf, body, 0.0, gain=0.85, pan=-0.04)
-    mix_into(buf, overtone, 0.0, gain=0.32, pan=0.06)
-    mix_into(buf, snap / (np.max(np.abs(snap)) + 1e-9), 0.0, gain=0.35, pan=0.02)
-    buf = schroeder_reverb(buf, rt60_s=0.12, wet=0.08, damping_hz=4500.0)
-    return master_bus(buf, fade_in_ms=0.5, fade_out_ms=8.0)
-
-
-def sfx_common_win() -> np.ndarray:
-    n = n_samples(0.55)
-    buf = np.zeros((2, n), dtype=np.float64)
-    # Warm shimmering Cmaj9 celesta arpeggio (C5, E5, G5, B5, D6)
-    notes = [72, 76, 79, 83, 86]
-    pans = [-0.32, -0.15, 0.0, 0.16, 0.34]
-    for i, (note, p) in enumerate(zip(notes, pans)):
-        v = fm_bell_voice(0.45, midi_hz(note), mod_ratio=2.0, mod_index=1.8, mod_decay_s=0.09, decay_s=0.22, detune_cents=4.5)
-        mix_into(buf, v, start_s=i * 0.032, gain=0.55 + i * 0.04, pan=p)
-    pad = warm_chord_bloom(0.52, [midi_hz(60), midi_hz(67), midi_hz(76)], attack_s=0.03, decay_s=0.28)
-    mix_into(buf, pad, 0.02, gain=0.36)
-    buf = schroeder_reverb(buf, rt60_s=0.22, wet=0.24, damping_hz=6400.0)
-    return master_bus(buf, fade_in_ms=1.5, fade_out_ms=24.0)
-
-
-def sfx_common_lose() -> np.ndarray:
-    rng = np.random.default_rng(103)
-    n = n_samples(0.30)
-    buf = np.zeros((2, n), dtype=np.float64)
-    # Soft muted low-pass velvet thud + gentle damped descending marimba dyad (zero sawtooth!)
-    thud = sub_808_impact(0.24, f_start=112.0, f_end=64.0, pitch_decay_s=0.04, amp_decay_s=0.11, drive=1.15, click_gain=0.08, rng=rng)
-    m1 = marimba_hit(0.18, midi_hz(52), decay_s=0.08, mallet_click=0.10, rng=rng)
-    m2 = marimba_hit(0.22, midi_hz(47), decay_s=0.11, mallet_click=0.08, rng=rng)
-    mix_into(buf, thud, 0.0, gain=0.72)
-    mix_into(buf, m1, 0.0, gain=0.45, pan=-0.12)
-    mix_into(buf, m2, 0.065, gain=0.48, pan=0.12)
-    buf = fft_filter_stereo(buf, lo_hz=35.0, hi_hz=820.0, order=2)
-    buf = schroeder_reverb(buf, rt60_s=0.15, wet=0.14, damping_hz=1200.0)
-    return master_bus(buf, fade_in_ms=2.0, fade_out_ms=22.0)
-
-
-def sfx_common_cashout() -> np.ndarray:
-    n = n_samples(0.50)
-    buf = np.zeros((2, n), dtype=np.float64)
-    # Ascending fifth chime (G5 -> D6 -> G6) + metallic coin sparkle + warm sub
-    for i, (note, p) in enumerate([(79, -0.20), (86, 0.05), (91, 0.25)]):
-        v = fm_bell_voice(0.38, midi_hz(note), mod_ratio=2.0, mod_index=2.1, mod_decay_s=0.08, decay_s=0.19, detune_cents=4.0)
-        mix_into(buf, v, i * 0.052, gain=0.62, pan=p)
-    for i, (hz, p) in enumerate([(2620.0, -0.28), (3140.0, 0.22), (3580.0, -0.06)]):
-        c = metallic_coin(0.18, base_hz=hz, decay_s=0.09, pan=p)
-        mix_into(buf, c, 0.09 + i * 0.042, gain=0.28)
-    sub = sub_808_impact(0.24, f_start=110.0, f_end=68.0, pitch_decay_s=0.03, amp_decay_s=0.12, drive=1.1, click_gain=0.0)
-    mix_into(buf, sub, 0.0, gain=0.28)
-    buf = schroeder_reverb(buf, rt60_s=0.20, wet=0.22, damping_hz=6800.0)
-    return master_bus(buf, fade_in_ms=1.5, fade_out_ms=22.0)
-
-
-def sfx_common_reveal() -> np.ndarray:
-    rng = np.random.default_rng(105)
-    n = n_samples(0.34)
-    buf = np.zeros((2, n), dtype=np.float64)
-    # Crystalline upward shimmer + glassy major-7th bell partials
-    shimmer = swept_bandpass_noise(n, 1600.0, 6800.0, q=2.8, rng=rng, curve=0.75) * env_ad(n, 0.03, 0.14)
-    mix_into(buf, shimmer, 0.0, gain=0.28, pan=-0.15)
-    shimmer_r = swept_bandpass_noise(n, 1900.0, 7400.0, q=2.8, rng=rng, curve=0.75) * env_ad(n, 0.035, 0.14)
-    mix_into(buf, shimmer_r, 0.0, gain=0.28, pan=0.15)
-    for i, (note, p) in enumerate([(81, -0.22), (88, 0.08), (93, 0.24)]):
-        v = fm_bell_voice(0.28, midi_hz(note), mod_ratio=3.0, mod_index=1.6, mod_decay_s=0.07, decay_s=0.14, detune_cents=5.0)
-        mix_into(buf, v, 0.015 + i * 0.024, gain=0.50, pan=p)
-    buf = schroeder_reverb(buf, rt60_s=0.19, wet=0.24, damping_hz=7200.0)
-    return master_bus(buf, fade_in_ms=1.5, fade_out_ms=18.0)
-
-
-# ---------------------------------------------------------------------------
-# 2. SLOTS SFX (13 Remastered + 11 New = 24 WAVs)
+# 1. SLOTS STUDIO FOLEY SFX (24 WAVs)
 # ---------------------------------------------------------------------------
 
 
 def sfx_slot_spin_start() -> np.ndarray:
-    rng = np.random.default_rng(201)
-    n = n_samples(0.22)
+    """Silky pneumatic air-whoosh + warm low wooden latch click (slotStart / slotKick)."""
+    rng = np.random.default_rng(1201)
+    n = n_samples(0.19)
     buf = np.zeros((2, n), dtype=np.float64)
-    punch = sub_808_impact(0.14, f_start=128.0, f_end=68.0, pitch_decay_s=0.025, amp_decay_s=0.075, drive=1.25, click_gain=0.25, rng=rng)
-    whoosh = swept_bandpass_noise(n, 420.0, 2600.0, q=2.0, rng=rng, curve=0.8) * env_ad(n, 0.012, 0.095)
-    pickup = fm_bell_voice(0.16, midi_hz(67), mod_ratio=2.0, mod_index=1.3, mod_decay_s=0.04, decay_s=0.07, detune_cents=3.5)
-    pickup2 = fm_bell_voice(0.16, midi_hz(74), mod_ratio=2.0, mod_index=1.4, mod_decay_s=0.04, decay_s=0.08, detune_cents=3.5)
-    mix_into(buf, punch, 0.0, gain=0.68)
-    mix_into(buf, whoosh, 0.005, gain=0.34)
-    mix_into(buf, pickup, 0.01, gain=0.34, pan=-0.15)
-    mix_into(buf, pickup2, 0.045, gain=0.38, pan=0.15)
-    buf = schroeder_reverb(buf, rt60_s=0.14, wet=0.14, damping_hz=5000.0)
-    return master_bus(buf, fade_in_ms=1.0, fade_out_ms=14.0)
+
+    # Warm low wooden latch engagement click
+    latch = mahogany_wood_tap(0.065, body_hz=260.0, knock_hz=880.0, decay_s=0.011, felt_gain=0.32, rng=rng, pan=-0.06)
+    mix_into(buf, latch, 0.0, gain=0.72)
+
+    # Soft cushioned engage bump (102Hz -> 58Hz)
+    bump = cushioned_thud(0.11, f_start=102.0, f_end=58.0, pitch_tau=0.022, amp_tau=0.042, latch_hz=None, rng=rng)
+    mix_into(buf, bump, 0.0, gain=0.58)
+
+    # Silky stereo pneumatic air-whoosh sweeping smoothly up then settling
+    air_l = swept_pink_whoosh(n, 240.0, 680.0, q=1.7, rng=rng, curve=0.9, f_mid=1350.0) * env_ad(n, 0.016, 0.088)
+    air_r = swept_pink_whoosh(n, 270.0, 740.0, q=1.7, rng=rng, curve=0.9, f_mid=1480.0) * env_ad(n, 0.020, 0.090)
+    mix_into(buf, np.vstack([air_l, air_r]), 0.008, gain=0.58)
+
+    buf = velvet_room_reverb(buf, rt60_s=0.14, wet=0.14, damp_hz=3600.0)
+    return master_bus(buf, target_dbfs=-3.2, air_lp_hz=6200.0, fade_in_ms=2.0, fade_out_ms=16.0)
 
 
 def sfx_slot_reel_tick() -> np.ndarray:
-    rng = np.random.default_rng(202)
-    n = n_samples(0.042)
-    t = time_axis(n)
+    """Soft velvet mechanical tick: short band-passed mahogany tap at ~1.1 kHz."""
+    rng = np.random.default_rng(1202)
+    n = n_samples(0.038)
     buf = np.zeros((2, n), dtype=np.float64)
-    # Clean walnut/mechanical detent tick
-    f = 1180.0 + 480.0 * np.exp(-t / 0.003)
-    body = np.sin(TWO_PI * np.cumsum(f) / SR) * env_exp_decay(n, 0.0003, 0.007)
-    click = fft_filter_mono(rng.standard_normal(n), lo_hz=1400.0, hi_hz=4800.0, order=2) * env_exp_decay(n, 0.0002, 0.0025)
-    mix_into(buf, body, 0.0, gain=0.78)
-    mix_into(buf, click / (np.max(np.abs(click)) + 1e-9), 0.0, gain=0.32)
-    return master_bus(buf, fade_in_ms=0.4, fade_out_ms=6.0)
+
+    tap = mahogany_wood_tap(0.036, body_hz=360.0, knock_hz=1100.0, decay_s=0.0055, felt_gain=0.28, rng=rng, pan=0.02)
+    mix_into(buf, tap, 0.0, gain=0.95)
+    return master_bus(buf, target_dbfs=-5.0, air_lp_hz=3800.0, deharsh_db=-3.0, fade_in_ms=2.0, fade_out_ms=8.0, drive=1.06)
 
 
 def sfx_slot_reel_stop() -> np.ndarray:
-    rng = np.random.default_rng(203)
-    n = n_samples(0.13)
+    """Rich low-mid cushioned thud (110->55Hz) + subtle crisp 900Hz mechanical latch click."""
+    rng = np.random.default_rng(1203)
+    n = n_samples(0.125)
     buf = np.zeros((2, n), dtype=np.float64)
-    # Weighted cabinet thud + clean metal latch
-    thud = sub_808_impact(0.12, f_start=122.0, f_end=62.0, pitch_decay_s=0.022, amp_decay_s=0.055, drive=1.35, click_gain=0.22, rng=rng)
-    latch = marimba_hit(0.08, 420.0, decay_s=0.032, mallet_click=0.35, rng=rng)
-    mix_into(buf, thud, 0.0, gain=0.86)
-    mix_into(buf, latch, 0.003, gain=0.36)
-    buf = schroeder_reverb(buf, rt60_s=0.12, wet=0.10, damping_hz=3800.0)
-    return master_bus(buf, fade_in_ms=0.6, fade_out_ms=10.0)
 
-
-def sfx_slot_anticipation() -> np.ndarray:
-    rng = np.random.default_rng(204)
-    n = n_samples(0.72)
-    t = time_axis(n)
-    buf = np.zeros((2, n), dtype=np.float64)
-    # Rising harmonic suspense swell + heartbeat sub pulses + sparkling high sweep
-    f_rise = 260.0 * (2.0 ** (t / 0.72 * 1.15))
-    ph = TWO_PI * np.cumsum(f_rise) / SR
-    swell_env = env_ad(n, 0.14, 0.42, curve=1.2)
-    swell_l = (np.sin(ph) + 0.38 * np.sin(1.5 * ph)) * swell_env
-    swell_r = (np.sin(ph * cents_ratio(5.0)) + 0.38 * np.sin(1.5 * ph * cents_ratio(-5.0))) * swell_env
-    mix_into(buf, np.vstack([swell_l, swell_r]), 0.0, gain=0.45)
-
-    # Accelerating warm sub pulses
-    for ts, g in ((0.02, 0.42), (0.20, 0.50), (0.36, 0.58), (0.49, 0.66), (0.59, 0.74)):
-        hb = sub_808_impact(0.14, f_start=98.0, f_end=56.0, pitch_decay_s=0.025, amp_decay_s=0.06, drive=1.2, click_gain=0.08, rng=rng)
-        mix_into(buf, hb, ts, gain=g)
-
-    shimmer = swept_bandpass_noise(n, 900.0, 5600.0, q=3.2, rng=rng, curve=1.1) * env_ad(n, 0.18, 0.36)
-    mix_into(buf, shimmer, 0.0, gain=0.28)
-    buf = schroeder_reverb(buf, rt60_s=0.22, wet=0.24, damping_hz=5600.0)
-    return master_bus(buf, fade_in_ms=4.0, fade_out_ms=26.0)
-
-
-def sfx_slot_cascade_step() -> np.ndarray:
-    rng = np.random.default_rng(205)
-    n = n_samples(0.22)
-    buf = np.zeros((2, n), dtype=np.float64)
-    # Clean pitched marimba + FM bell pop (escalated by pentatonicRateForStep!)
-    m = marimba_hit(0.18, midi_hz(72), decay_s=0.085, mallet_click=0.25, detune_cents=4.0, rng=rng)
-    b = fm_bell_voice(0.20, midi_hz(79), mod_ratio=2.0, mod_index=1.7, mod_decay_s=0.06, decay_s=0.10, detune_cents=4.5)
-    mix_into(buf, m, 0.0, gain=0.72)
-    mix_into(buf, b, 0.008, gain=0.52)
-    buf = schroeder_reverb(buf, rt60_s=0.16, wet=0.18, damping_hz=6400.0)
-    return master_bus(buf, fade_in_ms=1.0, fade_out_ms=14.0)
-
-
-def sfx_slot_scatter() -> np.ndarray:
-    rng = np.random.default_rng(206)
-    n = n_samples(0.46)
-    buf = np.zeros((2, n), dtype=np.float64)
-    # Majestic resonant crystal-bronze temple bell + golden halo
-    sub = sub_808_impact(0.26, f_start=118.0, f_end=60.0, pitch_decay_s=0.035, amp_decay_s=0.14, drive=1.3, click_gain=0.15, rng=rng)
-    b1 = fm_bell_voice(0.44, midi_hz(78), mod_ratio=2.5, mod_index=2.6, mod_decay_s=0.12, decay_s=0.24, detune_cents=5.0, shimmer=0.24)
-    b2 = fm_bell_voice(0.40, midi_hz(85), mod_ratio=2.0, mod_index=2.0, mod_decay_s=0.10, decay_s=0.22, detune_cents=5.5, shimmer=0.22)
-    b3 = fm_bell_voice(0.36, midi_hz(90), mod_ratio=2.0, mod_index=1.5, mod_decay_s=0.08, decay_s=0.18, detune_cents=4.5)
-    mix_into(buf, sub, 0.0, gain=0.55)
-    mix_into(buf, b1, 0.0, gain=0.72, pan=-0.16)
-    mix_into(buf, b2, 0.018, gain=0.56, pan=0.18)
-    mix_into(buf, b3, 0.038, gain=0.38, pan=0.0)
-    buf = schroeder_reverb(buf, rt60_s=0.24, wet=0.26, damping_hz=6800.0)
-    return master_bus(buf, fade_in_ms=1.0, fade_out_ms=24.0)
+    drum = cushioned_thud(
+        0.12,
+        f_start=110.0,
+        f_end=55.0,
+        pitch_tau=0.024,
+        amp_tau=0.048,
+        warmth_2nd=0.15,
+        latch_hz=900.0,
+        latch_gain=0.34,
+        rng=rng,
+    )
+    mix_into(buf, drum, 0.0, gain=0.96)
+    buf = velvet_room_reverb(buf, rt60_s=0.12, wet=0.11, damp_hz=3200.0)
+    return master_bus(buf, target_dbfs=-3.2, air_lp_hz=4800.0, fade_in_ms=2.0, fade_out_ms=14.0)
 
 
 def sfx_slot_wanted_slam() -> np.ndarray:
-    rng = np.random.default_rng(207)
-    n = n_samples(0.34)
+    """Tight heavy velvet-damped brake lock (85Hz punch + soft brass click)."""
+    rng = np.random.default_rng(1204)
+    n = n_samples(0.24)
     buf = np.zeros((2, n), dtype=np.float64)
-    # Heavy poster slam: 808 sub drop + leather/wood crack + spur metallic shimmer
-    sub = sub_808_impact(0.30, f_start=145.0, f_end=50.0, pitch_decay_s=0.042, amp_decay_s=0.16, drive=1.65, click_gain=0.30, rng=rng)
-    crack_n = n_samples(0.065)
-    crack = fft_filter_mono(rng.standard_normal(crack_n), lo_hz=450.0, hi_hz=4800.0, order=2) * env_exp_decay(crack_n, 0.0004, 0.014)
-    spur = metallic_coin(0.18, base_hz=3100.0, decay_s=0.085, pan=0.22)
-    mix_into(buf, sub, 0.0, gain=0.92)
-    mix_into(buf, crack / (np.max(np.abs(crack)) + 1e-9), 0.0, gain=0.58)
-    mix_into(buf, spur, 0.012, gain=0.24)
-    buf = schroeder_reverb(buf, rt60_s=0.19, wet=0.18, damping_hz=4600.0)
-    return master_bus(buf, fade_in_ms=0.6, fade_out_ms=18.0)
+
+    # Heavy cushioned brake thump centered around 85Hz weight -> 48Hz floor
+    punch = cushioned_thud(
+        0.22,
+        f_start=118.0,
+        f_end=50.0,
+        pitch_tau=0.028,
+        amp_tau=0.088,
+        warmth_2nd=0.18,
+        latch_hz=780.0,
+        latch_gain=0.36,
+        rng=rng,
+    )
+    mix_into(buf, punch, 0.0, gain=0.95)
+
+    # Tight 85Hz velvet chest weight
+    t = time_axis(n)
+    chest = np.sin(TWO_PI * 85.0 * t) * env_exp(n, 0.0022, 0.068)
+    mix_into(buf, np.vstack([chest, chest]), 0.0, gain=0.45)
+
+    # Soft damped brass brake click
+    brass = velvet_coin(0.09, base_hz=1560.0, decay_s=0.026, pan=0.14)
+    mix_into(buf, brass, 0.003, gain=0.22)
+
+    # Short air-brake puff
+    air = swept_pink_whoosh(n_samples(0.09), 1100.0, 320.0, q=1.5, rng=rng) * env_exp(n_samples(0.09), 0.002, 0.022)
+    mix_into(buf, haas_widen(air, 0.5, -0.10), 0.0, gain=0.26)
+
+    buf = velvet_room_reverb(buf, rt60_s=0.17, wet=0.16, damp_hz=3400.0)
+    return master_bus(buf, target_dbfs=-3.0, air_lp_hz=5400.0, fade_in_ms=2.0, fade_out_ms=18.0, drive=1.18)
+
+
+def sfx_slot_cascade_step() -> np.ndarray:
+    """Warm glassy marimba / celesta harmonic bell (clean fundamental + subtle 2nd/3rd)."""
+    rng = np.random.default_rng(1205)
+    n = n_samples(0.20)
+    buf = np.zeros((2, n), dtype=np.float64)
+
+    # Clean C5 (523.25Hz) — ascends smoothly through 12 pentatonic steps up to C6!
+    bell = celesta_marimba_bell(
+        0.19,
+        midi_hz(72),
+        decay_s=0.092,
+        mallet_gain=0.13,
+        brightness=0.85,
+        detune_cents=3.0,
+        rng=rng,
+    )
+    mix_into(buf, bell, 0.0, gain=0.92)
+    buf = velvet_room_reverb(buf, rt60_s=0.16, wet=0.18, damp_hz=4800.0)
+    return master_bus(buf, target_dbfs=-3.4, air_lp_hz=8800.0, deharsh_db=-1.6, fade_in_ms=2.0, fade_out_ms=16.0)
+
+
+def sfx_slot_scatter() -> np.ndarray:
+    """Lush resonant crystal-harp chord + warm sub-bass chest thump (climbs C5->E5->G5)."""
+    rng = np.random.default_rng(1206)
+    n = n_samples(0.42)
+    buf = np.zeros((2, n), dtype=np.float64)
+
+    # Warm chest thump anchor
+    thump = cushioned_thud(0.24, f_start=96.0, f_end=48.0, pitch_tau=0.032, amp_tau=0.11, warmth_2nd=0.14, latch_hz=None, rng=rng)
+    mix_into(buf, thump, 0.0, gain=0.58)
+
+    # Lush open C5-G5-C6-D6 crystal-harp bloom (transposes musically with rate!)
+    voicing = [(72, -0.26, 0.0, 0.68), (79, 0.08, 0.016, 0.56), (84, 0.28, 0.032, 0.44), (86, -0.10, 0.048, 0.30)]
+    for note, pan, ts, g in voicing:
+        v = crystal_harp_voice(0.38, midi_hz(note), decay_s=0.20, detune_cents=4.0)
+        mix_into(buf, v, ts, gain=g, pan=pan)
+
+    buf = velvet_room_reverb(buf, rt60_s=0.24, wet=0.25, damp_hz=5400.0)
+    return master_bus(buf, target_dbfs=-3.0, air_lp_hz=9600.0, deharsh_db=-1.8, fade_in_ms=2.0, fade_out_ms=24.0)
+
+
+def sfx_slot_anticipation() -> np.ndarray:
+    """Cinematic smooth low heartbeat pulse (52Hz sub) + gentle rising warm shimmer pad (zero siren!)."""
+    rng = np.random.default_rng(1207)
+    n = n_samples(0.64)
+    t = time_axis(n)
+    buf = np.zeros((2, n), dtype=np.float64)
+
+    # Smooth 52Hz cinematic heartbeat double-pulses (lub-dub, lub-dub)
+    beats = [(0.02, 58.0, 50.0, 0.64), (0.14, 54.0, 48.0, 0.46), (0.34, 60.0, 52.0, 0.78), (0.46, 56.0, 50.0, 0.56)]
+    for ts, f0, f1, g in beats:
+        hb = cushioned_thud(0.16, f_start=f0, f_end=f1, pitch_tau=0.028, amp_tau=0.068, warmth_2nd=0.10, latch_hz=None, rng=rng)
+        mix_into(buf, hb, ts, gain=g)
+
+    # Gentle rising warm harmonic shimmer pad (static Dsus2/add9 chord — NO siren pitch bend!)
+    pad = warm_shimmer_pad(0.64, [midi_hz(50), midi_hz(57), midi_hz(62), midi_hz(64), midi_hz(69)], attack_s=0.14, decay_s=0.38, lp_hz=1500.0)
+    # Smooth rising amplitude contour for suspense
+    swell = np.clip(0.35 + 0.65 * (t / 0.56), 0.0, 1.0)
+    mix_into(buf, pad * swell, 0.0, gain=0.62)
+
+    # Silky pink air shimmer opening gently from 380Hz -> 1850Hz
+    air_l = swept_pink_whoosh(n, 360.0, 1750.0, q=2.2, rng=rng, curve=1.2) * env_ad(n, 0.22, 0.30)
+    air_r = swept_pink_whoosh(n, 410.0, 1920.0, q=2.2, rng=rng, curve=1.2) * env_ad(n, 0.24, 0.30)
+    mix_into(buf, np.vstack([air_l, air_r]), 0.0, gain=0.28)
+
+    buf = velvet_room_reverb(buf, rt60_s=0.24, wet=0.24, damp_hz=3800.0)
+    return master_bus(buf, target_dbfs=-3.2, air_lp_hz=6800.0, fade_in_ms=4.0, fade_out_ms=28.0)
 
 
 def sfx_slot_win_line() -> np.ndarray:
-    n = n_samples(0.42)
-    buf = np.zeros((2, n), dtype=np.float64)
-    # Bright triumphant harmonic flourish (C5-G5-C6-E6)
-    for i, (note, p) in enumerate([(72, -0.25), (79, -0.08), (84, 0.10), (88, 0.28)]):
-        v = fm_bell_voice(0.34, midi_hz(note), mod_ratio=2.0, mod_index=2.0, mod_decay_s=0.08, decay_s=0.17, detune_cents=4.5)
-        mix_into(buf, v, i * 0.028, gain=0.55, pan=p)
-    buf = schroeder_reverb(buf, rt60_s=0.20, wet=0.22, damping_hz=6600.0)
-    return master_bus(buf, fade_in_ms=1.2, fade_out_ms=20.0)
-
-
-def sfx_slot_money_collect() -> np.ndarray:
-    n = n_samples(0.40)
-    buf = np.zeros((2, n), dtype=np.float64)
-    # Fast rising 4-coin metallic clink cascade + register chime
-    for i, (hz, p) in enumerate([(2250.0, -0.32), (2640.0, -0.10), (3080.0, 0.12), (3560.0, 0.32)]):
-        c = metallic_coin(0.18, base_hz=hz, decay_s=0.085, pan=p)
-        mix_into(buf, c, i * 0.036, gain=0.52)
-    bell = fm_bell_voice(0.28, midi_hz(88), mod_ratio=2.0, mod_index=1.8, mod_decay_s=0.07, decay_s=0.14, detune_cents=4.0)
-    bell2 = fm_bell_voice(0.26, midi_hz(95), mod_ratio=2.0, mod_index=1.5, mod_decay_s=0.06, decay_s=0.13, detune_cents=4.0)
-    mix_into(buf, bell, 0.12, gain=0.56, pan=-0.12)
-    mix_into(buf, bell2, 0.145, gain=0.44, pan=0.16)
-    buf = schroeder_reverb(buf, rt60_s=0.18, wet=0.20, damping_hz=7200.0)
-    return master_bus(buf, fade_in_ms=1.0, fade_out_ms=18.0)
-
-
-def sfx_slot_sticky_lock() -> np.ndarray:
-    rng = np.random.default_rng(210)
-    n = n_samples(0.26)
-    buf = np.zeros((2, n), dtype=np.float64)
-    # Magnetic vault latch: low clunk + anodized click + confirmation ping
-    thud = sub_808_impact(0.18, f_start=118.0, f_end=64.0, pitch_decay_s=0.024, amp_decay_s=0.085, drive=1.4, click_gain=0.26, rng=rng)
-    c1 = metallic_coin(0.12, base_hz=1860.0, decay_s=0.045, pan=-0.14)
-    ping = fm_bell_voice(0.20, midi_hz(81), mod_ratio=2.0, mod_index=1.6, mod_decay_s=0.05, decay_s=0.09, detune_cents=3.5)
-    mix_into(buf, thud, 0.0, gain=0.78)
-    mix_into(buf, c1, 0.014, gain=0.40)
-    mix_into(buf, ping, 0.032, gain=0.46, pan=0.12)
-    buf = schroeder_reverb(buf, rt60_s=0.16, wet=0.16, damping_hz=5200.0)
-    return master_bus(buf, fade_in_ms=0.8, fade_out_ms=14.0)
-
-
-def sfx_slot_mystery_reveal() -> np.ndarray:
-    rng = np.random.default_rng(211)
-    n = n_samples(0.44)
-    buf = np.zeros((2, n), dtype=np.float64)
-    # Ethereal magic unveil: swept shimmer peaking into glassy Lydian bell chord
-    sw = swept_bandpass_noise(n, 700.0, 5800.0, q=2.6, rng=rng, curve=1.2) * env_ad(n, 0.09, 0.16)
-    mix_into(buf, sw, 0.0, gain=0.34, pan=-0.12)
-    sw2 = swept_bandpass_noise(n, 850.0, 6400.0, q=2.6, rng=rng, curve=1.2) * env_ad(n, 0.095, 0.16)
-    mix_into(buf, sw2, 0.0, gain=0.34, pan=0.12)
-    for i, (note, p) in enumerate([(76, -0.28), (82, -0.06), (86, 0.14), (91, 0.30)]):
-        v = fm_bell_voice(0.32, midi_hz(note), mod_ratio=3.0, mod_index=1.8, mod_decay_s=0.08, decay_s=0.16, detune_cents=5.0)
-        mix_into(buf, v, 0.085 + i * 0.022, gain=0.50, pan=p)
-    buf = schroeder_reverb(buf, rt60_s=0.24, wet=0.28, damping_hz=7000.0)
-    return master_bus(buf, fade_in_ms=2.0, fade_out_ms=22.0)
-
-
-def sfx_slot_hold_fill() -> np.ndarray:
-    rng = np.random.default_rng(212)
+    """Crisp warm major-9th celesta arpeggio sparkle."""
+    rng = np.random.default_rng(1208)
     n = n_samples(0.36)
     buf = np.zeros((2, n), dtype=np.float64)
-    # Energy cell lock-in: seat thump + rising warm fifth + shimmering ring
-    thud = sub_808_impact(0.18, f_start=115.0, f_end=64.0, pitch_decay_s=0.025, amp_decay_s=0.09, drive=1.25, click_gain=0.18, rng=rng)
-    b1 = fm_bell_voice(0.28, midi_hz(69), mod_ratio=2.0, mod_index=1.7, mod_decay_s=0.06, decay_s=0.14, detune_cents=4.0)
-    b2 = fm_bell_voice(0.28, midi_hz(76), mod_ratio=2.0, mod_index=2.0, mod_decay_s=0.07, decay_s=0.16, detune_cents=4.5)
-    mix_into(buf, thud, 0.0, gain=0.66)
-    mix_into(buf, b1, 0.015, gain=0.55, pan=-0.16)
-    mix_into(buf, b2, 0.07, gain=0.64, pan=0.18)
-    buf = schroeder_reverb(buf, rt60_s=0.18, wet=0.20, damping_hz=6200.0)
-    return master_bus(buf, fade_in_ms=1.0, fade_out_ms=18.0)
 
+    # Cmaj9 (C5, E5, G5, B5, D6) warm celesta arpeggio
+    notes = [(72, -0.30, 0.54), (76, -0.14, 0.56), (79, 0.02, 0.60), (83, 0.16, 0.54), (86, 0.32, 0.52)]
+    for i, (note, pan, g) in enumerate(notes):
+        v = celesta_marimba_bell(0.28, midi_hz(note), decay_s=0.14, mallet_gain=0.08, brightness=0.9, detune_cents=3.5, rng=rng)
+        mix_into(buf, v, i * 0.026, gain=g, pan=pan)
 
-def sfx_slot_wheel_land() -> np.ndarray:
-    rng = np.random.default_rng(213)
-    n = n_samples(0.48)
-    buf = np.zeros((2, n), dtype=np.float64)
-    # Prize wheel flapper settle + warm celebratory bell chord
-    flap = marimba_hit(0.08, 640.0, decay_s=0.028, mallet_click=0.38, rng=rng)
-    sub = sub_808_impact(0.24, f_start=112.0, f_end=60.0, pitch_decay_s=0.03, amp_decay_s=0.12, drive=1.2, click_gain=0.12, rng=rng)
-    mix_into(buf, flap, 0.0, gain=0.52)
-    mix_into(buf, sub, 0.02, gain=0.52)
-    for i, (note, p) in enumerate([(79, -0.26), (83, -0.06), (86, 0.12), (91, 0.28)]):
-        v = fm_bell_voice(0.38, midi_hz(note), mod_ratio=2.0, mod_index=2.0, mod_decay_s=0.09, decay_s=0.19, detune_cents=4.5)
-        mix_into(buf, v, 0.022 + i * 0.026, gain=0.52, pan=p)
-    buf = schroeder_reverb(buf, rt60_s=0.22, wet=0.24, damping_hz=6500.0)
-    return master_bus(buf, fade_in_ms=1.0, fade_out_ms=22.0)
-
-
-# --- NEW 11 Bespoke Slot Mechanic WAVs ---
-
-
-def sfx_slot_thunder_strike() -> np.ndarray:
-    rng = np.random.default_rng(220)
-    n = n_samples(0.62)
-    buf = np.zeros((2, n), dtype=np.float64)
-    # Sharp lightning crack + electric arc sizzle + rolling 48-90Hz thunder rumble
-    crack_n = n_samples(0.11)
-    crack_l = fft_filter_mono(rng.standard_normal(crack_n), lo_hz=900.0, hi_hz=9500.0, order=2) * env_exp_decay(crack_n, 0.0004, 0.022)
-    crack_r = fft_filter_mono(rng.standard_normal(crack_n), lo_hz=950.0, hi_hz=9800.0, order=2) * env_exp_decay(crack_n, 0.0004, 0.024)
-    mix_into(buf, np.vstack([crack_l, crack_r]) / (np.max(np.abs(crack_l)) + 1e-9), 0.0, gain=0.78)
-
-    arc = swept_bandpass_noise(n_samples(0.32), 5400.0, 1100.0, q=2.2, rng=rng, curve=0.7) * env_exp_decay(n_samples(0.32), 0.002, 0.085)
-    mix_into(buf, arc, 0.01, gain=0.46, pan=-0.22)
-    arc2 = swept_bandpass_noise(n_samples(0.34), 4800.0, 900.0, q=2.0, rng=rng, curve=0.75) * env_exp_decay(n_samples(0.34), 0.002, 0.095)
-    mix_into(buf, arc2, 0.015, gain=0.46, pan=0.22)
-
-    sub = sub_808_impact(0.56, f_start=118.0, f_end=46.0, pitch_decay_s=0.065, amp_decay_s=0.26, drive=1.7, click_gain=0.18, rng=rng)
-    mix_into(buf, sub, 0.005, gain=0.88)
-
-    rumble_l = fft_filter_mono(rng.standard_normal(n), lo_hz=38.0, hi_hz=260.0, order=3) * env_ad(n, 0.025, 0.28, curve=1.2)
-    rumble_r = fft_filter_mono(rng.standard_normal(n), lo_hz=42.0, hi_hz=280.0, order=3) * env_ad(n, 0.032, 0.29, curve=1.2)
-    rumble = np.vstack([rumble_l, rumble_r])
-    rumble /= np.max(np.abs(rumble)) + 1e-9
-    mix_into(buf, rumble, 0.02, gain=0.68)
-
-    buf = schroeder_reverb(buf, rt60_s=0.26, wet=0.28, damping_hz=4800.0)
-    return master_bus(buf, fade_in_ms=0.6, fade_out_ms=30.0)
-
-
-def sfx_slot_katana_slash() -> np.ndarray:
-    rng = np.random.default_rng(221)
-    n = n_samples(0.36)
-    t = time_axis(n)
-    buf = np.zeros((2, n), dtype=np.float64)
-    # Fast stereo air-slice sweep (left -> right) + resonant tempered steel ring
-    slice_l = swept_bandpass_noise(n, 4800.0, 750.0, q=2.5, rng=rng, curve=0.65) * env_ad(n, 0.008, 0.095)
-    slice_r = swept_bandpass_noise(n, 5600.0, 920.0, q=2.5, rng=rng, curve=0.65) * env_ad(n, 0.012, 0.095)
-    pan_sweep = np.linspace(-0.75, 0.75, n)
-    ang = (pan_sweep + 1.0) * 0.25 * math.pi
-    buf[0] += slice_l * np.cos(ang) * 0.85
-    buf[1] += slice_r * np.sin(ang) * 0.85
-
-    # Tempered steel harmonic ring
-    ring_env = env_exp_decay(n, 0.003, 0.13)
-    steel_l = (
-        np.sin(TWO_PI * 2940.0 * t) * 0.55
-        + np.sin(TWO_PI * 4610.0 * t) * 0.35
-        + np.sin(TWO_PI * 6480.0 * t) * 0.18
-    ) * ring_env
-    steel_r = (
-        np.sin(TWO_PI * 2952.0 * t + 0.4) * 0.55
-        + np.sin(TWO_PI * 4628.0 * t + 0.2) * 0.35
-        + np.sin(TWO_PI * 6505.0 * t) * 0.18
-    ) * ring_env
-    mix_into(buf, np.vstack([steel_l, steel_r]), 0.018, gain=0.46)
-    buf = schroeder_reverb(buf, rt60_s=0.18, wet=0.22, damping_hz=7200.0)
-    return master_bus(buf, fade_in_ms=0.8, fade_out_ms=18.0)
-
-
-def sfx_slot_duel_shot() -> np.ndarray:
-    rng = np.random.default_rng(222)
-    n = n_samples(0.40)
-    t = time_axis(n)
-    buf = np.zeros((2, n), dtype=np.float64)
-    # Cinematic western whip-crack shot + deep chest punch + ricochet harmonic ping
-    punch = sub_808_impact(0.28, f_start=155.0, f_end=56.0, pitch_decay_s=0.03, amp_decay_s=0.12, drive=1.75, click_gain=0.35, rng=rng)
-    mix_into(buf, punch, 0.0, gain=0.86)
-
-    blast_n = n_samples(0.18)
-    bl_l = fft_filter_mono(rng.standard_normal(blast_n), lo_hz=320.0, hi_hz=6800.0, order=2) * env_exp_decay(blast_n, 0.0003, 0.032)
-    bl_r = fft_filter_mono(rng.standard_normal(blast_n), lo_hz=340.0, hi_hz=7000.0, order=2) * env_exp_decay(blast_n, 0.0003, 0.035)
-    mix_into(buf, np.vstack([bl_l, bl_r]) / (np.max(np.abs(bl_l)) + 1e-9), 0.0, gain=0.72)
-
-    # Subtle ricochet pitch-bend whistle
-    rn = n_samples(0.20)
-    rt = time_axis(rn)
-    f_ric = 2600.0 * np.exp(-rt / 0.065) + 880.0
-    ric = np.sin(TWO_PI * np.cumsum(f_ric) / SR) * env_ad(rn, 0.006, 0.075)
-    mix_into(buf, ric, 0.035, gain=0.22, pan=0.34)
-
-    buf = schroeder_reverb(buf, rt60_s=0.22, wet=0.24, damping_hz=5000.0)
-    return master_bus(buf, fade_in_ms=0.4, fade_out_ms=20.0)
-
-
-def sfx_slot_nudge_step() -> np.ndarray:
-    rng = np.random.default_rng(223)
-    n = n_samples(0.19)
-    t = time_axis(n)
-    buf = np.zeros((2, n), dtype=np.float64)
-    # Tactile hydraulic upward slide + mechanical seat lock
-    f_slide = 160.0 + 180.0 * (1.0 - np.exp(-t / 0.045))
-    slide = np.sin(TWO_PI * np.cumsum(f_slide) / SR) * env_ad(n, 0.006, 0.065)
-    seat = sub_808_impact(0.12, f_start=118.0, f_end=66.0, pitch_decay_s=0.02, amp_decay_s=0.055, drive=1.35, click_gain=0.24, rng=rng)
-    mix_into(buf, slide, 0.0, gain=0.50)
-    mix_into(buf, seat, 0.048, gain=0.82)
-    buf = schroeder_reverb(buf, rt60_s=0.13, wet=0.12, damping_hz=4200.0)
-    return master_bus(buf, fade_in_ms=0.8, fade_out_ms=12.0)
-
-
-def sfx_slot_book_flip() -> np.ndarray:
-    rng = np.random.default_rng(224)
-    n = n_samples(0.30)
-    buf = np.zeros((2, n), dtype=np.float64)
-    # Multi-layered parchment page flip + soft binding thump + faint magic chime
-    p1 = swept_bandpass_noise(n_samples(0.16), 1400.0, 3800.0, q=1.8, rng=rng, curve=0.7) * env_ad(n_samples(0.16), 0.014, 0.055)
-    p2 = swept_bandpass_noise(n_samples(0.18), 3400.0, 1100.0, q=1.9, rng=rng, curve=0.8) * env_ad(n_samples(0.18), 0.018, 0.065)
-    mix_into(buf, p1, 0.0, gain=0.68, pan=-0.26)
-    mix_into(buf, p2, 0.075, gain=0.62, pan=0.26)
-    thump = sub_808_impact(0.10, f_start=105.0, f_end=68.0, pitch_decay_s=0.02, amp_decay_s=0.045, drive=1.1, click_gain=0.08, rng=rng)
-    mix_into(buf, thump, 0.14, gain=0.35)
-    dust = fm_bell_voice(0.22, midi_hz(86), mod_ratio=3.0, mod_index=1.2, mod_decay_s=0.05, decay_s=0.10, detune_cents=4.5)
-    mix_into(buf, dust, 0.08, gain=0.22, pan=0.18)
-    buf = schroeder_reverb(buf, rt60_s=0.17, wet=0.18, damping_hz=5400.0)
-    return master_bus(buf, fade_in_ms=1.5, fade_out_ms=16.0)
+    buf = velvet_room_reverb(buf, rt60_s=0.20, wet=0.22, damp_hz=5400.0)
+    return master_bus(buf, target_dbfs=-3.2, air_lp_hz=9600.0, deharsh_db=-1.6, fade_in_ms=2.0, fade_out_ms=20.0)
 
 
 def sfx_slot_orb_fly() -> np.ndarray:
-    rng = np.random.default_rng(225)
-    n = n_samples(0.38)
+    """Silky magical energy orb whoosh with warm glass-harmonica glide & stereo Doppler pan."""
+    rng = np.random.default_rng(1209)
+    n = n_samples(0.32)
     t = time_axis(n)
     buf = np.zeros((2, n), dtype=np.float64)
-    # Magical energy orb whoosh with upward pitch glide & stereo Doppler pan sweep
-    f_orb = 360.0 * (2.0 ** (t / 0.38 * 1.65))
-    ph = TWO_PI * np.cumsum(f_orb) / SR
-    orb_env = env_ad(n, 0.03, 0.16, curve=1.4)
-    orb = (np.sin(ph) + 0.32 * np.sin(2.0 * ph) + 0.15 * np.sin(3.0 * ph)) * orb_env
-    pan_curve = np.linspace(-0.65, 0.65, n)
+
+    pan_curve = np.linspace(-0.62, 0.62, n)
     ang = (pan_curve + 1.0) * 0.25 * math.pi
-    buf[0] += orb * np.cos(ang) * 0.66
-    buf[1] += orb * np.sin(ang) * 0.66
 
-    air = swept_bandpass_noise(n, 1100.0, 5200.0, q=2.8, rng=rng, curve=0.9) * orb_env
-    buf[0] += air * np.cos(ang) * 0.34
-    buf[1] += air * np.sin(ang) * 0.34
+    # Smooth glass-harmonica glide (330Hz -> 660Hz, clean sine + soft 2nd)
+    f_orb = 330.0 * (2.0 ** (t / 0.32 * 1.05))
+    ph = TWO_PI * np.cumsum(f_orb) / SR
+    orb_env = env_ad(n, 0.032, 0.14, curve=1.4)
+    orb = (np.sin(ph) + 0.20 * np.sin(2.0 * ph)) * orb_env
+    buf[0] += orb * np.cos(ang) * 0.56
+    buf[1] += orb * np.sin(ang) * 0.56
 
-    chime = fm_bell_voice(0.22, midi_hz(88), mod_ratio=2.0, mod_index=1.7, mod_decay_s=0.06, decay_s=0.11, detune_cents=5.0)
-    mix_into(buf, chime, 0.14, gain=0.45, pan=0.35)
-    buf = schroeder_reverb(buf, rt60_s=0.22, wet=0.26, damping_hz=6800.0)
-    return master_bus(buf, fade_in_ms=2.0, fade_out_ms=20.0)
+    # Silky pink-noise Doppler air stream
+    air = swept_pink_whoosh(n, 420.0, 2400.0, q=2.4, rng=rng, curve=0.95) * orb_env
+    buf[0] += air * np.cos(ang) * 0.42
+    buf[1] += air * np.sin(ang) * 0.42
 
+    # Warm destination sparkle ping
+    chime = celesta_marimba_bell(0.18, midi_hz(88), decay_s=0.085, mallet_gain=0.06, brightness=0.85, rng=rng)
+    mix_into(buf, chime, 0.12, gain=0.44, pan=0.32)
 
-def sfx_slot_meter_charge() -> np.ndarray:
-    n = n_samples(0.40)
-    t = time_axis(n)
-    buf = np.zeros((2, n), dtype=np.float64)
-    # Smooth rising polyphonic harmonic sweep (root + fifth) + apex shimmer ping
-    f_root = 240.0 * (2.0 ** (t / 0.32 * 1.55))
-    ph1 = TWO_PI * np.cumsum(f_root) / SR
-    ph2 = TWO_PI * np.cumsum(f_root * 1.498) / SR
-    env = env_ad(n, 0.035, 0.19, curve=1.3)
-    sig_l = (np.sin(ph1) * 0.6 + np.sin(ph2) * 0.4) * env
-    sig_r = (np.sin(ph1 * cents_ratio(5.0)) * 0.6 + np.sin(ph2 * cents_ratio(-5.0)) * 0.4) * env
-    mix_into(buf, np.vstack([sig_l, sig_r]), 0.0, gain=0.62)
-
-    apex = fm_bell_voice(0.22, midi_hz(84), mod_ratio=2.0, mod_index=2.1, mod_decay_s=0.06, decay_s=0.11, detune_cents=4.5)
-    mix_into(buf, apex, 0.18, gain=0.60)
-    buf = schroeder_reverb(buf, rt60_s=0.20, wet=0.22, damping_hz=6600.0)
-    return master_bus(buf, fade_in_ms=2.0, fade_out_ms=20.0)
-
-
-def sfx_slot_coin_shower() -> np.ndarray:
-    rng = np.random.default_rng(227)
-    n = n_samples(0.72)
-    buf = np.zeros((2, n), dtype=np.float64)
-    # 14 staggered stereo silver/gold coin clinks + warm major chord shimmer bed
-    base_freqs = [2180, 2480, 2760, 3120, 2340, 2910, 3380, 2600, 3520, 2820, 3240, 2440, 3680, 3040]
-    for i, hz in enumerate(base_freqs):
-        start = i * 0.039 + float(rng.uniform(0.0, 0.012))
-        pan = -0.68 + 1.36 * ((i * 5) % 13) / 12.0
-        c = metallic_coin(0.20, base_hz=float(hz), decay_s=0.09, pan=pan)
-        mix_into(buf, c, start, gain=0.34 + 0.10 * (i % 3 == 0))
-    bed = warm_chord_bloom(0.68, [midi_hz(67), midi_hz(74), midi_hz(79), midi_hz(83)], attack_s=0.04, decay_s=0.36)
-    mix_into(buf, bed, 0.02, gain=0.34)
-    buf = schroeder_reverb(buf, rt60_s=0.24, wet=0.24, damping_hz=7400.0)
-    return master_bus(buf, fade_in_ms=2.0, fade_out_ms=28.0)
-
-
-def sfx_slot_jackpot_fanfare() -> np.ndarray:
-    rng = np.random.default_rng(228)
-    n = n_samples(1.15)
-    buf = np.zeros((2, n), dtype=np.float64)
-    # Grand studio celesta + brass-bell fanfare (C5-E5-G5-C6-D6-E6-G6) + 808 timpani + coin sparkles
-    melody = [
-        (0.00, 72, -0.35, 0.58),
-        (0.075, 76, -0.20, 0.60),
-        (0.15, 79, -0.05, 0.64),
-        (0.23, 84, 0.12, 0.72),
-        (0.32, 86, 0.24, 0.68),
-        (0.41, 88, -0.14, 0.74),
-        (0.50, 91, 0.0, 0.85),
-    ]
-    for ts, note, p, g in melody:
-        v = fm_bell_voice(0.62, midi_hz(note), mod_ratio=2.0, mod_index=2.3, mod_decay_s=0.12, decay_s=0.30, detune_cents=5.0, warmth=0.38, shimmer=0.24)
-        mix_into(buf, v, ts, gain=g, pan=p)
-
-    # Full triumphant finale chord at 0.50s
-    for note, p in [(72, -0.45), (76, -0.22), (79, 0.0), (84, 0.22), (88, 0.45)]:
-        v = fm_bell_voice(0.64, midi_hz(note), mod_ratio=2.0, mod_index=1.8, mod_decay_s=0.14, decay_s=0.34, detune_cents=5.5)
-        mix_into(buf, v, 0.50, gain=0.40, pan=p)
-
-    # Warm timpani / 808 sub hits on downbeats
-    for ts, g in ((0.0, 0.58), (0.23, 0.52), (0.50, 0.78)):
-        sub = sub_808_impact(0.34, f_start=116.0, f_end=58.0, pitch_decay_s=0.04, amp_decay_s=0.18, drive=1.35, click_gain=0.14, rng=rng)
-        mix_into(buf, sub, ts, gain=g)
-
-    # Golden coin sparkles across finale
-    for i, (hz, p) in enumerate([(2650, -0.45), (3120, 0.35), (3580, -0.20), (2940, 0.48), (3820, 0.0)]):
-        c = metallic_coin(0.22, base_hz=float(hz), decay_s=0.11, pan=p)
-        mix_into(buf, c, 0.54 + i * 0.065, gain=0.26)
-
-    buf = schroeder_reverb(buf, rt60_s=0.27, wet=0.28, damping_hz=7000.0)
-    return master_bus(buf, fade_in_ms=1.5, fade_out_ms=42.0)
-
-
-def sfx_slot_bonus_intro() -> np.ndarray:
-    rng = np.random.default_rng(229)
-    n = n_samples(0.88)
-    t = time_axis(n)
-    buf = np.zeros((2, n), dtype=np.float64)
-    # Rising portal swell (0.0 -> 0.26s) exploding into epic sub drop + D major-9th bell chord
-    sw_n = n_samples(0.32)
-    sw = swept_bandpass_noise(sw_n, 450.0, 4800.0, q=2.4, rng=rng, curve=1.25) * env_ad(sw_n, 0.20, 0.06)
-    mix_into(buf, sw, 0.0, gain=0.45)
-
-    sub = sub_808_impact(0.50, f_start=132.0, f_end=54.0, pitch_decay_s=0.05, amp_decay_s=0.26, drive=1.5, click_gain=0.20, rng=rng)
-    mix_into(buf, sub, 0.22, gain=0.82)
-
-    # Heroic D major 9th chord (D5, A5, D6, F#6, A6)
-    for i, (note, p) in enumerate([(74, -0.40), (81, -0.18), (86, 0.0), (90, 0.20), (93, 0.42)]):
-        v = fm_bell_voice(0.64, midi_hz(note), mod_ratio=2.0, mod_index=2.3, mod_decay_s=0.13, decay_s=0.32, detune_cents=5.5, warmth=0.38, shimmer=0.22)
-        mix_into(buf, v, 0.22 + i * 0.024, gain=0.52, pan=p)
-
-    pad = warm_chord_bloom(0.66, [midi_hz(62), midi_hz(69), midi_hz(78)], attack_s=0.04, decay_s=0.34)
-    mix_into(buf, pad, 0.21, gain=0.40)
-
-    buf = schroeder_reverb(buf, rt60_s=0.27, wet=0.28, damping_hz=6800.0)
-    return master_bus(buf, fade_in_ms=3.0, fade_out_ms=36.0)
+    buf = velvet_room_reverb(buf, rt60_s=0.20, wet=0.22, damp_hz=5000.0)
+    return master_bus(buf, target_dbfs=-3.3, air_lp_hz=8800.0, fade_in_ms=2.5, fade_out_ms=20.0)
 
 
 def sfx_slot_spot_double() -> np.ndarray:
-    n = n_samples(0.35)
+    """Warm crystal multiplier double-hop (G5 -> D6 -> G6) with silky harmonic sheen."""
+    rng = np.random.default_rng(1210)
+    n = n_samples(0.28)
     buf = np.zeros((2, n), dtype=np.float64)
-    # Electric multiplier-spot double jump (G5 -> D6 -> G6) with crystal snap
-    for i, (note, p, g) in enumerate([(79, -0.22, 0.56), (86, 0.06, 0.64), (91, 0.26, 0.72)]):
-        v = fm_bell_voice(0.24, midi_hz(note), mod_ratio=3.0, mod_index=2.0, mod_decay_s=0.06, decay_s=0.11, detune_cents=4.5)
-        mix_into(buf, v, i * 0.046, gain=g, pan=p)
-    buf = schroeder_reverb(buf, rt60_s=0.18, wet=0.20, damping_hz=7200.0)
-    return master_bus(buf, fade_in_ms=0.8, fade_out_ms=16.0)
+
+    # Tactile pop onset + rising warm harmonic celesta triad
+    tap = mahogany_wood_tap(0.04, body_hz=380.0, knock_hz=1020.0, decay_s=0.007, felt_gain=0.22, rng=rng)
+    mix_into(buf, tap, 0.0, gain=0.34)
+
+    steps = [(79, -0.22, 0.0, 0.56), (86, 0.06, 0.042, 0.64), (91, 0.26, 0.086, 0.58)]
+    for note, pan, ts, g in steps:
+        v = celesta_marimba_bell(0.20, midi_hz(note), decay_s=0.095, mallet_gain=0.07, brightness=0.82, rng=rng)
+        mix_into(buf, v, ts, gain=g, pan=pan)
+
+    buf = velvet_room_reverb(buf, rt60_s=0.18, wet=0.20, damp_hz=5000.0)
+    return master_bus(buf, target_dbfs=-3.3, air_lp_hz=8200.0, deharsh_db=-2.2, fade_in_ms=2.0, fade_out_ms=16.0)
+
+
+def sfx_slot_money_collect() -> np.ndarray:
+    """Warm glittering velvet coin chime + celesta register confirmation."""
+    rng = np.random.default_rng(1211)
+    n = n_samples(0.34)
+    buf = np.zeros((2, n), dtype=np.float64)
+
+    for i, (hz, pan) in enumerate([(1640.0, -0.28), (1920.0, 0.04), (2240.0, 0.28)]):
+        c = velvet_coin(0.16, base_hz=hz, decay_s=0.078, pan=pan)
+        mix_into(buf, c, i * 0.038, gain=0.50)
+
+    b1 = celesta_marimba_bell(0.22, midi_hz(84), decay_s=0.11, mallet_gain=0.06, brightness=0.85, rng=rng)
+    b2 = celesta_marimba_bell(0.20, midi_hz(91), decay_s=0.10, mallet_gain=0.05, brightness=0.78, rng=rng)
+    mix_into(buf, b1, 0.10, gain=0.56, pan=-0.12)
+    mix_into(buf, b2, 0.132, gain=0.44, pan=0.16)
+
+    buf = velvet_room_reverb(buf, rt60_s=0.19, wet=0.20, damp_hz=5200.0)
+    return master_bus(buf, target_dbfs=-3.2, air_lp_hz=8000.0, deharsh_db=-2.4, fade_in_ms=2.0, fade_out_ms=18.0)
+
+
+def sfx_slot_sticky_lock() -> np.ndarray:
+    """Precision magnetic vault latch: warm cushioned seat + brass click + confirmation ping."""
+    rng = np.random.default_rng(1212)
+    n = n_samples(0.22)
+    buf = np.zeros((2, n), dtype=np.float64)
+
+    seat = cushioned_thud(0.14, f_start=106.0, f_end=58.0, pitch_tau=0.022, amp_tau=0.062, latch_hz=960.0, latch_gain=0.34, rng=rng)
+    mix_into(buf, seat, 0.0, gain=0.76)
+
+    brass = velvet_coin(0.10, base_hz=1520.0, decay_s=0.038, pan=-0.12)
+    mix_into(buf, brass, 0.012, gain=0.34)
+
+    ping = celesta_marimba_bell(0.17, midi_hz(81), decay_s=0.082, mallet_gain=0.08, brightness=0.82, rng=rng)
+    mix_into(buf, ping, 0.028, gain=0.48, pan=0.12)
+
+    buf = velvet_room_reverb(buf, rt60_s=0.16, wet=0.16, damp_hz=4400.0)
+    return master_bus(buf, target_dbfs=-3.2, air_lp_hz=7200.0, fade_in_ms=2.0, fade_out_ms=14.0)
+
+
+def sfx_slot_nudge_step() -> np.ndarray:
+    """Smooth velvet hydraulic slide settling into a cushioned reel detent."""
+    rng = np.random.default_rng(1213)
+    n = n_samples(0.17)
+    t = time_axis(n)
+    buf = np.zeros((2, n), dtype=np.float64)
+
+    f_slide = 148.0 + 115.0 * (1.0 - np.exp(-t / 0.042))
+    slide = np.sin(TWO_PI * np.cumsum(f_slide) / SR) * env_ad(n, 0.008, 0.055)
+    mix_into(buf, haas_widen(slide, 0.4, -0.06), 0.0, gain=0.48)
+
+    air = swept_pink_whoosh(n_samples(0.09), 340.0, 1150.0, q=1.8, rng=rng) * env_ad(n_samples(0.09), 0.010, 0.038)
+    mix_into(buf, haas_widen(air, 0.4, 0.06), 0.0, gain=0.24)
+
+    seat = cushioned_thud(0.11, f_start=104.0, f_end=58.0, pitch_tau=0.020, amp_tau=0.044, latch_hz=860.0, latch_gain=0.34, rng=rng)
+    mix_into(buf, seat, 0.044, gain=0.84)
+
+    buf = velvet_room_reverb(buf, rt60_s=0.13, wet=0.12, damp_hz=3600.0)
+    return master_bus(buf, target_dbfs=-3.3, air_lp_hz=5600.0, fade_in_ms=2.0, fade_out_ms=12.0)
+
+
+def sfx_slot_hold_fill() -> np.ndarray:
+    """Warm energy cell lock-in: cushioned seat + ascending celesta fifth."""
+    rng = np.random.default_rng(1214)
+    n = n_samples(0.30)
+    buf = np.zeros((2, n), dtype=np.float64)
+
+    seat = cushioned_thud(0.16, f_start=102.0, f_end=56.0, pitch_tau=0.024, amp_tau=0.072, latch_hz=880.0, latch_gain=0.24, rng=rng)
+    mix_into(buf, seat, 0.0, gain=0.62)
+
+    b1 = celesta_marimba_bell(0.24, midi_hz(69), decay_s=0.12, mallet_gain=0.08, brightness=0.85, rng=rng)
+    b2 = celesta_marimba_bell(0.24, midi_hz(76), decay_s=0.14, mallet_gain=0.08, brightness=0.90, rng=rng)
+    mix_into(buf, b1, 0.014, gain=0.56, pan=-0.16)
+    mix_into(buf, b2, 0.064, gain=0.64, pan=0.18)
+
+    buf = velvet_room_reverb(buf, rt60_s=0.18, wet=0.20, damp_hz=5000.0)
+    return master_bus(buf, target_dbfs=-3.2, air_lp_hz=8600.0, fade_in_ms=2.0, fade_out_ms=18.0)
+
+
+def sfx_slot_book_flip() -> np.ndarray:
+    """Organic parchment Foley page turn + soft leather binding settle + warm shimmer."""
+    rng = np.random.default_rng(1215)
+    n = n_samples(0.26)
+    buf = np.zeros((2, n), dtype=np.float64)
+
+    # Silky two-stage paper air-flutter (left -> right)
+    p1 = swept_pink_whoosh(n_samples(0.14), 850.0, 2400.0, q=1.7, rng=rng, curve=0.75) * env_ad(n_samples(0.14), 0.014, 0.048)
+    p2 = swept_pink_whoosh(n_samples(0.16), 2100.0, 720.0, q=1.8, rng=rng, curve=0.85) * env_ad(n_samples(0.16), 0.018, 0.056)
+    mix_into(buf, haas_widen(p1, 0.45, -0.26), 0.0, gain=0.68)
+    mix_into(buf, haas_widen(p2, -0.45, 0.26), 0.064, gain=0.62)
+
+    # Soft leather cover settle thump
+    thump = cushioned_thud(0.10, f_start=96.0, f_end=60.0, pitch_tau=0.020, amp_tau=0.040, latch_hz=None, rng=rng)
+    mix_into(buf, thump, 0.125, gain=0.36)
+
+    # Subtle magical page dust bell
+    dust = crystal_harp_voice(0.18, midi_hz(86), decay_s=0.09, detune_cents=3.5)
+    mix_into(buf, dust, 0.072, gain=0.22, pan=0.18)
+
+    buf = velvet_room_reverb(buf, rt60_s=0.16, wet=0.16, damp_hz=4400.0)
+    return master_bus(buf, target_dbfs=-3.4, air_lp_hz=6800.0, fade_in_ms=2.0, fade_out_ms=16.0)
+
+
+def sfx_slot_mystery_reveal() -> np.ndarray:
+    """Velvet shimmer unveil blooming into an ethereal crystal-harp chord."""
+    rng = np.random.default_rng(1216)
+    n = n_samples(0.38)
+    buf = np.zeros((2, n), dtype=np.float64)
+
+    sw_l = swept_pink_whoosh(n, 480.0, 2900.0, q=2.4, rng=rng, curve=1.15) * env_ad(n, 0.075, 0.14)
+    sw_r = swept_pink_whoosh(n, 560.0, 3200.0, q=2.4, rng=rng, curve=1.15) * env_ad(n, 0.082, 0.14)
+    mix_into(buf, np.vstack([sw_l, sw_r]), 0.0, gain=0.40)
+
+    # Ethereal E-Lydian harp sparkle (E5, B5, D#6, F#6)
+    for i, (note, pan) in enumerate([(76, -0.28), (83, -0.06), (87, 0.14), (90, 0.30)]):
+        v = crystal_harp_voice(0.28, midi_hz(note), decay_s=0.15, detune_cents=4.2)
+        mix_into(buf, v, 0.072 + i * 0.022, gain=0.52, pan=pan)
+
+    buf = velvet_room_reverb(buf, rt60_s=0.23, wet=0.26, damp_hz=5400.0)
+    return master_bus(buf, target_dbfs=-3.2, air_lp_hz=9200.0, deharsh_db=-1.8, fade_in_ms=2.5, fade_out_ms=22.0)
+
+
+def sfx_slot_bonus_intro() -> np.ndarray:
+    """Cinematic portal swell dropping into warm cinema sub + grand Dmaj9 harp/celesta bloom."""
+    rng = np.random.default_rng(1217)
+    n = n_samples(0.76)
+    buf = np.zeros((2, n), dtype=np.float64)
+
+    # Silky rising air portal swell (0 -> 0.22s)
+    sw_n = n_samples(0.28)
+    sw_l = swept_pink_whoosh(sw_n, 280.0, 2400.0, q=2.2, rng=rng, curve=1.2) * env_ad(sw_n, 0.17, 0.06)
+    sw_r = swept_pink_whoosh(sw_n, 320.0, 2650.0, q=2.2, rng=rng, curve=1.2) * env_ad(sw_n, 0.18, 0.06)
+    mix_into(buf, np.vstack([sw_l, sw_r]), 0.0, gain=0.46)
+
+    # Deep cinema sub impact at 0.19s
+    sub = cushioned_thud(0.46, f_start=112.0, f_end=46.0, pitch_tau=0.044, amp_tau=0.22, warmth_2nd=0.16, latch_hz=760.0, latch_gain=0.18, rng=rng)
+    mix_into(buf, sub, 0.19, gain=0.84)
+
+    # Grand Dmaj9 crystal-harp + celesta bloom
+    for i, (note, pan) in enumerate([(74, -0.38), (81, -0.18), (86, 0.0), (90, 0.20), (93, 0.40)]):
+        v = crystal_harp_voice(0.54, midi_hz(note), decay_s=0.28, detune_cents=4.5)
+        mix_into(buf, v, 0.19 + i * 0.024, gain=0.50, pan=pan)
+
+    pad = warm_shimmer_pad(0.56, [midi_hz(62), midi_hz(69), midi_hz(78), midi_hz(81)], attack_s=0.045, decay_s=0.30, lp_hz=2000.0)
+    mix_into(buf, pad, 0.18, gain=0.44)
+
+    buf = velvet_room_reverb(buf, rt60_s=0.26, wet=0.26, damp_hz=5200.0)
+    return master_bus(buf, target_dbfs=-3.0, air_lp_hz=9600.0, deharsh_db=-1.8, fade_in_ms=3.0, fade_out_ms=32.0)
+
+
+def sfx_slot_katana_slash() -> np.ndarray:
+    """Silky stereo steel air-slice whoosh + warm singing tempered-steel harmonic ring."""
+    rng = np.random.default_rng(1218)
+    n = n_samples(0.32)
+    t = time_axis(n)
+    buf = np.zeros((2, n), dtype=np.float64)
+
+    # Silky stereo air-cut whoosh panning fast L -> R
+    slice_l = swept_pink_whoosh(n, 2900.0, 480.0, q=2.1, rng=rng, curve=0.68) * env_ad(n, 0.008, 0.088)
+    slice_r = swept_pink_whoosh(n, 3300.0, 560.0, q=2.1, rng=rng, curve=0.68) * env_ad(n, 0.011, 0.090)
+    pan_sweep = np.linspace(-0.72, 0.72, n)
+    ang = (pan_sweep + 1.0) * 0.25 * math.pi
+    buf[0] += slice_l * np.cos(ang) * 0.86
+    buf[1] += slice_r * np.sin(ang) * 0.86
+
+    # Warm damped singing steel harmonics (1840Hz & 2890Hz — silky, NOT piercing 6.5kHz whistle!)
+    ring_env = env_exp(n, 0.003, 0.105)
+    steel_l = (
+        np.sin(TWO_PI * 1840.0 * t) * 0.62
+        + np.sin(TWO_PI * 2890.0 * t) * 0.28
+        + np.sin(TWO_PI * 4120.0 * t) * 0.08 * env_exp(n, 0.003, 0.045)
+    ) * ring_env
+    steel_r = (
+        np.sin(TWO_PI * 1848.0 * t + 0.35) * 0.62
+        + np.sin(TWO_PI * 2902.0 * t + 0.20) * 0.28
+        + np.sin(TWO_PI * 4140.0 * t) * 0.08 * env_exp(n, 0.003, 0.045)
+    ) * ring_env
+    mix_into(buf, np.vstack([steel_l, steel_r]), 0.014, gain=0.40)
+
+    # Subtle hilt body air weight
+    air_lo = cushioned_thud(0.11, f_start=140.0, f_end=72.0, pitch_tau=0.018, amp_tau=0.036, latch_hz=None, rng=rng)
+    mix_into(buf, air_lo, 0.004, gain=0.26)
+
+    buf = velvet_room_reverb(buf, rt60_s=0.18, wet=0.20, damp_hz=4400.0)
+    return master_bus(buf, target_dbfs=-3.1, air_lp_hz=6800.0, deharsh_db=-2.8, fade_in_ms=2.0, fade_out_ms=18.0)
+
+
+def sfx_slot_thunder_strike() -> np.ndarray:
+    """Deep rolling cinema thunder with low-pass atmospheric air (no ear-sting fizz)."""
+    rng = np.random.default_rng(1219)
+    n = n_samples(0.56)
+    buf = np.zeros((2, n), dtype=np.float64)
+
+    # Tight warm atmospheric crack (650..3600 Hz softened snap)
+    crack_n = n_samples(0.10)
+    cl = sos_filter_mono(pink_noise(crack_n, rng), lo_hz=480.0, hi_hz=3600.0, order=2) * env_exp(crack_n, 0.002, 0.022)
+    cr = sos_filter_mono(pink_noise(crack_n, rng), lo_hz=520.0, hi_hz=3800.0, order=2) * env_exp(crack_n, 0.002, 0.024)
+    crack = np.vstack([cl, cr])
+    crack /= float(np.max(np.abs(crack))) + 1e-9
+    mix_into(buf, crack, 0.0, gain=0.68)
+
+    # Deep cinema sub-wave impact
+    sub = cushioned_thud(0.50, f_start=106.0, f_end=42.0, pitch_tau=0.058, amp_tau=0.24, warmth_2nd=0.16, latch_hz=None, rng=rng)
+    mix_into(buf, sub, 0.004, gain=0.88)
+
+    # Stereo-decorrelated rolling low-pass cinema thunder rumble
+    r_l = sos_filter_mono(brown_noise(n, rng), lo_hz=36.0, hi_hz=260.0, order=2) * env_ad(n, 0.026, 0.27, curve=1.2)
+    r_r = sos_filter_mono(brown_noise(n, rng), lo_hz=40.0, hi_hz=285.0, order=2) * env_ad(n, 0.034, 0.28, curve=1.2)
+    # Second delayed distant thunder swell for cinematic rolling depth
+    r2_l = sos_filter_mono(brown_noise(n, rng), lo_hz=38.0, hi_hz=210.0, order=2) * env_ad(n, 0.14, 0.24, curve=1.25)
+    r2_r = sos_filter_mono(brown_noise(n, rng), lo_hz=42.0, hi_hz=225.0, order=2) * env_ad(n, 0.16, 0.25, curve=1.25)
+    rumble = np.vstack([r_l + 0.55 * r2_l, r_r + 0.55 * r2_r])
+    rumble /= float(np.max(np.abs(rumble))) + 1e-9
+    mix_into(buf, rumble, 0.014, gain=0.82)
+
+    buf = velvet_room_reverb(buf, rt60_s=0.26, wet=0.26, damp_hz=2600.0)
+    return master_bus(buf, target_dbfs=-3.0, air_lp_hz=4800.0, deharsh_db=-3.0, fade_in_ms=2.0, fade_out_ms=30.0, drive=1.18)
+
+
+def sfx_slot_duel_shot() -> np.ndarray:
+    """Punchy cinema revolver snap: hammer click + chest punch + warm canyon tail."""
+    rng = np.random.default_rng(1220)
+    n = n_samples(0.34)
+    buf = np.zeros((2, n), dtype=np.float64)
+
+    # Crisp mechanical hammer / cylinder latch
+    hammer = mahogany_wood_tap(0.035, body_hz=480.0, knock_hz=1380.0, decay_s=0.005, felt_gain=0.35, rng=rng)
+    mix_into(buf, hammer, 0.0, gain=0.42)
+
+    # Punchy cinema chest thump (142Hz -> 50Hz)
+    punch = cushioned_thud(0.24, f_start=142.0, f_end=50.0, pitch_tau=0.025, amp_tau=0.10, warmth_2nd=0.20, latch_hz=None, rng=rng)
+    mix_into(buf, punch, 0.002, gain=0.92)
+
+    # Warm dry muzzle snap (band-passed pink noise — punchy, NOT harsh static)
+    snap_n = n_samples(0.14)
+    sl = sos_filter_mono(pink_noise(snap_n, rng), lo_hz=280.0, hi_hz=3600.0, order=2) * env_exp(snap_n, 0.002, 0.028)
+    sr = sos_filter_mono(pink_noise(snap_n, rng), lo_hz=300.0, hi_hz=3800.0, order=2) * env_exp(snap_n, 0.002, 0.031)
+    snap = np.vstack([sl, sr])
+    snap /= float(np.max(np.abs(snap))) + 1e-9
+    mix_into(buf, snap, 0.002, gain=0.72)
+
+    # Warm canyon air tail
+    tail = swept_pink_whoosh(n_samples(0.24), 1200.0, 320.0, q=1.5, rng=rng) * env_exp(n_samples(0.24), 0.010, 0.085)
+    mix_into(buf, haas_widen(tail, 0.75, 0.16), 0.024, gain=0.32)
+
+    buf = velvet_room_reverb(buf, rt60_s=0.22, wet=0.24, damp_hz=3400.0)
+    return master_bus(buf, target_dbfs=-3.0, air_lp_hz=5600.0, deharsh_db=-2.6, fade_in_ms=2.0, fade_out_ms=22.0, drive=1.18)
+
+
+def sfx_slot_wheel_land() -> np.ndarray:
+    """Warm prize-wheel leather-flapper settle + celebratory celesta triad."""
+    rng = np.random.default_rng(1221)
+    n = n_samples(0.40)
+    buf = np.zeros((2, n), dtype=np.float64)
+
+    flap = mahogany_wood_tap(0.055, body_hz=320.0, knock_hz=860.0, decay_s=0.010, felt_gain=0.30, rng=rng)
+    sub = cushioned_thud(0.18, f_start=104.0, f_end=58.0, pitch_tau=0.024, amp_tau=0.085, latch_hz=None, rng=rng)
+    mix_into(buf, flap, 0.0, gain=0.52)
+    mix_into(buf, sub, 0.014, gain=0.50)
+
+    for i, (note, pan) in enumerate([(79, -0.26), (83, -0.06), (86, 0.12), (91, 0.28)]):
+        v = celesta_marimba_bell(0.32, midi_hz(note), decay_s=0.16, mallet_gain=0.07, brightness=0.88, rng=rng)
+        mix_into(buf, v, 0.018 + i * 0.024, gain=0.54, pan=pan)
+
+    buf = velvet_room_reverb(buf, rt60_s=0.22, wet=0.22, damp_hz=5200.0)
+    return master_bus(buf, target_dbfs=-3.1, air_lp_hz=9200.0, fade_in_ms=2.0, fade_out_ms=20.0)
+
+
+def sfx_slot_meter_charge() -> np.ndarray:
+    """Warm rising harmonic fifth swell resolving into a glassy celesta apex ping."""
+    rng = np.random.default_rng(1222)
+    n = n_samples(0.34)
+    t = time_axis(n)
+    buf = np.zeros((2, n), dtype=np.float64)
+
+    f_root = 261.63 * (2.0 ** (t / 0.24 * 0.75))  # Smooth gentle rising fifth/sixth (not shrill)
+    ph1 = TWO_PI * np.cumsum(f_root) / SR
+    ph2 = TWO_PI * np.cumsum(f_root * 1.498) / SR
+    env = env_ad(n, 0.032, 0.16, curve=1.35)
+    sig_l = (np.sin(ph1) * 0.62 + np.sin(ph2) * 0.36) * env
+    sig_r = (np.sin(ph1 * cents_ratio(4.0)) * 0.62 + np.sin(ph2 * cents_ratio(-4.0)) * 0.36) * env
+    mix_into(buf, sos_filter_stereo(np.vstack([sig_l, sig_r]), lo_hz=120.0, hi_hz=2600.0, order=2), 0.0, gain=0.60)
+
+    apex = celesta_marimba_bell(0.18, midi_hz(84), decay_s=0.095, mallet_gain=0.07, brightness=0.88, rng=rng)
+    mix_into(buf, apex, 0.15, gain=0.64)
+
+    buf = velvet_room_reverb(buf, rt60_s=0.19, wet=0.20, damp_hz=5000.0)
+    return master_bus(buf, target_dbfs=-3.2, air_lp_hz=8600.0, fade_in_ms=2.5, fade_out_ms=18.0)
+
+
+def sfx_slot_coin_shower() -> np.ndarray:
+    """Luxurious stereo velvet gold coin cascade over warm major-9th celesta bed."""
+    rng = np.random.default_rng(1223)
+    n = n_samples(0.58)
+    buf = np.zeros((2, n), dtype=np.float64)
+
+    base_freqs = [1560, 1820, 2080, 1710, 2240, 1940, 2420, 1660, 2160, 2520]
+    for i, hz in enumerate(base_freqs):
+        start = i * 0.044 + float(rng.uniform(0.0, 0.010))
+        pan = -0.58 + 1.16 * ((i * 3) % 9) / 8.0
+        c = velvet_coin(0.18, base_hz=float(hz), decay_s=0.082, pan=pan)
+        mix_into(buf, c, start, gain=0.36 + 0.08 * (i % 3 == 0))
+
+    bed = warm_shimmer_pad(0.54, [midi_hz(67), midi_hz(74), midi_hz(79), midi_hz(83)], attack_s=0.04, decay_s=0.30, lp_hz=2400.0)
+    mix_into(buf, bed, 0.02, gain=0.40)
+
+    buf = velvet_room_reverb(buf, rt60_s=0.23, wet=0.22, damp_hz=5200.0)
+    return master_bus(buf, target_dbfs=-3.2, air_lp_hz=7600.0, deharsh_db=-2.6, fade_in_ms=2.5, fade_out_ms=26.0)
+
+
+def sfx_slot_jackpot_fanfare() -> np.ndarray:
+    """Grand orchestral celesta + warm crystal-harp fanfare + deep timpani + velvet coins."""
+    rng = np.random.default_rng(1224)
+    n = n_samples(0.92)
+    buf = np.zeros((2, n), dtype=np.float64)
+
+    melody = [
+        (0.00, 72, -0.32, 0.56),
+        (0.068, 76, -0.18, 0.58),
+        (0.136, 79, -0.04, 0.62),
+        (0.208, 84, 0.12, 0.68),
+        (0.285, 86, 0.24, 0.64),
+        (0.365, 88, -0.12, 0.70),
+        (0.445, 91, 0.0, 0.78),
+    ]
+    for ts, note, pan, g in melody:
+        v = celesta_marimba_bell(0.48, midi_hz(note), decay_s=0.24, mallet_gain=0.07, brightness=0.90, detune_cents=4.0, rng=rng)
+        mix_into(buf, v, ts, gain=g, pan=pan)
+
+    # Grand finale harp chord at 0.445s
+    for note, pan in [(72, -0.42), (76, -0.20), (79, 0.0), (84, 0.20), (88, 0.42)]:
+        h = crystal_harp_voice(0.46, midi_hz(note), decay_s=0.26, detune_cents=4.5)
+        mix_into(buf, h, 0.445, gain=0.40, pan=pan)
+
+    # Warm orchestral timpani downbeats
+    for ts, g in ((0.0, 0.56), (0.208, 0.50), (0.445, 0.74)):
+        sub = cushioned_thud(0.30, f_start=106.0, f_end=52.0, pitch_tau=0.036, amp_tau=0.15, warmth_2nd=0.15, latch_hz=None, rng=rng)
+        mix_into(buf, sub, ts, gain=g)
+
+    # Velvet gold coin sparkles across finale
+    for i, (hz, pan) in enumerate([(1840.0, -0.38), (2180.0, 0.34), (2420.0, -0.14), (1980.0, 0.40)]):
+        mix_into(buf, velvet_coin(0.18, base_hz=hz, decay_s=0.09, pan=pan), 0.48 + i * 0.064, gain=0.24)
+
+    buf = velvet_room_reverb(buf, rt60_s=0.26, wet=0.26, damp_hz=5400.0)
+    return master_bus(buf, target_dbfs=-3.0, air_lp_hz=9600.0, deharsh_db=-1.8, fade_in_ms=2.0, fade_out_ms=36.0)
 
 
 # ---------------------------------------------------------------------------
-# 3. PLINKO SFX (2 WAVs)
+# 2. COMMON STUDIO FOLEY UI SFX (5 WAVs)
+# ---------------------------------------------------------------------------
+
+
+def sfx_common_click() -> np.ndarray:
+    """Warm tactile wooden/glass UI tap (luxury hardware button feel)."""
+    rng = np.random.default_rng(1101)
+    n = n_samples(0.045)
+    buf = np.zeros((2, n), dtype=np.float64)
+
+    wood = mahogany_wood_tap(0.042, body_hz=420.0, knock_hz=1240.0, decay_s=0.0068, felt_gain=0.26, rng=rng, pan=0.0)
+    glass = celesta_marimba_bell(0.040, 1480.0, decay_s=0.0055, mallet_gain=0.0, brightness=0.35, detune_cents=2.0, rng=rng)
+    mix_into(buf, wood, 0.0, gain=0.86)
+    mix_into(buf, glass, 0.0, gain=0.24)
+
+    return master_bus(buf, target_dbfs=-4.2, air_lp_hz=4400.0, deharsh_db=-2.8, fade_in_ms=2.0, fade_out_ms=9.0, drive=1.06)
+
+
+def sfx_common_win() -> np.ndarray:
+    """Warm shimmering Cmaj9 celesta/harp win flourish."""
+    rng = np.random.default_rng(1102)
+    n = n_samples(0.46)
+    buf = np.zeros((2, n), dtype=np.float64)
+
+    notes = [72, 76, 79, 83, 86]
+    pans = [-0.30, -0.14, 0.0, 0.16, 0.32]
+    for i, (note, pan) in enumerate(zip(notes, pans)):
+        v = celesta_marimba_bell(0.36, midi_hz(note), decay_s=0.18, mallet_gain=0.07, brightness=0.88, detune_cents=3.5, rng=rng)
+        mix_into(buf, v, i * 0.028, gain=0.54 + i * 0.03, pan=pan)
+
+    pad = warm_shimmer_pad(0.44, [midi_hz(60), midi_hz(67), midi_hz(76)], attack_s=0.032, decay_s=0.24, lp_hz=2100.0)
+    mix_into(buf, pad, 0.018, gain=0.38)
+
+    buf = velvet_room_reverb(buf, rt60_s=0.22, wet=0.24, damp_hz=5400.0)
+    return master_bus(buf, target_dbfs=-3.1, air_lp_hz=9600.0, deharsh_db=-1.6, fade_in_ms=2.0, fade_out_ms=24.0)
+
+
+def sfx_common_cashout() -> np.ndarray:
+    """Warm satisfying velvet cashout chime: ascending celesta fifth + velvet gold coins."""
+    rng = np.random.default_rng(1103)
+    n = n_samples(0.44)
+    buf = np.zeros((2, n), dtype=np.float64)
+
+    sub = cushioned_thud(0.20, f_start=98.0, f_end=58.0, pitch_tau=0.026, amp_tau=0.095, latch_hz=None, rng=rng)
+    mix_into(buf, sub, 0.0, gain=0.34)
+
+    for i, (note, pan) in enumerate([(79, -0.20), (86, 0.04), (91, 0.24)]):
+        v = celesta_marimba_bell(0.34, midi_hz(note), decay_s=0.16, mallet_gain=0.07, brightness=0.88, detune_cents=3.5, rng=rng)
+        mix_into(buf, v, i * 0.046, gain=0.62, pan=pan)
+
+    for i, (hz, pan) in enumerate([(1840.0, -0.24), (2220.0, 0.22)]):
+        mix_into(buf, velvet_coin(0.16, base_hz=hz, decay_s=0.082, pan=pan), 0.08 + i * 0.048, gain=0.28)
+
+    buf = velvet_room_reverb(buf, rt60_s=0.20, wet=0.22, damp_hz=5400.0)
+    return master_bus(buf, target_dbfs=-3.1, air_lp_hz=8800.0, deharsh_db=-2.0, fade_in_ms=2.0, fade_out_ms=22.0)
+
+
+def sfx_common_lose() -> np.ndarray:
+    """Soft muted velvet cushion thud + gentle damped descending rosewood marimba dyad."""
+    rng = np.random.default_rng(1104)
+    n = n_samples(0.26)
+    buf = np.zeros((2, n), dtype=np.float64)
+
+    thud = cushioned_thud(0.20, f_start=96.0, f_end=56.0, pitch_tau=0.032, amp_tau=0.095, warmth_2nd=0.10, latch_hz=None, rng=rng)
+    m1 = celesta_marimba_bell(0.16, midi_hz(52), decay_s=0.072, mallet_gain=0.08, brightness=0.45, rng=rng)
+    m2 = celesta_marimba_bell(0.19, midi_hz(47), decay_s=0.095, mallet_gain=0.06, brightness=0.40, rng=rng)
+    mix_into(buf, thud, 0.0, gain=0.72)
+    mix_into(buf, m1, 0.0, gain=0.46, pan=-0.12)
+    mix_into(buf, m2, 0.058, gain=0.48, pan=0.12)
+
+    buf = sos_filter_stereo(buf, lo_hz=35.0, hi_hz=780.0, order=2)
+    buf = velvet_room_reverb(buf, rt60_s=0.15, wet=0.14, damp_hz=1200.0)
+    return master_bus(buf, target_dbfs=-3.6, air_lp_hz=1200.0, deharsh_db=0.0, fade_in_ms=2.5, fade_out_ms=22.0)
+
+
+def sfx_common_reveal() -> np.ndarray:
+    """Delicate silky air shimmer + warm glassy crystal-harp triad."""
+    rng = np.random.default_rng(1105)
+    n = n_samples(0.28)
+    buf = np.zeros((2, n), dtype=np.float64)
+
+    sw_l = swept_pink_whoosh(n, 900.0, 3400.0, q=2.5, rng=rng, curve=0.8) * env_ad(n, 0.025, 0.11)
+    sw_r = swept_pink_whoosh(n, 1050.0, 3700.0, q=2.5, rng=rng, curve=0.8) * env_ad(n, 0.028, 0.11)
+    mix_into(buf, np.vstack([sw_l, sw_r]), 0.0, gain=0.30)
+
+    for i, (note, pan) in enumerate([(81, -0.22), (88, 0.06), (93, 0.24)]):
+        v = crystal_harp_voice(0.24, midi_hz(note), decay_s=0.12, detune_cents=3.8)
+        mix_into(buf, v, 0.014 + i * 0.022, gain=0.52, pan=pan)
+
+    buf = velvet_room_reverb(buf, rt60_s=0.19, wet=0.22, damp_hz=5400.0)
+    return master_bus(buf, target_dbfs=-3.3, air_lp_hz=8800.0, deharsh_db=-2.0, fade_in_ms=2.0, fade_out_ms=18.0)
+
+
+# ---------------------------------------------------------------------------
+# 3. PLINKO STUDIO FOLEY SFX (2 WAVs)
 # ---------------------------------------------------------------------------
 
 
 def sfx_plinko_peg() -> np.ndarray:
-    rng = np.random.default_rng(301)
-    n = n_samples(0.075)
+    """Soft wooden rosewood marimba plinko peg tap (G5 warm acoustic plink)."""
+    rng = np.random.default_rng(1301)
+    n = n_samples(0.065)
     buf = np.zeros((2, n), dtype=np.float64)
-    # Warm wooden marimba / glass plink (G5)
-    m = marimba_hit(0.072, midi_hz(79), decay_s=0.028, mallet_click=0.22, detune_cents=3.5, rng=rng)
-    g = fm_bell_voice(0.068, midi_hz(91), mod_ratio=2.0, mod_index=1.1, mod_decay_s=0.018, decay_s=0.026, detune_cents=3.0)
-    mix_into(buf, m, 0.0, gain=0.85)
-    mix_into(buf, g, 0.0, gain=0.30)
-    buf = schroeder_reverb(buf, rt60_s=0.12, wet=0.12, damping_hz=5800.0)
-    return master_bus(buf, fade_in_ms=0.5, fade_out_ms=8.0)
+
+    bar = celesta_marimba_bell(0.062, midi_hz(79), decay_s=0.024, mallet_gain=0.18, brightness=0.55, detune_cents=2.5, rng=rng)
+    wood = mahogany_wood_tap(0.040, body_hz=390.0, knock_hz=1120.0, decay_s=0.006, felt_gain=0.20, rng=rng)
+    mix_into(buf, bar, 0.0, gain=0.84)
+    mix_into(buf, wood, 0.0, gain=0.32)
+
+    buf = velvet_room_reverb(buf, rt60_s=0.12, wet=0.11, damp_hz=4400.0)
+    return master_bus(buf, target_dbfs=-4.0, air_lp_hz=6400.0, deharsh_db=-2.2, fade_in_ms=2.0, fade_out_ms=10.0)
 
 
 def sfx_plinko_bucket() -> np.ndarray:
-    rng = np.random.default_rng(302)
-    n = n_samples(0.30)
-    buf = np.zeros((2, n), dtype=np.float64)
-    # Bright harmonic chime + warm cushion landing
-    sub = sub_808_impact(0.14, f_start=110.0, f_end=68.0, pitch_decay_s=0.022, amp_decay_s=0.06, drive=1.15, click_gain=0.08, rng=rng)
-    mix_into(buf, sub, 0.0, gain=0.45)
-    for i, (note, p) in enumerate([(72, -0.20), (79, 0.02), (84, 0.22)]):
-        v = fm_bell_voice(0.26, midi_hz(note), mod_ratio=2.0, mod_index=1.8, mod_decay_s=0.07, decay_s=0.13, detune_cents=4.0)
-        mix_into(buf, v, i * 0.022, gain=0.56, pan=p)
-    buf = schroeder_reverb(buf, rt60_s=0.18, wet=0.20, damping_hz=6400.0)
-    return master_bus(buf, fade_in_ms=1.0, fade_out_ms=16.0)
-
-
-# ---------------------------------------------------------------------------
-# 4. MINES SFX (1 WAV)
-# ---------------------------------------------------------------------------
-
-
-def sfx_mines_reveal() -> np.ndarray:
+    """Warm felt-pocket cushion landing + bright warm celesta harmonic chime."""
+    rng = np.random.default_rng(1302)
     n = n_samples(0.26)
     buf = np.zeros((2, n), dtype=np.float64)
-    # Crisp emerald gemstone sparkle (A5 + E6 + C#7)
-    for i, (note, p, g) in enumerate([(81, -0.22, 0.62), (88, 0.05, 0.56), (97, 0.26, 0.42)]):
-        v = fm_bell_voice(0.23, midi_hz(note), mod_ratio=3.0, mod_index=1.9, mod_decay_s=0.05, decay_s=0.10, detune_cents=4.5, shimmer=0.24)
-        mix_into(buf, v, i * 0.018, gain=g, pan=p)
-    buf = schroeder_reverb(buf, rt60_s=0.17, wet=0.22, damping_hz=7400.0)
-    return master_bus(buf, fade_in_ms=0.8, fade_out_ms=14.0)
+
+    sub = cushioned_thud(0.13, f_start=98.0, f_end=58.0, pitch_tau=0.022, amp_tau=0.055, latch_hz=None, rng=rng)
+    mix_into(buf, sub, 0.0, gain=0.48)
+
+    for i, (note, pan) in enumerate([(72, -0.20), (79, 0.02), (84, 0.22)]):
+        v = celesta_marimba_bell(0.22, midi_hz(note), decay_s=0.11, mallet_gain=0.07, brightness=0.86, rng=rng)
+        mix_into(buf, v, i * 0.020, gain=0.56, pan=pan)
+
+    buf = velvet_room_reverb(buf, rt60_s=0.18, wet=0.20, damp_hz=5200.0)
+    return master_bus(buf, target_dbfs=-3.2, air_lp_hz=9000.0, fade_in_ms=2.0, fade_out_ms=16.0)
 
 
 # ---------------------------------------------------------------------------
-# 5. CRASH SFX (2 WAVs)
-# ---------------------------------------------------------------------------
-
-
-def sfx_crash_tick() -> np.ndarray:
-    n = n_samples(0.055)
-    t = time_axis(n)
-    buf = np.zeros((2, n), dtype=np.float64)
-    # Clean futuristic radar pulse (C6 + soft octave harmonic)
-    env = env_exp_decay(n, 0.0008, 0.014)
-    l = (np.sin(TWO_PI * 1046.5 * t) + 0.24 * np.sin(TWO_PI * 2093.0 * t)) * env
-    r = (np.sin(TWO_PI * 1049.5 * t + 0.2) + 0.24 * np.sin(TWO_PI * 2099.0 * t)) * env
-    mix_into(buf, np.vstack([l, r]), 0.0, gain=0.90)
-    buf = schroeder_reverb(buf, rt60_s=0.12, wet=0.10, damping_hz=5500.0)
-    return master_bus(buf, fade_in_ms=0.5, fade_out_ms=8.0)
-
-
-def sfx_crash_cashout() -> np.ndarray:
-    rng = np.random.default_rng(502)
-    n = n_samples(0.45)
-    buf = np.zeros((2, n), dtype=np.float64)
-    # Triumphant synth lock-in: tight punch + rising major-7th celesta-synth chord
-    sub = sub_808_impact(0.22, f_start=124.0, f_end=64.0, pitch_decay_s=0.028, amp_decay_s=0.11, drive=1.25, click_gain=0.14, rng=rng)
-    mix_into(buf, sub, 0.0, gain=0.52)
-    for i, (note, p) in enumerate([(72, -0.28), (79, -0.08), (83, 0.10), (88, 0.28)]):
-        v = fm_bell_voice(0.36, midi_hz(note), mod_ratio=2.0, mod_index=2.0, mod_decay_s=0.08, decay_s=0.18, detune_cents=5.0, warmth=0.35)
-        mix_into(buf, v, i * 0.028, gain=0.56, pan=p)
-    buf = schroeder_reverb(buf, rt60_s=0.20, wet=0.22, damping_hz=6800.0)
-    return master_bus(buf, fade_in_ms=1.0, fade_out_ms=20.0)
-
-
-# ---------------------------------------------------------------------------
-# 6. DICE SFX (2 WAVs)
-# ---------------------------------------------------------------------------
-
-
-def _acrylic_clack(duration_s: float, pitch_hz: float, rng: np.random.Generator, pan: float) -> np.ndarray:
-    n = n_samples(duration_s)
-    t = time_axis(n)
-    body = (
-        np.sin(TWO_PI * pitch_hz * t) * env_exp_decay(n, 0.0004, 0.011)
-        + 0.45 * np.sin(TWO_PI * (pitch_hz * 1.62) * t) * env_exp_decay(n, 0.0003, 0.007)
-    )
-    click = fft_filter_mono(rng.standard_normal(n), lo_hz=1200.0, hi_hz=6200.0, order=2) * env_exp_decay(n, 0.0003, 0.004)
-    sig = body * 0.65 + (click / (np.max(np.abs(click)) + 1e-9)) * 0.50
-    return pan_mono(sig, pan)
-
-
-def sfx_dice_roll() -> np.ndarray:
-    rng = np.random.default_rng(601)
-    n = n_samples(0.36)
-    buf = np.zeros((2, n), dtype=np.float64)
-    # 5 organic rapid wooden/acrylic dice tumbles across table felt
-    hits = [
-        (0.000, 1480.0, -0.35, 0.85),
-        (0.052, 1740.0, -0.12, 0.72),
-        (0.112, 1360.0, 0.14, 0.80),
-        (0.178, 1890.0, 0.30, 0.66),
-        (0.245, 1580.0, 0.08, 0.58),
-    ]
-    for ts, hz, p, g in hits:
-        mix_into(buf, _acrylic_clack(0.08, hz, rng, p), ts, gain=g)
-    buf = schroeder_reverb(buf, rt60_s=0.14, wet=0.14, damping_hz=4800.0)
-    return master_bus(buf, fade_in_ms=0.5, fade_out_ms=14.0)
-
-
-def sfx_dice_land() -> np.ndarray:
-    rng = np.random.default_rng(602)
-    n = n_samples(0.22)
-    buf = np.zeros((2, n), dtype=np.float64)
-    # Tight tabletop double-tap settle + subtle felt thump
-    mix_into(buf, _acrylic_clack(0.09, 1520.0, rng, -0.12), 0.0, gain=0.90)
-    mix_into(buf, _acrylic_clack(0.08, 1680.0, rng, 0.14), 0.056, gain=0.52)
-    felt = sub_808_impact(0.10, f_start=115.0, f_end=72.0, pitch_decay_s=0.018, amp_decay_s=0.04, drive=1.1, click_gain=0.05, rng=rng)
-    mix_into(buf, felt, 0.0, gain=0.32)
-    buf = schroeder_reverb(buf, rt60_s=0.13, wet=0.13, damping_hz=4600.0)
-    return master_bus(buf, fade_in_ms=0.5, fade_out_ms=12.0)
-
-
-# ---------------------------------------------------------------------------
-# 7. CASES SFX (13 Remastered + 5 New = 18 WAVs)
-# ---------------------------------------------------------------------------
-
-
-def sfx_cases_tick() -> np.ndarray:
-    rng = np.random.default_rng(701)
-    n = n_samples(0.042)
-    t = time_axis(n)
-    buf = np.zeros((2, n), dtype=np.float64)
-    # Ultra-crisp tactical ratchet notch tick
-    f = 1520.0 + 620.0 * np.exp(-t / 0.0025)
-    body = np.sin(TWO_PI * np.cumsum(f) / SR) * env_exp_decay(n, 0.00025, 0.006)
-    snap = fft_filter_mono(rng.standard_normal(n), lo_hz=1800.0, hi_hz=6400.0, order=2) * env_exp_decay(n, 0.0002, 0.0022)
-    mix_into(buf, body, 0.0, gain=0.80)
-    mix_into(buf, snap / (np.max(np.abs(snap)) + 1e-9), 0.0, gain=0.34)
-    return master_bus(buf, fade_in_ms=0.3, fade_out_ms=6.0)
-
-
-def sfx_cases_open() -> np.ndarray:
-    rng = np.random.default_rng(702)
-    n = n_samples(0.40)
-    buf = np.zeros((2, n), dtype=np.float64)
-    # Tactical crate unlock: metal latch + pneumatic lid whoosh + low thud
-    latch = metallic_coin(0.12, base_hz=1950.0, decay_s=0.045, pan=-0.18)
-    whoosh = swept_bandpass_noise(n_samples(0.28), 380.0, 2900.0, q=2.0, rng=rng, curve=0.85) * env_ad(n_samples(0.28), 0.025, 0.11)
-    thud = sub_808_impact(0.22, f_start=118.0, f_end=58.0, pitch_decay_s=0.032, amp_decay_s=0.11, drive=1.35, click_gain=0.20, rng=rng)
-    mix_into(buf, latch, 0.0, gain=0.52)
-    mix_into(buf, whoosh, 0.035, gain=0.44)
-    mix_into(buf, thud, 0.05, gain=0.72)
-    buf = schroeder_reverb(buf, rt60_s=0.18, wet=0.18, damping_hz=5000.0)
-    return master_bus(buf, fade_in_ms=0.8, fade_out_ms=18.0)
-
-
-def sfx_cases_reveal() -> np.ndarray:
-    rng = np.random.default_rng(703)
-    n = n_samples(0.34)
-    buf = np.zeros((2, n), dtype=np.float64)
-    sw = swept_bandpass_noise(n, 1200.0, 5600.0, q=2.5, rng=rng, curve=0.8) * env_ad(n, 0.025, 0.12)
-    mix_into(buf, sw, 0.0, gain=0.26)
-    for i, (note, p) in enumerate([(76, -0.22), (83, 0.06), (88, 0.24)]):
-        v = fm_bell_voice(0.28, midi_hz(note), mod_ratio=2.0, mod_index=1.7, mod_decay_s=0.07, decay_s=0.14, detune_cents=4.5)
-        mix_into(buf, v, 0.01 + i * 0.024, gain=0.54, pan=p)
-    buf = schroeder_reverb(buf, rt60_s=0.19, wet=0.22, damping_hz=6600.0)
-    return master_bus(buf, fade_in_ms=1.2, fade_out_ms=18.0)
-
-
-def sfx_cases_land() -> np.ndarray:
-    rng = np.random.default_rng(704)
-    n = n_samples(0.26)
-    buf = np.zeros((2, n), dtype=np.float64)
-    sub = sub_808_impact(0.20, f_start=124.0, f_end=60.0, pitch_decay_s=0.028, amp_decay_s=0.09, drive=1.35, click_gain=0.22, rng=rng)
-    chime = fm_bell_voice(0.20, midi_hz(79), mod_ratio=2.0, mod_index=1.6, mod_decay_s=0.05, decay_s=0.095, detune_cents=4.0)
-    mix_into(buf, sub, 0.0, gain=0.78)
-    mix_into(buf, chime, 0.012, gain=0.48)
-    buf = schroeder_reverb(buf, rt60_s=0.16, wet=0.16, damping_hz=5600.0)
-    return master_bus(buf, fade_in_ms=0.6, fade_out_ms=14.0)
-
-
-def sfx_cases_win() -> np.ndarray:
-    n = n_samples(0.48)
-    buf = np.zeros((2, n), dtype=np.float64)
-    # Warm celebratory Fmaj9 bell chord (F5-A5-C6-G6)
-    for i, (note, p) in enumerate([(77, -0.30), (81, -0.10), (84, 0.10), (91, 0.30)]):
-        v = fm_bell_voice(0.40, midi_hz(note), mod_ratio=2.0, mod_index=1.9, mod_decay_s=0.09, decay_s=0.20, detune_cents=4.5)
-        mix_into(buf, v, i * 0.032, gain=0.56, pan=p)
-    buf = schroeder_reverb(buf, rt60_s=0.21, wet=0.23, damping_hz=6600.0)
-    return master_bus(buf, fade_in_ms=1.5, fade_out_ms=22.0)
-
-
-def sfx_cases_lose() -> np.ndarray:
-    rng = np.random.default_rng(706)
-    n = n_samples(0.30)
-    buf = np.zeros((2, n), dtype=np.float64)
-    # Soft muted velvet thud (no sawtooth buzz)
-    thud = sub_808_impact(0.24, f_start=108.0, f_end=60.0, pitch_decay_s=0.038, amp_decay_s=0.11, drive=1.15, click_gain=0.06, rng=rng)
-    m1 = marimba_hit(0.18, midi_hz(50), decay_s=0.08, mallet_click=0.08, rng=rng)
-    m2 = marimba_hit(0.22, midi_hz(45), decay_s=0.11, mallet_click=0.06, rng=rng)
-    mix_into(buf, thud, 0.0, gain=0.72)
-    mix_into(buf, m1, 0.0, gain=0.42, pan=-0.12)
-    mix_into(buf, m2, 0.07, gain=0.46, pan=0.12)
-    buf = fft_filter_stereo(buf, lo_hz=35.0, hi_hz=760.0, order=2)
-    buf = schroeder_reverb(buf, rt60_s=0.15, wet=0.14, damping_hz=1200.0)
-    return master_bus(buf, fade_in_ms=2.0, fade_out_ms=20.0)
-
-
-def sfx_cases_rare() -> np.ndarray:
-    rng = np.random.default_rng(707)
-    n = n_samples(0.64)
-    buf = np.zeros((2, n), dtype=np.float64)
-    # High-tier covert reveal: deep sub-drop + shimmering harmonic cascade
-    sub = sub_808_impact(0.38, f_start=136.0, f_end=55.0, pitch_decay_s=0.045, amp_decay_s=0.20, drive=1.45, click_gain=0.16, rng=rng)
-    mix_into(buf, sub, 0.0, gain=0.72)
-    for i, (note, p) in enumerate([(76, -0.34), (80, -0.14), (83, 0.08), (88, 0.24), (95, 0.38)]):
-        v = fm_bell_voice(0.50, midi_hz(note), mod_ratio=2.5, mod_index=2.2, mod_decay_s=0.11, decay_s=0.25, detune_cents=5.0, shimmer=0.24)
-        mix_into(buf, v, 0.015 + i * 0.036, gain=0.52, pan=p)
-    pad = warm_chord_bloom(0.58, [midi_hz(64), midi_hz(71), midi_hz(76)], attack_s=0.04, decay_s=0.30)
-    mix_into(buf, pad, 0.03, gain=0.36)
-    buf = schroeder_reverb(buf, rt60_s=0.25, wet=0.26, damping_hz=6800.0)
-    return master_bus(buf, fade_in_ms=1.5, fade_out_ms=28.0)
-
-
-def sfx_cases_knife() -> np.ndarray:
-    rng = np.random.default_rng(708)
-    n = n_samples(0.90)
-    t = time_axis(n)
-    buf = np.zeros((2, n), dtype=np.float64)
-    # Iconic ultra-rare gold/blade reveal: steel draw shimmer + colossal 808 impact + golden chord
-    steel_n = n_samples(0.24)
-    st = time_axis(steel_n)
-    steel_sweep = swept_bandpass_noise(steel_n, 2200.0, 6800.0, q=3.2, rng=rng, curve=0.75) * env_ad(steel_n, 0.015, 0.09)
-    steel_ring = (np.sin(TWO_PI * 3320.0 * st) * 0.55 + np.sin(TWO_PI * 5180.0 * st) * 0.35) * env_exp_decay(steel_n, 0.004, 0.09)
-    mix_into(buf, steel_sweep, 0.0, gain=0.38, pan=-0.25)
-    mix_into(buf, steel_ring, 0.01, gain=0.34, pan=0.25)
-
-    sub = sub_808_impact(0.52, f_start=140.0, f_end=50.0, pitch_decay_s=0.055, amp_decay_s=0.28, drive=1.55, click_gain=0.18, rng=rng)
-    mix_into(buf, sub, 0.06, gain=0.84)
-
-    # Golden fanfare arpeggio (D5-F#5-A5-D6-E6-A6)
-    for i, (note, p, g) in enumerate([(74, -0.40, 0.54), (78, -0.22, 0.56), (81, -0.04, 0.62), (86, 0.14, 0.68), (88, 0.30, 0.62), (93, 0.0, 0.72)]):
-        v = fm_bell_voice(0.68, midi_hz(note), mod_ratio=2.0, mod_index=2.4, mod_decay_s=0.13, decay_s=0.34, detune_cents=5.5, warmth=0.38, shimmer=0.26)
-        mix_into(buf, v, 0.065 + i * 0.052, gain=g, pan=p)
-
-    for i, (hz, p) in enumerate([(2780.0, -0.35), (3440.0, 0.32), (4020.0, 0.0)]):
-        mix_into(buf, metallic_coin(0.24, base_hz=hz, decay_s=0.11, pan=p), 0.30 + i * 0.07, gain=0.24)
-
-    buf = schroeder_reverb(buf, rt60_s=0.27, wet=0.28, damping_hz=7200.0)
-    return master_bus(buf, fade_in_ms=1.2, fade_out_ms=36.0)
-
-
-def sfx_cases_gloves() -> np.ndarray:
-    rng = np.random.default_rng(709)
-    n = n_samples(0.76)
-    buf = np.zeros((2, n), dtype=np.float64)
-    # Luxurious rare drop fanfare: velvet bass + ascending celesta fifths + shimmer
-    sub = sub_808_impact(0.42, f_start=122.0, f_end=56.0, pitch_decay_s=0.045, amp_decay_s=0.22, drive=1.4, click_gain=0.12, rng=rng)
-    mix_into(buf, sub, 0.0, gain=0.72)
-    for i, (note, p) in enumerate([(72, -0.36), (79, -0.14), (84, 0.10), (91, 0.34)]):
-        v = fm_bell_voice(0.56, midi_hz(note), mod_ratio=2.0, mod_index=2.1, mod_decay_s=0.12, decay_s=0.28, detune_cents=5.0, warmth=0.40)
-        mix_into(buf, v, 0.02 + i * 0.062, gain=0.58, pan=p)
-    pad = warm_chord_bloom(0.68, [midi_hz(60), midi_hz(67), midi_hz(74), midi_hz(79)], attack_s=0.05, decay_s=0.34)
-    mix_into(buf, pad, 0.04, gain=0.40)
-    buf = schroeder_reverb(buf, rt60_s=0.25, wet=0.26, damping_hz=6800.0)
-    return master_bus(buf, fade_in_ms=1.5, fade_out_ms=32.0)
-
-
-def sfx_cases_stattrak() -> np.ndarray:
-    n = n_samples(0.45)
-    buf = np.zeros((2, n), dtype=np.float64)
-    # Crisp digital holographic triple-chime counter confirmation (A5-C#6-E6)
-    for i, (note, p) in enumerate([(81, -0.24), (85, 0.0), (88, 0.24)]):
-        v = fm_bell_voice(0.24, midi_hz(note), mod_ratio=3.0, mod_index=1.8, mod_decay_s=0.05, decay_s=0.11, detune_cents=4.0)
-        mix_into(buf, v, i * 0.068, gain=0.64, pan=p)
-    buf = schroeder_reverb(buf, rt60_s=0.18, wet=0.20, damping_hz=7200.0)
-    return master_bus(buf, fade_in_ms=1.0, fade_out_ms=18.0)
-
-
-def sfx_cases_souvenir() -> np.ndarray:
-    n = n_samples(0.58)
-    buf = np.zeros((2, n), dtype=np.float64)
-    # Golden ceremonial chime: warm brass-bell chord + metallic halo
-    for i, (note, p) in enumerate([(74, -0.32), (81, -0.10), (86, 0.12), (90, 0.34)]):
-        v = fm_bell_voice(0.48, midi_hz(note), mod_ratio=2.0, mod_index=2.2, mod_decay_s=0.11, decay_s=0.24, detune_cents=5.0, warmth=0.38)
-        mix_into(buf, v, i * 0.036, gain=0.56, pan=p)
-    for i, (hz, p) in enumerate([(2600.0, -0.28), (3280.0, 0.28)]):
-        mix_into(buf, metallic_coin(0.22, base_hz=hz, decay_s=0.10, pan=p), 0.12 + i * 0.055, gain=0.26)
-    buf = schroeder_reverb(buf, rt60_s=0.24, wet=0.25, damping_hz=6800.0)
-    return master_bus(buf, fade_in_ms=1.5, fade_out_ms=26.0)
-
-
-def sfx_cases_lid() -> np.ndarray:
-    rng = np.random.default_rng(712)
-    n = n_samples(0.30)
-    buf = np.zeros((2, n), dtype=np.float64)
-    # Heavy weapon-case hinge open + latch release
-    sw = swept_bandpass_noise(n_samples(0.22), 340.0, 1850.0, q=2.2, rng=rng, curve=0.9) * env_ad(n_samples(0.22), 0.02, 0.09)
-    latch = metallic_coin(0.11, base_hz=1720.0, decay_s=0.04, pan=0.14)
-    thud = sub_808_impact(0.16, f_start=106.0, f_end=60.0, pitch_decay_s=0.024, amp_decay_s=0.075, drive=1.25, click_gain=0.14, rng=rng)
-    mix_into(buf, latch, 0.0, gain=0.45)
-    mix_into(buf, sw, 0.02, gain=0.52)
-    mix_into(buf, thud, 0.08, gain=0.68)
-    buf = schroeder_reverb(buf, rt60_s=0.15, wet=0.16, damping_hz=4500.0)
-    return master_bus(buf, fade_in_ms=1.0, fade_out_ms=16.0)
-
-
-def sfx_cases_multispin() -> np.ndarray:
-    rng = np.random.default_rng(713)
-    n = n_samples(0.42)
-    buf = np.zeros((2, n), dtype=np.float64)
-    # Synced multi-reel launch: staggered stereo engagement clicks + energetic shimmer swell
-    for i, p in enumerate([-0.42, -0.14, 0.14, 0.42]):
-        tick = marimba_hit(0.08, 520.0 + i * 110.0, decay_s=0.026, mallet_click=0.32, rng=rng)
-        mix_into(buf, tick, i * 0.036, gain=0.58, pan=p)
-    sw = swept_bandpass_noise(n, 600.0, 4200.0, q=2.2, rng=rng, curve=0.95) * env_ad(n, 0.05, 0.16)
-    mix_into(buf, sw, 0.02, gain=0.38)
-    sub = sub_808_impact(0.22, f_start=122.0, f_end=64.0, pitch_decay_s=0.03, amp_decay_s=0.11, drive=1.25, click_gain=0.15, rng=rng)
-    mix_into(buf, sub, 0.0, gain=0.56)
-    buf = schroeder_reverb(buf, rt60_s=0.18, wet=0.20, damping_hz=6000.0)
-    return master_bus(buf, fade_in_ms=1.0, fade_out_ms=18.0)
-
-
-# --- NEW 5 Bespoke Case/Upgrader/C4 WAVs ---
-
-
-def sfx_cases_c4_beep() -> np.ndarray:
-    n = n_samples(0.16)
-    t = time_axis(n)
-    buf = np.zeros((2, n), dtype=np.float64)
-    # Tactical C4 armed crystal piezo pulse (~2740 Hz, crisp 62ms gate, clean stereo tail)
-    gate = np.where(t < 0.062, 1.0, np.exp(-(t - 0.062) / 0.012))
-    attack = np.where(t < 0.0025, 0.5 - 0.5 * np.cos(math.pi * t / 0.0025), 1.0)
-    env = gate * attack
-    l = (np.sin(TWO_PI * 2736.0 * t) + 0.18 * np.sin(TWO_PI * 5472.0 * t)) * env
-    r = (np.sin(TWO_PI * 2744.0 * t + 0.25) + 0.18 * np.sin(TWO_PI * 5488.0 * t)) * env
-    mix_into(buf, np.vstack([l, r]), 0.0, gain=0.82)
-    buf = schroeder_reverb(buf, rt60_s=0.13, wet=0.16, damping_hz=5800.0)
-    return master_bus(buf, fade_in_ms=1.0, fade_out_ms=14.0)
-
-
-def sfx_cases_c4_boom() -> np.ndarray:
-    rng = np.random.default_rng(715)
-    n = n_samples(0.78)
-    buf = np.zeros((2, n), dtype=np.float64)
-    # Cinematic deep sub-bass blast + shockwave + low-passed rolling debris
-    sub = sub_808_impact(0.72, f_start=125.0, f_end=38.0, pitch_decay_s=0.075, amp_decay_s=0.34, drive=1.85, click_gain=0.28, rng=rng)
-    mix_into(buf, sub, 0.0, gain=0.95)
-
-    # Initial transient punch
-    tr_n = n_samples(0.14)
-    tr_l = fft_filter_mono(rng.standard_normal(tr_n), lo_hz=180.0, hi_hz=5400.0, order=2) * env_exp_decay(tr_n, 0.0004, 0.028)
-    tr_r = fft_filter_mono(rng.standard_normal(tr_n), lo_hz=190.0, hi_hz=5600.0, order=2) * env_exp_decay(tr_n, 0.0004, 0.030)
-    mix_into(buf, np.vstack([tr_l, tr_r]) / (np.max(np.abs(tr_l)) + 1e-9), 0.0, gain=0.74)
-
-    # Deep rolling blast wave
-    wave_l = fft_filter_mono(rng.standard_normal(n), lo_hz=36.0, hi_hz=380.0, order=3) * env_ad(n, 0.015, 0.34, curve=1.2)
-    wave_r = fft_filter_mono(rng.standard_normal(n), lo_hz=40.0, hi_hz=410.0, order=3) * env_ad(n, 0.018, 0.35, curve=1.2)
-    bw = np.vstack([wave_l, wave_r])
-    bw /= np.max(np.abs(bw)) + 1e-9
-    mix_into(buf, bw, 0.008, gain=0.72)
-
-    # Stereo debris scatter
-    for i, (ts, hz, p) in enumerate([(0.09, 1450.0, -0.52), (0.15, 1980.0, 0.48), (0.23, 1220.0, -0.28), (0.31, 1680.0, 0.34)]):
-        mix_into(buf, _acrylic_clack(0.09, hz, rng, p), ts, gain=0.22)
-
-    buf = schroeder_reverb(buf, rt60_s=0.27, wet=0.25, damping_hz=3600.0)
-    return master_bus(buf, fade_in_ms=0.5, fade_out_ms=36.0)
-
-
-def sfx_cases_upgrader_tick() -> np.ndarray:
-    rng = np.random.default_rng(716)
-    n = n_samples(0.042)
-    t = time_axis(n)
-    buf = np.zeros((2, n), dtype=np.float64)
-    # Crisp optical/radar sweep tick (clean 1.8 kHz precision ping)
-    env = env_exp_decay(n, 0.0003, 0.0065)
-    ping = (np.sin(TWO_PI * 1820.0 * t) + 0.25 * np.sin(TWO_PI * 3640.0 * t)) * env
-    snap = fft_filter_mono(rng.standard_normal(n), lo_hz=2200.0, hi_hz=7200.0, order=2) * env_exp_decay(n, 0.0002, 0.002)
-    mix_into(buf, ping, 0.0, gain=0.84)
-    mix_into(buf, snap / (np.max(np.abs(snap)) + 1e-9), 0.0, gain=0.26)
-    return master_bus(buf, fade_in_ms=0.3, fade_out_ms=6.0)
-
-
-def sfx_cases_upgrader_hit() -> np.ndarray:
-    rng = np.random.default_rng(717)
-    n = n_samples(0.62)
-    buf = np.zeros((2, n), dtype=np.float64)
-    # Electric laser lock-in (0.0 -> 0.11s) + triumphant shimmering chord & sub punch
-    ln = n_samples(0.16)
-    lt = time_axis(ln)
-    f_laser = 440.0 * (2.0 ** (lt / 0.12 * 2.0))
-    laser = np.sin(TWO_PI * np.cumsum(f_laser) / SR) * env_ad(ln, 0.004, 0.055)
-    mix_into(buf, laser, 0.0, gain=0.44)
-
-    sub = sub_808_impact(0.32, f_start=128.0, f_end=58.0, pitch_decay_s=0.035, amp_decay_s=0.16, drive=1.35, click_gain=0.16, rng=rng)
-    mix_into(buf, sub, 0.075, gain=0.72)
-
-    for i, (note, p) in enumerate([(76, -0.32), (83, -0.10), (88, 0.12), (95, 0.34)]):
-        v = fm_bell_voice(0.50, midi_hz(note), mod_ratio=2.0, mod_index=2.2, mod_decay_s=0.11, decay_s=0.25, detune_cents=5.0, shimmer=0.24)
-        mix_into(buf, v, 0.075 + i * 0.028, gain=0.58, pan=p)
-
-    buf = schroeder_reverb(buf, rt60_s=0.24, wet=0.25, damping_hz=7200.0)
-    return master_bus(buf, fade_in_ms=0.8, fade_out_ms=26.0)
-
-
-def sfx_cases_upgrader_miss() -> np.ndarray:
-    rng = np.random.default_rng(718)
-    n = n_samples(0.36)
-    t = time_axis(n)
-    buf = np.zeros((2, n), dtype=np.float64)
-    # Soft low-pass power-down glide (480 -> 135 Hz) into velvety muted thud
-    f_down = 135.0 + 345.0 * np.exp(-t / 0.095)
-    ph = TWO_PI * np.cumsum(f_down) / SR
-    env = env_ad(n, 0.008, 0.16, curve=1.3)
-    glide_l = (np.sin(ph) + 0.20 * np.sin(2.0 * ph)) * env
-    glide_r = (np.sin(ph * cents_ratio(4.0)) + 0.20 * np.sin(2.0 * ph * cents_ratio(-4.0))) * env
-    mix_into(buf, np.vstack([glide_l, glide_r]), 0.0, gain=0.68)
-
-    thud = sub_808_impact(0.22, f_start=98.0, f_end=58.0, pitch_decay_s=0.04, amp_decay_s=0.10, drive=1.1, click_gain=0.04, rng=rng)
-    mix_into(buf, thud, 0.05, gain=0.52)
-
-    buf = fft_filter_stereo(buf, lo_hz=35.0, hi_hz=920.0, order=2)
-    buf = schroeder_reverb(buf, rt60_s=0.16, wet=0.16, damping_hz=1600.0)
-    return master_bus(buf, fade_in_ms=1.5, fade_out_ms=22.0)
-
-
-# ---------------------------------------------------------------------------
-# Manifest of All 54 Studio WAV Assets
+# Manifest of 31 Remastered Studio Foley WAV Assets (slots + common + plinko)
 # ---------------------------------------------------------------------------
 
 RECIPES: List[Tuple[str, Callable[[], np.ndarray]]] = [
-    # common (5)
-    ("common/click.wav", sfx_common_click),
-    ("common/win.wav", sfx_common_win),
-    ("common/lose.wav", sfx_common_lose),
-    ("common/cashout.wav", sfx_common_cashout),
-    ("common/reveal.wav", sfx_common_reveal),
-    # slots existing (13)
+    # slots (24)
     ("slots/spinStart.wav", sfx_slot_spin_start),
     ("slots/reelTick.wav", sfx_slot_reel_tick),
     ("slots/reelStop.wav", sfx_slot_reel_stop),
-    ("slots/anticipation.wav", sfx_slot_anticipation),
+    ("slots/wantedSlam.wav", sfx_slot_wanted_slam),
     ("slots/cascadeStep.wav", sfx_slot_cascade_step),
     ("slots/scatter.wav", sfx_slot_scatter),
-    ("slots/wantedSlam.wav", sfx_slot_wanted_slam),
+    ("slots/anticipation.wav", sfx_slot_anticipation),
     ("slots/winLine.wav", sfx_slot_win_line),
+    ("slots/orbFly.wav", sfx_slot_orb_fly),
+    ("slots/spotDouble.wav", sfx_slot_spot_double),
     ("slots/moneyCollect.wav", sfx_slot_money_collect),
     ("slots/stickyLock.wav", sfx_slot_sticky_lock),
-    ("slots/mysteryReveal.wav", sfx_slot_mystery_reveal),
-    ("slots/holdFill.wav", sfx_slot_hold_fill),
-    ("slots/wheelLand.wav", sfx_slot_wheel_land),
-    # slots new bespoke (11)
-    ("slots/thunderStrike.wav", sfx_slot_thunder_strike),
-    ("slots/katanaSlash.wav", sfx_slot_katana_slash),
-    ("slots/duelShot.wav", sfx_slot_duel_shot),
     ("slots/nudgeStep.wav", sfx_slot_nudge_step),
+    ("slots/holdFill.wav", sfx_slot_hold_fill),
     ("slots/bookFlip.wav", sfx_slot_book_flip),
-    ("slots/orbFly.wav", sfx_slot_orb_fly),
+    ("slots/mysteryReveal.wav", sfx_slot_mystery_reveal),
+    ("slots/bonusIntro.wav", sfx_slot_bonus_intro),
+    ("slots/katanaSlash.wav", sfx_slot_katana_slash),
+    ("slots/thunderStrike.wav", sfx_slot_thunder_strike),
+    ("slots/duelShot.wav", sfx_slot_duel_shot),
+    ("slots/wheelLand.wav", sfx_slot_wheel_land),
     ("slots/meterCharge.wav", sfx_slot_meter_charge),
     ("slots/coinShower.wav", sfx_slot_coin_shower),
     ("slots/jackpotFanfare.wav", sfx_slot_jackpot_fanfare),
-    ("slots/bonusIntro.wav", sfx_slot_bonus_intro),
-    ("slots/spotDouble.wav", sfx_slot_spot_double),
+    # common (5)
+    ("common/click.wav", sfx_common_click),
+    ("common/win.wav", sfx_common_win),
+    ("common/cashout.wav", sfx_common_cashout),
+    ("common/lose.wav", sfx_common_lose),
+    ("common/reveal.wav", sfx_common_reveal),
     # plinko (2)
     ("plinko/peg.wav", sfx_plinko_peg),
     ("plinko/bucket.wav", sfx_plinko_bucket),
-    # mines (1)
-    ("mines/reveal.wav", sfx_mines_reveal),
-    # crash (2)
-    ("crash/tick.wav", sfx_crash_tick),
-    ("crash/cashout.wav", sfx_crash_cashout),
-    # dice (2)
-    ("dice/roll.wav", sfx_dice_roll),
-    ("dice/land.wav", sfx_dice_land),
-    # cases existing (13)
-    ("cases/tick.wav", sfx_cases_tick),
-    ("cases/open.wav", sfx_cases_open),
-    ("cases/reveal.wav", sfx_cases_reveal),
-    ("cases/land.wav", sfx_cases_land),
-    ("cases/win.wav", sfx_cases_win),
-    ("cases/lose.wav", sfx_cases_lose),
-    ("cases/rare.wav", sfx_cases_rare),
-    ("cases/knife.wav", sfx_cases_knife),
-    ("cases/gloves.wav", sfx_cases_gloves),
-    ("cases/stattrak.wav", sfx_cases_stattrak),
-    ("cases/souvenir.wav", sfx_cases_souvenir),
-    ("cases/lid.wav", sfx_cases_lid),
-    ("cases/multispin.wav", sfx_cases_multispin),
-    # cases new bespoke (5)
-    ("cases/c4Beep.wav", sfx_cases_c4_beep),
-    ("cases/c4Boom.wav", sfx_cases_c4_boom),
-    ("cases/upgraderTick.wav", sfx_cases_upgrader_tick),
-    ("cases/upgraderHit.wav", sfx_cases_upgrader_hit),
-    ("cases/upgraderMiss.wav", sfx_cases_upgrader_miss),
 ]
 
 
 def main() -> None:
     dir_bytes: Dict[str, int] = {}
     total_bytes = 0
-    print(f"Remastering {len(RECIPES)} studio SFX WAVs (44.1 kHz, 16-bit Stereo PCM)...")
+    print(f"Remastering {len(RECIPES)} Studio Foley SFX WAVs ({SR} Hz, 16-bit Stereo PCM, <= {PEAK_CEILING_DBFS:.1f} dBFS)...")
     for rel_path, fn in RECIPES:
         out_path = AUDIO_ROOT / rel_path
         stereo = fn()
-        rms_db, peak_db, size = write_wav_stereo(out_path, stereo)
+        rms_db, peak_db, dc, centroid, size = write_wav_stereo(out_path, stereo)
         folder = rel_path.split("/")[0]
         dir_bytes[folder] = dir_bytes.get(folder, 0) + size
         total_bytes += size
         if rms_db < -60.0:
             raise RuntimeError(f"Generated WAV has near-zero RMS: {rel_path} ({rms_db:.1f} dB)")
-        print(f"  [OK] {rel_path:<28} {size/1024:6.1f} KB | RMS {rms_db:6.1f} dB | Peak {peak_db:5.1f} dBFS")
+        if peak_db > PEAK_CEILING_DBFS + 0.05:
+            raise RuntimeError(f"Generated WAV exceeds -3 dBFS ceiling: {rel_path} ({peak_db:.2f} dBFS)")
+        if dc > 0.01:
+            raise RuntimeError(f"Generated WAV has excessive DC offset: {rel_path} ({dc:.5f})")
+        print(
+            f"  [OK] {rel_path:<26} {size/1024:5.1f} KB | RMS {rms_db:5.1f} dB | "
+            f"Peak {peak_db:5.1f} dBFS | DC {dc:.5f} | Cent {centroid:5.0f} Hz"
+        )
 
     print("\nDirectory Totals:")
     for folder, b in sorted(dir_bytes.items()):

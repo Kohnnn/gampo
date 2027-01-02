@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import confetti from 'canvas-confetti'
 import {
   BarChart3,
@@ -20,6 +20,7 @@ import {
 } from 'lucide-react'
 import { playSound } from '../../core/audio'
 import { formatCredits, round2 } from '../../core/format'
+import { triggerHaptic } from '../../core/haptics'
 import {
   getOddsModeConfig,
   oddsBoostedRtp,
@@ -31,8 +32,64 @@ import { nextFloat, nextRoll } from '../../core/rng'
 import type { BetResult, FairnessReceipt, GameSlug } from '../../core/types'
 import { useWalletStore, walletStore } from '../../core/walletStore'
 import { useGameSpacebar } from '../../core/useGameSpacebar'
+import { PixiLive2DMascot, type PixiLive2DMascotProps } from '../../engines/slot/PixiLive2DMascot'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
-import { Live2DTableHost, type TableHostMood } from '../../ui/Live2DTableHost'
+
+type MetropolisHostMood = PixiLive2DMascotProps['mood']
+
+const METROPOLIS_HOST_QUIPS = [
+  'CHASE 4 ROLLS TO OWN THE SKYLINE!',
+  'PASS GO TO DOUBLE EVERY ESTATE!',
+  'TWIN RUBY DOUBLES = FREE ROLL!',
+  'CHANCE MULTIPLIER STACKS TO 100×!',
+  'PENTHOUSE VAULT OPEN FOR BUSINESS!',
+] as const
+
+const METROPOLIS_MOOD_META: Record<MetropolisHostMood, { label: string; dotHex: string }> = {
+  idle: { label: 'LIVE', dotHex: '#34d399' },
+  tease: { label: 'FLAP', dotHex: '#f59e0b' },
+  attack: { label: 'ROLL', dotHex: '#38bdf8' },
+  win: { label: 'WIN', dotHex: '#10d978' },
+  celebrate: { label: 'WIN', dotHex: '#10d978' },
+  overdrive: { label: 'VIP', dotHex: '#fde047' },
+  'near-miss': { label: 'NEXT', dotHex: '#f43f5e' },
+}
+
+function useRollingOdometer(target: number, durationMs = 760, reducedMotion = false): number {
+  const [display, setDisplay] = useState(target)
+  const rafRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current)
+      rafRef.current = null
+    }
+    if (reducedMotion || !Number.isFinite(target) || target <= 0) {
+      setDisplay(target)
+      return
+    }
+    const startTime = performance.now()
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - startTime) / durationMs)
+      const eased = 1 - Math.pow(1 - t, 3)
+      setDisplay(t >= 1 ? target : round2(target * eased))
+      if (t < 1) {
+        rafRef.current = window.requestAnimationFrame(tick)
+      } else {
+        rafRef.current = null
+      }
+    }
+    rafRef.current = window.requestAnimationFrame(tick)
+    return () => {
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current)
+        rafRef.current = null
+      }
+    }
+  }, [target, durationMs, reducedMotion])
+
+  return display
+}
 
 // ---------------------------------------------------------------------------
 // Types & Constants
@@ -1018,6 +1075,9 @@ function IsometricMetropolisBoard({ board }: { board: BonusBoardState }) {
 export function MetropolisTycoonGame() {
   const balance = useWalletStore((s) => s.balance)
   const turboMode = useWalletStore((s) => s.turboMode)
+  const storeReducedMotion = useWalletStore((s) => s.reducedMotion)
+  const osReducedMotion = useReducedMotion()
+  const reducedMotion = Boolean(osReducedMotion || storeReducedMotion)
   const oddsMode = oddsModeStore((s) => s.mode)
   const oddsCfg = getOddsModeConfig(oddsMode)
   const effectiveRtpPct = oddsBoostedRtp(BASE_RTP_PCT, oddsMode)
@@ -1041,11 +1101,16 @@ export function MetropolisTycoonGame() {
   const [chanceCard, setChanceCard] = useState<ChanceCardModal | null>(null)
   const [bonusBoard, setBonusBoard] = useState<BonusBoardState | null>(null)
   const [lastPayout, setLastPayout] = useState<number | null>(null)
+  const [lastWinMult, setLastWinMult] = useState<number>(0)
   const [statusMessage, setStatusMessage] = useState(
     'Place Practice GC chips on numbers or 2/4 ROLLS, then spin the 54-segment Metropolis Wheel!',
   )
-  const [hostMood, setHostMood] = useState<TableHostMood>('idle')
+  const [hostMood, setHostMood] = useState<MetropolisHostMood>('idle')
   const [hostCallout, setHostCallout] = useState<string>('WELCOME TO METROPOLIS PENTHOUSE!')
+  const [hostHypeSeq, setHostHypeSeq] = useState(0)
+  const [hostHypeQuip, setHostHypeQuip] = useState<string | null>(null)
+  const [hostImgFailed, setHostImgFailed] = useState(false)
+  const hostHypeTimerRef = useRef<number | null>(null)
   const [wheelHistory, setWheelHistory] = useState<WheelHistoryEntry[]>([])
   const [results, setResults] = useState<BetResult[]>([])
   const [bigWin, setBigWin] = useState<{
@@ -1054,6 +1119,30 @@ export function MetropolisTycoonGame() {
     hitContext?: string
     hitSubdetail?: string
   } | null>(null)
+
+  const rollingPayout = useRollingOdometer(lastPayout ?? 0, turboMode ? 420 : 780, reducedMotion)
+  const rollingBoardPayout = useRollingOdometer(
+    bonusBoard?.stage === 'finished' ? bonusBoard.finalPayoutGc : 0,
+    turboMode ? 420 : 780,
+    reducedMotion,
+  )
+
+  const handleHostHypeTap = useCallback(() => {
+    playSound('chip')
+    triggerHaptic('tap')
+    setHostHypeSeq((prev) => {
+      const next = prev + 1
+      setHostHypeQuip(METROPOLIS_HOST_QUIPS[prev % METROPOLIS_HOST_QUIPS.length])
+      return next
+    })
+    if (hostHypeTimerRef.current !== null) {
+      window.clearTimeout(hostHypeTimerRef.current)
+    }
+    hostHypeTimerRef.current = window.setTimeout(() => {
+      hostHypeTimerRef.current = null
+      setHostHypeQuip(null)
+    }, 2200)
+  }, [])
 
   // Session EV / Stats
   const [sessionStats, setSessionStats] = useState({
@@ -1097,6 +1186,10 @@ export function MetropolisTycoonGame() {
     mountedRef.current = true
     return () => {
       mountedRef.current = false
+      if (hostHypeTimerRef.current !== null) {
+        window.clearTimeout(hostHypeTimerRef.current)
+        hostHypeTimerRef.current = null
+      }
       clearTimers()
     }
   }, [clearTimers])
@@ -1234,10 +1327,11 @@ export function MetropolisTycoonGame() {
     }) => {
       clearTimers()
       playSound('slotBonusIntro')
+      triggerHaptic('teasePulse')
       const { tiles, upgradeSummary } = buildInitialBoardTiles(params.carryBoost)
 
       setPhase('bonus-board')
-      setHostMood('bigwin')
+      setHostMood('overdrive')
       setHostCallout(
         params.mode === 'preview'
           ? `FREE 3D METROPOLIS PREVIEW (${params.rolls} ROLLS)!`
@@ -1315,6 +1409,7 @@ export function MetropolisTycoonGame() {
         playSound('lose')
         return
       }
+      triggerHaptic('spinKick')
       const receipt = nextRoll('metropolis-tycoon:direct-board')
       setBigWin(null)
       setLastPayout(null)
@@ -1358,6 +1453,7 @@ export function MetropolisTycoonGame() {
       })
 
       setLastPayout(payout)
+      setLastWinMult(effectiveMult)
       setStatusMessage(note)
       setSessionStats((prev) => ({
         spins: prev.spins + 1,
@@ -1370,24 +1466,26 @@ export function MetropolisTycoonGame() {
       if (payout > 0) {
         if (effectiveMult >= 8 || finalMult >= 40) {
           playSound('bigwin')
+          triggerHaptic('bigWin')
           setBigWin({
             amount: payout,
             multiplier: effectiveMult,
             hitContext: `${isBonusRound ? 'BOARDWALK BONUS' : SEGMENT_META[segment].label.toUpperCase()} · ${finalMult.toLocaleString('en-US')}×`,
             hitSubdetail: carryUsed > 1 ? `${carryUsed}× Chance Carry Boost · ${note}` : note,
           })
-          setHostMood('bigwin')
+          setHostMood('overdrive')
           setHostCallout(`METROPOLIS JACKPOT! +${formatCompactGc(payout)}!`)
           confetti({ particleCount: 110, spread: 80, origin: { y: 0.55 } })
         } else {
           playSound('win')
-          setHostMood('win')
+          triggerHaptic('win')
+          setHostMood('celebrate')
           setHostCallout(`COLLECTED ${formatCompactGc(payout)}!`)
           confetti({ particleCount: 45, spread: 58, origin: { y: 0.6 } })
         }
       } else {
         playSound('lose')
-        setHostMood('bust')
+        setHostMood('near-miss')
         setHostCallout(`${SEGMENT_META[segment].label} LANDED — SPIN AGAIN!`)
       }
 
@@ -1448,8 +1546,9 @@ export function MetropolisTycoonGame() {
     setBigWin(null)
     setChanceCard(null)
     setLastPayout(null)
+    setLastWinMult(0)
     setPhase('spinning')
-    setHostMood('tension')
+    setHostMood('tease')
     setHostCallout(
       carryAtSpin > 1
         ? `SPINNING WITH ${carryAtSpin}× CHANCE BOOST LOCKED!`
@@ -1457,6 +1556,7 @@ export function MetropolisTycoonGame() {
     )
     setStatusMessage('Wheel spinning... watch for CHANCE, 2 ROLLS & 4 ROLLS!')
     playSound('spin')
+    triggerHaptic('spinKick')
 
     const receipt = nextRoll('metropolis-tycoon:wheel')
     const landedIndex = Math.min(
@@ -1480,6 +1580,7 @@ export function MetropolisTycoonGame() {
     const durationMs = turboMode ? 1350 : 3800
     const startTime = performance.now()
     let lastPegBucket = Math.floor((startRot + sliceAngle / 2) / sliceAngle)
+    let finalFlapHapticFired = false
 
     const tickFrame = (now: number) => {
       if (!mountedRef.current) return
@@ -1488,6 +1589,11 @@ export function MetropolisTycoonGame() {
       const eased = easeOutWheelSpring(t)
       const rot = startRot + (targetRot - startRot) * eased
       wheelRotRef.current = rot
+
+      if (!finalFlapHapticFired && t >= 0.78) {
+        finalFlapHapticFired = true
+        triggerHaptic('teasePulse')
+      }
 
       const pegBucket = Math.floor((rot + sliceAngle / 2) / sliceAngle)
       if (pegBucket !== lastPegBucket) {
@@ -1524,6 +1630,7 @@ export function MetropolisTycoonGame() {
       // Handle CHANCE segment!
       if (targetSeg === 'chance') {
         playSound('slotMystery')
+        triggerHaptic('teasePulse')
         const isMultiplierCard = nextFloat('metropolis-tycoon:chance-type') >= 0.45
         const rolledMult = CHANCE_MULT_POOL[fairInt('metropolis-tycoon:chance-mult', CHANCE_MULT_POOL.length)]
 
@@ -1532,7 +1639,7 @@ export function MetropolisTycoonGame() {
           setCarryMultiplier(nextCarry)
           setLockedCarryBets(betsSnapshot)
           setPhase('chance-reveal')
-          setHostMood('bigwin')
+          setHostMood('overdrive')
           setHostCallout(`CHANCE ${rolledMult}× MULTIPLIER LOCKED! FREE RE-SPIN!`)
           setChanceCard({
             kind: 'multiplier',
@@ -1702,7 +1809,8 @@ export function MetropolisTycoonGame() {
         })
       } else {
         playSound('win')
-        setHostMood('win')
+        triggerHaptic('win')
+        setHostMood('celebrate')
         setHostCallout(`PREVIEW FINISHED AT ${clampedMult}×! TRY IT FOR LIVE GC!`)
         confetti({ particleCount: 50, spread: 65, origin: { y: 0.55 } })
       }
@@ -1714,6 +1822,8 @@ export function MetropolisTycoonGame() {
     if (!bonusBoard || bonusBoard.stage !== 'ready' || bonusBoard.rollsLeft <= 0) return
 
     playSound('diceRoll')
+    triggerHaptic('spinKick')
+    setHostMood('attack')
     const rollNum = bonusBoard.rollsUsed + 1
     const d1 = fairInt(`metropolis:dice:r${rollNum}:d1`, 6) + 1
     const d2 = fairInt(`metropolis:dice:r${rollNum}:d2`, 6) + 1
@@ -1768,7 +1878,7 @@ export function MetropolisTycoonGame() {
           log: [logItem, ...bonusBoard.log],
         }
         setBonusBoard(updated)
-        setHostMood('bust')
+        setHostMood('near-miss')
         setHostCallout('LOCKED IN JAIL — NEED DOUBLES!')
 
         if (nextRollsLeft <= 0) {
@@ -1786,7 +1896,8 @@ export function MetropolisTycoonGame() {
 
       if (isDoubles) {
         playSound('slotJackpot')
-        setHostMood('bigwin')
+        triggerHaptic('teasePulse')
+        setHostMood('overdrive')
         setHostCallout(
           escapedJail
             ? `DOUBLES [${d1}+${d2}]! JAILBREAK + 1 FREE ROLL!`
@@ -1837,6 +1948,7 @@ export function MetropolisTycoonGame() {
           playSound('tick', { rate: 1 + stepIdx * 0.05, volumeScale: 0.55 })
           if (tileIdx === 0) {
             playSound('slotSpotDouble')
+            triggerHaptic('teasePulse')
             setHostCallout('PASSED GO! EVERY ESTATE ON THE BOARD DOUBLED 2×!')
           }
           setBonusBoard((prev) => {
@@ -1880,7 +1992,8 @@ export function MetropolisTycoonGame() {
             deltaText = `+${gain}×`
             bannerText = `${landedTile.name}! +${gain}× added → Total ${nextTotal}×!`
             playSound(gain >= 50 ? 'slotCoinShower' : 'win')
-            setHostMood(gain >= 50 ? 'bigwin' : 'win')
+            triggerHaptic(gain >= 50 ? 'bigWin' : 'win')
+            setHostMood(gain >= 50 ? 'overdrive' : 'celebrate')
             setHostCallout(`${landedTile.name.toUpperCase()} +${gain}×!`)
             break
           }
@@ -1891,7 +2004,8 @@ export function MetropolisTycoonGame() {
             deltaText = `+${goBonus}×`
             bannerText = `DIRECT GO LANDING! Board 2× + ${goBonus}×!`
             playSound('slotJackpot')
-            setHostMood('bigwin')
+            triggerHaptic('bigWin')
+            setHostMood('overdrive')
             break
           }
           case 'parking': {
@@ -1908,7 +2022,8 @@ export function MetropolisTycoonGame() {
             deltaText = `+${parkGain}×`
             bannerText = `FREE PARKING! +${parkGain}× & ${upTile?.name ?? 'Estate'} upgraded!`
             playSound('slotCoinShower')
-            setHostMood('win')
+            triggerHaptic('win')
+            setHostMood('celebrate')
             setHostCallout(`FREE PARKING +${parkGain}×!`)
             break
           }
@@ -1919,7 +2034,7 @@ export function MetropolisTycoonGame() {
             deltaText = loss > 0 ? `-${loss}×` : '0×'
             bannerText = `${landedTile.name}! -${loss}× deducted.`
             playSound('lose')
-            setHostMood('bust')
+            setHostMood('near-miss')
             setHostCallout('ESTATE TAX — KEEP ROLLING!')
             break
           }
@@ -1954,7 +2069,8 @@ export function MetropolisTycoonGame() {
               cardModal = { title: 'CHANCE · EXPRESS PASS', body: `+1 Extra Dice Roll & +${boost}×!`, tone: 'emerald' }
               playSound('slotJackpot')
             }
-            setHostMood('bigwin')
+            triggerHaptic('teasePulse')
+            setHostMood('overdrive')
             break
           }
           case 'vault': {
@@ -1965,7 +2081,8 @@ export function MetropolisTycoonGame() {
             bannerText = `COMMUNITY VAULT! Unlocked +${boost}×!`
             cardModal = { title: 'COMMUNITY VAULT', body: `Vault unlocked +${boost}× Bonus Multiplier!`, tone: 'emerald' }
             playSound('caseRare')
-            setHostMood('win')
+            triggerHaptic('win')
+            setHostMood('celebrate')
             break
           }
           case 'jail': {
@@ -1984,7 +2101,7 @@ export function MetropolisTycoonGame() {
             bannerText = 'GO TO JAIL! Roll Doubles on your next turn to break out!'
             cardModal = { title: 'SENT TO METRO JAIL', body: 'Roll DOUBLES to break out & keep moving!', tone: 'rose' }
             playSound('lose')
-            setHostMood('bust')
+            setHostMood('near-miss')
             setHostCallout('GO TO JAIL — ROLL DOUBLES TO ESCAPE!')
             break
           }
@@ -2069,15 +2186,141 @@ export function MetropolisTycoonGame() {
 
   return (
     <GameWorkspace game={GAME_SLUG} hideBetDock activeRound={!canSpin} results={results}>
-      <div className="mx-auto flex w-full min-w-0 max-w-[1380px] flex-col gap-3.5 overflow-x-hidden">
-        {/* Studio Header: Live2D Host + Stats + 20-Result History Ribbon */}
-        <div className="flex min-w-0 flex-col gap-2.5 rounded-2xl border border-amber-400/25 bg-[radial-gradient(circle_at_top_left,rgba(16,185,129,0.2),transparent_48%),linear-gradient(180deg,#081d17_0%,#050d0c_100%)] p-3 shadow-xl sm:p-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <div className="min-w-0 flex-1">
-              <Live2DTableHost hostId="blackjack" mood={hostMood} callout={hostCallout} compact />
-            </div>
+      <div className="mx-auto flex w-full min-w-0 max-w-[1380px] flex-col gap-2.5 overflow-x-hidden">
+        {/* Studio Header: WebGL Live2D Host + Rolling Odometer + 20-Result History Ribbon */}
+        <div className="flex min-w-0 flex-col gap-2 rounded-2xl border border-amber-400/25 bg-[radial-gradient(circle_at_top_left,rgba(16,185,129,0.2),transparent_48%),linear-gradient(180deg,#081d17_0%,#050d0c_100%)] p-2.5 shadow-xl sm:p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {/* Compact WebGL <PixiLive2DMascot compactCameo /> Metropolis Studio Host */}
+            {(() => {
+              const activeCallout = hostHypeQuip ?? hostCallout
+              const effectiveMood: MetropolisHostMood =
+                hostHypeQuip !== null && hostMood === 'idle' ? 'celebrate' : hostMood
+              const moodMeta = METROPOLIS_MOOD_META[effectiveMood]
+              const isExcited =
+                hostHypeQuip !== null ||
+                effectiveMood === 'celebrate' ||
+                effectiveMood === 'overdrive'
+              const ringHex =
+                effectiveMood === 'near-miss'
+                  ? '#f43f5e'
+                  : effectiveMood === 'overdrive'
+                    ? '#fde047'
+                    : isExcited
+                      ? '#10b981'
+                      : '#f5cf6b'
+              return (
+                <button
+                  type="button"
+                  onClick={handleHostHypeTap}
+                  data-studio-host="metropolis-tycoon"
+                  data-host-mood={effectiveMood}
+                  aria-label={`Vance, Metropolis Penthouse Host. ${activeCallout}. Tap to hype.`}
+                  title="Tap Vance (Penthouse Host) to hype!"
+                  style={{
+                    borderColor: `${ringHex}75`,
+                    boxShadow: isExcited
+                      ? `0 0 20px ${ringHex}45, inset 0 1px 0 rgba(255,255,255,0.2)`
+                      : '0 6px 16px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255,255,255,0.12)',
+                  }}
+                  className="group relative flex min-w-0 max-w-full flex-1 cursor-pointer items-center gap-2 rounded-2xl border bg-[linear-gradient(145deg,rgba(7,34,24,0.94)_0%,rgba(4,18,13,0.97)_100%)] px-2 py-1.5 text-left transition-shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+                >
+                  <div
+                    className="relative h-12 w-12 shrink-0 overflow-hidden rounded-xl border-2 bg-black/55 sm:h-14 sm:w-14"
+                    style={{
+                      borderColor: ringHex,
+                      boxShadow: isExcited ? `0 0 16px ${ringHex}88` : `0 0 8px ${ringHex}33`,
+                    }}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 opacity-75"
+                      style={{
+                        background: `radial-gradient(circle at 50% 28%, ${ringHex}44 0%, transparent 72%)`,
+                      }}
+                    />
+                    {!hostImgFailed ? (
+                      <div className="pointer-events-none absolute left-1/2 top-0 h-[152%] w-[122%] -translate-x-1/2">
+                        <PixiLive2DMascot
+                          src="/assets/games/slots/mascots/vault-rush.webp"
+                          winPoseAsset="/assets/games/slots/mascots/vault-rush-win.webp"
+                          alt="Vance — Metropolis Penthouse Host"
+                          mood={effectiveMood}
+                          accentHex="#f5cf6b"
+                          secondaryHex="#10b981"
+                          hypePulseSeq={hostHypeSeq}
+                          streakLevel={
+                            effectiveMood === 'overdrive' ? 3 : effectiveMood === 'celebrate' ? 1 : 0
+                          }
+                          enablePointerTracking
+                          reducedMotion={reducedMotion}
+                          compactCameo
+                          onError={() => setHostImgFailed(true)}
+                          className="h-full w-full"
+                        />
+                      </div>
+                    ) : (
+                      <div className="grid h-full w-full place-items-center text-amber-300">
+                        <Crown className="h-4 w-4" />
+                      </div>
+                    )}
+                    {!reducedMotion && effectiveMood === 'overdrive' && (
+                      <motion.span
+                        aria-hidden="true"
+                        animate={{ opacity: [0.25, 0.85, 0.25] }}
+                        transition={{ duration: 0.85, repeat: Infinity, ease: 'easeInOut' }}
+                        className="pointer-events-none absolute inset-0 rounded-[10px] ring-2 ring-inset ring-amber-300"
+                      />
+                    )}
+                  </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate text-xs font-black leading-none text-white">
+                        Vance
+                      </span>
+                      <span className="shrink-0 rounded-full border border-amber-400/50 bg-amber-400/15 px-1.5 py-0.5 text-[8.5px] font-black uppercase leading-none tracking-wider text-amber-300">
+                        Penthouse Host
+                      </span>
+                      <span className="ml-auto hidden shrink-0 items-center gap-1 text-[8.5px] font-black uppercase tracking-wider text-slate-300/85 sm:inline-flex">
+                        <span
+                          className="h-1.5 w-1.5 rounded-full"
+                          style={{
+                            backgroundColor: moodMeta.dotHex,
+                            boxShadow: `0 0 6px ${moodMeta.dotHex}`,
+                          }}
+                        />
+                        {moodMeta.label}
+                      </span>
+                    </div>
+                    <div className="relative min-h-[20px]">
+                      <AnimatePresence mode="wait">
+                        <motion.div
+                          key={`${activeCallout}-${hostHypeSeq}`}
+                          initial={reducedMotion ? { opacity: 1 } : { opacity: 0, scale: 0.94, x: -4 }}
+                          animate={{ opacity: 1, scale: 1, x: 0 }}
+                          exit={{ opacity: 0 }}
+                          transition={{ duration: 0.16 }}
+                          className="inline-flex max-w-full items-center gap-1 rounded-lg border px-2 py-0.5"
+                          style={{
+                            borderColor: `${ringHex}75`,
+                            backgroundColor: 'rgba(4, 16, 12, 0.88)',
+                          }}
+                        >
+                          {isExcited && (
+                            <Sparkles className="h-2.5 w-2.5 shrink-0 text-amber-300" />
+                          )}
+                          <span className="truncate text-[10px] font-black uppercase tracking-[0.05em] text-amber-100">
+                            {activeCallout}
+                          </span>
+                        </motion.div>
+                      </AnimatePresence>
+                    </div>
+                  </div>
+                </button>
+              )
+            })()}
+
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
               {carryMultiplier > 1 && (
                 <span className="inline-flex items-center gap-1 rounded-lg border border-amber-300/80 bg-amber-400/20 px-2.5 py-1 text-[10.5px] font-black text-amber-200 shadow-[0_0_16px_rgba(251,191,36,0.35)]">
                   <Zap className="h-3.5 w-3.5" />
@@ -2097,19 +2340,25 @@ export function MetropolisTycoonGame() {
                 {effectiveRtpPct.toFixed(1)}% RTP · {oddsCfg.shortLabel}
               </span>
 
-              <div className="rounded-xl border border-white/10 bg-black/45 px-3 py-1.5 text-right">
+              <div
+                className={`rounded-xl border px-3 py-1 text-right transition ${
+                  lastPayout && lastPayout > 0
+                    ? 'border-emerald-400/50 bg-emerald-500/15 shadow-[0_0_16px_rgba(16,185,129,0.28)]'
+                    : 'border-white/10 bg-black/45'
+                }`}
+              >
                 <span className="block text-[9px] font-bold uppercase tracking-wider text-slate-400">
                   Last Return
                 </span>
                 <strong className="text-xs font-black text-emerald-300 tabular-nums">
-                  {lastPayout === null ? '—' : formatCompactGc(lastPayout)}
+                  {lastPayout === null ? '—' : formatCompactGc(rollingPayout)}
                 </strong>
               </div>
             </div>
           </div>
 
           {/* Last 20 Wheel Results Ribbon + Session EV */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-1.5">
             <div className="flex min-w-0 flex-1 items-center gap-2">
               <span className="shrink-0 text-[10px] font-extrabold uppercase tracking-wider text-emerald-300/80">
                 Last 20
@@ -2260,7 +2509,7 @@ export function MetropolisTycoonGame() {
                           <div className="text-xl font-black text-white tabular-nums">
                             {bonusBoard.totalMult.toLocaleString('en-US')}× →{' '}
                             <span className="text-amber-300">
-                              {formatCompactGc(bonusBoard.finalPayoutGc)}
+                              {formatCompactGc(rollingBoardPayout)}
                             </span>
                           </div>
                           <p className="text-[11px] font-semibold text-emerald-200/85">
@@ -2368,10 +2617,10 @@ export function MetropolisTycoonGame() {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="grid min-w-0 grid-cols-1 gap-3.5 lg:grid-cols-12"
+              className="grid min-w-0 grid-cols-1 gap-2.5 lg:grid-cols-12"
             >
               {/* Left 5 Cols: 54-Segment Money Wheel Stage */}
-              <div className="relative flex min-w-0 flex-col items-center justify-between gap-3 rounded-2xl border border-amber-400/25 bg-[radial-gradient(circle_at_50%_32%,rgba(16,185,129,0.16),transparent_62%),linear-gradient(180deg,#082019_0%,#040c0a_100%)] p-3.5 shadow-2xl lg:col-span-5">
+              <div className="relative flex min-w-0 flex-col items-center justify-between gap-2 rounded-2xl border border-amber-400/25 bg-[radial-gradient(circle_at_50%_32%,rgba(16,185,129,0.16),transparent_62%),linear-gradient(180deg,#082019_0%,#040c0a_100%)] p-2.5 shadow-2xl sm:p-3 lg:col-span-5">
                 <div className="flex w-full items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/45 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-[0.14em] text-amber-200">
                     <Crown className="h-3 w-3" />
@@ -2383,11 +2632,11 @@ export function MetropolisTycoonGame() {
                 </div>
 
                 {/* Canvas 2D Wheel */}
-                <div className="relative flex w-full max-w-[360px] items-center justify-center">
+                <div className="relative flex w-full max-w-[294px] items-center justify-center xl:max-w-[326px]">
                   <canvas
                     ref={wheelCanvasRef}
                     aria-label="54-segment Emerald and Gold Metropolis Tycoon wheel"
-                    className="aspect-square w-full max-w-[350px] select-none"
+                    className="aspect-square w-full select-none"
                   />
 
                   {/* Chance Card Dramatic Flip Overlay */}
@@ -2427,17 +2676,43 @@ export function MetropolisTycoonGame() {
                   </AnimatePresence>
                 </div>
 
-                {/* Live Studio Status Bar */}
-                <div className="w-full rounded-xl border border-white/10 bg-black/55 px-3 py-2 text-center text-xs font-bold text-slate-200">
-                  {statusMessage}
+                {/* Rolling Win Odometer Payout Banner + Live Studio Status Bar */}
+                <div className="w-full space-y-1.5">
+                  <AnimatePresence>
+                    {phase === 'settled' && lastPayout !== null && lastPayout > 0 && (
+                      <motion.div
+                        key={`mt-payout-${lastPayout}-${wheelHistory.length}`}
+                        initial={reducedMotion ? { opacity: 1 } : { opacity: 0, y: 6, scale: 0.96 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0 }}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-emerald-400/60 bg-gradient-to-r from-emerald-500/20 via-amber-400/15 to-emerald-500/20 px-3 py-1.5 shadow-[0_0_22px_rgba(16,185,129,0.28)]"
+                      >
+                        <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.14em] text-emerald-200">
+                          <Trophy className="h-3.5 w-3.5 text-amber-300" />
+                          Payout
+                        </span>
+                        <strong className="text-sm font-black text-amber-300 tabular-nums sm:text-base">
+                          +{formatCredits(rollingPayout)}
+                          {lastWinMult > 0 && (
+                            <span className="ml-1.5 text-[11px] text-emerald-300">
+                              ({lastWinMult.toFixed(2)}×)
+                            </span>
+                          )}
+                        </strong>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                  <div className="w-full rounded-xl border border-white/10 bg-black/55 px-3 py-1.5 text-center text-[11.5px] font-bold text-slate-200">
+                    {statusMessage}
+                  </div>
                 </div>
               </div>
 
               {/* Right 7 Cols: Multi-Spot Betting Board + Adaptive Chips + Direct Board Practice */}
-              <div className="flex min-w-0 flex-col justify-between gap-3.5 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-3.5 shadow-xl lg:col-span-7">
+              <div className="flex min-w-0 flex-col justify-between gap-2.5 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-2.5 shadow-xl sm:p-3 lg:col-span-7">
                 {/* Multi-Spot Grid */}
                 <div>
-                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
                     <span className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
                       Emerald &amp; Gold Betting Board · Tap Spots to Stack Chips
                     </span>
@@ -2447,7 +2722,7 @@ export function MetropolisTycoonGame() {
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 sm:gap-2">
                     {BET_SPOTS.map((spot) => {
                       const staked = activeBets[spot.id] ?? 0
                       const isLanded = phase === 'settled' && landedSegment === spot.id
@@ -2457,7 +2732,7 @@ export function MetropolisTycoonGame() {
                             type="button"
                             disabled={!canEditBets}
                             onClick={() => placeChipOnSpot(spot.id)}
-                            className={`group relative flex w-full flex-col items-center justify-between overflow-hidden rounded-xl border-2 px-2 py-3 text-center transition active:scale-[0.98] disabled:cursor-not-allowed ${
+                            className={`group relative flex w-full flex-col items-center justify-between overflow-hidden rounded-xl border-2 px-2 py-2 text-center transition active:scale-[0.98] disabled:cursor-not-allowed ${
                               isLanded
                                 ? 'ring-2 ring-amber-300 shadow-[0_0_24px_rgba(251,191,36,0.5)]'
                                 : 'hover:brightness-110'
@@ -2526,7 +2801,7 @@ export function MetropolisTycoonGame() {
                 </div>
 
                 {/* Adaptive High-Roller Quick Stakes & One-Click Controls */}
-                <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 p-3">
+                <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 p-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div
                       className="flex flex-wrap items-center gap-1.5"
@@ -2546,7 +2821,7 @@ export function MetropolisTycoonGame() {
                             }}
                             aria-pressed={active}
                             title={`Stake chip: ${formatCredits(chip.amount)}`}
-                            className={`grid h-10 min-w-[42px] place-items-center rounded-full border-2 px-2 text-[10.5px] font-black shadow-md transition tabular-nums disabled:opacity-40 ${
+                            className={`grid h-9 min-w-[38px] place-items-center rounded-full border-2 px-2 text-[10px] font-black shadow-md transition tabular-nums disabled:opacity-40 ${
                               active
                                 ? '-translate-y-0.5 scale-105 ring-2 ring-amber-300 ring-offset-2 ring-offset-slate-950'
                                 : 'opacity-85 hover:opacity-100'
@@ -2604,7 +2879,7 @@ export function MetropolisTycoonGame() {
                 </div>
 
                 {/* Bonus Preview & Direct 3D Board Practice Strip */}
-                <div className="rounded-xl border border-emerald-400/30 bg-emerald-950/25 p-2.5">
+                <div className="rounded-xl border border-emerald-400/30 bg-emerald-950/25 p-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="min-w-0">
                       <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider text-emerald-300">
@@ -2661,7 +2936,7 @@ export function MetropolisTycoonGame() {
                       (!isCarrySpinPending && totalStake > balance)
                     }
                     onClick={handleSpinWheel}
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#00e701] via-[#10b981] to-[#f5cf6b] px-6 py-3 text-sm font-black text-slate-950 shadow-[0_0_26px_rgba(16,185,129,0.38)] transition hover:brightness-110 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45 sm:w-auto"
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#00e701] via-[#10b981] to-[#f5cf6b] px-5 py-2.5 text-sm font-black text-slate-950 shadow-[0_0_26px_rgba(16,185,129,0.38)] transition hover:brightness-110 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45 sm:w-auto"
                   >
                     <Trophy className="h-4 w-4" />
                     <span>

@@ -10,6 +10,7 @@ import { ToastRail } from './ToastRail'
 import { FairnessModal } from './FairnessModal'
 import { MissionAchievementToast } from './MissionAchievementToast'
 import { RewardChestModal } from './RewardChestModal'
+import { StreamHypeOverlay } from './StreamHypeOverlay'
 import { getGame } from '../core/catalog'
 
 const UI_PREFS_KEY = 'gampo_v2_shell_prefs'
@@ -174,6 +175,7 @@ export function CasinoShell({ children, skin: skinProp }: CasinoShellProps) {
       </div>
 
       <MobileNav />
+      <StreamHypeOverlay liveDrawerOpen={prefs.chatOpen} />
       <ToastRail />
       <MissionAchievementToast />
       <RewardChestModal />

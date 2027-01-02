@@ -533,7 +533,6 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
   const pushToast = useWalletStore((state) => state.pushToast)
   const togglePinnedGame = useWalletStore((state) => state.togglePinnedGame)
   const recordGameVisit = useWalletStore((state) => state.recordGameVisit)
-  const dismissedIntros = useWalletStore((state) => state.dismissedIntros)
 
   const collectMode = useBonusHuntStore((s) => s.collectMode)
   const pendingReplay = useBonusHuntStore((s) => s.pendingReplay)
@@ -621,13 +620,13 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
   const liveRtpPct = oddsBoostedRtp(template.nominalRtpPct, oddsMode)
   const workspaceGame = (standalone ? templateId : 'slots') as GameSlug
   const guideSlug = (templateId === 'tome-of-life' ? 'tomeoflife' : templateId) as GameSlug
-  const [guideOpen, setGuideOpen] = useState(() => !dismissedIntros.includes(guideSlug))
+  const [guideOpen, setGuideOpen] = useState(false)
   const [guideInitialTab, setGuideInitialTab] = useState<GameFeatureSplashTab>('guide')
 
   useEffect(() => {
     recordGameVisit(guideSlug)
     setGuideInitialTab('guide')
-    setGuideOpen(!useWalletStore.getState().dismissedIntros.includes(guideSlug))
+    setGuideOpen(false)
   }, [guideSlug, recordGameVisit])
 
   const pinned = useWalletStore((s) => s.pinnedGames.includes(workspaceGame))
@@ -2551,11 +2550,11 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
   )
 
   return (
-    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-      <main className="mx-auto max-w-[1440px] px-3 py-3 sm:px-5 lg:px-6">
-        {/* Top Cinema Breadcrumb & Slot Header Bar */}
+    <div className="min-h-screen overflow-x-clip bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      <main className="mx-auto max-w-[1440px] px-2.5 py-1.5 sm:px-4 sm:py-2 lg:px-5">
+        {/* Top Cinema Breadcrumb & Slot Header Bar (Single clean sleek row) */}
         <header
-          className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border bg-[var(--bg-panel)]/90 px-3.5 py-2 shadow-lg backdrop-blur-md"
+          className="mb-1.5 flex flex-wrap items-center justify-between gap-1.5 rounded-2xl border bg-[var(--bg-panel)]/90 px-3 py-1.5 shadow-lg backdrop-blur-md"
           style={{ borderColor: `${template.atmosphere.accentHex}38` }}
         >
           <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -2683,42 +2682,6 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
               </span>
             )}
 
-            <div className="no-scrollbar hidden items-center gap-1 overflow-x-auto lg:flex">
-              {results.slice(0, 5).map((item) => {
-                const storedReplay = replayByResultId[item.id]
-                if (item.multiplier >= 15 && storedReplay) {
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      disabled={replayBlocked}
-                      title="Watch deterministic replay (0 GC deducted)"
-                      aria-label={`Watch deterministic replay of ${item.multiplier.toFixed(1)}× hit (0 GC deducted)`}
-                      onClick={() => {
-                        playSound('click')
-                        startReplayPlayback(storedReplay)
-                      }}
-                      className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-amber-300/80 bg-gradient-to-r from-amber-400 to-yellow-300 px-2.5 py-0.5 text-[10px] font-black text-slate-950 shadow-[0_0_12px_rgba(251,191,36,0.45)] transition hover:scale-105 hover:brightness-110 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 tabular-nums"
-                    >
-                      ▶ {item.multiplier.toFixed(1)}×
-                    </button>
-                  )
-                }
-                return (
-                  <span
-                    key={item.id}
-                    className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-extrabold tabular-nums ${
-                      item.won
-                        ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)]'
-                        : 'border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
-                    }`}
-                  >
-                    {item.multiplier.toFixed(2)}×
-                  </span>
-                )
-              })}
-            </div>
-
             <button
               type="button"
               onClick={() => {
@@ -2763,7 +2726,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
             boxShadow: `0 0 64px ${template.atmosphere.accentHex}24`,
           }}
         >
-          {/* 16:9 Full-Width Stage */}
+          {/* 16:9 Full-Width Stage — Strict 100dvh above-the-fold fit across 1366×768, 1440×900, 1920×1080 & mobile */}
           <div
             onClick={() => {
               if (preBonusOffer) return
@@ -2776,7 +2739,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
             className={`relative w-full overflow-hidden bg-[#060912] ${
               isFullscreen
                 ? 'flex-1'
-                : 'h-[450px] sm:h-[510px] lg:aspect-[16/9] lg:h-auto lg:max-h-[72vh] lg:min-h-[500px]'
+                : 'h-[min(calc(100dvh-310px),440px)] min-h-[320px] sm:h-[min(calc(100dvh-260px),480px)] md:h-[min(calc(100dvh-225px),560px)] md:min-h-[340px]'
             } ${busy && !preBonusOffer ? 'cursor-pointer' : ''}`}
           >
             <PixiSlotCabinet

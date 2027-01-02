@@ -1,12 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readStorage, writeStorage } from '../../utils/storage.js'
+import { oddsModeStore } from '../oddsModeStore'
 import { STARTING_BALANCE, walletStore } from '../walletStore'
 import type { LedgerEntry } from '../types'
 import {
+  COSMETIC_CATALOG,
   DAILY_MISSIONS,
   DAILY_RELOAD_COOLDOWN_MS,
   DAILY_RELOAD_GC,
   DAILY_STREAK_REWARDS,
+  DEFAULT_EQUIPPED_COSMETICS,
+  GAME_MASTERY_TIERS,
   LIFETIME_MISSIONS,
   MASTERY_BADGES,
   MAX_RAKEBACK_CLAIM_GC,
@@ -14,26 +18,37 @@ import {
   PRACTICE_RAIN_COOLDOWN_MS,
   PRACTICE_RAIN_GC,
   PROGRESSION_STORAGE_KEY,
+  SOLO_BOSS_CHAPTERS,
   VIP_TIERS,
   WEEKLY_BOOST_COOLDOWN_MS,
   WEEKLY_MISSIONS,
   canClaimDailyStreak,
+  computeCareerAnalytics,
+  computeGameMastery,
   computeMonthlyBoostGc,
   computePendingRakeback,
   computeWeeklyBoostGc,
+  evaluateAllBossChapters,
   evaluateBadgeProgress,
+  evaluateBossChapterProgress,
   evaluateMissionProgress,
+  evaluatePrestigeAscension,
   formatCompactGc,
   formatPracticeRainCountdown,
+  getCosmeticsBySlot,
   getIsoWeekKey,
   getMissionScaleForVolume,
   getMonthlyBoostRemainingMs,
+  getPrestigeAscensionRequirement,
+  getPrestigePerks,
   getPrestigeTierDef,
   getScaledMission,
   getVipProgress,
   getVipTierForWagered,
   getWeeklyBoostRemainingMs,
+  makeMasteryCrateId,
   progressionStore,
+  toRomanNumeral,
 } from '../progressionStore'
 
 describe('core/progressionStore', () => {
@@ -812,5 +827,400 @@ describe('core/progressionStore', () => {
     expect(formatCompactGc(11_450_000, false)).toBe('11.45M')
     expect(formatCompactGc(1_000_000_000)).toBe('1B GC')
     expect(formatCompactGc(500)).toBe('500 GC')
+  })
+
+  it('computes Prestige Ascension perks (+5% XP, +2% Rakeback Boost per rank), enforces thresholds, and preserves all career stats non-destructively', () => {
+    expect(toRomanNumeral(1)).toBe('I')
+    expect(toRomanNumeral(4)).toBe('IV')
+    expect(toRomanNumeral(9)).toBe('IX')
+    expect(toRomanNumeral(12)).toBe('XII')
+    expect(toRomanNumeral(4000)).toBe('#4,000')
+
+    const p0 = getPrestigePerks(0)
+    expect(p0.xpMultiplier).toBe(1)
+    expect(p0.rakebackBoostRate).toBe(0)
+
+    const p3 = getPrestigePerks(3)
+    expect(p3.label).toBe('Prestige III')
+    expect(p3.xpMultiplier).toBe(1.15)
+    expect(p3.xpBonusPct).toBe(15)
+    expect(p3.rakebackBoostRate).toBe(0.06)
+    expect(p3.rakebackBoostPct).toBe(6)
+
+    // Unlimited scaling past Rank 10
+    const req12 = getPrestigeAscensionRequirement(12)
+    expect(req12.nextRoman).toBe('XII')
+    expect(req12.minWagered).toBe(2_000_000_000)
+
+    // Bronze LV 1 cannot ascend yet
+    const blocked = progressionStore.getState().ascendPrestige(1_750_000_000_000)
+    expect(blocked.ok).toBe(false)
+    expect(progressionStore.getState().prestigeRank).toBe(0)
+
+    // Prepare rich career state at Silver (2,500 GC)
+    const t0 = 1_750_000_000_000
+    const sampleHistory: LedgerEntry[] = [
+      { id: 'ps1', kind: 'stake', amount: -500, balanceAfter: 2500, game: 'mines', createdAt: t0 },
+      { id: 'pr1', kind: 'return', amount: 1_500, balanceAfter: 4000, game: 'mines', createdAt: t0 + 100, meta: { multiplier: 3 } },
+    ]
+    walletStore.setState({
+      balance: 5_000,
+      totalWagered: 2_500,
+      totalWon: 3_000,
+      level: 11,
+      history: sampleHistory,
+      bestMultiplierByGame: { mines: 3 },
+    })
+    progressionStore.getState().depositToVault(1_000, t0 + 200)
+    progressionStore.getState().claimBadge('first-big-win', 300, 100)
+    progressionStore.getState().equipCosmetic('cabinetGlow', 'cyber-katana-cyan')
+
+    const eval1 = evaluatePrestigeAscension(2_600, 11, 0)
+    expect(eval1.canAscend).toBe(true)
+    expect(eval1.requirement.nextRank).toBe(1)
+
+    const balBefore = walletStore.getState().balance
+    const ascend1 = progressionStore.getState().ascendPrestige(t0 + 500)
+    expect(ascend1.ok).toBe(true)
+    expect(ascend1.newRank).toBe(1)
+    expect(ascend1.tributeGc).toBe(2_500)
+    expect(ascend1.perks.label).toBe('Prestige I')
+    expect(ascend1.perks.xpMultiplier).toBe(1.05)
+    expect(ascend1.perks.rakebackBoostRate).toBe(0.02)
+    expect(walletStore.getState().balance).toBe(balBefore + 2_500)
+
+    // Non-destructive verification: ALL stats, vault, badges, cosmetics, history stay intact!
+    expect(walletStore.getState().totalWagered).toBe(2_500)
+    expect(walletStore.getState().bestMultiplierByGame.mines).toBe(3)
+    expect(progressionStore.getState().vaultBalanceGc).toBe(1_000)
+    expect(progressionStore.getState().claimedBadges).toContain('first-big-win')
+    expect(progressionStore.getState().equippedCosmetics.cabinetGlow).toBe('cyber-katana-cyan')
+
+    // Rakeback boost applies permanently (+2% on Silver 7.5% -> 9.5%!)
+    const rbBoosted = computePendingRakeback(2_500, 0, 100, 1)
+    expect(rbBoosted.baseRate).toBe(0.075)
+    expect(rbBoosted.prestigeBoostRate).toBe(0.02)
+    expect(rbBoosted.rate).toBe(0.095)
+    expect(rbBoosted.rakebackGc).toBe(237.5)
+
+    // XP Multiplier (+5% at Prestige I) applies to subsequent XP awards
+    const xpBefore = progressionStore.getState().bonusVipXp
+    progressionStore.getState().claimBadge('bonus-hunter', 500, 100)
+    expect(progressionStore.getState().bonusVipXp).toBe(xpBefore + 105)
+
+    // Cannot immediately ascend to Prestige II until Gold (15,000 GC) or LV 50
+    expect(progressionStore.getState().ascendPrestige(t0 + 600).ok).toBe(false)
+
+    // Reach Gold (15,000 GC) -> Prestige II unlocks
+    walletStore.setState({ totalWagered: 15_000 })
+    const ascend2 = progressionStore.getState().ascendPrestige(t0 + 700)
+    expect(ascend2.ok).toBe(true)
+    expect(ascend2.newRank).toBe(2)
+    expect(ascend2.perks.xpMultiplier).toBe(1.1)
+    expect(ascend2.perks.rakebackBoostRate).toBe(0.04)
+
+    // Persisted cleanly via writeStorage
+    const persisted = readStorage<Record<string, unknown> | null>(PROGRESSION_STORAGE_KEY, null)
+    expect(persisted?.prestigeRank).toBe(2)
+    expect(persisted?.lastPrestigeAscendedAt).toBe(t0 + 700)
+  })
+
+  it('enforces Cosmetic unlock/equip rules and applies CSS custom properties to document.documentElement', () => {
+    expect(getCosmeticsBySlot('cabinetGlow')).toHaveLength(5)
+    expect(getCosmeticsBySlot('tableFelt')).toHaveLength(4)
+    expect(getCosmeticsBySlot('profileAura')).toHaveLength(5)
+    expect(COSMETIC_CATALOG).toHaveLength(14)
+
+    const cssProps = new Map<string, string>()
+    const dataset: Record<string, string> = {}
+    vi.stubGlobal('document', {
+      documentElement: {
+        style: {
+          setProperty: (k: string, v: string) => {
+            cssProps.set(k, v)
+          },
+        },
+        dataset,
+      },
+    })
+
+    // Defaults start equipped
+    expect(progressionStore.getState().equippedCosmetics).toEqual(DEFAULT_EQUIPPED_COSMETICS)
+
+    // Locked cosmetics fail cleanly
+    expect(progressionStore.getState().equipCosmetic('cabinetGlow', 'celestial-gold').ok).toBe(false)
+    expect(progressionStore.getState().equipCosmetic('tableFelt', 'macau-ruby').ok).toBe(false)
+    expect(progressionStore.getState().equipCosmetic('profileAura', 'sovereign-crown').ok).toBe(false)
+    // Slot mismatch rejected
+    expect(progressionStore.getState().equipCosmetic('cabinetGlow', 'emerald-casino').ok).toBe(false)
+
+    // Unlock via Silver VIP tier -> Cyber Katana Cyan + Midnight Sapphire + Starlight Halo
+    walletStore.setState({ totalWagered: 2_500 })
+    expect(progressionStore.getState().equipCosmetic('cabinetGlow', 'cyber-katana-cyan').ok).toBe(true)
+    expect(progressionStore.getState().equipCosmetic('tableFelt', 'midnight-sapphire').ok).toBe(true)
+    expect(progressionStore.getState().equipCosmetic('profileAura', 'starlight-halo').ok).toBe(true)
+
+    expect(cssProps.get('--gampo-accent-theme')).toBe('#22d3ee')
+    expect(cssProps.get('--gampo-felt-theme')).toBe('#0f2752')
+    expect(cssProps.get('--gampo-aura-theme')).toBe('#38bdf8')
+    expect(dataset.gampoCabinetTheme).toBe('cyber-katana-cyan')
+    expect(dataset.gampoFeltTheme).toBe('midnight-sapphire')
+    expect(dataset.gampoAuraTheme).toBe('starlight-halo')
+
+    // Persisted cleanly via writeStorage
+    const persisted = readStorage<Record<string, unknown> | null>(PROGRESSION_STORAGE_KEY, null)
+    expect(persisted?.equippedCosmetics).toEqual({
+      cabinetGlow: 'cyber-katana-cyan',
+      tableFelt: 'midnight-sapphire',
+      profileAura: 'starlight-halo',
+    })
+  })
+
+  it('evaluates Per-Game 5-Star Mastery (Bronze ★1 -> Mythic ★5) and claims Mastery Crates with idempotency', () => {
+    expect(GAME_MASTERY_TIERS).toHaveLength(5)
+    const now = Date.UTC(2027, 4, 1, 12, 0, 0)
+    const ledger: LedgerEntry[] = []
+
+    // 5 rounds on Mines -> Bronze ★1 (3 wins, 2 losses, peak 6x)
+    for (let i = 0; i < 5; i += 1) {
+      ledger.push({ id: `m-s-${i}`, kind: 'stake', amount: -100, balanceAfter: 900, game: 'mines', createdAt: now + i * 20 })
+      if (i < 3) {
+        const mult = i === 0 ? 6 : 2
+        ledger.push({
+          id: `m-r-${i}`,
+          kind: 'return',
+          amount: 100 * mult,
+          balanceAfter: 900 + 100 * mult,
+          game: 'mines',
+          createdAt: now + i * 20 + 10,
+          meta: { multiplier: mult },
+        })
+      }
+    }
+
+    // 250 rounds on Celestial Princess via generic slots templateId -> Mythic ★5!
+    for (let i = 0; i < 250; i += 1) {
+      ledger.push({
+        id: `cp-s-${i}`,
+        kind: 'stake',
+        amount: -10,
+        balanceAfter: 1000,
+        game: 'slots',
+        createdAt: now + 500 + i * 20,
+        meta: { templateId: 'celestial-princess' },
+      })
+      if (i === 0) {
+        ledger.push({
+          id: `cp-r-${i}`,
+          kind: 'return',
+          amount: 1_200,
+          balanceAfter: 2200,
+          game: 'slots',
+          createdAt: now + 500 + i * 20 + 10,
+          meta: { templateId: 'celestial-princess', multiplier: 120 },
+        })
+      }
+    }
+
+    // Fast-track test: 10 rounds on Crash with a 12x hit -> Silver ★2 (fastTrackRounds: 10, fastTrackMult: 10)
+    for (let i = 0; i < 10; i += 1) {
+      ledger.push({ id: `cr-s-${i}`, kind: 'stake', amount: -50, balanceAfter: 950, game: 'crash', createdAt: now + 9000 + i * 20 })
+      if (i === 0) {
+        ledger.push({
+          id: `cr-r-${i}`,
+          kind: 'return',
+          amount: 600,
+          balanceAfter: 1550,
+          game: 'crash',
+          createdAt: now + 9000 + i * 20 + 10,
+          meta: { multiplier: 12 },
+        })
+      }
+    }
+
+    const mastery = computeGameMastery(ledger)
+    const cp = mastery.find((m) => m.slug === 'celestial-princess')!
+    const crash = mastery.find((m) => m.slug === 'crash')!
+    const mines = mastery.find((m) => m.slug === 'mines')!
+
+    expect(cp.starRank).toBe(5)
+    expect(cp.rankTier).toBe('mythic')
+    expect(cp.rankLabel).toBe('Mythic ★5')
+    expect(cp.nextTier).toBeNull()
+    expect(cp.personalBestMult).toBe(120)
+
+    expect(crash.starRank).toBe(2)
+    expect(crash.rankTier).toBe('silver')
+    expect(crash.personalBestMult).toBe(12)
+
+    expect(mines.starRank).toBe(1)
+    expect(mines.rankTier).toBe('bronze')
+    expect(mines.roundsPlayed).toBe(5)
+    expect(mines.wins).toBe(3)
+    expect(mines.totalStakedGc).toBe(500)
+    expect(mines.totalReturnedGc).toBe(1_000)
+    expect(mines.netProfitGc).toBe(500)
+    expect(mines.netRoiPct).toBe(100)
+
+    // Wire ledger into walletStore and test Mastery Crate claims
+    walletStore.setState({ history: ledger })
+    const bal0 = walletStore.getState().balance
+
+    // Silver crate on Mines is locked (only Bronze ★1)
+    expect(progressionStore.getState().claimMasteryCrate('mines', 2, now).ok).toBe(false)
+
+    // Bronze crate on Mines succeeds (+500 GC, +100 VIP XP)
+    const minesCrate = progressionStore.getState().claimMasteryCrate('mines', 1, now)
+    expect(minesCrate.ok).toBe(true)
+    expect(minesCrate.amountGc).toBe(500)
+    expect(minesCrate.vipXpAdded).toBe(100)
+    expect(walletStore.getState().balance).toBe(bal0 + 500)
+    expect(progressionStore.getState().claimedMasteryIds).toContain(makeMasteryCrateId('mines', 1))
+
+    // Duplicate claim rejected
+    expect(progressionStore.getState().claimMasteryCrate('mines', 1, now + 1).ok).toBe(false)
+
+    // Sweep remaining unlocked crates across Crash (★1, ★2) and Celestial Princess (★1..★5)
+    const balBeforeSweep = walletStore.getState().balance
+    const sweep = progressionStore.getState().claimAllMasteryCrates(now + 2)
+    expect(sweep.ok).toBe(true)
+    // Crash (500 + 1,500 = 2,000) + Celestial Princess (500 + 1,500 + 4,000 + 10,000 + 25,000 = 41,000) = 43,000 GC
+    expect(sweep.claimedCount).toBe(7)
+    expect(sweep.totalGc).toBe(43_000)
+    expect(walletStore.getState().balance).toBe(balBeforeSweep + 43_000)
+
+    // Second sweep finds nothing left
+    expect(progressionStore.getState().claimAllMasteryCrates(now + 3).ok).toBe(false)
+
+    const persisted = readStorage<Record<string, unknown> | null>(PROGRESSION_STORAGE_KEY, null)
+    expect((persisted?.claimedMasteryIds as string[]).length).toBe(8)
+  })
+
+  it('evaluates all 8 Solo Boss Chapters, respects Strict Mode, and unlocks GC + Cosmetics on claim', () => {
+    expect(SOLO_BOSS_CHAPTERS).toHaveLength(8)
+    const now = Date.UTC(2027, 5, 1, 12, 0, 0)
+
+    // Chapter 1: 15x+ on 2 different Anime Slots -> +5,000 GC + celestial-gold
+    const ch1 = SOLO_BOSS_CHAPTERS.find((c) => c.id === 'chapter-1-anime-ascendant')!
+    const oneAnimeLedger: LedgerEntry[] = [
+      { id: 'a1-s', kind: 'stake', amount: -10, balanceAfter: 990, game: 'celestial-princess', createdAt: now },
+      { id: 'a1-r', kind: 'return', amount: 200, balanceAfter: 1190, game: 'celestial-princess', createdAt: now + 10, meta: { multiplier: 20 } },
+    ]
+    const ch1Partial = evaluateBossChapterProgress(ch1, { ledger: oneAnimeLedger })
+    expect(ch1Partial.completedStages).toBe(1)
+    expect(ch1Partial.ready).toBe(false)
+
+    const twoAnimeLedger: LedgerEntry[] = [
+      ...oneAnimeLedger,
+      { id: 'a2-s', kind: 'stake', amount: -10, balanceAfter: 1180, game: 'slots', createdAt: now + 20, meta: { templateId: 'moonlight-trinity' } },
+      { id: 'a2-r', kind: 'return', amount: 180, balanceAfter: 1360, game: 'slots', createdAt: now + 30, meta: { templateId: 'moonlight-trinity', multiplier: 18 } },
+    ]
+    const ch1Ready = evaluateBossChapterProgress(ch1, { ledger: twoAnimeLedger })
+    expect(ch1Ready.completedStages).toBe(2)
+    expect(ch1Ready.ready).toBe(true)
+
+    walletStore.setState({ history: twoAnimeLedger })
+    const bal0 = walletStore.getState().balance
+    const claimCh1 = progressionStore.getState().claimBossChapter(ch1.id, now + 40)
+    expect(claimCh1.ok).toBe(true)
+    expect(claimCh1.amountGc).toBe(5_000)
+    expect(claimCh1.unlockedCosmetics).toEqual(['celestial-gold'])
+    expect(walletStore.getState().balance).toBe(bal0 + 5_000)
+    expect(progressionStore.getState().claimedBossChapterIds).toContain(ch1.id)
+    expect(progressionStore.getState().unlockedCosmeticIds).toContain('celestial-gold')
+    // Can immediately equip unlocked Celestial Gold even at Bronze!
+    expect(progressionStore.getState().equipCosmetic('cabinetGlow', 'celestial-gold').ok).toBe(true)
+    // Duplicate chapter claim rejected
+    expect(progressionStore.getState().claimBossChapter(ch1.id, now + 50).ok).toBe(false)
+
+    // Chapter 5: Strict Mode Legend (50x+ in Strict mode -> +15,000 GC + sovereign-crown)
+    const ch5 = SOLO_BOSS_CHAPTERS.find((c) => c.id === 'chapter-5-strict-legend')!
+    const luckyHitLedger: LedgerEntry[] = [
+      { id: 'lk-s', kind: 'stake', amount: -10, balanceAfter: 990, game: 'limbo', createdAt: now },
+      { id: 'lk-r', kind: 'return', amount: 650, balanceAfter: 1640, game: 'limbo', createdAt: now + 10, meta: { multiplier: 65, oddsMode: 'lucky' } },
+    ]
+    expect(evaluateBossChapterProgress(ch5, { ledger: luckyHitLedger, oddsMode: 'strict' }).ready).toBe(false)
+
+    const strictHitLedger: LedgerEntry[] = [
+      { id: 'st-s', kind: 'stake', amount: -10, balanceAfter: 990, game: 'limbo', createdAt: now },
+      { id: 'st-r', kind: 'return', amount: 550, balanceAfter: 1540, game: 'limbo', createdAt: now + 10, meta: { multiplier: 55, oddsMode: 'strict' } },
+    ]
+    oddsModeStore.getState().setMode('strict')
+    expect(evaluateBossChapterProgress(ch5, { ledger: strictHitLedger, oddsMode: 'strict' }).ready).toBe(true)
+
+    // Build comprehensive ledger unlocking Chapters 2, 3, 4, 5, 6, 7, 8
+    const fullLedger: LedgerEntry[] = [
+      ...twoAnimeLedger,
+      ...strictHitLedger,
+      // 5 precision wins (Mines/Crash/Plinko)
+      ...Array.from({ length: 5 }, (_, i): LedgerEntry[] => [
+        { id: `p-s-${i}`, kind: 'stake', amount: -10, balanceAfter: 1000, game: i % 2 === 0 ? 'mines' : 'crash', createdAt: now + 100 + i * 20 },
+        { id: `p-r-${i}`, kind: 'return', amount: 30, balanceAfter: 1030, game: i % 2 === 0 ? 'mines' : 'crash', createdAt: now + 110 + i * 20, meta: { multiplier: 3 } },
+      ]).flat(),
+      // 3 profitable trades (Leverage Arena & Pulse Markets)
+      ...Array.from({ length: 3 }, (_, i): LedgerEntry[] => [
+        { id: `mk-s-${i}`, kind: 'stake', amount: -50, balanceAfter: 1000, game: i === 0 ? 'leverage-arena' : 'pulse-markets', createdAt: now + 300 + i * 20 },
+        { id: `mk-r-${i}`, kind: 'return', amount: 120, balanceAfter: 1120, game: i === 0 ? 'leverage-arena' : 'pulse-markets', createdAt: now + 310 + i * 20, meta: { multiplier: 2.4 } },
+      ]).flat(),
+      // 5 table wins (Blackjack & Poker)
+      ...Array.from({ length: 5 }, (_, i): LedgerEntry[] => [
+        { id: `tb-s-${i}`, kind: 'stake', amount: -25, balanceAfter: 1000, game: i < 3 ? 'blackjack' : 'poker', createdAt: now + 500 + i * 20 },
+        { id: `tb-r-${i}`, kind: 'return', amount: 50, balanceAfter: 1050, game: i < 3 ? 'blackjack' : 'poker', createdAt: now + 510 + i * 20, meta: { multiplier: 2 } },
+      ]).flat(),
+      // 100x+ show hit for Chapter 6 & Chapter 8
+      { id: 'sh-s', kind: 'stake', amount: -10, balanceAfter: 990, game: 'crazy-wheel', createdAt: now + 800 },
+      { id: 'sh-r', kind: 'return', amount: 1_200, balanceAfter: 2190, game: 'crazy-wheel', createdAt: now + 810, meta: { multiplier: 120 } },
+    ]
+
+    walletStore.setState({
+      balance: 20_000,
+      totalWagered: 30_000,
+      totalWon: 34_500,
+      history: fullLedger,
+    })
+    progressionStore.getState().depositToVault(2_000, now + 900)
+    progressionStore.getState().ascendPrestige(now + 910)
+
+    const allEval = evaluateAllBossChapters({
+      ledger: fullLedger,
+      totalWagered: 30_000,
+      vaultBalanceGc: 2_000,
+      prestigeRank: 1,
+      oddsMode: 'strict',
+    })
+    expect(allEval.every((c) => c.ready)).toBe(true)
+
+    // Claim Chapter 4 (Macau Ruby) & Chapter 5 (Sovereign Crown) & Chapter 8 (Obsidian Royal + Apex Overdrive)
+    const c4 = progressionStore.getState().claimBossChapter('chapter-4-table-shark', now + 920)
+    expect(c4.ok).toBe(true)
+    expect(c4.amountGc).toBe(8_000)
+    expect(c4.unlockedCosmetics).toEqual(['macau-ruby'])
+
+    const c5 = progressionStore.getState().claimBossChapter('chapter-5-strict-legend', now + 930)
+    expect(c5.ok).toBe(true)
+    expect(c5.amountGc).toBe(15_000)
+    expect(c5.unlockedCosmetics).toEqual(['sovereign-crown'])
+
+    const c8 = progressionStore.getState().claimBossChapter('chapter-8-apex-omnibus', now + 940)
+    expect(c8.ok).toBe(true)
+    expect(c8.amountGc).toBe(25_000)
+    expect(c8.unlockedCosmetics).toEqual(['obsidian-royal', 'apex-overdrive'])
+
+    // Verify career analytics selector
+    const analytics = computeCareerAnalytics({
+      ledger: fullLedger,
+      totalWagered: 30_000,
+      totalWon: 34_500,
+    })
+    expect(analytics.trueNetPnlGc).toBe(4_500)
+    expect(analytics.lifetimeWageredGc).toBe(30_000)
+    expect(analytics.peakMultiplier).toBe(120)
+    expect(analytics.longestWinStreak).toBeGreaterThanOrEqual(5)
+    expect(analytics.favoriteArena).not.toBeNull()
+
+    const persisted = readStorage<Record<string, unknown> | null>(PROGRESSION_STORAGE_KEY, null)
+    expect(persisted?.claimedBossChapterIds).toContain('chapter-5-strict-legend')
+    expect(persisted?.unlockedCosmeticIds).toContain('sovereign-crown')
+    expect(persisted?.unlockedCosmeticIds).toContain('apex-overdrive')
   })
 })

@@ -20,7 +20,8 @@ export interface PulseWindowSpec {
   tagline: string
 }
 
-export const PULSE_BASE_RTP_PCT = 96.5
+export const PULSE_BASE_RTP_PCT = 96.0
+export const PARLAY_STRICT_MAX_EV = 0.975
 export const FLASH_LOCKOUT_SECONDS = 2
 export const LOCKOUT_SECONDS = 3
 export const MICRO_TICK_INTERVAL_MS = 250
@@ -29,8 +30,8 @@ export const MAX_IMPLIED_PROB = 0.95
 export const EARLY_CASHOUT_SPREAD = 0.99
 export const BULLSEYE_BAND_PCT = 0.0003 // ±0.03%
 export const BREAKOUT_BAND_PCT = 0.0012 // ±0.12%
-export const BULLSEYE_BASE_MULTIPLIER = 6.5
-export const BREAKOUT_BASE_MULTIPLIER = 8.5
+export const BULLSEYE_BASE_MULTIPLIER = 5.8
+export const BREAKOUT_BASE_MULTIPLIER = 7.2
 export const PARLAY_MIN_LEGS = 2
 export const PARLAY_MAX_LEGS = 4
 
@@ -248,7 +249,7 @@ export function getAssetVolScale(assetId: LiveAssetId): number {
  * smooth logistic normal-CDF approximation `1 / (1 + exp(-1.702 * z))`.
  *
  * Clamps implied probabilities cleanly to [0.05, 0.95] and applies
- * `oddsBoostedRtp(96.5, oddsMode)` for transparent Polymarket share multipliers.
+ * `oddsBoostedRtp(96.0, oddsMode)` for transparent Pulse Markets share multipliers.
  */
 export function computeBinaryPricing(params: {
   currentPrice: number
@@ -291,8 +292,8 @@ export function computeBinaryPricing(params: {
   const effectiveRtpPct = oddsBoostedRtp(PULSE_BASE_RTP_PCT, oddsMode)
   const rtpFactor = effectiveRtpPct / 100
 
-  const yesMultiplier = round2(Math.max(1.02, rtpFactor / pYes))
-  const noMultiplier = round2(Math.max(1.02, rtpFactor / pNo))
+  const yesMultiplier = round2(Math.max(1.01, rtpFactor / pYes))
+  const noMultiplier = round2(Math.max(1.01, rtpFactor / pNo))
 
   return {
     pYes,
@@ -962,16 +963,17 @@ export interface SettledParlayOutcome {
 }
 
 /**
- * Parlay Boost Ladder for Multi-Asset Parlays:
- *  - 2 legs -> +5%
- *  - 3 legs -> +15%
- *  - 4 legs -> +30%
+ * Parlay Boost Ladder for Multi-Asset Parlays (calibrated so Strict-mode EV
+ * stays squarely around ~96.0% and never exceeds 97.5%):
+ *  - 2 legs -> +4%  (0.96^2 × 1.04 = 95.85% EV)
+ *  - 3 legs -> +8%  (0.96^3 × 1.08 = 95.55% EV)
+ *  - 4 legs -> +13% (0.96^4 × 1.13 = 95.98% EV)
  */
 export function getParlayBoostPct(legCount: number): number {
   const n = Math.floor(Number.isFinite(legCount) ? legCount : 0)
-  if (n >= 4) return 30
-  if (n === 3) return 15
-  if (n === 2) return 5
+  if (n >= 4) return 13
+  if (n === 3) return 8
+  if (n === 2) return 4
   return 0
 }
 
@@ -1023,7 +1025,13 @@ export function computeMultiAssetParlayQuote(params: {
   const baseMultiplier = legCount > 0 ? round2(rawBase) : 0
   const boostPct = valid ? getParlayBoostPct(legCount) : 0
   const boostFactor = round4(1 + boostPct / 100)
-  const combinedMultiplier = valid ? round2(rawBase * boostFactor) : baseMultiplier
+  const resolvedMode: OddsMode = oddsMode ?? 'strict'
+  const jointImpliedProb = quotedLegs.reduce((acc, item) => acc * item.impliedProb, 1)
+  let combinedMultiplier = valid ? round2(rawBase * boostFactor) : baseMultiplier
+  if (valid && resolvedMode === 'strict' && jointImpliedProb > 0) {
+    const strictMaxMult = Math.floor((PARLAY_STRICT_MAX_EV / jointImpliedProb) * 100) / 100
+    combinedMultiplier = Math.min(combinedMultiplier, Math.max(baseMultiplier, strictMaxMult))
+  }
   const label = valid
     ? `${legCount}-Leg Parlay · ${combinedMultiplier.toFixed(2)}× + ${boostPct}% Parlay Boost!`
     : `Select ${PARLAY_MIN_LEGS}–${PARLAY_MAX_LEGS} assets to build a Parlay`
@@ -1105,8 +1113,14 @@ export function settleMultiAssetParlay(params: {
     effectiveMultiplier = ticket.combinedMultiplier
   } else {
     const survivingBase = winningLegs.reduce((acc, item) => acc * item.leg.legMultiplier, 1)
+    const survivingProb = winningLegs.reduce((acc, item) => acc * item.leg.impliedProb, 1)
     const survivingBoostPct = getParlayBoostPct(winningLegs.length)
-    effectiveMultiplier = round2(survivingBase * (1 + survivingBoostPct / 100))
+    const rawSurviving = round2(survivingBase * (1 + survivingBoostPct / 100))
+    const survivingEvCap =
+      survivingProb > 0
+        ? Math.floor((PARLAY_STRICT_MAX_EV / survivingProb) * 100) / 100
+        : rawSurviving
+    effectiveMultiplier = Math.min(rawSurviving, Math.max(round2(survivingBase), survivingEvCap))
   }
 
   const payout = round2(ticket.stake * effectiveMultiplier)

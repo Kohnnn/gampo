@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import confetti from 'canvas-confetti'
 import {
   Crown,
@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import { playSound } from '../../core/audio'
 import { formatCredits, round2 } from '../../core/format'
+import { triggerHaptic } from '../../core/haptics'
 import {
   getOddsModeConfig,
   oddsBoostedRtp,
@@ -22,8 +23,64 @@ import { nextFloat, nextRoll } from '../../core/rng'
 import type { BetResult, FairnessReceipt, GameSlug } from '../../core/types'
 import { useWalletStore, walletStore } from '../../core/walletStore'
 import { useGameSpacebar } from '../../core/useGameSpacebar'
+import { PixiLive2DMascot, type PixiLive2DMascotProps } from '../../engines/slot/PixiLive2DMascot'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
-import { Live2DTableHost, type TableHostMood } from '../../ui/Live2DTableHost'
+
+type PachinkoHostMood = PixiLive2DMascotProps['mood']
+
+const PACHINKO_HOST_QUIPS = [
+  'CHASE THE GLOWING DOUBLE BUCKETS!',
+  'STICKY SCATTERS NUDGING HOT!',
+  'TOP-UP WHEEL JUICING THE WALL!',
+  '10,000× NEON WALL LIVE!',
+  'PLASMA PUCK READY TO DROP!',
+] as const
+
+const PACHINKO_MOOD_META: Record<PachinkoHostMood, { label: string; dotHex: string }> = {
+  idle: { label: 'LIVE', dotHex: '#34d399' },
+  tease: { label: 'DROP', dotHex: '#f59e0b' },
+  attack: { label: 'SPIN', dotHex: '#38bdf8' },
+  win: { label: 'WIN', dotHex: '#10d978' },
+  celebrate: { label: 'WIN', dotHex: '#10d978' },
+  overdrive: { label: '2× DBL', dotHex: '#fde047' },
+  'near-miss': { label: 'NEXT', dotHex: '#f43f5e' },
+}
+
+function useRollingOdometer(target: number, durationMs = 760, reducedMotion = false): number {
+  const [display, setDisplay] = useState(target)
+  const rafRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current)
+      rafRef.current = null
+    }
+    if (reducedMotion || !Number.isFinite(target) || target <= 0) {
+      setDisplay(target)
+      return
+    }
+    const startTime = performance.now()
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - startTime) / durationMs)
+      const eased = 1 - Math.pow(1 - t, 3)
+      setDisplay(t >= 1 ? target : round2(target * eased))
+      if (t < 1) {
+        rafRef.current = window.requestAnimationFrame(tick)
+      } else {
+        rafRef.current = null
+      }
+    }
+    rafRef.current = window.requestAnimationFrame(tick)
+    return () => {
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current)
+        rafRef.current = null
+      }
+    }
+  }, [target, durationMs, reducedMotion])
+
+  return display
+}
 
 // ---------------------------------------------------------------------------
 // Constants & Types
@@ -741,7 +798,9 @@ function renderPachinkoWallCanvas(
 export function CrazyPachinkoGame() {
   const balance = useWalletStore((s) => s.balance)
   const turboMode = useWalletStore((s) => s.turboMode)
-  const reducedMotion = useWalletStore((s) => s.reducedMotion)
+  const storeReducedMotion = useWalletStore((s) => s.reducedMotion)
+  const osReducedMotion = useReducedMotion()
+  const reducedMotion = Boolean(osReducedMotion || storeReducedMotion)
   const oddsMode = oddsModeStore((s) => s.mode)
   const oddsCfg = getOddsModeConfig(oddsMode)
   const effectiveRtpPct = oddsBoostedRtp(BASE_RTP_PCT, oddsMode)
@@ -786,10 +845,15 @@ export function CrazyPachinkoGame() {
   )
 
   // Live Studio Host, History & Celebration
-  const [hostMood, setHostMood] = useState<TableHostMood>('idle')
+  const [hostMood, setHostMood] = useState<PachinkoHostMood>('idle')
   const [hostCallout, setHostCallout] = useState<string>(
     'CRAZY PACHINKO LIVE — HIT DOUBLE TO CASCADE UP TO 10,000×!',
   )
+  const [hostHypeSeq, setHostHypeSeq] = useState(0)
+  const [hostHypeQuip, setHostHypeQuip] = useState<string | null>(null)
+  const [hostImgFailed, setHostImgFailed] = useState(false)
+  const hostHypeTimerRef = useRef<number | null>(null)
+  const [lastWinMult, setLastWinMult] = useState<number>(0)
   const [dropHistory, setDropHistory] = useState<DropHistoryItem[]>([])
   const [results, setResults] = useState<BetResult[]>([])
   const [bigWin, setBigWin] = useState<{
@@ -798,6 +862,25 @@ export function CrazyPachinkoGame() {
     hitContext?: string
     hitSubdetail?: string
   } | null>(null)
+
+  const rollingReturnGc = useRollingOdometer(lastReturnGc ?? 0, turboMode ? 420 : 780, reducedMotion)
+
+  const handleHostHypeTap = useCallback(() => {
+    playSound('chip')
+    triggerHaptic('tap')
+    setHostHypeSeq((prev) => {
+      const next = prev + 1
+      setHostHypeQuip(PACHINKO_HOST_QUIPS[prev % PACHINKO_HOST_QUIPS.length])
+      return next
+    })
+    if (hostHypeTimerRef.current !== null) {
+      window.clearTimeout(hostHypeTimerRef.current)
+    }
+    hostHypeTimerRef.current = window.setTimeout(() => {
+      hostHypeTimerRef.current = null
+      setHostHypeQuip(null)
+    }, 2200)
+  }, [])
 
   // Refs for 60fps Canvas Physics Engine
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -868,6 +951,10 @@ export function CrazyPachinkoGame() {
     mountedRef.current = true
     return () => {
       mountedRef.current = false
+      if (hostHypeTimerRef.current !== null) {
+        window.clearTimeout(hostHypeTimerRef.current)
+        hostHypeTimerRef.current = null
+      }
       clearTimers()
       if (rafRef.current !== null) {
         window.cancelAnimationFrame(rafRef.current)
@@ -982,6 +1069,7 @@ export function CrazyPachinkoGame() {
           playSound('wheelLand')
           playSound('slotThunder')
           playSound('slotSpotDouble', { step: Math.min(8, nextDoubles * 2) })
+          triggerHaptic('teasePulse')
           confetti({ particleCount: 55, spread: 70, origin: { y: 0.56 } })
 
           const surgeLabel =
@@ -989,7 +1077,7 @@ export function CrazyPachinkoGame() {
               ? 'DOUBLE! ALL WALL MULTIPLIERS 2×!'
               : `${nextDoubles}× DOUBLE CASCADE! RE-DROPPING!`
           setDoubleBannerText(surgeLabel)
-          setHostMood('bigwin')
+          setHostMood('overdrive')
           setHostCallout(surgeLabel)
           setStatusMessage(
             `DOUBLE HIT (#${nextDoubles})! Every multiplier on the wall doubled (up to 10,000×) — dropping puck again!`,
@@ -1038,6 +1126,7 @@ export function CrazyPachinkoGame() {
 
       if (effectiveMult >= 5 || rawMult >= 35 || ctx.doublesHit > 0) {
         playSound('bigwin')
+        triggerHaptic('bigWin')
         setBigWin({
           amount: returnGc,
           multiplier: Math.max(effectiveMult, rawMult),
@@ -1047,21 +1136,24 @@ export function CrazyPachinkoGame() {
               ? `${ctx.doublesHit}× DOUBLE Cascade · Slot Boost ${ctx.slotBoost}×`
               : `Slot Boost ${ctx.slotBoost}× · Effective ${effectiveMult.toFixed(2)}× Return`,
         })
-        setHostMood('bigwin')
+        setHostMood('overdrive')
         setHostCallout(`PACHINKO JACKPOT! ${rawMult.toLocaleString()}× → ${formatCompactGc(returnGc)}!`)
         confetti({ particleCount: 115, spread: 85, origin: { y: 0.52 } })
       } else if (returnGc >= ctx.totalStakeSpent) {
         playSound('win')
-        setHostMood('win')
+        triggerHaptic('win')
+        setHostMood('celebrate')
         setHostCallout(`CLEAN LANDING! ${rawMult}× BUCKET → ${formatCompactGc(returnGc)}!`)
         confetti({ particleCount: 42, spread: 58, origin: { y: 0.58 } })
       } else {
         playSound('win', { volumeScale: 0.65 })
+        if (returnGc > 0) triggerHaptic('win')
         setHostMood('idle')
         setHostCallout(`LANDED ${rawMult}× (${formatCompactGc(returnGc)}) — READY FOR NEXT DROP!`)
       }
 
       setLastReturnGc(returnGc)
+      setLastWinMult(rawMult)
       setStatusMessage(
         `Puck landed in Bucket #${bucketIdx + 1} (${rawMult.toLocaleString()}×${
           ctx.doublesHit > 0 ? ` after ${ctx.doublesHit}× DOUBLE cascade` : ''
@@ -1437,8 +1529,9 @@ export function CrazyPachinkoGame() {
       }
 
       setPhase('top-up')
-      setHostMood('bigwin')
+      setHostMood('overdrive')
       playSound('slotBonusIntro')
+      triggerHaptic('teasePulse')
       const modeTitle =
         mode === 'super-40x'
           ? `SUPER DROP ${boostMult}× WALL BOOST!`
@@ -1485,9 +1578,10 @@ export function CrazyPachinkoGame() {
     }
 
     setSlotSpinning(true)
-    setHostMood('deal')
+    setHostMood('attack')
     setHostCallout('SPINNING QUALIFIER — STICKY SCATTERS NUDGE DOWN 1 ROW!')
     playSound('slotStart')
+    triggerHaptic('spinKick')
 
     const nextSpinNum = slotSpinsCount + 1
     setSlotSpinsCount(nextSpinNum)
@@ -1614,12 +1708,15 @@ export function CrazyPachinkoGame() {
         })
         setLastSlotWinGc(lineReturnGc)
         setLastReturnGc(lineReturnGc)
+        setLastWinMult(round2(boostedLineMult))
         playSound('slotWinLine')
+        triggerHaptic('win')
       }
 
       if (scatterCells.length >= 3) {
         // QUALIFIED FOR GIANT PACHINKO WALL!
         playSound('slotScatter')
+        triggerHaptic('teasePulse')
         const scatterMultSum = scatterCells.reduce(
           (sum, sc) => sum + (sc.mult ?? 1),
           0,
@@ -1633,7 +1730,8 @@ export function CrazyPachinkoGame() {
       } else if (scatterCells.length > 0) {
         const stickyStillOn = decoratedGrid.flat().filter((c) => c.sticky).length
         playSound('slotStickyLock')
-        setHostMood('tension')
+        triggerHaptic('teasePulse')
+        setHostMood('tease')
         setHostCallout(
           `${scatterCells.length}/3 SCATTERS! ${
             stickyStillOn > 0
@@ -1647,7 +1745,7 @@ export function CrazyPachinkoGame() {
           } ${stickyStillOn > 0 ? `${stickyStillOn} scatter(s) stay sticky & nudge down next spin!` : ''}`,
         )
       } else {
-        setHostMood(lineMultTotal > 0 ? 'win' : 'idle')
+        setHostMood(lineMultTotal > 0 ? 'celebrate' : 'idle')
         setHostCallout(
           lineMultTotal > 0
             ? `LINE HIT! +${formatCompactGc(round2(baseStake * lineMultTotal))} RETURN!`
@@ -1696,6 +1794,7 @@ export function CrazyPachinkoGame() {
 
       clearTimers()
       setBigWin(null)
+      triggerHaptic('spinKick')
       const proof = nextRoll(GAME_SLUG)
 
       // Roll deterministic scatter boost for direct feature entry
@@ -1742,7 +1841,9 @@ export function CrazyPachinkoGame() {
 
     ctx.totalStakeSpent = round2(ctx.totalStakeSpent + topUpCost)
     setTopUpSpinning(true)
+    setHostMood('attack')
     playSound('spin')
+    triggerHaptic('spinKick')
 
     const segIdx = drawInt(
       `crazy-pachinko:topup:seg:${ctx.receipt.nonce}:${topUpSpinsUsed}`,
@@ -1798,7 +1899,8 @@ export function CrazyPachinkoGame() {
   const handleLaunchWallDrop = useCallback(() => {
     if (phase !== 'top-up' || topUpSpinning || !activeBonusRef.current) return
     setPhase('dropping')
-    setHostMood('tension')
+    setHostMood('tease')
+    triggerHaptic('spinKick')
     setHostCallout('PUCK RELEASED — WATCH FOR THE GLOWING DOUBLE BUCKETS!')
     setStatusMessage('Golden plasma puck bouncing down the staggered crystal peg wall...')
     launchPhysicsPuck('initial')
@@ -1859,20 +1961,141 @@ export function CrazyPachinkoGame() {
       activeRound={phase === 'dropping' || phase === 'top-up' || slotSpinning}
       results={results}
     >
-      <div className="mx-auto flex w-full max-w-[1360px] flex-col gap-3.5 overflow-x-hidden">
-        {/* Studio Header: Live2D Host + Phase Stepper + 20-Drop History Ribbon */}
-        <div className="flex flex-col gap-2.5 rounded-2xl border border-amber-400/30 bg-[radial-gradient(circle_at_top_left,rgba(250,204,21,0.18),transparent_48%),radial-gradient(circle_at_top_right,rgba(232,121,249,0.16),transparent_45%),linear-gradient(180deg,#1a0f29_0%,#090a14_100%)] p-3 shadow-2xl sm:p-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <div className="min-w-0 flex-1">
-              <Live2DTableHost
-                hostId="baccarat"
-                mood={hostMood}
-                callout={hostCallout}
-                compact
-              />
-            </div>
+      <div className="mx-auto flex w-full min-w-0 max-w-[1360px] flex-col gap-2.5 overflow-x-hidden">
+        {/* Studio Header: WebGL Live2D Host + Phase Stepper + Rolling Odometer + 20-Drop History Ribbon */}
+        <div className="flex min-w-0 flex-col gap-2 rounded-2xl border border-amber-400/30 bg-[radial-gradient(circle_at_top_left,rgba(250,204,21,0.18),transparent_48%),radial-gradient(circle_at_top_right,rgba(232,121,249,0.16),transparent_45%),linear-gradient(180deg,#1a0f29_0%,#090a14_100%)] p-2.5 shadow-2xl sm:p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {/* Compact WebGL <PixiLive2DMascot compactCameo /> Pachinko Studio Host */}
+            {(() => {
+              const activeCallout = hostHypeQuip ?? hostCallout
+              const effectiveMood: PachinkoHostMood =
+                hostHypeQuip !== null && hostMood === 'idle' ? 'celebrate' : hostMood
+              const moodMeta = PACHINKO_MOOD_META[effectiveMood]
+              const isExcited =
+                hostHypeQuip !== null ||
+                effectiveMood === 'celebrate' ||
+                effectiveMood === 'overdrive'
+              const ringHex =
+                effectiveMood === 'near-miss'
+                  ? '#f43f5e'
+                  : effectiveMood === 'overdrive'
+                    ? '#fde047'
+                    : isExcited
+                      ? '#e879f9'
+                      : '#facc15'
+              return (
+                <button
+                  type="button"
+                  onClick={handleHostHypeTap}
+                  data-studio-host="crazy-pachinko"
+                  data-host-mood={effectiveMood}
+                  aria-label={`Miko, Pachinko Wall Host. ${activeCallout}. Tap to hype.`}
+                  title="Tap Miko (Pachinko Host) to hype!"
+                  style={{
+                    borderColor: `${ringHex}75`,
+                    boxShadow: isExcited
+                      ? `0 0 20px ${ringHex}45, inset 0 1px 0 rgba(255,255,255,0.2)`
+                      : '0 6px 16px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255,255,255,0.12)',
+                  }}
+                  className="group relative flex min-w-0 max-w-full flex-1 cursor-pointer items-center gap-2 rounded-2xl border bg-[linear-gradient(145deg,rgba(46,14,42,0.94)_0%,rgba(16,8,24,0.97)_100%)] px-2 py-1.5 text-left transition-shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+                >
+                  <div
+                    className="relative h-12 w-12 shrink-0 overflow-hidden rounded-xl border-2 bg-black/55 sm:h-14 sm:w-14"
+                    style={{
+                      borderColor: ringHex,
+                      boxShadow: isExcited ? `0 0 16px ${ringHex}88` : `0 0 8px ${ringHex}33`,
+                    }}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 opacity-75"
+                      style={{
+                        background: `radial-gradient(circle at 50% 28%, ${ringHex}44 0%, transparent 72%)`,
+                      }}
+                    />
+                    {!hostImgFailed ? (
+                      <div className="pointer-events-none absolute left-1/2 top-0 h-[152%] w-[122%] -translate-x-1/2">
+                        <PixiLive2DMascot
+                          src="/assets/games/slots/mascots/miko-spirit.webp"
+                          winPoseAsset="/assets/games/slots/mascots/miko-spirit-win.webp"
+                          alt="Miko — Pachinko Wall Host"
+                          mood={effectiveMood}
+                          accentHex="#facc15"
+                          secondaryHex="#e879f9"
+                          hypePulseSeq={hostHypeSeq}
+                          streakLevel={
+                            effectiveMood === 'overdrive' ? 3 : effectiveMood === 'celebrate' ? 1 : 0
+                          }
+                          enablePointerTracking
+                          reducedMotion={reducedMotion}
+                          compactCameo
+                          onError={() => setHostImgFailed(true)}
+                          className="h-full w-full"
+                        />
+                      </div>
+                    ) : (
+                      <div className="grid h-full w-full place-items-center text-amber-300">
+                        <Crown className="h-4 w-4" />
+                      </div>
+                    )}
+                    {!reducedMotion && effectiveMood === 'overdrive' && (
+                      <motion.span
+                        aria-hidden="true"
+                        animate={{ opacity: [0.25, 0.85, 0.25] }}
+                        transition={{ duration: 0.85, repeat: Infinity, ease: 'easeInOut' }}
+                        className="pointer-events-none absolute inset-0 rounded-[10px] ring-2 ring-inset ring-amber-300"
+                      />
+                    )}
+                  </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate text-xs font-black leading-none text-white">
+                        Miko
+                      </span>
+                      <span className="shrink-0 rounded-full border border-fuchsia-400/55 bg-fuchsia-500/18 px-1.5 py-0.5 text-[8.5px] font-black uppercase leading-none tracking-wider text-fuchsia-200">
+                        Pachinko Host
+                      </span>
+                      <span className="ml-auto hidden shrink-0 items-center gap-1 text-[8.5px] font-black uppercase tracking-wider text-slate-300/85 sm:inline-flex">
+                        <span
+                          className="h-1.5 w-1.5 rounded-full"
+                          style={{
+                            backgroundColor: moodMeta.dotHex,
+                            boxShadow: `0 0 6px ${moodMeta.dotHex}`,
+                          }}
+                        />
+                        {moodMeta.label}
+                      </span>
+                    </div>
+                    <div className="relative min-h-[20px]">
+                      <AnimatePresence mode="wait">
+                        <motion.div
+                          key={`${activeCallout}-${hostHypeSeq}`}
+                          initial={reducedMotion ? { opacity: 1 } : { opacity: 0, scale: 0.94, x: -4 }}
+                          animate={{ opacity: 1, scale: 1, x: 0 }}
+                          exit={{ opacity: 0 }}
+                          transition={{ duration: 0.16 }}
+                          className="inline-flex max-w-full items-center gap-1 rounded-lg border px-2 py-0.5"
+                          style={{
+                            borderColor: `${ringHex}75`,
+                            backgroundColor: 'rgba(10, 6, 20, 0.88)',
+                          }}
+                        >
+                          {isExcited && (
+                            <Sparkles className="h-2.5 w-2.5 shrink-0 text-amber-300" />
+                          )}
+                          <span className="truncate text-[10px] font-black uppercase tracking-[0.05em] text-amber-100">
+                            {activeCallout}
+                          </span>
+                        </motion.div>
+                      </AnimatePresence>
+                    </div>
+                  </div>
+                </button>
+              )
+            })()}
+
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
               <span
                 className="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[10.5px] font-black tabular-nums"
                 style={{
@@ -1913,19 +2136,25 @@ export function CrazyPachinkoGame() {
                 </span>
               </div>
 
-              <div className="rounded-xl border border-amber-400/25 bg-black/45 px-3 py-1.5 text-right">
+              <div
+                className={`rounded-xl border px-3 py-1 text-right transition ${
+                  lastReturnGc && lastReturnGc > 0
+                    ? 'border-emerald-400/50 bg-emerald-500/15 shadow-[0_0_16px_rgba(16,185,129,0.28)]'
+                    : 'border-amber-400/25 bg-black/45'
+                }`}
+              >
                 <span className="block text-[9px] font-bold uppercase tracking-wider text-slate-400">
                   Last Return
                 </span>
                 <strong className="text-xs font-black text-emerald-300 tabular-nums">
-                  {lastReturnGc === null ? '—' : formatCompactGc(lastReturnGc)}
+                  {lastReturnGc === null ? '—' : formatCompactGc(rollingReturnGc)}
                 </strong>
               </div>
             </div>
           </div>
 
           {/* 20-Drop History Ribbon */}
-          <div className="flex items-center gap-2 border-t border-white/10 pt-2">
+          <div className="flex min-w-0 items-center gap-2 border-t border-white/10 pt-1.5">
             <span className="shrink-0 text-[10px] font-extrabold uppercase tracking-wider text-amber-300/90">
               Last 20 Drops
             </span>
@@ -1934,7 +2163,7 @@ export function CrazyPachinkoGame() {
               className="no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto"
             >
               {dropHistory.length === 0 ? (
-                <span className="text-[11px] font-semibold text-slate-400">
+                <span className="truncate text-[11px] font-semibold text-slate-400">
                   Qualify via 3+ Sticky Scatters or launch a Direct Drop to populate the 20-drop ribbon
                 </span>
               ) : (
@@ -1963,10 +2192,10 @@ export function CrazyPachinkoGame() {
         </div>
 
         {/* Main Studio Arena: Left Giant 60fps Peg-Wall | Right Phase 1 Slot / Top-Up / Controls */}
-        <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
+        <div className="grid min-w-0 grid-cols-1 gap-2.5 lg:grid-cols-12">
           {/* Giant 60fps Obsidian-and-Gold Physics Peg-Wall (7 cols on Desktop) */}
           <div
-            className={`relative flex min-w-0 flex-col justify-between gap-2.5 rounded-2xl border-2 bg-[radial-gradient(circle_at_top,rgba(250,204,21,0.16),transparent_55%),linear-gradient(180deg,#120a21_0%,#070811_100%)] p-3 shadow-2xl transition lg:col-span-7 ${
+            className={`relative flex min-w-0 flex-col justify-between gap-2 rounded-2xl border-2 bg-[radial-gradient(circle_at_top,rgba(250,204,21,0.16),transparent_55%),linear-gradient(180deg,#120a21_0%,#070811_100%)] p-2.5 shadow-2xl transition lg:col-span-7 ${
               phase === 'dropping'
                 ? 'order-1 border-amber-300/85 shadow-[0_0_38px_rgba(250,204,21,0.28)]'
                 : phase === 'top-up'
@@ -2012,7 +2241,7 @@ export function CrazyPachinkoGame() {
                   : { x: 0, y: 0 }
               }
               transition={{ duration: 0.42, ease: 'easeOut' }}
-              className="relative mx-auto w-full max-w-[680px] overflow-hidden rounded-xl border border-amber-400/30 bg-[#080712]"
+              className="relative mx-auto w-full max-w-[536px] overflow-hidden rounded-xl border border-amber-400/30 bg-[#080712] xl:max-w-[576px]"
             >
               <canvas
                 ref={canvasRef}
@@ -2088,15 +2317,41 @@ export function CrazyPachinkoGame() {
               })}
             </div>
 
-            {/* Wall Status Bar */}
-            <div className="rounded-xl border border-white/10 bg-slate-950/80 px-3 py-2 text-center text-xs font-bold text-slate-200">
-              {statusMessage}
+            {/* Rolling Win Odometer Payout Banner + Wall Status Bar */}
+            <div className="space-y-1.5">
+              <AnimatePresence>
+                {phase === 'settled' && lastReturnGc !== null && lastReturnGc > 0 && (
+                  <motion.div
+                    key={`cp-payout-${lastReturnGc}-${dropHistory.length}`}
+                    initial={reducedMotion ? { opacity: 1 } : { opacity: 0, y: 6, scale: 0.96 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0 }}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-emerald-400/60 bg-gradient-to-r from-emerald-500/20 via-amber-400/15 to-fuchsia-500/20 px-3 py-1.5 shadow-[0_0_22px_rgba(16,185,129,0.28)]"
+                  >
+                    <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.14em] text-emerald-200">
+                      <Trophy className="h-3.5 w-3.5 text-amber-300" />
+                      Wall Payout
+                    </span>
+                    <strong className="text-sm font-black text-amber-300 tabular-nums sm:text-base">
+                      +{formatCredits(rollingReturnGc)}
+                      {lastWinMult > 0 && (
+                        <span className="ml-1.5 text-[11px] text-emerald-300">
+                          ({lastWinMult.toLocaleString()}×)
+                        </span>
+                      )}
+                    </strong>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+              <div className="rounded-xl border border-white/10 bg-slate-950/80 px-3 py-1.5 text-center text-[11.5px] font-bold text-slate-200">
+                {statusMessage}
+              </div>
             </div>
           </div>
 
           {/* Right Panel: Phase 1 Neon 5×3 Qualification Slot OR Phase 2 Top-Up & Drop Console (5 cols) */}
           <div
-            className={`flex min-w-0 flex-col justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-3.5 shadow-xl lg:col-span-5 ${
+            className={`flex min-w-0 flex-col justify-between gap-2.5 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-2.5 shadow-xl sm:p-3 lg:col-span-5 ${
               phase === 'dropping' || phase === 'top-up' ? 'order-2' : 'order-1 lg:order-2'
             }`}
           >

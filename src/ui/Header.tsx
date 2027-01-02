@@ -2,18 +2,23 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
+  ArrowRight,
   Check,
   ChevronDown,
   Command,
   Crown,
+  Gift,
   Menu,
   MessageSquare,
   Plus,
+  Radio,
   RotateCcw,
   Search,
   Settings,
   ShieldCheck,
   Sparkles,
+  Target,
+  Vibrate,
   Volume2,
   VolumeX,
   X,
@@ -22,13 +27,17 @@ import { GAME_CATALOG, getGame } from '../core/catalog'
 import { formatCredits } from '../core/format'
 import { STARTING_BALANCE, walletStore, type AppSkin } from '../core/walletStore'
 import {
+  ALL_MISSIONS,
   PRACTICE_RAIN_GC,
+  evaluateMissionProgress,
   formatCompactGc,
   formatPracticeRainCountdown,
   getPracticeRainRemainingMs,
   getVipTierForWagered,
+  isMissionClaimed,
   isPracticeRainReady,
   progressionStore,
+  type MissionDefinition,
 } from '../core/progressionStore'
 import {
   oddsModeStore,
@@ -37,8 +46,9 @@ import {
   type OddsMode,
 } from '../core/oddsModeStore'
 import { audioEngine, playSound } from '../core/audio'
+import { triggerHaptic, useHapticsStore } from '../core/haptics'
+import { useStreamHypeStore } from '../core/streamHypeStore'
 import type { LedgerEntry } from '../core/types'
-import { LiveMissionPill } from './LiveMissionPill'
 
 export interface HeaderProps {
   onFairness?: () => void
@@ -53,7 +63,7 @@ export interface HeaderProps {
 function GcCoinBadge({ size = 'sm' }: { size?: 'sm' | 'lg' }) {
   const cls = size === 'lg'
     ? 'h-7 w-7 text-[11px]'
-    : 'h-5 w-5 text-[9px]'
+    : 'h-4 w-4 text-[8px] sm:h-5 sm:w-5 sm:text-[9px]'
   return (
     <span
       className={`inline-grid shrink-0 place-items-center rounded-full border border-[var(--accent-gold)]/70 bg-gradient-to-br from-[#ffce00] to-[#d49b27] font-black tracking-tight text-[#0f212e] shadow-sm ${cls}`}
@@ -98,6 +108,7 @@ export function Header({
 
   const balance = walletStore((s) => s.balance)
   const totalWagered = walletStore((s) => s.totalWagered)
+  const casesOpenedCount = walletStore((s) => s.casesOpenedCount)
   const level = walletStore((s) => s.level)
   const soundMuted = walletStore((s) => s.soundMuted)
   const reducedMotion = walletStore((s) => s.reducedMotion)
@@ -108,25 +119,75 @@ export function Header({
 
   const lastPracticeRainAt = progressionStore((s) => s.lastPracticeRainAt)
   const bonusVipXp = progressionStore((s) => s.bonusVipXp)
+  const claimedMissions = progressionStore((s) => s.claimedMissions)
+  const claimedWeeklyMissions = progressionStore((s) => s.claimedWeeklyMissions)
+  const claimedLifetimeMissions = progressionStore((s) => s.claimedLifetimeMissions)
+  const totalStreakClaims = progressionStore((s) => s.totalStreakClaims)
+  const unlockedRelicsCount = progressionStore((s) => s.unlockedRelics.length)
+  const claimPracticeRain = progressionStore((s) => s.claimPracticeRain)
+  const claimTrackedMission = progressionStore((s) => s.claimTrackedMission)
+  const openChestModal = progressionStore((s) => s.openChestModal)
+
+  const hapticsEnabled = useHapticsStore((s) => s.enabled)
+  const toggleHaptics = useHapticsStore((s) => s.toggle)
+
+  const streamMode = useStreamHypeStore((s) => s.streamMode)
+  const hypeLevel = useStreamHypeStore((s) => s.hypeLevel)
+  const toggleStreamMode = useStreamHypeStore((s) => s.toggleStreamMode)
+
   const [rainClockMs, setRainClockMs] = useState(() => Date.now())
   const rainRemainingMs = getPracticeRainRemainingMs(lastPracticeRainAt, rainClockMs)
   const rainReady = isPracticeRainReady(lastPracticeRainAt, rainClockMs)
   const rainCountdown = formatPracticeRainCountdown(rainRemainingMs)
   const activeVipTier = getVipTierForWagered(totalWagered, bonusVipXp)
-  const claimPracticeRain = progressionStore((s) => s.claimPracticeRain)
-  const pushToast = walletStore((s) => s.pushToast)
 
   const oddsMode = oddsModeStore((s) => s.mode)
   const setOddsMode = oddsModeStore((s) => s.setMode)
   const activeOddsConfig = getOddsModeConfig(oddsMode)
+
   const [oddsOpen, setOddsOpen] = useState(false)
+  const [vaultOpen, setVaultOpen] = useState(false)
   const oddsContainerRef = useRef<HTMLDivElement>(null)
+  const vaultContainerRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (rainReady) return undefined
     const timer = window.setInterval(() => setRainClockMs(Date.now()), 1000)
     return () => window.clearInterval(timer)
   }, [rainReady, lastPracticeRainAt])
+
+  const readyQuests = useMemo<MissionDefinition[]>(() => {
+    const now = Date.now()
+    const claimState = {
+      claimedMissions,
+      claimedWeeklyMissions,
+      claimedLifetimeMissions,
+    }
+    const evalCtx = {
+      casesOpenedCount,
+      totalWagered,
+      totalStreakClaims,
+      unlockedRelicsCount,
+    }
+    const ready: MissionDefinition[] = []
+    for (const mission of ALL_MISSIONS) {
+      if (isMissionClaimed(mission.track, mission.id, claimState, now)) continue
+      const progress = evaluateMissionProgress(mission, history, now, evalCtx)
+      if (progress.ready) ready.push(mission)
+    }
+    return ready.sort((a, b) => b.rewardGc - a.rewardGc)
+  }, [
+    history,
+    casesOpenedCount,
+    totalWagered,
+    claimedMissions,
+    claimedWeeklyMissions,
+    claimedLifetimeMissions,
+    totalStreakClaims,
+    unlockedRelicsCount,
+  ])
+
+  const totalVaultClaimables = readyQuests.length + (rainReady ? 1 : 0)
 
   const prevBalanceRef = useRef(balance)
   const displayBalanceRef = useRef(balance)
@@ -159,7 +220,6 @@ export function Header({
     setFlash(direction)
     prevBalanceRef.current = balance
 
-    // Show floating delta pill on clean positive gains or notable drops
     const showPopup =
       delta >= 0.01 ||
       delta <= -Math.max(25, Math.min(250, prev * 0.15))
@@ -223,7 +283,9 @@ export function Header({
         setSearchOpen(true)
         window.setTimeout(() => searchInputRef.current?.focus(), 0)
       } else if (event.key === 'Escape') {
-        if (oddsOpen) {
+        if (vaultOpen) {
+          setVaultOpen(false)
+        } else if (oddsOpen) {
           setOddsOpen(false)
         } else if (searchOpen) {
           setSearchOpen(false)
@@ -235,21 +297,27 @@ export function Header({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [oddsOpen, searchOpen, walletOpen])
+  }, [oddsOpen, searchOpen, vaultOpen, walletOpen])
 
   useEffect(() => {
     const onMouseDown = (event: MouseEvent) => {
       if (
-        searchContainerRef.current
-        && !searchContainerRef.current.contains(event.target as Node)
+        searchContainerRef.current &&
+        !searchContainerRef.current.contains(event.target as Node)
       ) {
         setSearchOpen(false)
       }
       if (
-        oddsContainerRef.current
-        && !oddsContainerRef.current.contains(event.target as Node)
+        oddsContainerRef.current &&
+        !oddsContainerRef.current.contains(event.target as Node)
       ) {
         setOddsOpen(false)
+      }
+      if (
+        vaultContainerRef.current &&
+        !vaultContainerRef.current.contains(event.target as Node)
+      ) {
+        setVaultOpen(false)
       }
     }
     document.addEventListener('mousedown', onMouseDown)
@@ -259,6 +327,7 @@ export function Header({
   useEffect(() => {
     setSearchOpen(false)
     setOddsOpen(false)
+    setVaultOpen(false)
     setActiveIndex(0)
   }, [location.pathname])
 
@@ -281,6 +350,55 @@ export function Header({
     setAudioPrefs({ soundMuted: nextMuted })
     audioEngine.setMuted(nextMuted)
     if (!nextMuted) playSound('click')
+  }
+
+  const handleToggleHaptics = () => {
+    const nextEnabled = !hapticsEnabled
+    toggleHaptics()
+    playSound('click')
+    if (nextEnabled) {
+      triggerHaptic('tap')
+    }
+  }
+
+  const handleToggleStream = () => {
+    playSound('click')
+    triggerHaptic('tap')
+    toggleStreamMode()
+  }
+
+  const handleClaimQuestFromVault = (mission: MissionDefinition) => {
+    const now = Date.now()
+    const res = claimTrackedMission(mission.track, mission.id, mission.rewardGc, now)
+    if (!res.ok) return
+    playSound('win')
+    playSound('chip')
+    triggerHaptic('win')
+    openChestModal({
+      id: `header-quest-${mission.track}-${mission.id}-${now}`,
+      title: mission.title,
+      subtitle: mission.description,
+      tierLabel:
+        mission.track === 'lifetime'
+          ? 'LIFETIME QUEST CHEST'
+          : mission.track === 'weekly'
+            ? 'WEEKLY QUEST CHEST'
+            : 'DAILY QUEST CHEST',
+      accentHex: mission.accent || '#f5c451',
+      gcReward: res.amountGc,
+    })
+    setVaultOpen(false)
+  }
+
+  const handleClaimPracticeRain = () => {
+    if (!rainReady) return
+    const now = Date.now()
+    const result = claimPracticeRain(now)
+    if (result.ok) {
+      playSound('chip')
+      triggerHaptic('cashout')
+      setRainClockMs(now)
+    }
   }
 
   const handleSearchKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
@@ -337,9 +455,9 @@ export function Header({
 
   return (
     <>
-      <header className="sticky top-0 z-30 flex h-16 max-w-full items-center justify-between gap-1.5 border-b border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 shadow-[0_4px_20px_rgba(0,0,0,0.32)] backdrop-blur-md sm:gap-2 sm:px-5">
-        {/* Left: Sidebar toggle + Exact V1 Script GamPo Wordmark */}
-        <div className="flex shrink-0 items-center gap-1 sm:gap-2.5">
+      <header className="sticky top-0 z-30 flex h-16 max-w-full items-center justify-between gap-1 border-b border-[var(--border)] bg-[var(--bg-panel)]/95 px-2 shadow-[0_4px_20px_rgba(0,0,0,0.32)] backdrop-blur-md sm:gap-2 sm:px-4">
+        {/* Left: Sidebar Toggle + GamPo Script Wordmark */}
+        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
           {onToggleSidebar && (
             <button
               type="button"
@@ -349,17 +467,17 @@ export function Header({
               }}
               aria-label="Toggle navigation sidebar"
               aria-expanded={sidebarOpen}
-              className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] sm:h-9 sm:w-9"
             >
               <Menu className="h-5 w-5" />
             </button>
           )}
           <Link
             to="/"
-            className="inline-flex shrink-0 items-center rounded-lg py-1 pr-0.5 transition hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] sm:pr-1"
+            className="inline-flex shrink-0 items-center rounded-lg py-1 pr-0.5 transition hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]"
             aria-label="GamPo Lobby"
           >
-            <span className="gampo-wordmark text-[24px] leading-none sm:text-[32px]">GamPo</span>
+            <span className="gampo-wordmark text-[21px] leading-none sm:text-[30px]">GamPo</span>
           </Link>
         </div>
 
@@ -409,10 +527,10 @@ export function Header({
               }}
               aria-label={`Practice balance ${formatCredits(balance)}. Open practice credits modal.`}
               title={formatCredits(balance)}
-              className="flex min-w-0 items-center gap-1.5 px-2 py-1.5 text-left transition hover:bg-[var(--bg-panel)] sm:gap-2 sm:px-3 sm:py-2"
+              className="flex min-w-0 items-center gap-1 px-1.5 py-1.5 text-left transition hover:bg-[var(--bg-panel)] sm:gap-2 sm:px-3 sm:py-2"
             >
               <span
-                className={`whitespace-nowrap tabular-nums text-xs font-bold tracking-tight transition-colors sm:text-sm ${
+                className={`whitespace-nowrap tabular-nums text-[11px] font-bold tracking-tight transition-colors sm:text-sm ${
                   flash === 'up'
                     ? 'text-[var(--accent-primary)]'
                     : flash === 'down'
@@ -424,8 +542,8 @@ export function Header({
                   {Math.abs(displayBalance) >= 10_000
                     ? formatCompactGc(displayBalance, false)
                     : displayBalance.toLocaleString('en-US', {
-                        minimumFractionDigits: 2,
-                        maximumFractionDigits: 2,
+                        minimumFractionDigits: 0,
+                        maximumFractionDigits: 0,
                       })}
                 </span>
                 <span className="hidden sm:inline">
@@ -446,16 +564,16 @@ export function Header({
               }}
               aria-label="Grant practice credits"
               title="Practice Credits & Refill"
-              className="gampo-gradient-btn flex shrink-0 items-center gap-1 bg-[var(--accent-secondary)] px-2 py-1.5 text-xs font-extrabold text-[var(--accent-primary-ink)] transition hover:bg-[var(--accent-secondary-hover)] active:scale-[0.98] sm:px-3 sm:py-2"
+              className="gampo-gradient-btn flex shrink-0 items-center gap-1 bg-[var(--accent-secondary)] px-1.5 py-1.5 text-xs font-extrabold text-[var(--accent-primary-ink)] transition hover:bg-[var(--accent-secondary-hover)] active:scale-[0.98] sm:px-2.5 sm:py-2"
             >
-              <Plus className="h-4 w-4 stroke-[2.6]" />
-              <span className="hidden sm:inline">Credits</span>
+              <Plus className="h-3.5 w-3.5 stroke-[2.8] sm:h-4 sm:w-4" />
+              <span className="hidden md:inline">Credits</span>
             </button>
           </div>
         </div>
 
-        {/* Right: Instant Game Search, Audio, Live Quest Pill, Odds Mode, ChatDock Toggle, VIP, Fairness, Settings */}
-        <div className="flex shrink-0 items-center gap-1 2xl:gap-1.5">
+        {/* Right: Search, LIVE Stream Toggle, Haptics, Audio, Odds Mode, Compact VIP Vault Pill, Live Floor, Fairness, Settings */}
+        <div className="flex shrink-0 items-center gap-1">
           {/* Instant game search */}
           <div ref={searchContainerRef} className="relative">
             <div className="hidden items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 py-1.5 transition focus-within:border-[var(--accent-secondary)] 2xl:flex">
@@ -472,7 +590,7 @@ export function Header({
                 onKeyDown={handleSearchKeyDown}
                 placeholder="Search games…"
                 aria-label="Search games"
-                className="w-32 bg-transparent text-xs text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)] 2xl:w-36"
+                className="w-32 bg-transparent text-xs text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
               />
               {query ? (
                 <button
@@ -572,13 +690,58 @@ export function Header({
             )}
           </div>
 
+          {/* 1-Click LIVE Stream Broadcast Mode Toggle Pill */}
+          <button
+            type="button"
+            onClick={handleToggleStream}
+            aria-label={streamMode ? 'Disable LIVE Stream Broadcast Mode' : 'Enable LIVE Stream Broadcast Mode'}
+            aria-pressed={streamMode}
+            title={streamMode ? 'LIVE Stream Mode On — click to hide HUD & crowd chat' : 'Enable LIVE Stream Mode'}
+            className={`inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-lg border px-1.5 text-[11px] font-black tracking-wider uppercase transition sm:h-9 sm:px-2.5 ${
+              streamMode
+                ? hypeLevel >= 2
+                  ? 'border-amber-400/60 bg-amber-500/15 text-amber-200 shadow-[0_0_14px_rgba(245,196,81,0.25)]'
+                  : 'border-rose-400/50 bg-rose-500/15 text-rose-200'
+                : 'border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:border-white/25 hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <span className="relative flex h-2 w-2 shrink-0">
+              {streamMode && !reducedMotion && (
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rose-400 opacity-75" />
+              )}
+              <span
+                className={`relative inline-flex h-2 w-2 rounded-full ${
+                  streamMode ? 'bg-rose-500' : 'bg-[var(--text-muted)]'
+                }`}
+              />
+            </span>
+            <Radio className="h-3.5 w-3.5 sm:hidden" />
+            <span className="hidden sm:inline">LIVE</span>
+          </button>
+
+          {/* Haptics Vibration Toggle */}
+          <button
+            type="button"
+            onClick={handleToggleHaptics}
+            aria-label={hapticsEnabled ? 'Disable phone vibration haptics' : 'Enable phone vibration haptics'}
+            aria-pressed={hapticsEnabled}
+            title={hapticsEnabled ? 'Haptics / Vibration On' : 'Haptics / Vibration Off'}
+            className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg border transition sm:h-9 sm:w-9 ${
+              hapticsEnabled
+                ? 'border-[var(--accent-primary)]/35 bg-[var(--accent-primary)]/10 text-[var(--accent-primary)] hover:bg-[var(--accent-primary)]/18'
+                : 'border-transparent text-[var(--text-muted)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <Vibrate className="h-4 w-4" />
+          </button>
+
           {/* Audio toggle */}
           <button
             type="button"
             onClick={toggleSound}
             aria-label={soundMuted ? 'Unmute sounds' : 'Mute sounds'}
             title={soundMuted ? 'Unmute sounds' : 'Mute sounds'}
-            className={`hidden h-9 w-9 place-items-center rounded-lg transition sm:grid ${
+            className={`hidden h-9 w-9 place-items-center rounded-lg transition md:grid ${
               soundMuted
                 ? 'bg-[var(--bg-canvas)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                 : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
@@ -586,9 +749,6 @@ export function Header({
           >
             {soundMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
           </button>
-
-          {/* Live Quest Tracker / 1-Click Mission Claim Pill */}
-          <LiveMissionPill className={chatOpen ? 'hidden xl:flex' : 'hidden md:flex'} />
 
           {/* 3-Mode Practice Odds Quick-Switch Pill */}
           <div ref={oddsContainerRef} className="relative">
@@ -602,14 +762,14 @@ export function Header({
               aria-expanded={oddsOpen}
               aria-haspopup="menu"
               title={`Practice Odds: ${activeOddsConfig.label} (cap ${(activeOddsConfig.maxRtp * 100).toFixed(1)}% RTP)`}
-              className="inline-flex h-9 items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-2 text-xs font-extrabold text-[var(--text-primary)] transition hover:border-white/25 hover:bg-[var(--bg-surface-hover)] sm:gap-1.5 sm:px-2.5"
+              className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-1.5 text-xs font-extrabold text-[var(--text-primary)] transition hover:border-white/25 hover:bg-[var(--bg-surface-hover)] sm:h-9 sm:gap-1.5 sm:px-2.5"
             >
               <span
                 aria-hidden="true"
                 className="h-2.5 w-2.5 shrink-0 rounded-full shadow-[0_0_8px_currentColor] sm:h-2 sm:w-2"
                 style={{ backgroundColor: activeOddsConfig.accentHex, color: activeOddsConfig.accentHex }}
               />
-              <span className="hidden sm:inline">{activeOddsConfig.shortLabel}</span>
+              <span className="hidden md:inline">{activeOddsConfig.shortLabel}</span>
               <ChevronDown
                 className={`h-3 w-3 text-[var(--text-muted)] transition-transform ${
                   oddsOpen ? 'rotate-180' : ''
@@ -685,58 +845,155 @@ export function Header({
             )}
           </div>
 
-          {/* Always-Visible 10-Min Practice Vault Drop Pill */}
-          <button
-            type="button"
-            onClick={() => {
-              if (rainReady) {
-                const now = Date.now()
-                const result = claimPracticeRain(now)
-                if (result.ok) {
-                  playSound('chip')
-                  setRainClockMs(now)
-                }
-              } else {
+          {/* Sleek Compact VIP Vault Pill (replaces bulky Claim banner + redundant rain/VIP pills) */}
+          <div ref={vaultContainerRef} className="relative">
+            <button
+              type="button"
+              onClick={() => {
                 playSound('click')
-                pushToast({
-                  id: `vault-drop-cd-${Date.now()}`,
-                  title: 'Practice Vault Drop Recharging',
-                  message: `Next +${PRACTICE_RAIN_GC} GC virtual practice drop ready in ${rainCountdown}.`,
-                  tone: 'info',
-                  durationMs: 2800,
-                })
+                setVaultOpen((prev) => !prev)
+              }}
+              aria-label={
+                totalVaultClaimables > 0
+                  ? `VIP Vault with ${totalVaultClaimables} ready practice rewards`
+                  : `VIP Vault · ${activeVipTier.name}`
               }
-            }}
-            aria-label={
-              rainReady
-                ? `Claim 10-minute Practice Vault Drop +${PRACTICE_RAIN_GC} GC`
-                : `10-minute Practice Vault Drop ready in ${rainCountdown}`
-            }
-            title={
-              rainReady
-                ? `Claim your 10-minute virtual Practice Vault Drop (+${PRACTICE_RAIN_GC} GC)`
-                : `10-minute Practice Vault Drop recharging · ready in ${rainCountdown}`
-            }
-            className={`inline-flex h-9 shrink-0 items-center gap-1 rounded-lg border px-2 text-[11px] font-black transition tabular-nums sm:px-2.5 ${
-              rainReady
-                ? 'border-emerald-400/70 bg-emerald-500/18 text-emerald-200 shadow-[0_0_16px_rgba(0,231,1,0.28)] hover:bg-emerald-500/28 active:scale-[0.98]'
-                : 'border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-white/25 hover:text-[var(--text-primary)]'
-            }`}
-          >
-            {rainReady ? (
-              <>
-                <span aria-hidden="true">🎁</span>
-                <span className="hidden 2xl:inline">Vault +{PRACTICE_RAIN_GC} GC</span>
-                <span className="2xl:hidden">+{PRACTICE_RAIN_GC}</span>
-              </>
-            ) : (
-              <>
-                <span aria-hidden="true">⏱</span>
-                <span>{rainCountdown}</span>
-              </>
+              aria-expanded={vaultOpen}
+              aria-haspopup="dialog"
+              title={`VIP Vault · ${activeVipTier.name} LV ${level}${totalVaultClaimables > 0 ? ` (${totalVaultClaimables} ready)` : ''}`}
+              className={`relative inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border px-1.5 text-xs font-extrabold transition tabular-nums sm:h-9 sm:gap-1.5 sm:px-2.5 ${
+                totalVaultClaimables > 0
+                  ? 'border-amber-400/55 bg-amber-500/12 text-amber-200 hover:border-amber-300 hover:bg-amber-500/20'
+                  : 'border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-white/25 hover:bg-[var(--bg-surface-hover)]'
+              }`}
+            >
+              <span aria-hidden="true" className="text-[13px] leading-none">
+                🎁
+              </span>
+              <span className="hidden whitespace-nowrap sm:inline">Vault</span>
+              {totalVaultClaimables > 0 && (
+                <span className="rounded-full bg-amber-400/22 px-1.5 py-0.5 text-[10px] font-black leading-none text-amber-200 ring-1 ring-amber-400/45">
+                  ({totalVaultClaimables})
+                </span>
+              )}
+            </button>
+
+            {vaultOpen && (
+              <div
+                role="dialog"
+                aria-label="VIP Vault and practice rewards"
+                className="absolute right-0 top-11 z-50 w-[min(316px,calc(100vw-1.5rem))] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] p-2.5 shadow-[0_20px_50px_rgba(0,0,0,0.65)]"
+              >
+                <div className="flex items-center justify-between border-b border-[var(--border)]/70 pb-2">
+                  <div className="flex items-center gap-2">
+                    <Crown className="h-4 w-4 shrink-0" style={{ color: activeVipTier.accent }} />
+                    <div>
+                      <p className="text-xs font-black text-white">VIP Vault</p>
+                      <p className="text-[10px] font-bold" style={{ color: activeVipTier.accent }}>
+                        {activeVipTier.prestigeLevel > 0
+                          ? `Prestige ★${activeVipTier.prestigeLevel}`
+                          : activeVipTier.name}{' '}
+                        · LV {level}
+                      </p>
+                    </div>
+                  </div>
+                  <Link
+                    to="/vip"
+                    onClick={() => setVaultOpen(false)}
+                    className="inline-flex items-center gap-1 rounded-md border border-white/12 bg-white/5 px-2 py-1 text-[10px] font-bold text-[var(--text-primary)] transition hover:bg-white/10"
+                  >
+                    Open VIP
+                    <ArrowRight className="h-2.5 w-2.5" />
+                  </Link>
+                </div>
+
+                {/* 10-Min Practice Vault Drop */}
+                <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-white/8 bg-[var(--bg-canvas)] px-2.5 py-2">
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-extrabold text-white">10-Min Practice Drop</p>
+                    <p className="text-[10px] text-[var(--text-muted)] tabular-nums">
+                      {rainReady
+                        ? `+${PRACTICE_RAIN_GC} GC ready to claim`
+                        : `Recharging · ${rainCountdown}`}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!rainReady}
+                    onClick={handleClaimPracticeRain}
+                    className={`shrink-0 rounded-md px-2.5 py-1 text-[10px] font-black transition tabular-nums ${
+                      rainReady
+                        ? 'bg-[#00e701] text-[#04180b] hover:brightness-110'
+                        : 'cursor-not-allowed bg-[var(--bg-surface)] text-[var(--text-muted)]'
+                    }`}
+                  >
+                    {rainReady ? `+${PRACTICE_RAIN_GC} GC` : rainCountdown}
+                  </button>
+                </div>
+
+                {/* Ready Quests */}
+                {readyQuests.length > 0 && (
+                  <div className="mt-2 space-y-1.5">
+                    <div className="flex items-center justify-between px-0.5">
+                      <span className="text-[10px] font-black uppercase tracking-wider text-amber-300">
+                        Ready Quests ({readyQuests.length})
+                      </span>
+                      <Link
+                        to="/missions"
+                        onClick={() => setVaultOpen(false)}
+                        className="text-[10px] font-bold text-[var(--accent-primary)] hover:underline"
+                      >
+                        View all →
+                      </Link>
+                    </div>
+                    {readyQuests.slice(0, 2).map((mission) => (
+                      <div
+                        key={`${mission.track}:${mission.id}`}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-emerald-400/25 bg-emerald-500/8 px-2.5 py-1.5"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-[11px] font-bold text-white">{mission.title}</p>
+                          <p className="text-[10px] font-bold text-emerald-300 tabular-nums">
+                            +{formatCompactGc(mission.rewardGc)}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleClaimQuestFromVault(mission)}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-md bg-[#00e701] px-2 py-1 text-[10px] font-black text-[#04180b] hover:brightness-110"
+                        >
+                          <Gift className="h-3 w-3" />
+                          Claim
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Quick Footer Links */}
+                <div className="mt-2 grid grid-cols-2 gap-1.5 border-t border-[var(--border)]/70 pt-2">
+                  <Link
+                    to="/vip"
+                    onClick={() => setVaultOpen(false)}
+                    className="inline-flex items-center justify-center gap-1 rounded-lg bg-[var(--bg-surface)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--text-primary)] transition hover:bg-[var(--bg-surface-hover)]"
+                  >
+                    <Crown className="h-3.5 w-3.5 text-amber-300" />
+                    VIP Club
+                  </Link>
+                  <Link
+                    to="/missions"
+                    onClick={() => setVaultOpen(false)}
+                    className="inline-flex items-center justify-center gap-1 rounded-lg bg-[var(--bg-surface)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--text-primary)] transition hover:bg-[var(--bg-surface-hover)]"
+                  >
+                    <Target className="h-3.5 w-3.5 text-[#00e701]" />
+                    Challenges
+                  </Link>
+                </div>
+              </div>
             )}
-          </button>
-          {/* Live Floor & Practice Rain Drawer toggle */}
+          </div>
+
+          {/* Live Floor Drawer toggle */}
           {onToggleChat && (
             <button
               type="button"
@@ -746,7 +1003,7 @@ export function Header({
               }}
               aria-label={chatOpen ? 'Close live casino floor' : 'Open live casino floor and practice rain'}
               aria-pressed={chatOpen}
-              title={rainReady ? 'Live Floor · Practice Rain Ready (+250 GC)' : 'Live Casino Floor & Practice Rain'}
+              title={rainReady ? 'Live Floor · Practice Rain Ready (+250 GC)' : 'Live Casino Floor'}
               className={`relative hidden h-9 w-9 place-items-center rounded-lg transition sm:grid ${
                 chatOpen
                   ? 'bg-[var(--bg-surface-hover)] text-[var(--accent-primary)]'
@@ -754,44 +1011,15 @@ export function Header({
               }`}
             >
               <MessageSquare className="h-4 w-4" />
-              {rainReady ? (
-                <span
-                  aria-label="Practice Rain ready to claim"
-                  className="absolute right-1 top-1 flex h-2.5 w-2.5"
-                >
-                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#00e701] opacity-75" />
-                  <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-[#00e701] ring-2 ring-[var(--bg-panel)]" />
-                </span>
-              ) : chatUnread > 0 && !chatOpen ? (
+              {chatUnread > 0 && !chatOpen ? (
                 <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-[var(--accent-primary)] px-1 text-[9px] font-black text-[var(--accent-primary-ink)]">
                   {chatUnread > 9 ? '9+' : chatUnread}
                 </span>
-              ) : null}
-              {chatOpen && !rainReady && (
+              ) : chatOpen ? (
                 <span className="absolute bottom-1 right-1 h-1.5 w-1.5 rounded-full bg-[var(--accent-primary)]" />
-              )}
+              ) : null}
             </button>
           )}
-
-          {/* VIP Rank Pill (Infinite Tier + Prestige Badge) */}
-          <Link
-            to="/vip"
-            title={`VIP Club · ${activeVipTier.name} (${activeVipTier.rakebackPct}% Uncapped Rakeback) · Level ${level}`}
-            style={{ borderColor: `${activeVipTier.accent}55` }}
-            className={`items-center gap-1.5 rounded-lg border bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs font-bold text-[var(--text-primary)] transition hover:bg-[var(--bg-surface-hover)] ${
-              chatOpen ? 'hidden 2xl:inline-flex' : 'hidden xl:inline-flex'
-            }`}
-          >
-            <Crown className="h-3.5 w-3.5 shrink-0" style={{ color: activeVipTier.accent }} />
-            <span className="whitespace-nowrap" style={{ color: activeVipTier.accent }}>
-              {activeVipTier.prestigeLevel > 0
-                ? `Prestige ★${activeVipTier.prestigeLevel}`
-                : activeVipTier.name}
-            </span>
-            <span className="rounded bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)] tabular-nums">
-              LV {level}
-            </span>
-          </Link>
 
           {/* Optional fairness button */}
           {onFairness && (
@@ -800,7 +1028,7 @@ export function Header({
               onClick={onFairness}
               aria-label="Verify fairness"
               title="Verify Provable Fairness"
-              className="hidden h-9 w-9 place-items-center rounded-lg text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface-hover)] hover:text-[var(--accent-primary)] sm:grid"
+              className="hidden h-9 w-9 place-items-center rounded-lg text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface-hover)] hover:text-[var(--accent-primary)] lg:grid"
             >
               <ShieldCheck className="h-4 w-4" />
             </button>
@@ -909,7 +1137,7 @@ export function Header({
                   <button
                     type="button"
                     onClick={handleCustomGrant}
-                    className="stake-cta-primary rounded-lg px-4 py-2.5 text-xs font-extrabold whitespace-nowrap"
+                    className="gampo-cta-primary rounded-lg px-4 py-2.5 text-xs font-extrabold whitespace-nowrap"
                   >
                     Grant Practice Credits
                   </button>

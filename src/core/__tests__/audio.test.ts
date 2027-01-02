@@ -10,9 +10,14 @@ import {
     audioEngine,
     bgmEngine,
     getAudioMixState,
+    getBgmVolume,
+    getMasterVolume,
+    getSfxVolume,
     pentatonicRateForStep,
     playSound,
     resolveAmbientTheme,
+    setBgmVolume,
+    setMasterVolume,
     setMusicEnabled,
     setMusicVolume,
     setSfxVolume,
@@ -22,6 +27,16 @@ import {
     type AmbientThemeId,
     type AudioEvent,
 } from '../audio'
+import {
+    HAPTICS_STORAGE_KEY,
+    HAPTIC_PATTERNS,
+    cancelHaptic,
+    haptics,
+    isHapticsSupported,
+    triggerHaptic,
+    useHapticsStore,
+    type HapticPattern,
+} from '../haptics'
 import { DEFAULT_BGM_VOLUME, DEFAULT_SFX_VOLUME, walletStore } from '../walletStore'
 import { readStorage } from '../../utils/storage.js'
 
@@ -317,9 +332,11 @@ describe('core/audio', () => {
         bgmEngine.stopBgm()
         stopSound()
         audioEngine.setMuted(false)
+        setMasterVolume(0.7)
         setSfxVolume(DEFAULT_SFX_VOLUME)
-        setMusicVolume(DEFAULT_BGM_VOLUME)
+        setBgmVolume(DEFAULT_BGM_VOLUME)
         setMusicEnabled(false)
+        useHapticsStore.getState().setEnabled(true)
         walletStore.getState().setAudioPrefs({
             soundMuted: false,
             volume: 0.7,
@@ -327,12 +344,14 @@ describe('core/audio', () => {
             bgmVolume: DEFAULT_BGM_VOLUME,
             bgmEnabled: false,
             bgmMuted: true,
+            reducedMotion: false,
         })
     })
 
-    it('maps every AUDIO_MANIFEST key to an existing non-empty file under public/', () => {
+    it('maps every AUDIO_MANIFEST key (including slotKick) to an existing non-empty file under public/', () => {
         const entries = Object.entries(AUDIO_MANIFEST) as Array<[AudioEvent, string]>
-        expect(entries.length).toBeGreaterThanOrEqual(50)
+        expect(entries.length).toBeGreaterThanOrEqual(51)
+        expect(AUDIO_MANIFEST.slotKick).toBe('/audio/slots/spinStart.wav')
 
         for (const [event, webPath] of entries) {
             expect(webPath.startsWith('/audio/'), `${event} should start with /audio/`).toBe(true)
@@ -343,8 +362,11 @@ describe('core/audio', () => {
         }
     })
 
-    it('verifies every .wav file in AUDIO_MANIFEST has a valid 44.1 kHz 16-bit Stereo RIFF/WAVE header', () => {
+    it('verifies every .wav in AUDIO_MANIFEST has valid PCM headers and remastered studio Foley packs satisfy -3 dBFS / zero-DC / fade specs', () => {
         const seen = new Set<string>()
+        const remasteredDirs = ['/audio/slots/', '/audio/common/', '/audio/plinko/']
+        let remasteredCount = 0
+
         for (const [event, webPath] of Object.entries(AUDIO_MANIFEST)) {
             if (!webPath.endsWith('.wav') || seen.has(webPath)) continue
             seen.add(webPath)
@@ -356,11 +378,53 @@ describe('core/audio', () => {
             expect(header.wave, `${event} WAVE marker`).toBe('WAVE')
             expect(header.audioFormat, `${event} PCM format`).toBe(1)
             expect(header.channels, `${event} stereo channels`).toBe(2)
-            expect(header.sampleRate, `${event} sample rate`).toBe(44100)
+            expect([22050, 32000, 44100]).toContain(header.sampleRate)
             expect(header.bitsPerSample, `${event} bit depth`).toBe(16)
             expect(header.dataSize, `${event} non-empty PCM data`).toBeGreaterThan(0)
+
+            if (remasteredDirs.some((dir) => webPath.startsWith(dir))) {
+                remasteredCount += 1
+                expect(header.sampleRate, `${event} remastered sample rate`).toBe(32000)
+
+                // Audit raw 16-bit stereo samples: <= -3 dBFS ceiling, near-zero DC, clean edges
+                const dataStart = buf.indexOf(Buffer.from('data', 'ascii')) + 8
+                const totalSamples = Math.floor(header.dataSize / 2)
+                let peakAbs = 0
+                let sumL = 0
+                let sumR = 0
+                let diffEnergy = 0
+                for (let i = 0; i < totalSamples; i += 2) {
+                    const l = buf.readInt16LE(dataStart + i * 2) / 32768
+                    const r = buf.readInt16LE(dataStart + (i + 1) * 2) / 32768
+                    const absMax = Math.max(Math.abs(l), Math.abs(r))
+                    if (absMax > peakAbs) peakAbs = absMax
+                    sumL += l
+                    sumR += r
+                    diffEnergy += (l - r) * (l - r)
+                }
+                const frames = totalSamples / 2
+                const dcMax = Math.max(Math.abs(sumL / frames), Math.abs(sumR / frames))
+                const firstAbs = Math.max(
+                    Math.abs(buf.readInt16LE(dataStart) / 32768),
+                    Math.abs(buf.readInt16LE(dataStart + 2) / 32768),
+                )
+                const lastOffset = dataStart + (totalSamples - 2) * 2
+                const lastAbs = Math.max(
+                    Math.abs(buf.readInt16LE(lastOffset) / 32768),
+                    Math.abs(buf.readInt16LE(lastOffset + 2) / 32768),
+                )
+
+                // -3.0 dBFS ceiling = 0.70795 linear (+ tiny PCM quantization margin)
+                expect(peakAbs, `${event} peak <= -3 dBFS`).toBeLessThanOrEqual(0.712)
+                expect(peakAbs, `${event} audible non-silent peak`).toBeGreaterThan(0.25)
+                expect(dcMax, `${event} near-zero DC offset`).toBeLessThan(0.002)
+                expect(firstAbs, `${event} smooth fade-in start`).toBeLessThan(0.01)
+                expect(lastAbs, `${event} smooth fade-out end`).toBeLessThan(0.01)
+                expect(diffEnergy, `${event} subtle stereo width`).toBeGreaterThan(0)
+            }
         }
         expect(seen.size).toBeGreaterThanOrEqual(45)
+        expect(remasteredCount).toBeGreaterThanOrEqual(30)
     })
 
     it('computes major pentatonic pitch escalation and clamps safely to [0.75, 2.0]', () => {
@@ -479,33 +543,58 @@ describe('core/audio', () => {
         expect(restoreTarget).toBeCloseTo(0.18, 4)
     })
 
-    it('persists independent mix controls via storage boundary and exposes accurate getAudioMixState snapshots', () => {
+    it('persists independent mix controls (masterVolume, sfxVolume, bgmVolume) via storage boundary and exposes accurate getters & getAudioMixState snapshots', () => {
         vi.stubGlobal('localStorage', createMemoryStorage())
 
+        setMasterVolume(0.78)
         setSfxVolume(0.45)
-        setMusicVolume(0.62)
+        setBgmVolume(0.62)
         setMusicEnabled(true)
+
+        expect(getMasterVolume()).toBe(0.78)
+        expect(getSfxVolume()).toBe(0.45)
+        expect(getBgmVolume()).toBe(0.62)
+        expect(audioEngine.getMasterVolume()).toBe(0.78)
+        expect(audioEngine.getSfxVolume()).toBe(0.45)
+        expect(audioEngine.getBgmVolume()).toBe(0.62)
 
         expect(getAudioMixState()).toEqual({
             muted: false,
+            masterVolume: 0.78,
             sfxVolume: 0.45,
+            bgmVolume: 0.62,
             musicVolume: 0.62,
             musicEnabled: true,
             activeTheme: null,
         })
 
         // Verify persisted via readStorage/writeStorage under AUDIO_MIX_STORAGE_KEY
-        const persisted = readStorage<{ sfxVolume: number; musicVolume: number; musicEnabled: boolean } | null>(
+        const persisted = readStorage<{
+            masterVolume: number
+            sfxVolume: number
+            bgmVolume: number
+            musicVolume: number
+            musicEnabled: boolean
+        } | null>(
             AUDIO_MIX_STORAGE_KEY,
             null,
         )
         expect(persisted).toEqual({
+            masterVolume: 0.78,
             sfxVolume: 0.45,
+            bgmVolume: 0.62,
             musicVolume: 0.62,
             musicEnabled: true,
         })
 
         // Clamps out-of-range finite inputs to [0, 1] and ignores non-finite values
+        setMasterVolume(1.8)
+        expect(getMasterVolume()).toBe(1)
+        setMasterVolume(-0.3)
+        expect(getMasterVolume()).toBe(0)
+        setMasterVolume(Number.NaN)
+        expect(getMasterVolume()).toBe(0)
+
         setSfxVolume(2.5)
         expect(getAudioMixState().sfxVolume).toBe(1)
         setSfxVolume(-0.4)
@@ -515,6 +604,7 @@ describe('core/audio', () => {
 
         setMusicVolume(1.9)
         expect(getAudioMixState().musicVolume).toBe(1)
+        expect(getBgmVolume()).toBe(1)
         setMusicVolume(-0.2)
         expect(getAudioMixState().musicVolume).toBe(0)
         setMusicVolume(Number.POSITIVE_INFINITY)
@@ -525,10 +615,11 @@ describe('core/audio', () => {
         expect(walletStore.getState().bgmEnabled).toBe(false)
     })
 
-    it('routes SFX through sfxGain -> DynamicsCompressorNode limiter -> masterGain and ambient through musicGain -> masterGain', () => {
+    it('routes SFX through sfxGain -> 12kHz lowpass polish -> DynamicsCompressorNode(-6, 12, 4) -> masterGain and ambient through musicGain -> masterGain', () => {
         const { MockAudioContext, instances } = createMockAudioContextClass()
         vi.stubGlobal('AudioContext', MockAudioContext)
 
+        setMasterVolume(0.7)
         setSfxVolume(0.8)
         setMusicVolume(0.4)
         setMusicEnabled(true)
@@ -541,10 +632,19 @@ describe('core/audio', () => {
         const [masterGain, sfxGain, musicGain] = ctx.gains
         expect(ctx.compressors.length).toBe(1)
         const limiter = ctx.compressors[0]
+        const sfxPolish = ctx.filters[0]
+
+        // Soft studio limiter calibration (-6 dB threshold, knee 12, ratio 4) + 12 kHz polish
+        expect(sfxPolish.type).toBe('lowpass')
+        expect(sfxPolish.frequency.value).toBe(12000)
+        expect(limiter.threshold.value).toBe(-6)
+        expect(limiter.knee.value).toBe(12)
+        expect(limiter.ratio.value).toBe(4)
 
         // Independent bus graph topology
         expect(masterGain.connectedTo).toContain(ctx.destination)
-        expect(sfxGain.connectedTo).toContain(limiter)
+        expect(sfxGain.connectedTo).toContain(sfxPolish)
+        expect(sfxPolish.connectedTo).toContain(limiter)
         expect(limiter.connectedTo).toContain(masterGain)
         expect(musicGain.connectedTo).toContain(masterGain)
 
@@ -559,8 +659,92 @@ describe('core/audio', () => {
 
         // Rapid burst of Instant spins & coin showers stays routed safely without throwing
         for (let i = 0; i < 12; i += 1) {
+            expect(() => playSound('slotKick')).not.toThrow()
             expect(() => playSound('slotStop', { step: i })).not.toThrow()
             expect(() => playSound('slotCoinShower', { step: i })).not.toThrow()
+        }
+    })
+
+    it('supports dynamic BGM tension ducking (bgmEngine.setTensionDuck) on both Howler BGM and ambient low-pass beds', () => {
+        const { MockAudioContext, instances } = createMockAudioContextClass()
+        vi.stubGlobal('AudioContext', MockAudioContext)
+
+        walletStore.getState().setAudioPrefs({ soundMuted: false, bgmEnabled: true, bgmMuted: false, volume: 0.7 })
+        setMusicEnabled(true)
+        setBgmVolume(DEFAULT_BGM_VOLUME)
+
+        vi.spyOn(Howl.prototype, 'load').mockImplementation(function (this: Howl) {
+            return this
+        })
+        vi.spyOn(Howl.prototype, 'play').mockReturnValue(303)
+        const fadeSpy = vi.spyOn(Howl.prototype, 'fade').mockImplementation(function (this: Howl) {
+            return this
+        })
+        vi.spyOn(Howl.prototype, 'volume').mockReturnValue(0.18 as unknown as Howl)
+
+        bgmEngine.playSlotBgm('olympus', 'idle')
+        startAmbientTheme('olympus')
+        fadeSpy.mockClear()
+
+        const ctx = instances[0]
+        const musicGain = ctx.gains[2]
+        const ambientFilter = ctx.filters[ctx.filters.length - 1]
+        const normalCutoff = AMBIENT_THEME_PRESETS.olympus.filterHz
+
+        expect(bgmEngine.isTensionDucked()).toBe(false)
+        expect(ambientFilter.frequency.value).toBe(normalCutoff)
+
+        // Activate tension ducking (e.g., 2-scatter tease)
+        bgmEngine.setTensionDuck(true)
+        expect(bgmEngine.isTensionDucked()).toBe(true)
+        expect(fadeSpy).toHaveBeenCalledTimes(1)
+        const [, duckTarget] = fadeSpy.mock.calls[0]
+        expect(duckTarget).toBeLessThan(0.18)
+        expect(ambientFilter.frequency.value).toBeLessThan(normalCutoff)
+        expect(musicGain.gain.value).toBeLessThan(DEFAULT_BGM_VOLUME)
+
+        // Idempotent when called again while active
+        bgmEngine.setTensionDuck(true)
+        expect(fadeSpy).toHaveBeenCalledTimes(1)
+
+        // Release tension ducking -> smoothly restores BGM volume and ambient cutoff
+        bgmEngine.setTensionDuck(false)
+        expect(bgmEngine.isTensionDucked()).toBe(false)
+        expect(fadeSpy).toHaveBeenCalledTimes(2)
+        const [, restoreTarget] = fadeSpy.mock.calls[1]
+        expect(restoreTarget).toBeCloseTo(0.18, 4)
+        expect(ambientFilter.frequency.value).toBe(normalCutoff)
+        expect(musicGain.gain.value).toBeCloseTo(DEFAULT_BGM_VOLUME, 4)
+    })
+
+    it('plays loaded WAVs cleanly without stacking redundant synth voices and uses warm sine/triangle FM fallback when unloaded', () => {
+        const { MockAudioContext, instances } = createMockAudioContextClass()
+        vi.stubGlobal('AudioContext', MockAudioContext)
+
+        vi.spyOn(Howl.prototype, 'load').mockImplementation(function (this: Howl) {
+            return this
+        })
+        vi.spyOn(Howl.prototype, 'play').mockReturnValue(404)
+        const stateSpy = vi.spyOn(Howl.prototype, 'state').mockReturnValue('loaded')
+
+        // When WAV is already loaded, Howler plays the remastered WAV cleanly without spawning synth fallback
+        expect(playSound('slotKick')).toBe(404)
+        expect(playSound('slotStop')).toBe(404)
+        expect(instances.length).toBe(0)
+
+        // When WAV is still loading / unloaded, warm triangle/sine FM bell + filtered noise fallback engages
+        stateSpy.mockReturnValue('loading')
+        playSound('slotKick')
+        playSound('slotCascade', { step: 4 })
+        playSound('slotScatter', { rate: 1.26 })
+        playSound('slotSlam')
+        playSound('win')
+
+        expect(instances.length).toBe(1)
+        const ctx = instances[0]
+        expect(ctx.oscillators.length).toBeGreaterThanOrEqual(8)
+        for (const osc of ctx.oscillators) {
+            expect(['sine', 'triangle']).toContain(osc.type)
         }
     })
 
@@ -700,19 +884,130 @@ describe('core/audio', () => {
         expect(() => startAmbientTheme('samurai')).not.toThrow()
         expect(getAudioMixState()).toEqual({
             muted: false,
+            masterVolume: 0.7,
             sfxVolume: 0.6,
+            bgmVolume: 0.3,
             musicVolume: 0.3,
             musicEnabled: true,
             activeTheme: 'samurai',
         })
 
-        for (const cue of ['card', 'chip', 'slotStop', 'slotAnticipation', 'slotCoinShower', 'slotJackpot', 'bigwin', 'thunder', 'katana', 'duel'] as const) {
+        for (const cue of ['slotKick', 'card', 'chip', 'slotStop', 'slotAnticipation', 'slotCoinShower', 'slotJackpot', 'bigwin', 'thunder', 'katana', 'duel'] as const) {
             expect(() => playSound(cue, { rate: 1.1, pan: 0.2 })).not.toThrow()
         }
 
+        expect(() => bgmEngine.setTensionDuck(true)).not.toThrow()
+        expect(() => bgmEngine.setTensionDuck(false)).not.toThrow()
         expect(() => bgmEngine.duck(900)).not.toThrow()
         expect(() => stopAmbientTheme()).not.toThrow()
         expect(getAudioMixState().activeTheme).toBeNull()
         expect(() => stopSound()).not.toThrow()
+    })
+})
+
+describe('core/haptics', () => {
+    afterEach(() => {
+        vi.restoreAllMocks()
+        vi.unstubAllGlobals()
+        useHapticsStore.getState().setEnabled(true)
+        walletStore.getState().setAudioPrefs({ reducedMotion: false })
+    })
+
+    it('triggers exact tactile vibration patterns when supported and enabled', () => {
+        const vibrate = vi.fn(() => true)
+        vi.stubGlobal('navigator', { vibrate })
+        vi.stubGlobal('window', { matchMedia: vi.fn(() => ({ matches: false })) })
+
+        expect(isHapticsSupported()).toBe(true)
+
+        const expected: Record<HapticPattern, number | number[]> = {
+            tap: 10,
+            spinKick: 12,
+            reelStop: 14,
+            slamStop: 26,
+            cascade: 18,
+            scatter: [22, 40, 32],
+            teasePulse: [18, 85, 22, 65, 30],
+            win: [24, 30, 36],
+            bigWin: [35, 25, 55, 25, 85, 35, 130],
+            mineBoom: [110, 35, 170],
+            allIn: [30, 25, 55],
+            cashout: [18, 22, 28],
+        }
+
+        for (const [pattern, payload] of Object.entries(expected) as Array<[HapticPattern, number | number[]]>) {
+            vibrate.mockClear()
+            expect(HAPTIC_PATTERNS[pattern]).toEqual(payload)
+            expect(triggerHaptic(pattern)).toBe(true)
+            expect(vibrate).toHaveBeenCalledTimes(1)
+            expect(vibrate).toHaveBeenCalledWith(payload)
+        }
+
+        vibrate.mockClear()
+        haptics.bigWin()
+        expect(vibrate).toHaveBeenCalledWith([35, 25, 55, 25, 85, 35, 130])
+
+        cancelHaptic()
+        expect(vibrate).toHaveBeenLastCalledWith(0)
+    })
+
+    it('persists enabled toggle through readStorage/writeStorage and suppresses vibration when disabled', () => {
+        vi.stubGlobal('localStorage', createMemoryStorage())
+        const vibrate = vi.fn(() => true)
+        vi.stubGlobal('navigator', { vibrate })
+
+        useHapticsStore.getState().setEnabled(false)
+        expect(haptics.isEnabled()).toBe(false)
+        expect(readStorage<{ enabled: boolean } | null>(HAPTICS_STORAGE_KEY, null)).toEqual({ enabled: false })
+        expect(triggerHaptic('reelStop')).toBe(false)
+        expect(vibrate).not.toHaveBeenCalled()
+
+        haptics.toggle()
+        expect(haptics.isEnabled()).toBe(true)
+        expect(readStorage<{ enabled: boolean } | null>(HAPTICS_STORAGE_KEY, null)).toEqual({ enabled: true })
+        expect(triggerHaptic('reelStop')).toBe(true)
+        expect(vibrate).toHaveBeenCalledWith(14)
+    })
+
+    it('respects walletStore.reducedMotion and prefers-reduced-motion media query', () => {
+        const vibrate = vi.fn(() => true)
+        vi.stubGlobal('navigator', { vibrate })
+
+        // App-level reducedMotion preference blocks haptics
+        walletStore.getState().setAudioPrefs({ reducedMotion: true })
+        expect(triggerHaptic('win')).toBe(false)
+        expect(vibrate).not.toHaveBeenCalled()
+
+        walletStore.getState().setAudioPrefs({ reducedMotion: false })
+
+        // OS-level prefers-reduced-motion blocks haptics
+        vi.stubGlobal('window', {
+            matchMedia: vi.fn((query: string) => ({
+                matches: query === '(prefers-reduced-motion: reduce)',
+            })),
+        })
+        expect(triggerHaptic('bigWin')).toBe(false)
+        expect(vibrate).not.toHaveBeenCalled()
+    })
+
+    it('safely no-ops without throwing when navigator.vibrate is missing, undefined, or throws', () => {
+        vi.stubGlobal('navigator', undefined)
+        expect(isHapticsSupported()).toBe(false)
+        expect(() => triggerHaptic('tap')).not.toThrow()
+        expect(triggerHaptic('tap')).toBe(false)
+        expect(() => cancelHaptic()).not.toThrow()
+
+        vi.stubGlobal('navigator', {})
+        expect(isHapticsSupported()).toBe(false)
+        expect(triggerHaptic('mineBoom')).toBe(false)
+
+        vi.stubGlobal('navigator', {
+            vibrate: vi.fn(() => {
+                throw new Error('Blocked by permission policy')
+            }),
+        })
+        expect(() => triggerHaptic('cashout')).not.toThrow()
+        expect(triggerHaptic('cashout')).toBe(false)
+        expect(() => cancelHaptic()).not.toThrow()
     })
 })

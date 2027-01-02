@@ -19,8 +19,9 @@ import {
   X,
   Zap,
 } from 'lucide-react'
-import { pentatonicRateForStep, playSound } from '../../core/audio'
+import { bgmEngine, pentatonicRateForStep, playSound } from '../../core/audio'
 import { formatCredits, round2 } from '../../core/format'
+import { triggerHaptic } from '../../core/haptics'
 import {
   getOddsModeConfig,
   oddsBoostedRtp,
@@ -30,11 +31,13 @@ import {
 } from '../../core/oddsModeStore'
 import { formatCompactGc } from '../../core/progressionStore'
 import { nextFloat, nextRoll } from '../../core/rng'
+import { pushStreamEvent } from '../../core/streamHypeStore'
 import type { BetResult, FairnessReceipt, GameSlug } from '../../core/types'
 import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { useWalletStore, walletStore } from '../../core/walletStore'
 import { PixiLive2DMascot, type PixiLive2DMascotProps } from '../../engines/slot/PixiLive2DMascot'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { AnimeCutInOverlay, type AnimeCutInPayload } from '../../ui/AnimeCutInOverlay'
 
 // ---------------------------------------------------------------------------
 // Types & Calibrated Constants (~96.5% RTP across Base, Ante 1.25× & Buy 100×)
@@ -150,7 +153,7 @@ interface SymbolMeta {
   pays?: readonly [number, number, number] // [8-9, 10-11, 12+] × base stake
 }
 
-// Calibrated 9 bespoke celestial jewels + Princess Scatter + Winged Heart Multiplier
+// Calibrated 9 bespoke celestial jewels (~26.2% Strict hit rate, ~96.4% Strict total RTP) + Princess Scatter + Winged Heart Multiplier
 const SYMBOL_META: Record<SymbolId, SymbolMeta> = {
   'sun-crown': {
     id: 'sun-crown',
@@ -161,7 +164,7 @@ const SYMBOL_META: Record<SymbolId, SymbolMeta> = {
     accent: '#fde047',
     glow: 'rgba(250, 204, 21, 0.55)',
     bg: 'from-amber-500/25 via-yellow-500/15 to-orange-950/55',
-    pays: [7.1, 17.5, 37.0],
+    pays: [6.4, 15.7, 33.4],
   },
   'heart-scepter': {
     id: 'heart-scepter',
@@ -172,7 +175,7 @@ const SYMBOL_META: Record<SymbolId, SymbolMeta> = {
     accent: '#fb7185',
     glow: 'rgba(251, 113, 133, 0.55)',
     bg: 'from-rose-500/25 via-pink-500/15 to-rose-950/55',
-    pays: [2.15, 7.1, 17.5],
+    pays: [1.94, 6.4, 15.7],
   },
   'crescent-brooch': {
     id: 'crescent-brooch',
@@ -183,7 +186,7 @@ const SYMBOL_META: Record<SymbolId, SymbolMeta> = {
     accent: '#38bdf8',
     glow: 'rgba(56, 189, 248, 0.55)',
     bg: 'from-sky-500/25 via-blue-500/15 to-indigo-950/55',
-    pays: [1.6, 3.9, 10.8],
+    pays: [1.44, 3.52, 9.7],
   },
   'star-chalice': {
     id: 'star-chalice',
@@ -194,7 +197,7 @@ const SYMBOL_META: Record<SymbolId, SymbolMeta> = {
     accent: '#c084fc',
     glow: 'rgba(192, 132, 252, 0.55)',
     bg: 'from-purple-500/25 via-fuchsia-500/15 to-purple-950/55',
-    pays: [1.18, 2.45, 8.2],
+    pays: [1.06, 2.21, 7.4],
   },
   'ruby-heart': {
     id: 'ruby-heart',
@@ -205,7 +208,7 @@ const SYMBOL_META: Record<SymbolId, SymbolMeta> = {
     accent: '#ef4444',
     glow: 'rgba(239, 68, 68, 0.45)',
     bg: 'from-red-500/20 via-rose-500/10 to-slate-950/60',
-    pays: [0.82, 1.56, 6.6],
+    pays: [0.74, 1.41, 5.95],
   },
   'sapphire-star': {
     id: 'sapphire-star',
@@ -216,7 +219,7 @@ const SYMBOL_META: Record<SymbolId, SymbolMeta> = {
     accent: '#60a5fa',
     glow: 'rgba(96, 165, 250, 0.45)',
     bg: 'from-blue-500/20 via-sky-500/10 to-slate-950/60',
-    pays: [0.66, 1.22, 5.3],
+    pays: [0.59, 1.1, 4.75],
   },
   'emerald-diamond': {
     id: 'emerald-diamond',
@@ -227,7 +230,7 @@ const SYMBOL_META: Record<SymbolId, SymbolMeta> = {
     accent: '#34d399',
     glow: 'rgba(52, 211, 153, 0.45)',
     bg: 'from-emerald-500/20 via-teal-500/10 to-slate-950/60',
-    pays: [0.49, 0.98, 3.9],
+    pays: [0.44, 0.88, 3.52],
   },
   'amethyst-moon': {
     id: 'amethyst-moon',
@@ -238,7 +241,7 @@ const SYMBOL_META: Record<SymbolId, SymbolMeta> = {
     accent: '#a855f7',
     glow: 'rgba(168, 85, 247, 0.45)',
     bg: 'from-violet-500/20 via-purple-500/10 to-slate-950/60',
-    pays: [0.39, 0.78, 3.1],
+    pays: [0.35, 0.7, 2.8],
   },
   'topaz-tear': {
     id: 'topaz-tear',
@@ -249,7 +252,7 @@ const SYMBOL_META: Record<SymbolId, SymbolMeta> = {
     accent: '#f59e0b',
     glow: 'rgba(245, 158, 11, 0.45)',
     bg: 'from-amber-500/20 via-yellow-500/10 to-slate-950/60',
-    pays: [0.24, 0.6, 2.15],
+    pays: [0.21, 0.54, 1.94],
   },
   scatter: {
     id: 'scatter',
@@ -1254,7 +1257,8 @@ export function CelestialPrincessGame() {
   const [bombDetonatedPulse, setBombDetonatedPulse] = useState(false)
   const [mascotLook, setMascotLook] = useState<{ x: number; y: number }>({ x: -0.24, y: 0.04 })
 
-  // Workspace Results & BigWinOverlay
+  // Workspace Results, Anime Cut-In & BigWinOverlay
+  const [cutInPayload, setCutInPayload] = useState<AnimeCutInPayload | null>(null)
   const [results, setResults] = useState<BetResult[]>([])
   const [bigWin, setBigWin] = useState<{
     amount: number
@@ -1266,6 +1270,7 @@ export function CelestialPrincessGame() {
   } | null>(null)
 
   const mountedRef = useRef(true)
+  const cutInIdRef = useRef(0)
   const timerIdsRef = useRef<number[]>([])
   const autoStopRef = useRef(false)
   const fastForwardRef = useRef(false)
@@ -1298,7 +1303,32 @@ export function CelestialPrincessGame() {
       window.clearTimeout(idleSettleTimerRef.current)
       idleSettleTimerRef.current = null
     }
+    bgmEngine.setTensionDuck(false)
   }, [])
+
+  const triggerCutIn = useCallback(
+    (spec: {
+      title: string
+      subtitle?: string
+      badge?: string
+      accentHex?: string
+      secondaryHex?: string
+      durationMs?: number
+    }) => {
+      cutInIdRef.current += 1
+      setCutInPayload({
+        id: `cp-${cutInIdRef.current}`,
+        title: spec.title,
+        subtitle: spec.subtitle,
+        badge: spec.badge,
+        mascotSrc: PRINCESS_WIN_ART_URL,
+        accentHex: spec.accentHex ?? '#fde047',
+        secondaryHex: spec.secondaryHex ?? '#be185d',
+        durationMs: spec.durationMs ?? 860,
+      })
+    },
+    [],
+  )
 
   const sleep = useCallback((ms: number) => {
     return new Promise<void>((resolve) => {
@@ -1538,6 +1568,9 @@ export function CelestialPrincessGame() {
         if (isHot) {
           teaseChimePlayed = true
           playSound('slotAnticipation', { volumeScale: 0.55 })
+          triggerHaptic('teasePulse')
+          bgmEngine.setTensionDuck(true)
+          pushStreamEvent({ kind: 'tease', game: GAME_SLUG })
           setPrincessCallout(
             isFs
               ? '2/3 Scatters — One More for +5 Spins!'
@@ -1576,6 +1609,14 @@ export function CelestialPrincessGame() {
           if (tumbleNum === 4) {
             setWandWaveKey((k) => k + 1)
             triggerPrincessAttack(fast ? 280 : 520)
+            triggerCutIn({
+              title: 'STARLIGHT SURGE!',
+              subtitle: `TUMBLE CHAIN ×${tumbleNum} · CELESTIAL CASCADE`,
+              badge: 'SURGE OVERDRIVE',
+              accentHex: '#f472b6',
+              secondaryHex: '#4f46e5',
+              durationMs: fast ? 520 : 800,
+            })
           }
           setPrincessCallout(
             tumbleNum >= 4
@@ -1603,6 +1644,7 @@ export function CelestialPrincessGame() {
           rate: pentatonicRateForStep(sIdx + 1),
           volumeScale: Math.min(1.25, 0.95 + sIdx * 0.05),
         })
+        triggerHaptic('cascade')
         if (tumbleNum >= 2) {
           playSound('slotSpotDouble', {
             step: sIdx + 2,
@@ -1636,6 +1678,9 @@ export function CelestialPrincessGame() {
           if (isHot && !teaseChimePlayed) {
             teaseChimePlayed = true
             playSound('slotAnticipation', { volumeScale: 0.55 })
+            triggerHaptic('teasePulse')
+            bgmEngine.setTensionDuck(true)
+            pushStreamEvent({ kind: 'tease', game: GAME_SLUG })
             setPrincessCallout(
               isFs
                 ? '2/3 Scatters — One More for +5 Spins!'
@@ -1690,7 +1735,18 @@ export function CelestialPrincessGame() {
           }, idx * (fast ? 35 : 75))
           timerIdsRef.current.push(timerId)
         })
-        if (maxOrb >= 25) playSound('slotThunder')
+        if (maxOrb >= 25) {
+          playSound('slotThunder')
+          triggerHaptic('bigWin')
+          triggerCutIn({
+            title: maxOrb >= 100 ? `${maxOrb}× STARLIGHT SURGE!` : 'RADIANT HEART SURGE!',
+            subtitle: `WINGED HEART MULTIPLIER +${plan.orbSum}×`,
+            badge: `${maxOrb}× HEART`,
+            accentHex: '#fde047',
+            secondaryHex: '#db2777',
+            durationMs: fast ? 540 : 820,
+          })
+        }
         setActiveOrbMult(isFs ? plan.nextGlobalMult : plan.orbSum)
         setTotalMultOrbPulse((p) => p + 1)
 
@@ -1704,10 +1760,16 @@ export function CelestialPrincessGame() {
         triggerBombDetonated(fast ? 420 : 760)
       }
 
+      if (teaseChimePlayed) {
+        bgmEngine.setTensionDuck(false)
+      }
+
       if (plan.scatterCount >= 4 && !isFs) {
         playSound('slotScatter')
+        triggerHaptic('scatter')
       } else if (plan.scatterCount >= 3 && isFs) {
         playSound('slotScatter')
+        triggerHaptic('scatter')
       }
     },
     [
@@ -1717,6 +1779,7 @@ export function CelestialPrincessGame() {
       reducedMotion,
       sleep,
       triggerBombDetonated,
+      triggerCutIn,
       triggerPrincessAttack,
       turboMode,
     ],
@@ -1763,6 +1826,18 @@ export function CelestialPrincessGame() {
         accent: '#fde047',
       })
       playSound('slotBonusIntro')
+      triggerHaptic('bigWin')
+      triggerCutIn({
+        title: initialGlobalMult > 0 ? 'SOVEREIGN FREE SPINS!' : 'CELESTIAL FREE SPINS!',
+        subtitle:
+          initialGlobalMult > 0
+            ? `15 SPINS · ${initialGlobalMult}× STICKY MULTIPLIER START`
+            : '15 FREE SPINS · STICKY GLOBAL MULTIPLIER',
+        badge: 'BONUS TRIGGER',
+        accentHex: '#fde047',
+        secondaryHex: '#db2777',
+        durationMs: turboMode ? 600 : 920,
+      })
       confetti({ particleCount: 75, spread: 70, origin: { y: 0.55 } })
 
       await sleep(turboMode ? 750 : 1650)
@@ -1804,8 +1879,19 @@ export function CelestialPrincessGame() {
           setLastReturnMult(plan.finalWinMult)
           if (plan.finalWinMult >= 25) {
             playSound('slotCoinShower')
+            triggerHaptic('bigWin')
+            pushStreamEvent({ kind: 'bigwin', game: GAME_SLUG, mult: plan.finalWinMult, amount: spinWinGc, stake: baseStake })
+            triggerCutIn({
+              title: plan.finalWinMult >= 100 ? 'CELESTIAL MIRACLE!' : 'STARLIGHT MEGA HIT!',
+              subtitle: `${plan.finalWinMult.toFixed(1)}× · +${formatCompactGc(spinWinGc)}`,
+              badge: `${plan.finalWinMult.toFixed(1)}× HIT`,
+              accentHex: '#fde047',
+              secondaryHex: '#ec4899',
+              durationMs: fastForwardRef.current || turboMode ? 520 : 840,
+            })
           } else {
             playSound('win')
+            triggerHaptic('win')
           }
         }
 
@@ -1821,6 +1907,15 @@ export function CelestialPrincessGame() {
             accent: '#f472b6',
           })
           playSound('slotBonusIntro')
+          triggerHaptic('scatter')
+          triggerCutIn({
+            title: '+5 EXTRA FREE SPINS!',
+            subtitle: `${plan.scatterCount} PRINCESS SCATTERS RETRIGGER`,
+            badge: 'RETRIGGER',
+            accentHex: '#f472b6',
+            secondaryHex: '#7c3aed',
+            durationMs: fastForwardRef.current || turboMode ? 500 : 800,
+          })
           await sleep(fastForwardRef.current || turboMode ? 450 : 1100)
           if (!mountedRef.current) return
           setFsBanner(null)
@@ -1875,6 +1970,16 @@ export function CelestialPrincessGame() {
 
       if (finalTotalMult >= 25) {
         playSound('slotJackpot')
+        triggerHaptic('bigWin')
+        pushStreamEvent({ kind: 'bigwin', game: GAME_SLUG, mult: finalTotalMult, amount: cumulativeGc, stake: baseStake })
+        triggerCutIn({
+          title: finalTotalMult >= 100 ? 'CELESTIAL MIRACLE!' : 'BONUS MEGA FINALE!',
+          subtitle: `${finalTotalMult.toFixed(1)}× · +${formatCompactGc(cumulativeGc)}`,
+          badge: `${finalTotalMult.toFixed(1)}× BONUS`,
+          accentHex: '#fde047',
+          secondaryHex: '#db2777',
+          durationMs: 920,
+        })
         setBigWin({
           amount: cumulativeGc,
           multiplier: finalTotalMult,
@@ -1886,8 +1991,10 @@ export function CelestialPrincessGame() {
         confetti({ particleCount: 120, spread: 85, origin: { y: 0.55 } })
       } else {
         playSound('win')
+        triggerHaptic('win')
       }
 
+      bgmEngine.setTensionDuck(false)
       await sleep(turboMode ? 900 : 2100)
       if (!mountedRef.current) return
       setFsBanner(null)
@@ -1895,7 +2002,7 @@ export function CelestialPrincessGame() {
       setSpinning(false)
       schedulePrincessIdleSettle(1800)
     },
-    [animateSpinPlan, schedulePrincessIdleSettle, sleep, turboMode],
+    [animateSpinPlan, schedulePrincessIdleSettle, sleep, triggerCutIn, turboMode],
   )
 
   // ---------------------------------------------------------------------------
@@ -1925,10 +2032,13 @@ export function CelestialPrincessGame() {
     }
     setSpinning(true)
     if (!fromAuto) setBigWin(null)
+    setCutInPayload(null)
     setTumbleFeed([])
     setPrincessMood('spin')
     setPrincessCallout('Twirling the Celestial Reels!')
-    playSound('slotStart')
+    bgmEngine.setTensionDuck(false)
+    playSound('slotKick')
+    triggerHaptic('spinKick')
 
     const plan = planCelestialSpin({
       isFs: false,
@@ -1992,6 +2102,18 @@ export function CelestialPrincessGame() {
     if (baseReturnGc > 0) {
       if (plan.finalWinMult >= 15) {
         playSound('bigwin')
+        triggerHaptic('bigWin')
+        pushStreamEvent({ kind: 'bigwin', game: GAME_SLUG, mult: plan.finalWinMult, amount: baseReturnGc, stake })
+        if (plan.finalWinMult >= 25) {
+          triggerCutIn({
+            title: plan.finalWinMult >= 100 ? 'CELESTIAL MIRACLE!' : 'STARLIGHT MEGA HIT!',
+            subtitle: `${plan.finalWinMult.toFixed(1)}× · +${formatCompactGc(baseReturnGc)}`,
+            badge: `${plan.finalWinMult.toFixed(1)}× HIT`,
+            accentHex: '#fde047',
+            secondaryHex: '#db2777',
+            durationMs: 880,
+          })
+        }
         setPrincessMood('jackpot')
         setPrincessCallout(`Radiant Return! ${formatCompactGc(baseReturnGc)}!`)
         setBigWin({
@@ -2008,6 +2130,7 @@ export function CelestialPrincessGame() {
         confetti({ particleCount: 95, spread: 74, origin: { y: 0.58 } })
       } else {
         playSound('win')
+        triggerHaptic('win')
         setPrincessMood('win')
         setPrincessCallout(`Starlight Return +${formatCompactGc(baseReturnGc)}!`)
         schedulePrincessIdleSettle(2100)
@@ -2017,9 +2140,10 @@ export function CelestialPrincessGame() {
       setPrincessCallout('Spin again — Starlight awaits!')
     }
 
+    bgmEngine.setTensionDuck(false)
     setSpinning(false)
     return true
-  }, [animateSpinPlan, anteBet, fsActive, runCelestialFreeSpins, schedulePrincessIdleSettle, spinning, stake])
+  }, [animateSpinPlan, anteBet, fsActive, runCelestialFreeSpins, schedulePrincessIdleSettle, spinning, stake, triggerCutIn])
 
   // ---------------------------------------------------------------------------
   // Feature Buy (100× Standard / 250× Super Celestial Free Spins & 1.25× Boost Ante)
@@ -2058,7 +2182,9 @@ export function CelestialPrincessGame() {
     setPrincessCallout(
       isSuper ? 'Summoning 5 Sovereign Scatters!' : 'Summoning 4 Princess Scatters!',
     )
-    playSound('slotStart')
+    bgmEngine.setTensionDuck(false)
+    playSound('slotKick')
+    triggerHaptic('spinKick')
 
     const triggerPlan = planCelestialSpin({
       isFs: false,
@@ -2187,9 +2313,11 @@ export function CelestialPrincessGame() {
             ? 'tease'
             : 'idle'
 
+  const hasWinFocus = winningCoords.size > 0 || shatteringCoords.size > 0
+
   return (
     <GameWorkspace game={GAME_SLUG} hideBetDock results={results}>
-      <div className="relative w-full max-w-full overflow-hidden rounded-2xl border border-amber-300/35 bg-[radial-gradient(ellipse_at_78%_14%,rgba(251,146,60,0.34),transparent_48%),radial-gradient(ellipse_at_22%_12%,rgba(244,114,182,0.28),transparent_48%),linear-gradient(180deg,#1a1142_0%,#2b1756_42%,#481f5a_72%,#171336_100%)] p-2.5 shadow-[0_0_50px_rgba(244,114,182,0.2)] sm:p-4">
+      <div className="relative w-full max-w-full overflow-x-clip overflow-hidden rounded-2xl border border-amber-300/35 bg-[radial-gradient(ellipse_at_78%_14%,rgba(251,146,60,0.34),transparent_48%),radial-gradient(ellipse_at_22%_12%,rgba(244,114,182,0.28),transparent_48%),linear-gradient(180deg,#1a1142_0%,#2b1756_42%,#481f5a_72%,#171336_100%)] p-2 shadow-[0_0_50px_rgba(244,114,182,0.2)] sm:p-2.5 lg:p-3">
         {/* Dreamy Twilight Cloud Castle SVG Backdrop */}
         <svg
           aria-hidden="true"
@@ -2253,10 +2381,10 @@ export function CelestialPrincessGame() {
           ))}
         </div>
 
-        {/* Main Content Stack */}
-        <div className="relative z-10 flex flex-col gap-3">
+        {/* Main Content Stack (Strict 100dvh above-the-fold laptop fit) */}
+        <div className="relative z-10 flex flex-col gap-2">
           {/* Top Celestial Header Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300/30 bg-slate-950/60 px-3 py-2 backdrop-blur-md">
+          <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-xl border border-amber-300/30 bg-slate-950/60 px-2.5 py-1.5 backdrop-blur-md">
             <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/50 bg-gradient-to-r from-amber-500/25 to-rose-500/25 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-widest text-amber-200">
                 <Crown className="h-3 w-3 text-amber-300" />
@@ -2393,9 +2521,9 @@ export function CelestialPrincessGame() {
           </div>
 
           {/* Core Theater: Left 6×5 Crystal Cascade Grid + Right Live Floating Anime Princess Stage */}
-          <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-[minmax(0,1fr)_275px] xl:grid-cols-[minmax(0,1fr)_305px]">
+          <div className="grid grid-cols-1 items-start gap-2 lg:grid-cols-[minmax(0,1fr)_255px] xl:grid-cols-[minmax(0,1fr)_285px]">
             {/* LEFT: 6×5 Scatter-Pay Cascade Grid Cabinet */}
-            <div className="relative min-w-0 flex flex-col gap-2.5">
+            <div className="relative min-w-0 flex flex-col gap-1.5">
               {/* Arcing Flying Multiplier Orbs + Glowing Wand-Origin Starlight Arc Trails */}
               <div
                 aria-hidden="true"
@@ -2579,7 +2707,7 @@ export function CelestialPrincessGame() {
               </div>
 
               {/* Top Multiplier Orb & Free Spins Status Bar */}
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300/40 bg-gradient-to-r from-indigo-950/85 via-purple-950/85 to-indigo-950/85 px-3 py-2 shadow-inner">
+              <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-xl border border-amber-300/40 bg-gradient-to-r from-indigo-950/85 via-purple-950/85 to-indigo-950/85 px-2.5 py-1.5 shadow-inner">
                 {/* Cascade / Tumble Counter */}
                 <div className="flex items-center gap-2">
                   <div className="rounded-lg border border-sky-400/35 bg-sky-500/15 px-2.5 py-1">
@@ -2712,9 +2840,9 @@ export function CelestialPrincessGame() {
                     </motion.div>
                   )}
                 </AnimatePresence>
-                {/* 6 Columns × 5 Rows Fluid Responsive Grid */}
+                {/* 6 Columns × 5 Rows Fluid Responsive Grid (Strict 100dvh laptop fit) */}
                 <div
-                  className="mx-auto grid w-full grid-cols-6 gap-1 sm:gap-1.5 lg:max-w-[590px]"
+                  className="mx-auto grid w-full grid-cols-6 gap-1 sm:gap-1.5 lg:max-w-[min(560px,calc((100dvh-335px)*1.18))]"
                   role="grid"
                   aria-label="Celestial Princess 1000 6 by 5 scatter-pay cascade grid"
                 >
@@ -2725,6 +2853,7 @@ export function CelestialPrincessGame() {
                       const coordKey = `${c},${r}`
                       const isWinner = winningCoords.has(coordKey)
                       const isShatter = shatteringCoords.has(coordKey)
+                      const isDimmedByWin = hasWinFocus && !isWinner && !isShatter
                       const meta = SYMBOL_META[cell.id]
                       const isBomb = cell.id === 'mult'
                       const isScatter = cell.id === 'scatter'
@@ -2750,14 +2879,14 @@ export function CelestialPrincessGame() {
                           }
                           animate={
                             isShatter
-                              ? { y: 0, opacity: 1, scale: 1.06 }
+                              ? { y: 0, opacity: 1, scale: 1.08 }
                               : isWinner
                                 ? {
-                                    scale: [1, 1.11, 1.04],
+                                    scale: [1, 1.12, 1.05],
                                     y: 0,
                                     opacity: 1,
                                   }
-                                : { y: 0, opacity: 1, scale: 1 }
+                                : { y: 0, opacity: isDimmedByWin ? 0.45 : 1, scale: 1 }
                           }
                           transition={{
                             layout: { type: 'spring', stiffness: 340, damping: 24, mass: 0.78 },
@@ -2768,25 +2897,27 @@ export function CelestialPrincessGame() {
                               mass: 0.78,
                               delay: colDelay,
                             },
-                            opacity: { duration: turboMode ? 0.09 : 0.14, delay: colDelay },
+                            opacity: { duration: turboMode ? 0.09 : 0.14, delay: isDimmedByWin ? 0 : colDelay },
                             scale: isWinner
                               ? { duration: turboMode ? 0.18 : 0.34, ease: 'easeOut' }
                               : { duration: turboMode ? 0.11 : 0.2 },
                           }}
-                          className={`relative aspect-square rounded-lg border bg-gradient-to-br p-1 transition-colors sm:rounded-xl sm:p-1.5 ${meta.bg} ${
+                          className={`relative aspect-square rounded-lg border bg-gradient-to-br p-1 transition-[opacity,border-color,box-shadow] duration-150 sm:rounded-xl sm:p-1.5 ${meta.bg} ${
                             isShatter
                               ? 'z-30 overflow-visible border-yellow-100 ring-2 ring-amber-200 shadow-[0_0_28px_rgba(254,240,138,0.95)]'
                               : isWinner
                                 ? 'z-20 overflow-visible border-yellow-200 ring-2 ring-amber-300 shadow-[0_0_24px_rgba(254,240,138,0.9)]'
-                                : isScatter && scatterTeaseLevel !== 'none'
-                                  ? 'z-20 overflow-hidden border-amber-200 ring-2 ring-cyan-300 shadow-[0_0_24px_rgba(250,204,21,0.85),0_0_16px_rgba(56,189,248,0.75)]'
-                                  : isBomb
-                                    ? 'overflow-hidden border-pink-300/75 shadow-[0_0_14px_rgba(244,114,182,0.45)]'
-                                    : isScatter
-                                      ? 'overflow-hidden border-amber-300/80 shadow-[0_0_16px_rgba(250,204,21,0.5)]'
-                                      : scatterTeaseLevel === 'hot'
-                                        ? 'overflow-hidden border-indigo-300/15 opacity-75'
-                                        : 'overflow-hidden border-indigo-300/20'
+                                : isDimmedByWin
+                                  ? 'overflow-hidden border-indigo-300/15 opacity-45'
+                                  : isScatter && scatterTeaseLevel !== 'none'
+                                    ? 'z-20 overflow-hidden border-amber-200 ring-2 ring-cyan-300 shadow-[0_0_24px_rgba(250,204,21,0.85),0_0_16px_rgba(56,189,248,0.75)]'
+                                    : isBomb
+                                      ? 'overflow-hidden border-pink-300/75 shadow-[0_0_14px_rgba(244,114,182,0.45)]'
+                                      : isScatter
+                                        ? 'overflow-hidden border-amber-300/80 shadow-[0_0_16px_rgba(250,204,21,0.5)]'
+                                        : scatterTeaseLevel === 'hot'
+                                          ? 'overflow-hidden border-indigo-300/15 opacity-75'
+                                          : 'overflow-hidden border-indigo-300/20'
                           }`}
                         >
                           {/* Subtle GPU vertical motion-blur entrance shimmer on high-speed spin & tumble drops */}
@@ -2984,9 +3115,9 @@ export function CelestialPrincessGame() {
               </div>
             </div>
 
-            {/* RIGHT (Desktop lg+): Grounded Luminous Starlight Anime Princess Stage */}
-            <aside className="hidden flex-col gap-2.5 lg:flex">
-              <div className="relative flex min-h-[396px] flex-col items-center justify-between overflow-hidden rounded-2xl border border-amber-300/35 bg-[radial-gradient(circle_at_50%_48%,rgba(244,114,182,0.28),rgba(67,56,202,0.34)_52%,rgba(15,23,42,0.72)_100%)] p-3 shadow-[0_0_36px_rgba(244,114,182,0.2)]">
+            {/* RIGHT (Desktop lg+): Grounded Luminous Starlight Anime Princess Stage (100dvh laptop fit) */}
+            <aside className="hidden flex-col gap-2 lg:flex">
+              <div className="relative flex h-[min(calc(100dvh-315px),420px)] min-h-[290px] flex-col items-center justify-between overflow-hidden rounded-2xl border border-amber-300/35 bg-[radial-gradient(circle_at_50%_48%,rgba(244,114,182,0.28),rgba(67,56,202,0.34)_52%,rgba(15,23,42,0.72)_100%)] p-2.5 shadow-[0_0_36px_rgba(244,114,182,0.2)]">
                 {/* Soft Concentric Circular Starlight Aura Behind Princess */}
                 <motion.div
                   aria-hidden="true"
@@ -3120,7 +3251,7 @@ export function CelestialPrincessGame() {
                     onClick={handlePrincessHypeTap}
                     aria-label="Hype Starlight Princess"
                     title="Tap Princess for Starlight Hype!"
-                    className="relative z-10 flex h-[296px] w-full cursor-pointer items-end justify-center rounded-2xl border-0 bg-transparent p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/80"
+                    className="relative z-10 flex h-[min(calc(100dvh-465px),255px)] min-h-[168px] w-full cursor-pointer items-end justify-center rounded-2xl border-0 bg-transparent p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/80"
                   >
                     {isDesktopStage && (
                       <PixiLive2DMascot
@@ -3167,7 +3298,7 @@ export function CelestialPrincessGame() {
               </div>
 
               {/* Feature Buy & Ante Bet Spotlight Card (Desktop) */}
-              <div className="flex flex-col gap-2 rounded-2xl border border-amber-300/35 bg-slate-950/70 p-3">
+              <div className="flex flex-col gap-1.5 rounded-2xl border border-amber-300/35 bg-slate-950/70 p-2">
                 <button
                   type="button"
                   disabled={spinning || fsActive}
@@ -3264,7 +3395,7 @@ export function CelestialPrincessGame() {
           </div>
 
           {/* Unified Bottom Betting Console (Adaptive High-Roller Stakes + Auto-Spin + Primary SPIN CTA) */}
-          <div className="flex flex-col gap-2.5 rounded-2xl border border-amber-300/30 bg-slate-950/75 p-3 backdrop-blur-md">
+          <div className="flex flex-col gap-1.5 rounded-2xl border border-amber-300/30 bg-slate-950/75 p-2 backdrop-blur-md sm:p-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               {/* Stake Controls + Adaptive High-Roller Quick Stakes */}
               <div className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -3365,7 +3496,7 @@ export function CelestialPrincessGame() {
             </div>
 
             {/* Bottom Action Bar: Bankroll Readout + SPIN CTA */}
-            <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-white/10 pt-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-1.5">
               <div className="min-w-0 text-xs font-semibold text-slate-300 tabular-nums">
                 Bankroll: <strong className="text-white">{formatCompactGc(balance)}</strong>
                 <span className="mx-1.5 text-slate-600">·</span>
@@ -3771,6 +3902,12 @@ export function CelestialPrincessGame() {
           )}
         </AnimatePresence>
       </div>
+
+      <AnimeCutInOverlay
+        payload={cutInPayload}
+        onComplete={() => setCutInPayload(null)}
+        reducedMotion={reducedMotion}
+      />
 
       <BigWinOverlay
         open={Boolean(bigWin)}

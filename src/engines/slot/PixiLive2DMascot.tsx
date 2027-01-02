@@ -33,18 +33,41 @@ interface SpringScalar {
   vel: number
 }
 
-// Live2D Rig 2.0: High-resolution anatomical mesh density for distortion-free 2.5D head turns & silk physics
+// Live2D Rig 2.5: High-resolution anatomical mesh density for distortion-free 2.5D head turns,
+// silk inertia physics, emote bursts, wand charge vortex, organic blink-shimmer & 2.5D parallax dust
 const VERTS_X = 16
 const VERTS_Y = 22
 const GOLD_NUM = 0xffd43b
 const CREAM_NUM = 0xfff3bf
 const NEARMISS_NUM = 0xf87171
 const ELECTRIC_NUM = 0x38bdf8
+const FLAME_NUM = 0xff7a2f
 const DEG_TO_RAD = Math.PI / 180
 const MAX_HEAD_SWAY_RAD = 2.2 * DEG_TO_RAD
 const IDLE_GLINT_INTERVAL_SEC = 7.5
 const WIN_GLINT_INTERVAL_SEC = 3.4
 const GLINT_SWEEP_DURATION_SEC = 0.88
+const BLINK_SHIMMER_CYCLE_SEC = 3.8
+const WAND_CHARGE_MOTE_COUNT = 12
+const MAX_ACTIVE_EMOTES = 16
+
+type EmoteKind = 'sparkle-burst' | 'lightning-chevron' | 'crown-crest' | 'flame-wisp'
+
+interface FloatingEmote {
+  kind: EmoteKind
+  bornAt: number
+  lifetime: number
+  uAnchor: number
+  vAnchor: number
+  driftX: number
+  driftY: number
+  swayFreq: number
+  swayPhase: number
+  scale: number
+  color: number
+  secondaryColor: number
+  side: -1 | 1
+}
 
 // Perimeter catchlight anchors strictly around crown, wand & aura edges (face core stays 100% unobstructed)
 const CATCHLIGHT_ANCHORS: ReadonlyArray<{
@@ -201,6 +224,471 @@ function isGodRayMood(mood: PixiLive2DMascotProps['mood']): boolean {
 
 function isGlintSurgeMood(mood: PixiLive2DMascotProps['mood']): boolean {
   return mood === 'attack' || isWinCelebrateMood(mood)
+}
+
+function isChargeEmitterMood(mood: PixiLive2DMascotProps['mood']): boolean {
+  return mood === 'tease' || mood === 'attack' || mood === 'overdrive'
+}
+
+function isEmoteBurstMood(mood: PixiLive2DMascotProps['mood']): boolean {
+  return mood === 'tease' || mood === 'attack' || mood === 'celebrate' || mood === 'overdrive'
+}
+
+/** Rig 2.5 Layer 1: Delicate vector anime emote burst shapes near crown/shoulder perimeter */
+function drawEmoteSparkleBurst(
+  g: Graphics,
+  cx: number,
+  cy: number,
+  r: number,
+  color: number,
+  coreColor: number,
+  alpha: number,
+  rot: number,
+) {
+  if (alpha <= 0.01 || r <= 0.5) return
+  drawFeatheredHalo(g, cx, cy, r * 1.45, r * 1.45, color, alpha * 0.34, 3)
+
+  // 8-point crisp anime star-burst (cardinal + diagonal rays rotated gently)
+  const pts: number[] = []
+  const rays = 8
+  for (let i = 0; i < rays * 2; i += 1) {
+    const ang = rot + (i / (rays * 2)) * Math.PI * 2
+    const rad = i % 2 === 0 ? (i % 4 === 0 ? r * 1.15 : r * 0.72) : r * 0.24
+    pts.push(cx + Math.cos(ang) * rad, cy + Math.sin(ang) * rad)
+  }
+  g.poly(pts)
+  g.fill({ color, alpha: alpha * 0.92 })
+
+  // White-cream inner diamond core
+  drawFourPointStar(g, cx, cy, r * 0.58, coreColor, alpha)
+
+  // Twin flanking tiny accent pips
+  const pipDist = r * 1.12
+  g.circle(cx + Math.cos(rot + 0.7) * pipDist, cy + Math.sin(rot + 0.7) * pipDist, Math.max(1, r * 0.16))
+  g.fill({ color: coreColor, alpha: alpha * 0.85 })
+  g.circle(cx - Math.cos(rot + 0.7) * pipDist, cy - Math.sin(rot + 0.7) * pipDist, Math.max(0.9, r * 0.13))
+  g.fill({ color, alpha: alpha * 0.78 })
+}
+
+function drawEmoteLightningChevron(
+  g: Graphics,
+  cx: number,
+  cy: number,
+  r: number,
+  color: number,
+  coreColor: number,
+  alpha: number,
+  side: -1 | 1,
+) {
+  if (alpha <= 0.01 || r <= 0.5) return
+  drawFeatheredHalo(g, cx, cy, r * 1.3, r * 1.3, color, alpha * 0.3, 3)
+
+  // Sharp jagged anime electric lightning bolt
+  const s = side
+  g.poly([
+    cx + s * r * 0.26,
+    cy - r * 1.05,
+    cx - s * r * 0.52,
+    cy + r * 0.06,
+    cx + s * r * 0.04,
+    cy + r * 0.06,
+    cx - s * r * 0.24,
+    cy + r * 1.05,
+    cx + s * r * 0.54,
+    cy - r * 0.08,
+    cx - s * r * 0.04,
+    cy - r * 0.08,
+  ])
+  g.fill({ color, alpha: alpha * 0.94 })
+  g.stroke({ color: coreColor, width: Math.max(0.9, r * 0.13), alpha: alpha * 0.92 })
+
+  // Crisp flanking electric chevron arc
+  const chevX = cx + s * r * 0.76
+  g.beginPath()
+  g.moveTo(chevX - s * r * 0.24, cy - r * 0.44)
+  g.lineTo(chevX + s * r * 0.16, cy)
+  g.lineTo(chevX - s * r * 0.24, cy + r * 0.44)
+  g.stroke({ color: coreColor, width: Math.max(1.1, r * 0.16), alpha: alpha * 0.85 })
+}
+
+function drawEmoteCrownCrest(
+  g: Graphics,
+  cx: number,
+  cy: number,
+  r: number,
+  color: number,
+  coreColor: number,
+  alpha: number,
+) {
+  if (alpha <= 0.01 || r <= 0.5) return
+  drawFeatheredHalo(g, cx, cy, r * 1.4, r * 1.2, GOLD_NUM, alpha * 0.34, 3)
+
+  // Radiant 3-peak anime crown silhouette
+  g.poly([
+    cx - r * 0.82,
+    cy + r * 0.56,
+    cx - r * 0.94,
+    cy - r * 0.32,
+    cx - r * 0.38,
+    cy + r * 0.08,
+    cx,
+    cy - r * 0.78,
+    cx + r * 0.38,
+    cy + r * 0.08,
+    cx + r * 0.94,
+    cy - r * 0.32,
+    cx + r * 0.82,
+    cy + r * 0.56,
+  ])
+  g.fill({ color: GOLD_NUM, alpha: alpha * 0.95 })
+  g.stroke({ color: coreColor, width: Math.max(0.9, r * 0.12), alpha: alpha * 0.92 })
+
+  // Crown base band + jewel pips at each peak
+  g.roundRect(cx - r * 0.78, cy + r * 0.46, r * 1.56, r * 0.24, r * 0.1)
+  g.fill({ color, alpha: alpha * 0.9 })
+  g.circle(cx, cy - r * 0.88, Math.max(1.1, r * 0.17))
+  g.fill({ color: coreColor, alpha })
+  g.circle(cx - r * 0.96, cy - r * 0.4, Math.max(0.9, r * 0.13))
+  g.fill({ color: coreColor, alpha: alpha * 0.9 })
+  g.circle(cx + r * 0.96, cy - r * 0.4, Math.max(0.9, r * 0.13))
+  g.fill({ color: coreColor, alpha: alpha * 0.9 })
+}
+
+function drawEmoteFlameWisp(
+  g: Graphics,
+  cx: number,
+  cy: number,
+  r: number,
+  color: number,
+  coreColor: number,
+  alpha: number,
+  phase: number,
+) {
+  if (alpha <= 0.01 || r <= 0.5) return
+  drawFeatheredHalo(g, cx, cy, r * 1.35, r * 1.5, color, alpha * 0.32, 3)
+
+  const sway = Math.sin(phase) * r * 0.24
+  // Outer stylized curved flame tongue
+  g.poly([
+    cx + sway,
+    cy - r * 1.12,
+    cx + r * 0.58 + sway * 0.3,
+    cy - r * 0.12,
+    cx + r * 0.66,
+    cy + r * 0.54,
+    cx,
+    cy + r * 0.92,
+    cx - r * 0.66,
+    cy + r * 0.54,
+    cx - r * 0.52 + sway * 0.2,
+    cy - r * 0.2,
+  ])
+  g.fill({ color, alpha: alpha * 0.92 })
+
+  // Bright inner core flame
+  g.poly([
+    cx + sway * 0.55,
+    cy - r * 0.56,
+    cx + r * 0.32,
+    cy + r * 0.22,
+    cx,
+    cy + r * 0.66,
+    cx - r * 0.32,
+    cy + r * 0.22,
+  ])
+  g.fill({ color: coreColor, alpha: alpha * 0.95 })
+
+  // Detached rising ember pip
+  g.circle(cx + sway * 1.15, cy - r * 1.34, Math.max(0.9, r * 0.15))
+  g.fill({ color: GOLD_NUM, alpha: alpha * 0.85 })
+}
+
+/**
+ * Rig 2.5 Layer 2: Concentrated Wand / Weapon Charge Emitter at upper weapon/hand zone (u ~ 0.78, v ~ 0.28).
+ * Renders a swirling orbital energy vortex of 12 luminous motes + pulsing core aura with 3D depth split.
+ */
+function drawWandChargeEmitter(
+  backGfx: Graphics,
+  frontGfx: Graphics,
+  wx: number,
+  wy: number,
+  baseRadius: number,
+  t: number,
+  chargeIntensity: number,
+  primaryColor: number,
+  secondaryColor: number,
+  isAttack: boolean,
+  isOverdrive: boolean,
+  compactCameo: boolean,
+) {
+  if (chargeIntensity <= 0.015 || baseRadius <= 4) return
+
+  const pulseRate = isAttack ? 9.2 : isOverdrive ? 7.4 : 5.4
+  const corePulse = 0.84 + 0.16 * Math.sin(t * pulseRate)
+  const coreR = baseRadius * (isAttack ? 0.56 : 0.46) * corePulse
+
+  // Pulsing multi-stop feathered core aura (back + front glow)
+  drawFeatheredHalo(
+    backGfx,
+    wx,
+    wy,
+    baseRadius * 1.35 * corePulse,
+    baseRadius * 1.35 * corePulse,
+    isOverdrive ? GOLD_NUM : primaryColor,
+    0.32 * chargeIntensity,
+    5,
+  )
+  drawFeatheredHalo(
+    frontGfx,
+    wx,
+    wy,
+    coreR * 1.25,
+    coreR * 1.25,
+    CREAM_NUM,
+    0.38 * chargeIntensity,
+    4,
+  )
+
+  // Counter-rotating arcane charge ring segments around weapon tip
+  const ringR1 = baseRadius * (0.72 + 0.08 * Math.sin(t * 4.8))
+  const ringR2 = baseRadius * (0.98 + 0.06 * Math.cos(t * 3.9))
+  for (let seg = 0; seg < 3; seg += 1) {
+    const a1 = t * (isAttack ? 3.8 : 2.5) + (seg / 3) * Math.PI * 2
+    strokeCleanArc(frontGfx, wx, wy, ringR1, a1, a1 + 0.72, {
+      color: seg % 2 === 0 ? CREAM_NUM : primaryColor,
+      width: compactCameo ? 1.15 : 1.55,
+      alpha: 0.62 * chargeIntensity,
+    })
+    const a2 = -t * (isAttack ? 2.9 : 1.95) + (seg / 3) * Math.PI * 2
+    strokeCleanArc(backGfx, wx, wy, ringR2, a2, a2 + 0.55, {
+      color: isOverdrive ? GOLD_NUM : secondaryColor,
+      width: compactCameo ? 0.95 : 1.25,
+      alpha: 0.46 * chargeIntensity,
+    })
+  }
+
+  // Radiant spinning core star + white-hot focal orb
+  drawFourPointStar(
+    frontGfx,
+    wx,
+    wy,
+    coreR * (isAttack ? 0.96 : 0.78),
+    isOverdrive ? GOLD_NUM : primaryColor,
+    0.72 * chargeIntensity,
+  )
+  drawFourPointStar(frontGfx, wx, wy, coreR * 0.54, 0xffffff, 0.92 * chargeIntensity)
+  frontGfx.circle(wx, wy, Math.max(1.8, coreR * 0.24))
+  frontGfx.fill({ color: 0xffffff, alpha: 0.94 * chargeIntensity })
+
+  // 12 swirling orbital luminous energy motes spiraling inward & orbiting the weapon core
+  const tilt = -0.44
+  const cosTilt = Math.cos(tilt)
+  const sinTilt = Math.sin(tilt)
+  const spinSpeed = isAttack ? 5.1 : isOverdrive ? 4.3 : 3.25
+
+  for (let m = 0; m < WAND_CHARGE_MOTE_COUNT; m += 1) {
+    const uSeed = deterministicUnit(m * 17.3 + 4.1)
+    const phase = (m / WAND_CHARGE_MOTE_COUNT) * Math.PI * 2
+    const spiralLife = (t * (0.78 + uSeed * 0.42) + uSeed) % 1
+    // Spirals smoothly inward toward the core then refreshes at outer rim
+    const orbitScale = (1.16 - spiralLife * 0.78) * (isAttack ? 0.92 : 1.04)
+    const angle = t * spinSpeed * (m % 2 === 0 ? 1 : -0.84) + phase + spiralLife * 3.4
+    const rx = baseRadius * (0.72 + (m % 3) * 0.22) * orbitScale
+    const ry = rx * (0.48 + (m % 2) * 0.18)
+
+    const lx = Math.cos(angle) * rx
+    const ly = Math.sin(angle) * ry
+    const mx = wx + lx * cosTilt - ly * sinTilt
+    const my = wy + lx * sinTilt + ly * cosTilt
+
+    // Short curved comet tail trailing slightly behind orbital angle
+    const tailAng = angle - (m % 2 === 0 ? 0.36 : -0.32)
+    const tlx = Math.cos(tailAng) * rx * 1.03
+    const tly = Math.sin(tailAng) * ry * 1.03
+    const tx = wx + tlx * cosTilt - tly * sinTilt
+    const ty = wy + tlx * sinTilt + tly * cosTilt
+
+    const depthFront = Math.sin(angle) >= -0.1
+    const targetGfx = depthFront ? frontGfx : backGfx
+    const env = Math.sin(spiralLife * Math.PI)
+    const moteAlpha = clamp(env * (depthFront ? 0.94 : 0.56) * chargeIntensity, 0, 0.96)
+    if (moteAlpha <= 0.02) continue
+
+    const moteColor =
+      m % 4 === 0
+        ? CREAM_NUM
+        : m % 3 === 0
+          ? isOverdrive
+            ? GOLD_NUM
+            : ELECTRIC_NUM
+          : m % 2 === 0
+            ? primaryColor
+            : secondaryColor
+    const moteR = (compactCameo ? 1.5 : 2.25) + (m % 3) * 0.55
+
+    // Luminous comet streak
+    targetGfx.beginPath()
+    targetGfx.moveTo(tx, ty)
+    targetGfx.lineTo(mx, my)
+    targetGfx.stroke({ color: moteColor, width: moteR * 0.95, alpha: moteAlpha * 0.55 })
+
+    // Soft halo + crisp star/orb tip
+    targetGfx.circle(mx, my, moteR * 2.1)
+    targetGfx.fill({ color: moteColor, alpha: moteAlpha * 0.22 })
+    if (m % 3 === 0) {
+      drawFourPointStar(targetGfx, mx, my, moteR * 1.65, 0xffffff, moteAlpha)
+    } else {
+      targetGfx.circle(mx, my, moteR * 0.78)
+      targetGfx.fill({ color: 0xffffff, alpha: moteAlpha * 0.95 })
+    }
+  }
+}
+
+/**
+ * Rig 2.5 Layer 3a: Subtle ~3.8s periodic natural organic eye-area catchlight gleam pulse.
+ * Uses razor-tiny translucent hairline pin-glints so the heroine's face stays 100% crisp & unobstructed.
+ */
+function drawEyeCatchlightBlinkShimmer(
+  frontGfx: Graphics,
+  liveX: number,
+  liveY: number,
+  liveW: number,
+  liveH: number,
+  headTurnX: number,
+  turnY: number,
+  smoothHeadAngle: number,
+  shimmerEnv: number,
+  accentColor: number,
+  compactCameo: boolean,
+) {
+  if (shimmerEnv <= 0.02) return
+
+  const pivotX = liveX + liveW * 0.5
+  const pivotY = liveY + liveH * 0.35
+  const cosH = Math.cos(smoothHeadAngle)
+  const sinH = Math.sin(smoothHeadAngle)
+  const baseEyeSpan = liveW * 0.072
+  const eyeCenterY = liveY + liveH * 0.195 + turnY * liveH * 0.008
+
+  // Twin ultra-delicate pure-white eye catchlight pin-glints (micro scale, soft translucent gleam)
+  for (let side = -1; side <= 1; side += 2) {
+    const rawX = liveX + liveW * 0.5 + side * baseEyeSpan + headTurnX * liveW * 0.016
+    const rawY = eyeCenterY
+    const rx = rawX - pivotX
+    const ry = rawY - pivotY
+    const gx = pivotX + rx * cosH - ry * sinH
+    const gy = pivotY + rx * sinH + ry * cosH
+
+    const pinR = (compactCameo ? 1.3 : 2.15) * (0.72 + 0.35 * shimmerEnv)
+    frontGfx.circle(gx, gy, pinR * 1.65)
+    frontGfx.fill({ color: CREAM_NUM, alpha: shimmerEnv * 0.13 })
+    drawFourPointStar(frontGfx, gx, gy, pinR, 0xffffff, shimmerEnv * 0.42)
+  }
+
+  // Subtle lateral temple/cheek rim catchlight accents outside face core (u = 0.24 / 0.76)
+  for (let side = -1; side <= 1; side += 2) {
+    const rimX = liveX + liveW * (side < 0 ? 0.23 : 0.77) + headTurnX * liveW * 0.01
+    const rimY = liveY + liveH * 0.185
+    const rimR = (compactCameo ? 1.5 : 2.3) * (0.7 + 0.3 * shimmerEnv)
+    drawFourPointStar(frontGfx, rimX, rimY, rimR * 1.25, accentColor, shimmerEnv * 0.22)
+    drawFourPointStar(frontGfx, rimX, rimY, rimR * 0.78, 0xffffff, shimmerEnv * 0.38)
+  }
+}
+
+/**
+ * Rig 2.5 Layer 3b: Foreground / Background depth-layered floating magic dust responding to `smoothLookX` parallax.
+ * Background dust shifts OPPOSITE to foreground dust for genuine 2.5D camera parallax depth,
+ * while foreground dust strictly frames the outer perimeter & lower hem so the face stays 100% unobstructed.
+ */
+function drawParallaxDepthMotes(
+  backGfx: Graphics,
+  frontGfx: Graphics,
+  stageW: number,
+  stageH: number,
+  t: number,
+  smoothLookX: number,
+  smoothLookY: number,
+  smoothAura: number,
+  primaryColor: number,
+  secondaryColor: number,
+  isWinMood: boolean,
+  isOverdrive: boolean,
+  compactCameo: boolean,
+) {
+  const bgCount = compactCameo ? 6 : 10
+  const fgCount = compactCameo ? 5 : 9
+  const tintColor = isWinMood || isOverdrive ? GOLD_NUM : primaryColor
+
+  // Far Background Depth Dust (shifts OPPOSITE to smoothLookX/Y)
+  for (let i = 0; i < bgCount; i += 1) {
+    const u1 = deterministicUnit(i * 19.7 + 31.3)
+    const u2 = deterministicUnit(i * 37.1 + 11.9)
+    const u3 = deterministicUnit(i * 53.3 + 5.7)
+    const depth = 0.55 + u3 * 0.75
+    const life = (t * (0.09 + u3 * 0.08) + u2) % 1
+    const baseX = stageW * (0.08 + u1 * 0.84) + Math.sin(t * 0.75 + i * 2.3) * (compactCameo ? 5 : 10)
+    const baseY = stageH * (0.94 - life * 0.86)
+    // Opposite-phase parallax shift for far background camera depth
+    const px = baseX - smoothLookX * stageW * 0.056 * depth
+    const py = baseY - smoothLookY * stageH * 0.03 * depth
+    const env = Math.sin(life * Math.PI)
+    const twinkle = 0.62 + 0.38 * Math.sin(t * (1.5 + u1 * 1.4) + i * 1.7)
+    const alpha = env * twinkle * clamp(0.18 + smoothAura * 0.14, 0.14, 0.38)
+    if (alpha <= 0.01) continue
+
+    const rad = (compactCameo ? 2.4 : 3.6) * (0.75 + u3 * 0.6)
+    backGfx.circle(px, py, rad * 2.1)
+    backGfx.fill({ color: i % 2 === 0 ? tintColor : secondaryColor, alpha: alpha * 0.24 })
+    backGfx.circle(px, py, rad)
+    backGfx.fill({ color: i % 3 === 0 ? CREAM_NUM : tintColor, alpha: alpha * 0.55 })
+  }
+
+  // Near Foreground Depth Dust (shifts WITH smoothLookX/Y — opposite to background dust!)
+  // Constrained cleanly to left/right framing edges & lower foreground so face core stays 100% clear.
+  for (let i = 0; i < fgCount; i += 1) {
+    const u1 = deterministicUnit(i * 23.9 + 67.1)
+    const u2 = deterministicUnit(i * 43.7 + 19.3)
+    const u3 = deterministicUnit(i * 61.1 + 8.3)
+    const depth = 0.7 + u3 * 0.65
+    const life = (t * (0.16 + u3 * 0.11) + u2) % 1
+    const isLowerCorridor = i % 3 === 2
+    const baseU = isLowerCorridor
+      ? 0.14 + u1 * 0.72
+      : i % 2 === 0
+        ? 0.05 + u1 * 0.17
+        : 0.78 + u1 * 0.17
+    const baseV = isLowerCorridor ? 0.96 - life * 0.28 : 0.92 - life * 0.78
+    const baseX = stageW * baseU + Math.cos(t * 1.1 + i * 2.1) * (compactCameo ? 4 : 8)
+    const baseY = stageH * baseV
+    // Same-sign foreground parallax shift (opposite to background dust!)
+    const px = baseX + smoothLookX * stageW * 0.072 * depth
+    const py = baseY + smoothLookY * stageH * 0.038 * depth
+    const env = Math.sin(life * Math.PI)
+    const twinkle = 0.58 + 0.42 * Math.sin(t * (2.6 + u1 * 1.8) + i * 2.9)
+    const alpha = env * twinkle * clamp(0.32 + smoothAura * 0.24, 0.26, 0.68)
+    if (alpha <= 0.01) continue
+
+    const rad = (compactCameo ? 1.55 : 2.3) + (i % 3) * 0.65
+    const moteColor = i % 3 === 0 ? CREAM_NUM : i % 2 === 0 ? tintColor : secondaryColor
+    frontGfx.circle(px, py, rad * 2.2)
+    frontGfx.fill({ color: moteColor, alpha: alpha * 0.18 })
+    if (i % 2 === 0) {
+      drawFourPointStar(frontGfx, px, py, rad * 1.55, 0xffffff, alpha * 0.92)
+    } else {
+      // Tiny diamond dust glint
+      frontGfx.poly([
+        px,
+        py - rad * 1.25,
+        px + rad * 0.82,
+        py,
+        px,
+        py + rad * 1.25,
+        px - rad * 0.82,
+        py,
+      ])
+      frontGfx.fill({ color: moteColor, alpha: alpha * 0.86 })
+    }
+  }
 }
 
 /** Soft low-alpha rotating volumetric studio god-ray fan behind the mascot (never obscures character). */
@@ -675,11 +1163,86 @@ export function PixiLive2DMascot({
         const godRaySpring: SpringScalar = { pos: isGodRayMood(moodRef.current) ? 0.72 : 0, vel: 0 }
         const winPoseSpring: SpringScalar = { pos: isWinCelebrateMood(moodRef.current) ? 1 : 0, vel: 0 }
 
-        // Live2D Rig 2.0: 2.5D torso follow-through + velocity-coupled secondary silk physics (zeta = 0.72)
+        // Live2D Rig 2.0/2.5: 2.5D torso follow-through + velocity-coupled secondary silk physics (zeta = 0.72)
         const torsoTurnXSpring: SpringScalar = { pos: 0, vel: 0 }
         const hairLagXSpring: SpringScalar = { pos: 0, vel: 0 }
         const hairLagYSpring: SpringScalar = { pos: 0, vel: 0 }
         const skirtSwaySpring: SpringScalar = { pos: 0, vel: 0 }
+
+        // Live2D Rig 2.5: Wand/weapon charge emitter spring & floating anime emote burst pool
+        const chargeEmitterSpring: SpringScalar = {
+          pos: isChargeEmitterMood(moodRef.current) ? 0.82 : 0,
+          vel: 0,
+        }
+        const activeEmotes: FloatingEmote[] = []
+        let emoteSpawnSeq = 0
+        let lastSustainedEmoteAt = -10
+
+        const spawnEmoteBurst = (
+          burstSource: PixiLive2DMascotProps['mood'] | 'hype',
+          nowSec: number,
+          count: number,
+        ) => {
+          const accentColor = accentNumRef.current
+          const secondaryColor = secondaryNumRef.current
+          const kinds: readonly EmoteKind[] =
+            burstSource === 'tease'
+              ? ['lightning-chevron', 'sparkle-burst', 'lightning-chevron']
+              : burstSource === 'attack'
+                ? ['lightning-chevron', 'flame-wisp', 'sparkle-burst', 'flame-wisp']
+                : burstSource === 'celebrate'
+                  ? ['crown-crest', 'sparkle-burst', 'crown-crest', 'sparkle-burst']
+                  : burstSource === 'overdrive'
+                    ? ['crown-crest', 'flame-wisp', 'lightning-chevron', 'sparkle-burst']
+                    : ['sparkle-burst', 'crown-crest', 'lightning-chevron', 'flame-wisp']
+
+          for (let i = 0; i < count; i += 1) {
+            emoteSpawnSeq += 1
+            const u1 = deterministicUnit(emoteSpawnSeq * 17.7 + 3.1)
+            const u2 = deterministicUnit(emoteSpawnSeq * 31.3 + 9.7)
+            const u3 = deterministicUnit(emoteSpawnSeq * 47.9 + 2.3)
+            const side: -1 | 1 = (emoteSpawnSeq + i) % 2 === 0 ? 1 : -1
+            const kind = kinds[(emoteSpawnSeq + i) % kinds.length]
+            // Strictly upper-left / upper-right crown-shoulder perimeter (face core stays 100% clear)
+            const uAnchor = side > 0 ? 0.77 + u1 * 0.14 : 0.09 + u1 * 0.14
+            const vAnchor = 0.06 + u2 * 0.2
+            const color =
+              kind === 'crown-crest'
+                ? GOLD_NUM
+                : kind === 'flame-wisp'
+                  ? FLAME_NUM
+                  : kind === 'lightning-chevron'
+                    ? burstSource === 'attack'
+                      ? ELECTRIC_NUM
+                      : accentColor
+                    : i % 2 === 0
+                      ? GOLD_NUM
+                      : accentColor
+
+            if (activeEmotes.length >= MAX_ACTIVE_EMOTES) {
+              activeEmotes.shift()
+            }
+            activeEmotes.push({
+              kind,
+              bornAt: nowSec + i * 0.055,
+              lifetime: 1.04 + u3 * 0.18,
+              uAnchor,
+              vAnchor,
+              driftX: side * (10 + u1 * 18) * (compactCameo ? 0.65 : 1),
+              driftY: (28 + u2 * 22) * (compactCameo ? 0.65 : 1),
+              swayFreq: 3.4 + u3 * 2.4,
+              swayPhase: u1 * Math.PI * 2,
+              scale: (compactCameo ? 0.72 : 1.0) * (0.86 + u2 * 0.34),
+              color,
+              secondaryColor: kind === 'crown-crest' || kind === 'flame-wisp' ? CREAM_NUM : secondaryColor,
+              side,
+            })
+          }
+        }
+
+        if (isEmoteBurstMood(moodRef.current)) {
+          spawnEmoteBurst(moodRef.current, 0.05, compactCameo ? 3 : 4)
+        }
 
         const bokehCount = compactCameo ? 7 : 12
         const sakuraHaloCount = compactCameo ? 6 : 10
@@ -915,8 +1478,21 @@ export function PixiLive2DMascot({
               glintPeakAlpha = curMood === 'overdrive' ? 0.28 : 0.24
               nextIdleGlintAt = t + IDLE_GLINT_INTERVAL_SEC
             }
+            if (isEmoteBurstMood(curMood)) {
+              spawnEmoteBurst(curMood, t, compactCameo ? 3 : 5)
+              lastSustainedEmoteAt = t
+            }
           }
           const moodAge = Math.max(0, t - moodEnteredAt)
+
+          // Gentle sustained single-emote refresh during extended overdrive/celebrate/tease
+          if (
+            (curMood === 'overdrive' || curMood === 'celebrate' || curMood === 'tease') &&
+            t - lastSustainedEmoteAt >= (curMood === 'overdrive' ? 1.15 : 1.45)
+          ) {
+            spawnEmoteBurst(curMood, t, 1)
+            lastSustainedEmoteAt = t
+          }
 
           if (hypeSeqRef.current !== lastHypeSeq) {
             lastHypeSeq = hypeSeqRef.current
@@ -924,6 +1500,7 @@ export function PixiLive2DMascot({
             glintTriggeredAt = t
             glintPeakAlpha = 0.28
             nextIdleGlintAt = t + IDLE_GLINT_INTERVAL_SEC
+            spawnEmoteBurst('hype', t, compactCameo ? 3 : 5)
           }
           const hypeAge = t - hypeTriggeredAt
           const hypeActive = hypeAge >= 0 && hypeAge < 0.72
@@ -1038,6 +1615,19 @@ export function PixiLive2DMascot({
           const smoothWaveGain = stepSpring(waveGainSpring, targetWaveGain, 6.8, dt, 1.0)
           const smoothWingFlare = stepSpring(wingFlareSpring, targetWingFlare, 10.0, dt, 0.92)
           const smoothGodRay = clamp(stepSpring(godRaySpring, targetGodRay, 5.2, dt, 1.0), 0, 1.1)
+          const targetChargeIntensity =
+            curMood === 'attack'
+              ? 1.0
+              : curMood === 'overdrive'
+                ? 0.96
+                : curMood === 'tease'
+                  ? 0.82
+                  : 0
+          const smoothChargeEmitter = clamp(
+            stepSpring(chargeEmitterSpring, targetChargeIntensity, 8.5, dt, 1.0),
+            0,
+            1.15,
+          )
 
           // Integrate breathing phase smoothly so frequency shifts NEVER cause phase snaps
           breathClock += dt * smoothBreathRate
@@ -1045,9 +1635,10 @@ export function PixiLive2DMascot({
           const breathLag = sampleOrganicBreath(breathClock - 0.24)
           const chestLiftFrac = clamp(0.0078 + (smoothAura - 0.34) * 0.0032, 0.006, 0.011)
 
-          // Subtle natural micro-blink cadence (~4.2s) for organic catchlight shimmer + micro-nod life
-          const blinkCycle = (t + 1.35) % 4.2
-          const microBlinkEnv = blinkCycle < 0.22 ? Math.sin((blinkCycle / 0.22) * Math.PI) : 0
+          // Live2D Rig 2.5: Subtle periodic natural ~3.8s organic eye-area catchlight blink-shimmer cadence
+          const blinkCycle = (t + 1.15) % BLINK_SHIMMER_CYCLE_SEC
+          const microBlinkEnv =
+            blinkCycle < 0.36 ? Math.sin((blinkCycle / 0.36) * Math.PI) : 0
 
           // Rigid head angle: ±2.2° organic dual-harmonic sway + subtle pointer/reel look-at tilt + micro-blink nod
           const targetHeadAngle = clamp(
@@ -1578,6 +2169,110 @@ export function PixiLive2DMascot({
               })
             }
           }
+
+          // 12. Live2D Rig 2.5 Layer A: Parallax Depth-Layered Floating Magic Dust
+          //     Background dust shifts opposite to foreground dust with `smoothLookX` for true 2.5D depth
+          drawParallaxDepthMotes(
+            backFx,
+            frontFx,
+            stageW,
+            stageH,
+            t,
+            smoothLookX,
+            smoothLookY,
+            smoothAura,
+            accentNum,
+            secondaryNum,
+            isWinMood,
+            isOverdrive,
+            compactCameo,
+          )
+
+          // 13. Live2D Rig 2.5 Layer B: Wand / Weapon Charge Emitter (12 orbital motes + pulsing core aura)
+          if (smoothChargeEmitter > 0.02) {
+            const wandX = clamp(
+              liveX + liveW * 0.78 + headTurnX * liveW * 0.014,
+              stageW * 0.14,
+              stageW * 0.91,
+            )
+            const wandY = clamp(
+              liveY + liveH * 0.28 - dualBreath * liveH * 0.008,
+              stageH * 0.12,
+              stageH * 0.62,
+            )
+            const chargeBaseRadius = clamp(
+              minDim * (compactCameo ? 0.145 : 0.135),
+              14,
+              compactCameo ? 24 : 34,
+            )
+            drawWandChargeEmitter(
+              backFx,
+              frontFx,
+              wandX,
+              wandY,
+              chargeBaseRadius,
+              t,
+              smoothChargeEmitter,
+              accentNum,
+              secondaryNum,
+              curMood === 'attack',
+              isOverdrive,
+              compactCameo,
+            )
+          }
+
+          // 14. Live2D Rig 2.5 Layer C: Subtle ~3.8s Organic Eye-Area Catchlight Gleam Pulse
+          drawEyeCatchlightBlinkShimmer(
+            frontFx,
+            liveX,
+            liveY,
+            liveW,
+            liveH,
+            headTurnX,
+            turnY,
+            smoothHeadAngle,
+            microBlinkEnv,
+            isWinMood || isOverdrive ? GOLD_NUM : accentNum,
+            compactCameo,
+          )
+
+          // 15. Live2D Rig 2.5 Layer D: Floating Anime Emote Burst Reactions (~1.1s upper crown/shoulder drift)
+          for (let i = activeEmotes.length - 1; i >= 0; i -= 1) {
+            const em = activeEmotes[i]
+            const age = t - em.bornAt
+            if (age < 0) continue
+            if (age >= em.lifetime) {
+              activeEmotes.splice(i, 1)
+              continue
+            }
+            const progress = clamp(age / em.lifetime, 0, 1)
+            const popIn =
+              progress < 0.18
+                ? smoothstep(0, 0.18, progress) * 1.16
+                : progress < 0.34
+                  ? 1.16 - 0.16 * smoothstep(0.18, 0.34, progress)
+                  : 1.0
+            const fadeOut = 1 - smoothstep(0.64, 1.0, progress)
+            const alpha = clamp(smoothstep(0, 0.1, progress) * fadeOut, 0, 0.96)
+            if (alpha <= 0.015) continue
+
+            const easeRise = 1 - Math.pow(1 - progress, 1.9)
+            const baseX = liveX + em.uAnchor * liveW + em.driftX * easeRise
+            const swayX = Math.sin(age * em.swayFreq + em.swayPhase) * (compactCameo ? 3.2 : 5.5)
+            const ex = clamp(baseX + swayX, stageW * 0.07, stageW * 0.93)
+            const ey = clamp(liveY + em.vAnchor * liveH - em.driftY * easeRise, stageH * 0.04, stageH * 0.85)
+            const er = (compactCameo ? 6.2 : 9.4) * em.scale * popIn
+
+            if (em.kind === 'sparkle-burst') {
+              drawEmoteSparkleBurst(frontFx, ex, ey, er, em.color, em.secondaryColor, alpha, t * 1.9 + em.swayPhase)
+            } else if (em.kind === 'lightning-chevron') {
+              drawEmoteLightningChevron(frontFx, ex, ey, er, em.color, em.secondaryColor, alpha, em.side)
+            } else if (em.kind === 'crown-crest') {
+              drawEmoteCrownCrest(frontFx, ex, ey, er, em.color, em.secondaryColor, alpha)
+            } else {
+              drawEmoteFlameWisp(frontFx, ex, ey, er, em.color, em.secondaryColor, alpha, t * 7.2 + em.swayPhase)
+            }
+          }
         }
 
         app.ticker.add(tickerFn)
@@ -1783,6 +2478,7 @@ export function PixiLive2DMascot({
     return (
       <div
         data-live2d-mascot="css-fallback"
+        data-live2d-rig="2.5"
         data-live2d-mood={mood}
         data-live2d-streak={streakTier}
         {...interactiveWrapperProps}
@@ -1796,6 +2492,7 @@ export function PixiLive2DMascot({
   return (
     <div
       data-live2d-mascot={useFallback ? 'css-fallback' : 'pixi-mesh'}
+      data-live2d-rig="2.5"
       data-live2d-mood={mood}
       data-live2d-streak={streakTier}
       {...interactiveWrapperProps}

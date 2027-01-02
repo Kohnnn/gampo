@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { AnimatePresence, motion } from 'framer-motion'
 import {
   Activity,
   ArrowUpRight,
+  Award,
   BookmarkCheck,
   Check,
   Copy,
@@ -30,9 +32,10 @@ import {
   type RecordedReplay,
 } from '../core/bonusHuntStore'
 import { formatCredits, formatMultiplier, round2 } from '../core/format'
+import { triggerHaptic } from '../core/haptics'
 import { oddsModeStore, type OddsMode } from '../core/oddsModeStore'
 import type { GameSlug } from '../core/types'
-import { walletStore } from '../core/walletStore'
+import { useWalletStore, walletStore } from '../core/walletStore'
 import { getSlotTemplate, slotTemplates, type SlotTemplateId } from '../engines/slot'
 import {
   chooseBookSpecialSymbol,
@@ -326,19 +329,82 @@ export function BonusHuntDrawer({
   const requestReplay = useBonusHuntStore((s) => s.requestReplay)
   const clearReplays = useBonusHuntStore((s) => s.clearReplays)
 
+  const reducedMotion = useWalletStore((s) => s.reducedMotion)
+
   const summary = useMemo(() => computeHuntSummary(queuedBonuses), [queuedBonuses])
   const telemetry = useMemo(() => computeHuntTelemetry(queuedBonuses), [queuedBonuses])
+  const breakEvenGauge = useMemo(() => {
+    const totalBuyCostGc = telemetry.totalCostGc
+    const totalOpenedReturnGc = telemetry.totalWonGc
+    const remainingCostGc = round2(Math.max(0, totalBuyCostGc - totalOpenedReturnGc))
+    const remainingBonuses = telemetry.remainingCount
+    const remainingStakesSum = telemetry.remainingStakeSum
+    const avgXNeeded =
+      remainingBonuses > 0 && remainingStakesSum > 0
+        ? round2(remainingCostGc / remainingStakesSum)
+        : 0
+    const recoveredPct =
+      totalBuyCostGc > 0 ? round2((totalOpenedReturnGc / totalBuyCostGc) * 100) : 0
+    const barFillPct = Math.min(100, Math.max(0, recoveredPct))
+    const inProfit =
+      totalBuyCostGc > 0 &&
+      totalOpenedReturnGc >= totalBuyCostGc &&
+      telemetry.openedCount > 0
+    const profitMultX =
+      totalBuyCostGc > 0
+        ? round2(Math.max(0, totalOpenedReturnGc - totalBuyCostGc) / totalBuyCostGc)
+        : 0
+    return {
+      totalBuyCostGc,
+      totalOpenedReturnGc,
+      remainingCostGc,
+      remainingBonuses,
+      remainingStakesSum,
+      avgXNeeded,
+      recoveredPct,
+      barFillPct,
+      inProfit,
+      profitMultX,
+    }
+  }, [telemetry])
+
   const [activeTab, setActiveTab] = useState<'telemetry' | 'hunt' | 'replays'>(() =>
     summary.queuedCount > 0 || collectMode ? 'hunt' : 'telemetry',
   )
   const [copiedReplayId, setCopiedReplayId] = useState<string | null>(null)
   const [copiedRecap, setCopiedRecap] = useState(false)
+  const [savedHuntToVault, setSavedHuntToVault] = useState(false)
+  const [curtainReveal, setCurtainReveal] = useState<{
+    entry: QueuedBonusEntry
+    bonusNumber: number
+    totalBonuses: number
+    avgXNeeded: number
+  } | null>(null)
+  const curtainTimerRef = useRef<number | null>(null)
   const [marathon, setMarathon] = useState<MarathonState>(INITIAL_MARATHON_STATE)
   const marathonRef = useRef<MarathonState>(marathon)
   marathonRef.current = marathon
 
   useEffect(() => {
+    setSavedHuntToVault(false)
+  }, [queuedBonuses.length, telemetry.openedCount, telemetry.totalWonGc])
+
+  useEffect(() => {
+    return () => {
+      if (curtainTimerRef.current !== null) {
+        window.clearTimeout(curtainTimerRef.current)
+        curtainTimerRef.current = null
+      }
+    }
+  }, [])
+
+  useEffect(() => {
     if (!open) {
+      if (curtainTimerRef.current !== null) {
+        window.clearTimeout(curtainTimerRef.current)
+        curtainTimerRef.current = null
+      }
+      setCurtainReveal(null)
       setMarathon((prev) =>
         prev.phase === 'spinning' || prev.phase === 'between'
           ? { ...prev, paused: true }
@@ -630,6 +696,63 @@ export function BonusHuntDrawer({
     }, 2000)
   }, [])
 
+  const handleSaveHuntToFlexVault = useCallback(() => {
+    const liveBonuses = bonusHuntStore.getState().queuedBonuses
+    const tel = computeHuntTelemetry(liveBonuses)
+    if (tel.totalCount === 0 || tel.remainingCount > 0) return
+
+    const best = tel.bestBonus
+    const mvpTpl = best
+      ? isKnownSlotId(best.slotId)
+        ? slotTemplates[best.slotId]
+        : getSlotTemplate(normalizeSlotTemplateId(best.slotId))
+      : null
+    const huntReturnRatio =
+      tel.totalCostGc > 0 ? round2(tel.totalWonGc / tel.totalCostGc) : tel.currentAvgMult
+    const vaultMult = Math.max(
+      0.01,
+      best?.multiplier && best.multiplier > 0
+        ? best.multiplier
+        : huntReturnRatio > 0
+          ? huntReturnRatio
+          : 1,
+    )
+    const huntKey = liveBonuses
+      .map((b) => b.id)
+      .join('-')
+      .slice(0, 28)
+
+    const saved = walletStore.getState().saveHitToFlexVault({
+      id: `flex-bonus-hunt-${huntKey}-${Math.round(tel.totalWonGc)}`,
+      game: best ? gameSlugForSlot(best.slotId) : 'slots',
+      gameTitle: best
+        ? `Bonus Hunt (${tel.totalCount}) · ${best.slotTitle}`
+        : `Bonus Hunt (${tel.totalCount} Bonuses)`,
+      multiplier: vaultMult,
+      payoutGc: tel.totalWonGc,
+      stakeGc: tel.totalCostGc,
+      hitContext: `BONUS HUNT 2.0 · ${tel.openedCount}/${tel.totalCount} OPENED · ${tel.roiPct >= 0 ? '+' : ''}${tel.roiPct.toFixed(1)}% ROI`,
+      hitSubdetail: best
+        ? `Best Hit: ${best.slotTitle} (${(best.multiplier ?? 0).toFixed(2)}×) · Net ${tel.netProfitGc >= 0 ? '+' : ''}${formatCredits(tel.netProfitGc)}`
+        : `Return ${formatCredits(tel.totalWonGc)} on ${formatCredits(tel.totalCostGc)} Cost`,
+      mascotUrl:
+        mvpTpl?.mascotWinAsset ?? '/assets/games/slots/mascots/celestial-princess-win.webp',
+    })
+
+    triggerHaptic('bigWin')
+    playSound('bigwin')
+
+    if (saved) {
+      setSavedHuntToVault(true)
+      walletStore.getState().pushToast({
+        id: `hunt-vault-${Date.now().toString(36)}`,
+        title: 'Saved Hunt to Flex Vault',
+        message: `${tel.openedCount} bonuses · ${formatCredits(tel.totalWonGc)} return (${tel.roiPct >= 0 ? '+' : ''}${tel.roiPct.toFixed(1)}% ROI)`,
+        tone: tel.netProfitGc >= 0 ? 'success' : 'info',
+      })
+    }
+  }, [])
+
   const netGc = round2(sessionReturnedGc - sessionWageredGc)
   const realizedRtpPct = sessionWageredGc > 0 ? (sessionReturnedGc / sessionWageredGc) * 100 : 0
 
@@ -688,8 +811,7 @@ export function BonusHuntDrawer({
 
   if (!open) return null
 
-  const jumpToEntry = (entry: QueuedBonusEntry) => {
-    playSound('click')
+  const performJumpToEntry = (entry: QueuedBonusEntry) => {
     const state = bonusHuntStore.getState()
     const idx = state.queuedBonuses.findIndex((b) => b.id === entry.id)
     if (idx >= 0 && state.queuedBonuses[idx].status !== 'opened') {
@@ -717,7 +839,43 @@ export function BonusHuntDrawer({
     navigate(slotRouteForId(entry.slotId))
   }
 
+  const jumpToEntry = (entry: QueuedBonusEntry) => {
+    if (curtainReveal) return
+    const liveBonuses = bonusHuntStore.getState().queuedBonuses
+    const entryIdx = liveBonuses.findIndex((b) => b.id === entry.id)
+    const bonusNumber = entryIdx >= 0 ? entryIdx + 1 : Math.min(liveBonuses.length, telemetry.openedCount + 1)
+    const totalBonuses = Math.max(1, liveBonuses.length)
+    const liveTel = computeHuntTelemetry(liveBonuses)
+    const remCost = round2(Math.max(0, liveTel.totalCostGc - liveTel.totalWonGc))
+    const liveAvgX =
+      liveTel.remainingCount > 0 && liveTel.remainingStakeSum > 0
+        ? round2(remCost / liveTel.remainingStakeSum)
+        : 0
+
+    playSound('slotBonusIntro')
+    triggerHaptic('teasePulse')
+    setCurtainReveal({
+      entry,
+      bonusNumber,
+      totalBonuses,
+      avgXNeeded: liveAvgX,
+    })
+
+    if (curtainTimerRef.current !== null) {
+      window.clearTimeout(curtainTimerRef.current)
+    }
+    curtainTimerRef.current = window.setTimeout(
+      () => {
+        curtainTimerRef.current = null
+        setCurtainReveal(null)
+        performJumpToEntry(entry)
+      },
+      reducedMotion ? 160 : 550,
+    )
+  }
+
   const handleOpenNext = () => {
+    if (curtainReveal) return
     const existingOpening = queuedBonuses.find((b) => b.status === 'opening')
     const nextEntry = existingOpening ?? startOpeningHunt()
     if (!nextEntry) return
@@ -785,9 +943,72 @@ export function BonusHuntDrawer({
       onClick={onClose}
     >
       <aside
-        className="flex h-full w-full max-w-md flex-col border-l border-white/12 bg-gradient-to-b from-[#0d121f] via-[#090d17] to-[#060911] text-slate-100 shadow-2xl"
+        className="relative flex h-full w-full max-w-md flex-col overflow-hidden border-l border-white/12 bg-gradient-to-b from-[#0d121f] via-[#090d17] to-[#060911] text-slate-100 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
+        {/* Animated 550ms Velvet-Gold Curtain Reveal Transition */}
+        <AnimatePresence>
+          {curtainReveal && (
+            <motion.div
+              key={`curtain-${curtainReveal.entry.id}`}
+              role="status"
+              aria-live="polite"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.14 }}
+              className="pointer-events-auto absolute inset-0 z-50 flex items-center justify-center overflow-hidden bg-black/75 backdrop-blur-[2px]"
+            >
+              {/* Left Velvet-Gold Curtain Drape */}
+              <motion.div
+                aria-hidden="true"
+                initial={{ x: '0%' }}
+                animate={{ x: reducedMotion ? '0%' : '-94%' }}
+                transition={{ duration: 0.52, ease: [0.22, 1, 0.36, 1] }}
+                className="pointer-events-none absolute inset-y-0 left-0 w-1/2 border-r-2 border-amber-300/85 bg-[repeating-linear-gradient(90deg,#3b0717_0px,#5e0c25_18px,#2a0510_34px)] shadow-[12px_0_40px_rgba(0,0,0,0.8)]"
+              />
+              {/* Right Velvet-Gold Curtain Drape */}
+              <motion.div
+                aria-hidden="true"
+                initial={{ x: '0%' }}
+                animate={{ x: reducedMotion ? '0%' : '94%' }}
+                transition={{ duration: 0.52, ease: [0.22, 1, 0.36, 1] }}
+                className="pointer-events-none absolute inset-y-0 right-0 w-1/2 border-l-2 border-amber-300/85 bg-[repeating-linear-gradient(90deg,#2a0510_0px,#5e0c25_18px,#3b0717_34px)] shadow-[-12px_0_40px_rgba(0,0,0,0.8)]"
+              />
+
+              {/* Velvet-Gold Theater Marquee Flash Banner */}
+              <motion.div
+                initial={reducedMotion ? { opacity: 1 } : { scale: 0.88, opacity: 0, y: 12 }}
+                animate={{ scale: 1, opacity: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 1.04 }}
+                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                className="relative z-10 mx-4 w-full max-w-[360px] rounded-2xl border-2 border-amber-300/90 bg-[radial-gradient(circle_at_top,rgba(251,191,36,0.28),transparent_62%),linear-gradient(180deg,#2d0a1a_0%,#12060e_100%)] p-4 text-center shadow-[0_0_48px_rgba(251,191,36,0.45)]"
+              >
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/70 bg-amber-400/20 px-3 py-0.5 text-[9.5px] font-black uppercase tracking-[0.22em] text-amber-200">
+                  <Sparkles className="h-3 w-3 text-amber-300" />
+                  Opening Show · Curtain Up
+                </span>
+                <p className="mt-2.5 text-xs font-black uppercase tracking-[0.12em] text-amber-300 tabular-nums">
+                  BONUS #{curtainReveal.bonusNumber} / {curtainReveal.totalBonuses}
+                </p>
+                <h3 className="mt-1 truncate text-lg font-black tracking-tight text-white">
+                  {curtainReveal.entry.slotTitle.toUpperCase()}
+                </h3>
+                <div className="mt-2.5 inline-flex items-center gap-1.5 rounded-xl border border-amber-300/60 bg-black/55 px-3 py-1.5 text-[11px] font-black tracking-wide text-amber-200 tabular-nums">
+                  <span>
+                    BONUS #{curtainReveal.bonusNumber} / {curtainReveal.totalBonuses} ·{' '}
+                    {curtainReveal.entry.slotTitle} · AVG X NEEDED:{' '}
+                    {curtainReveal.avgXNeeded.toFixed(2)}×
+                  </span>
+                </div>
+                <p className="mt-2 text-[10.5px] font-semibold text-amber-100/75 tabular-nums">
+                  {curtainReveal.entry.freeSpins} Free Spins · Stake{' '}
+                  {formatCredits(curtainReveal.entry.stakeGc)}
+                </p>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
         {/* Header */}
         <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
           <div className="flex items-center gap-2.5">
@@ -1059,14 +1280,19 @@ export function BonusHuntDrawer({
             </div>
           ) : activeTab === 'hunt' ? (
             (() => {
-              const isInProfit =
-                telemetry.totalCount > 0 &&
-                (telemetry.breakEvenAvgMult === 0 ||
-                  (telemetry.openedCount > 0 && telemetry.netProfitGc >= 0))
-              const recoveryPct =
-                telemetry.totalCostGc > 0
-                  ? Math.min(100, Math.max(0, (telemetry.totalWonGc / telemetry.totalCostGc) * 100))
-                  : 0
+              const {
+                totalBuyCostGc,
+                totalOpenedReturnGc,
+                remainingCostGc,
+                remainingBonuses,
+                remainingStakesSum,
+                avgXNeeded,
+                recoveredPct,
+                barFillPct,
+                inProfit,
+                profitMultX,
+              } = breakEvenGauge
+              const isInProfit = inProfit
               const marathonActive =
                 marathon.phase === 'spinning' || marathon.phase === 'between'
               const showGrandFinale =
@@ -1094,31 +1320,35 @@ export function BonusHuntDrawer({
 
               return (
                 <div className="space-y-3.5">
-                  {/* Live Break-Even & ROI Dashboard Bar */}
+                  {/* Live Break-Even Multiplier Gauge (Avg X Needed + % Recovered Glow Meter) */}
                   {telemetry.totalCount > 0 && (
                     <div
                       className={`rounded-2xl border p-3.5 shadow-xl transition ${
                         isInProfit
-                          ? 'border-emerald-400/45 bg-gradient-to-br from-emerald-500/14 via-[#0d1624] to-[#080d17]'
-                          : 'border-white/12 bg-gradient-to-br from-[#12192d] via-[#0c1120] to-[#080c16]'
+                          ? 'border-emerald-400/55 bg-gradient-to-br from-emerald-500/16 via-[#0d1826] to-[#080d17] shadow-[0_0_26px_rgba(16,185,129,0.2)]'
+                          : 'border-amber-400/30 bg-gradient-to-br from-[#161a2e] via-[#0c1120] to-[#080c16]'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.18em] text-amber-300">
                           <TrendingUp className="h-3.5 w-3.5 shrink-0" />
-                          Live Break-Even &amp; ROI
+                          Break-Even Gauge
                         </span>
+
+                        {/* Crisp AVG X NEEDED Live Telemetry Badge */}
                         <span
-                          className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-black tabular-nums ${
-                            telemetry.openedCount === 0
-                              ? 'border-white/15 bg-white/5 text-slate-300'
-                              : telemetry.roiPct >= 0
-                                ? 'border-emerald-400/45 bg-emerald-500/20 text-emerald-200'
-                                : 'border-rose-400/40 bg-rose-500/18 text-rose-200'
+                          aria-label={`Average multiplier needed: ${avgXNeeded.toFixed(2)}x`}
+                          className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-black tracking-wide tabular-nums ${
+                            isInProfit
+                              ? 'border-emerald-300/70 bg-emerald-400/20 text-emerald-200 shadow-[0_0_12px_rgba(16,185,129,0.45)]'
+                              : 'border-amber-300/65 bg-amber-400/18 text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.3)]'
                           }`}
                         >
-                          {telemetry.roiPct >= 0 && telemetry.openedCount > 0 ? '+' : ''}
-                          {telemetry.roiPct.toFixed(1)}% ROI
+                          {isInProfit ? (
+                            <>IN PROFIT! +{profitMultX.toFixed(2)}×</>
+                          ) : (
+                            <>AVG X NEEDED: {avgXNeeded.toFixed(2)}×</>
+                          )}
                         </span>
                       </div>
 
@@ -1126,59 +1356,75 @@ export function BonusHuntDrawer({
                         <div
                           className={`min-w-0 rounded-xl border p-2.5 ${
                             isInProfit
-                              ? 'border-emerald-400/40 bg-emerald-500/12'
-                              : 'border-amber-400/25 bg-black/30'
+                              ? 'border-emerald-400/45 bg-emerald-500/12'
+                              : 'border-amber-400/30 bg-black/35'
                           }`}
                         >
                           <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                            Break-Even Avg ×
+                            AVG X NEEDED
                           </p>
                           {isInProfit ? (
-                            <p className="mt-0.5 truncate text-base font-black text-emerald-300">
-                              IN PROFIT!
+                            <p className="mt-0.5 truncate text-base font-black text-emerald-300 tabular-nums">
+                              IN PROFIT! +{profitMultX.toFixed(2)}×
                             </p>
-                          ) : telemetry.breakEvenAvgMult !== null ? (
+                          ) : remainingBonuses > 0 ? (
                             <p className="mt-0.5 truncate text-base font-black text-amber-300 tabular-nums">
-                              {telemetry.breakEvenAvgMult.toFixed(1)}×
+                              {avgXNeeded.toFixed(2)}×
                             </p>
                           ) : (
-                            <p className="mt-0.5 truncate text-base font-black text-rose-400">
-                              HUNT ENDED
+                            <p className="mt-0.5 truncate text-base font-black text-rose-400 tabular-nums">
+                              0.00× · ENDED
                             </p>
                           )}
                           <p className="mt-0.5 truncate text-[10px] text-slate-400 tabular-nums">
                             {isInProfit
-                              ? `Ahead +${formatCredits(telemetry.netProfitGc)}`
-                              : telemetry.remainingCount > 0
-                                ? `${telemetry.remainingCount} left · ${formatCredits(telemetry.remainingStakeSum)} stake`
-                                : `Short ${formatCredits(Math.abs(telemetry.netProfitGc))}`}
+                              ? `Net +${formatCredits(telemetry.netProfitGc)} · 0× left`
+                              : remainingBonuses > 0
+                                ? `${remainingBonuses} left · ${formatCredits(remainingCostGc)} to go`
+                                : `Short ${formatCredits(remainingCostGc)}`}
                           </p>
                         </div>
 
-                        <div className="min-w-0 rounded-xl border border-white/10 bg-black/30 p-2.5">
-                          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                            Realized Avg ×
-                          </p>
+                        <div className="min-w-0 rounded-xl border border-white/10 bg-black/35 p-2.5">
+                          <div className="flex items-center justify-between gap-1">
+                            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                              Realized Avg ×
+                            </p>
+                            <span
+                              className={`text-[9.5px] font-black tabular-nums ${
+                                telemetry.openedCount === 0
+                                  ? 'text-slate-400'
+                                  : telemetry.roiPct >= 0
+                                    ? 'text-emerald-300'
+                                    : 'text-rose-400'
+                              }`}
+                            >
+                              {telemetry.roiPct >= 0 && telemetry.openedCount > 0 ? '+' : ''}
+                              {telemetry.roiPct.toFixed(1)}%
+                            </span>
+                          </div>
                           <p className="mt-0.5 truncate text-base font-black text-white tabular-nums">
                             {telemetry.openedCount > 0
-                              ? `${telemetry.currentAvgMult.toFixed(1)}×`
+                              ? `${telemetry.currentAvgMult.toFixed(2)}×`
                               : '—'}
                           </p>
                           <p className="mt-0.5 truncate text-[10px] text-slate-400 tabular-nums">
-                            Est. {formatCredits(telemetry.projectedFinalGc)}
+                            {remainingBonuses > 0
+                              ? `Stakes left ${formatCredits(remainingStakesSum)}`
+                              : `Est. ${formatCredits(telemetry.projectedFinalGc)}`}
                           </p>
                         </div>
                       </div>
 
                       <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px] tabular-nums">
                         <span className="truncate text-slate-300">
-                          Won{' '}
+                          Return{' '}
                           <strong className="text-emerald-300">
-                            {formatCredits(telemetry.totalWonGc)}
+                            {formatCredits(totalOpenedReturnGc)}
                           </strong>{' '}
                           <span className="text-slate-500">/</span>{' '}
                           <strong className="text-white">
-                            {formatCredits(telemetry.totalCostGc)}
+                            {formatCredits(totalBuyCostGc)}
                           </strong>
                         </span>
                         <span
@@ -1191,30 +1437,38 @@ export function BonusHuntDrawer({
                         </span>
                       </div>
 
-                      {/* Smooth Emerald / Coral ROI Progress Bar */}
+                      {/* Glowing Amber -> Emerald Recovery Progress Meter */}
                       <div className="mt-2">
                         <div
-                          className="h-2.5 w-full overflow-hidden rounded-full bg-white/10"
+                          className="h-3 w-full overflow-hidden rounded-full border border-white/10 bg-black/50 p-0.5"
                           role="progressbar"
-                          aria-label="Bonus hunt break-even recovery progress"
-                          aria-valuenow={Math.round(recoveryPct)}
+                          aria-label="Bonus hunt recovery progress"
+                          aria-valuenow={Math.round(barFillPct)}
                           aria-valuemin={0}
                           aria-valuemax={100}
                         >
                           <div
                             className={`h-full rounded-full transition-all duration-500 ease-out ${
                               isInProfit
-                                ? 'bg-gradient-to-r from-emerald-500 via-emerald-400 to-teal-300 shadow-[0_0_12px_rgba(16,185,129,0.7)]'
-                                : 'bg-gradient-to-r from-rose-500 via-orange-400 to-amber-300'
+                                ? 'bg-gradient-to-r from-emerald-500 via-emerald-300 to-teal-200 shadow-[0_0_16px_rgba(16,185,129,0.85)]'
+                                : 'bg-gradient-to-r from-amber-600 via-amber-400 to-yellow-300 shadow-[0_0_14px_rgba(251,191,36,0.65)]'
                             }`}
-                            style={{ width: `${recoveryPct}%` }}
+                            style={{ width: `${barFillPct}%` }}
                           />
                         </div>
-                        <div className="mt-1 flex items-center justify-between text-[10px] text-slate-400 tabular-nums">
-                          <span>
+                        <div className="mt-1.5 flex items-center justify-between gap-2 text-[10px] font-bold tabular-nums">
+                          <span className="text-slate-400">
                             Opened {telemetry.openedCount}/{telemetry.totalCount}
                           </span>
-                          <span>{recoveryPct.toFixed(1)}% of cost recovered</span>
+                          <span
+                            className={
+                              isInProfit ? 'font-black text-emerald-300' : 'text-amber-300'
+                            }
+                          >
+                            {isInProfit
+                              ? `IN PROFIT! +${profitMultX.toFixed(2)}× (${recoveredPct.toFixed(1)}%)`
+                              : `${recoveredPct.toFixed(1)}% Recovered`}
+                          </span>
                         </div>
                       </div>
                     </div>
@@ -1376,7 +1630,7 @@ export function BonusHuntDrawer({
                     </div>
                   )}
 
-                  {/* Grand Finale Hunt Recap Card */}
+                  {/* Final Hunt Summary Scorecard */}
                   {showGrandFinale && (
                     <div
                       className={`rounded-2xl border p-4 shadow-2xl ${
@@ -1388,7 +1642,7 @@ export function BonusHuntDrawer({
                       <div className="flex items-center justify-between gap-2">
                         <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.2em] text-amber-300">
                           <Crown className="h-3.5 w-3.5 shrink-0" />
-                          Grand Finale · Hunt Recap
+                          Final Hunt Summary Scorecard
                         </span>
                         <span
                           className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-black uppercase ${
@@ -1397,7 +1651,9 @@ export function BonusHuntDrawer({
                               : 'bg-violet-400/25 text-violet-200'
                           }`}
                         >
-                          {telemetry.netProfitGc >= 0 ? 'In Profit!' : 'Complete'}
+                          {telemetry.netProfitGc >= 0
+                            ? `IN PROFIT! +${profitMultX.toFixed(2)}×`
+                            : 'Complete'}
                         </span>
                       </div>
 
@@ -1407,20 +1663,20 @@ export function BonusHuntDrawer({
                             Total Cost
                           </p>
                           <p className="mt-0.5 truncate text-sm font-black text-white tabular-nums">
-                            {formatCredits(telemetry.totalCostGc)}
+                            {formatCredits(totalBuyCostGc)}
                           </p>
                         </div>
                         <div className="min-w-0 rounded-xl border border-white/10 bg-black/35 p-2.5">
                           <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                            Total Won
+                            Total Return
                           </p>
                           <p className="mt-0.5 truncate text-sm font-black text-emerald-300 tabular-nums">
-                            {formatCredits(telemetry.totalWonGc)}
+                            {formatCredits(totalOpenedReturnGc)}
                           </p>
                         </div>
                         <div className="min-w-0 rounded-xl border border-white/10 bg-black/35 p-2.5">
                           <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                            Net P&amp;L
+                            Net Profit / Loss
                           </p>
                           <p
                             className={`mt-0.5 truncate text-sm font-black tabular-nums ${
@@ -1457,68 +1713,96 @@ export function BonusHuntDrawer({
                           )}
                           <div className="min-w-0 flex-1">
                             <p className="text-[9.5px] font-black uppercase tracking-wider text-amber-300">
-                              Best MVP Slot
+                              Best Hit Game &amp; Multiplier
                             </p>
                             <p className="truncate text-xs font-black text-white tabular-nums">
                               🏆 {telemetry.bestBonus.slotTitle} ·{' '}
-                              {(telemetry.bestBonus.multiplier ?? 0).toFixed(1)}×
+                              {(telemetry.bestBonus.multiplier ?? 0).toFixed(2)}×
                             </p>
                             <p className="truncate text-[11px] font-bold text-emerald-300 tabular-nums">
-                              {formatCredits(telemetry.bestBonus.winGc ?? 0)} won
+                              {formatCredits(telemetry.bestBonus.winGc ?? 0)} returned
                             </p>
                           </div>
                         </div>
                       )}
 
-                      <button
-                        type="button"
-                        onClick={handleCopyHuntRecap}
-                        className={`mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-black transition ${
-                          copiedRecap
-                            ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
-                            : 'border-white/15 bg-white/8 text-white hover:border-amber-300/50 hover:bg-white/14'
-                        }`}
-                      >
-                        {copiedRecap ? (
-                          <>
-                            <Check className="h-3.5 w-3.5 text-emerald-300" />
-                            Copied Recap!
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="h-3.5 w-3.5" />
-                            Copy Recap
-                          </>
-                        )}
-                      </button>
+                      <div className="mt-3 grid grid-cols-1 gap-2">
+                        <button
+                          type="button"
+                          onClick={handleSaveHuntToFlexVault}
+                          disabled={savedHuntToVault}
+                          className={`flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-black transition active:scale-[0.99] ${
+                            savedHuntToVault
+                              ? 'border border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
+                              : 'bg-gradient-to-r from-amber-400 via-yellow-300 to-emerald-400 text-slate-950 shadow-[0_0_24px_rgba(251,191,36,0.38)] hover:brightness-110'
+                          }`}
+                        >
+                          {savedHuntToVault ? (
+                            <>
+                              <Check className="h-3.5 w-3.5 text-emerald-300" />
+                              Saved Hunt to Flex Vault ✓
+                            </>
+                          ) : (
+                            <>
+                              <Award className="h-3.5 w-3.5" />
+                              Save Hunt to Flex Vault
+                            </>
+                          )}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={handleCopyHuntRecap}
+                          className={`flex w-full items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-black transition ${
+                            copiedRecap
+                              ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
+                              : 'border-white/15 bg-white/8 text-white hover:border-amber-300/50 hover:bg-white/14'
+                          }`}
+                        >
+                          {copiedRecap ? (
+                            <>
+                              <Check className="h-3.5 w-3.5 text-emerald-300" />
+                              Copied Recap!
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3.5 w-3.5" />
+                              Copy Recap
+                            </>
+                          )}
+                        </button>
+                      </div>
                     </div>
                   )}
 
-                  {/* Auto-Open Marathon CTA + Manual Cabinet Open CTA */}
+                  {/* Auto-Open Marathon CTA + Open Next Bonus Curtain CTA */}
                   {telemetry.remainingCount > 0 && !marathonActive && (
                     <div className="space-y-2">
                       <button
                         type="button"
-                        onClick={handleStartMarathon}
-                        className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-400 via-yellow-300 to-emerald-400 px-4 py-3 text-sm font-black text-slate-950 shadow-[0_0_28px_rgba(251,191,36,0.35)] transition hover:brightness-110 active:scale-[0.99]"
+                        disabled={Boolean(curtainReveal)}
+                        onClick={handleOpenNext}
+                        className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-400 via-yellow-300 to-emerald-400 px-4 py-3 text-sm font-black text-slate-950 shadow-[0_0_28px_rgba(251,191,36,0.35)] transition hover:brightness-110 active:scale-[0.99] disabled:opacity-60"
                       >
-                        <Play className="h-4 w-4 fill-current shrink-0" />
+                        <ArrowUpRight className="h-4 w-4 shrink-0" />
                         <span className="truncate">
-                          Auto-Open Marathon ({telemetry.remainingCount}{' '}
-                          {telemetry.remainingCount === 1 ? 'Bonus' : 'Bonuses'})
+                          Open Next Bonus
+                          {telemetry.remainingCount > 1
+                            ? ` (${telemetry.remainingCount} left)`
+                            : ''}
                         </span>
                       </button>
 
                       <button
                         type="button"
-                        onClick={handleOpenNext}
-                        className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-amber-300/35 bg-amber-400/10 px-3 py-2 text-xs font-extrabold text-amber-200 transition hover:bg-amber-400/20"
+                        disabled={Boolean(curtainReveal)}
+                        onClick={handleStartMarathon}
+                        className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-amber-300/35 bg-amber-400/10 px-3 py-2 text-xs font-extrabold text-amber-200 transition hover:bg-amber-400/20 disabled:opacity-50"
                       >
-                        <ArrowUpRight className="h-3.5 w-3.5 shrink-0" />
-                        <span>
-                          {telemetry.remainingCount > 1
-                            ? `Open Next on Cabinet (${telemetry.remainingCount} left)`
-                            : 'Open Queued Bonus on Cabinet'}
+                        <Play className="h-3.5 w-3.5 fill-current shrink-0" />
+                        <span className="truncate">
+                          Auto-Open Marathon ({telemetry.remainingCount}{' '}
+                          {telemetry.remainingCount === 1 ? 'Bonus' : 'Bonuses'})
                         </span>
                       </button>
                     </div>

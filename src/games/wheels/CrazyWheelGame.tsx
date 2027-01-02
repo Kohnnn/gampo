@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import confetti from 'canvas-confetti'
 import {
   Coins,
@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import { playSound } from '../../core/audio'
 import { formatCredits, round2 } from '../../core/format'
+import { triggerHaptic } from '../../core/haptics'
 import {
   getOddsModeConfig,
   oddsBoostedRtp,
@@ -25,8 +26,64 @@ import { nextInt, nextRoll, shuffle } from '../../core/rng'
 import type { BetResult, GameSlug } from '../../core/types'
 import { useWalletStore, walletStore } from '../../core/walletStore'
 import { useGameSpacebar } from '../../core/useGameSpacebar'
+import { PixiLive2DMascot, type PixiLive2DMascotProps } from '../../engines/slot/PixiLive2DMascot'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
-import { Live2DTableHost, type TableHostMood } from '../../ui/Live2DTableHost'
+
+type ShowHostMood = PixiLive2DMascotProps['mood']
+
+const SHOWDOWN_HOST_QUIPS = [
+  'TOP SLOT LOCKED IN!',
+  'FEEL THAT 54-WEDGE FLAP!',
+  'CHASE THE 2,500× MEGA WHEEL!',
+  'ALL 4 BONUSES ELECTRIC!',
+  'STUDIO LIGHTS ON MAX!',
+] as const
+
+const SHOWDOWN_MOOD_META: Record<ShowHostMood, { label: string; dotHex: string }> = {
+  idle: { label: 'LIVE', dotHex: '#34d399' },
+  tease: { label: 'FLAP', dotHex: '#f59e0b' },
+  attack: { label: 'ROLL', dotHex: '#38bdf8' },
+  win: { label: 'WIN', dotHex: '#10d978' },
+  celebrate: { label: 'WIN', dotHex: '#10d978' },
+  overdrive: { label: 'HOT', dotHex: '#fde047' },
+  'near-miss': { label: 'NEXT', dotHex: '#f43f5e' },
+}
+
+function useRollingOdometer(target: number, durationMs = 760, reducedMotion = false): number {
+  const [display, setDisplay] = useState(target)
+  const rafRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current)
+      rafRef.current = null
+    }
+    if (reducedMotion || !Number.isFinite(target) || target <= 0) {
+      setDisplay(target)
+      return
+    }
+    const startTime = performance.now()
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - startTime) / durationMs)
+      const eased = 1 - Math.pow(1 - t, 3)
+      setDisplay(t >= 1 ? target : round2(target * eased))
+      if (t < 1) {
+        rafRef.current = window.requestAnimationFrame(tick)
+      } else {
+        rafRef.current = null
+      }
+    }
+    rafRef.current = window.requestAnimationFrame(tick)
+    return () => {
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current)
+        rafRef.current = null
+      }
+    }
+  }, [target, durationMs, reducedMotion])
+
+  return display
+}
 
 type SpotId =
   | '1'
@@ -684,6 +741,9 @@ function drawCrazyMegaWheel(
 export function CrazyWheelGame() {
   const balance = useWalletStore((s) => s.balance)
   const turboMode = useWalletStore((s) => s.turboMode)
+  const storeReducedMotion = useWalletStore((s) => s.reducedMotion)
+  const osReducedMotion = useReducedMotion()
+  const reducedMotion = Boolean(osReducedMotion || storeReducedMotion)
   const oddsMode = oddsModeStore((s) => s.mode)
   const oddsCfg = getOddsModeConfig(oddsMode)
   const effectiveRtpPct = oddsBoostedRtp(96.1, oddsMode)
@@ -707,11 +767,16 @@ export function CrazyWheelGame() {
   })
   const [landedSpot, setLandedSpot] = useState<SpotId | null>(null)
   const [lastPayout, setLastPayout] = useState<number | null>(null)
+  const [lastWinMult, setLastWinMult] = useState<number>(0)
   const [statusMessage, setStatusMessage] = useState(
     'Place GC chips on numbers or Bonus Rounds, then spin the 54-segment Showdown Wheel!',
   )
-  const [hostMood, setHostMood] = useState<TableHostMood>('idle')
+  const [hostMood, setHostMood] = useState<ShowHostMood>('idle')
   const [hostCallout, setHostCallout] = useState<string>('PLACE YOUR CHIPS — TOP SLOT LIVE!')
+  const [hostHypeSeq, setHostHypeSeq] = useState(0)
+  const [hostHypeQuip, setHostHypeQuip] = useState<string | null>(null)
+  const [hostImgFailed, setHostImgFailed] = useState(false)
+  const hostHypeTimerRef = useRef<number | null>(null)
   const [spinHistory, setSpinHistory] = useState<SpinHistoryItem[]>([])
   const [results, setResults] = useState<BetResult[]>([])
   const [bigWin, setBigWin] = useState<{
@@ -721,6 +786,25 @@ export function CrazyWheelGame() {
     hitSubdetail?: string
   } | null>(null)
   const [activeBonus, setActiveBonus] = useState<ActiveBonusState | null>(null)
+
+  const rollingPayout = useRollingOdometer(lastPayout ?? 0, turboMode ? 420 : 780, reducedMotion)
+
+  const handleHostHypeTap = useCallback(() => {
+    playSound('chip')
+    triggerHaptic('tap')
+    setHostHypeSeq((prev) => {
+      const next = prev + 1
+      setHostHypeQuip(SHOWDOWN_HOST_QUIPS[prev % SHOWDOWN_HOST_QUIPS.length])
+      return next
+    })
+    if (hostHypeTimerRef.current !== null) {
+      window.clearTimeout(hostHypeTimerRef.current)
+    }
+    hostHypeTimerRef.current = window.setTimeout(() => {
+      hostHypeTimerRef.current = null
+      setHostHypeQuip(null)
+    }, 2200)
+  }, [])
 
   // Wheel canvas animation refs
   const mainCanvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -773,6 +857,10 @@ export function CrazyWheelGame() {
     mountedRef.current = true
     return () => {
       mountedRef.current = false
+      if (hostHypeTimerRef.current !== null) {
+        window.clearTimeout(hostHypeTimerRef.current)
+        hostHypeTimerRef.current = null
+      }
       clearTimers()
     }
   }, [clearTimers])
@@ -946,6 +1034,7 @@ export function CrazyWheelGame() {
       if (payout > 0) {
         if (effectiveMult >= 8 || finalMultiplierOnSpot >= 25) {
           playSound('bigwin')
+          triggerHaptic('bigWin')
           setBigWin({
             amount: payout,
             multiplier: effectiveMult,
@@ -954,22 +1043,24 @@ export function CrazyWheelGame() {
               ? `Top Slot ${ctx.topSlot.multiplier}× Boost Matched · ${detailNote}`
               : detailNote,
           })
-          setHostMood('bigwin')
+          setHostMood('overdrive')
           setHostCallout(`MONSTER SHOWDOWN! +${formatCredits(payout)}!`)
           confetti({ particleCount: 120, spread: 80, origin: { y: 0.54 } })
         } else {
           playSound('win')
-          setHostMood('win')
+          triggerHaptic('win')
+          setHostMood('celebrate')
           setHostCallout(`NICE HIT! ${formatCredits(payout)} PAID!`)
           confetti({ particleCount: 55, spread: 60, origin: { y: 0.58 } })
         }
       } else {
         playSound('lose')
-        setHostMood('bust')
+        setHostMood('near-miss')
         setHostCallout(`${spec.label.toUpperCase()} LANDED — TRY AGAIN!`)
       }
 
       setLastPayout(payout)
+      setLastWinMult(effectiveMult)
       setStatusMessage(detailNote)
       setActiveBonus(null)
       setPhase('settled')
@@ -1010,8 +1101,9 @@ export function CrazyWheelGame() {
   const launchBonusMiniGame = useCallback(
     (bonusSpot: BonusSpotId, topBoost: number) => {
       playSound('slotBonusIntro')
+      triggerHaptic('teasePulse')
       setPhase('bonus')
-      setHostMood('bigwin')
+      setHostMood('attack')
 
       if (bonusSpot === 'coin-flip') {
         const redBase = COIN_FLIP_POOL[nextInt('crazy-wheel:cf:red', COIN_FLIP_POOL.length)]
@@ -1116,12 +1208,14 @@ export function CrazyWheelGame() {
     setBigWin(null)
     setActiveBonus(null)
     setLastPayout(null)
+    setLastWinMult(0)
     setLastBets({ ...bets })
     setPhase('top-slot')
-    setHostMood('deal')
+    setHostMood('attack')
     setHostCallout('SPINNING THE TOP SLOT MULTIPLIER...')
     setStatusMessage('Top Slot rolling segment & multiplier booster...')
     playSound('spin')
+    triggerHaptic('spinKick')
 
     // Deterministic rolls for Top Slot + 54-segment wheel stop
     const receipt = nextRoll('crazy-wheel:main')
@@ -1166,8 +1260,11 @@ export function CrazyWheelGame() {
       setTopSlot(lockedTopSlot)
       setTopSlotDisplay({ spot: lockedTopSlot.spot, mult: lockedTopSlot.multiplier })
       setPhase('spinning')
-      setHostMood('tension')
+      setHostMood('tease')
       const boostSpec = SPOT_BY_ID[lockedTopSlot.spot]
+      if (boostSpec.isBonus || lockedTopSlot.multiplier >= 10) {
+        triggerHaptic('teasePulse')
+      }
       setHostCallout(`TOP SLOT LOCKED: ${boostSpec.label.toUpperCase()} ×${lockedTopSlot.multiplier}!`)
       setStatusMessage(
         `Top Slot locked ${boostSpec.label} ×${lockedTopSlot.multiplier}! Wheel spinning...`,
@@ -1189,6 +1286,7 @@ export function CrazyWheelGame() {
       const durationMs = turboMode ? 1400 : 3900
       const startTime = performance.now()
       let lastPegBucket = Math.floor((startRot + sliceAngle / 2) / sliceAngle)
+      let finalFlapHapticFired = false
 
       const step = (now: number) => {
         if (!mountedRef.current) return
@@ -1197,6 +1295,11 @@ export function CrazyWheelGame() {
         const eased = easeOutQuintSpring(t)
         const rot = startRot + (targetRot - startRot) * eased
         wheelRotRef.current = rot
+
+        if (!finalFlapHapticFired && t >= 0.78) {
+          finalFlapHapticFired = true
+          triggerHaptic('teasePulse')
+        }
 
         const pegBucket = Math.floor((rot + sliceAngle / 2) / sliceAngle)
         if (pegBucket !== lastPegBucket) {
@@ -1269,6 +1372,8 @@ export function CrazyWheelGame() {
   const handleTriggerCoinFlip = useCallback(() => {
     if (activeBonus?.kind !== 'coin-flip' || activeBonus.stage !== 'ready') return
     playSound('flip')
+    triggerHaptic('spinKick')
+    setHostMood('attack')
     setActiveBonus({ ...activeBonus, stage: 'flipping' })
     const winMult =
       activeBonus.winningSide === 'red' ? activeBonus.redMult : activeBonus.blueMult
@@ -1291,6 +1396,8 @@ export function CrazyWheelGame() {
     (idx: number) => {
       if (activeBonus?.kind !== 'cash-hunt' || activeBonus.stage !== 'pick') return
       playSound('slotDuelShot')
+      triggerHaptic('spinKick')
+      setHostMood('attack')
       const wonMult = activeBonus.values[idx] ?? 10
       setActiveBonus({ ...activeBonus, stage: 'revealed', pickedIndex: idx })
       scheduleTimeout(() => {
@@ -1323,6 +1430,8 @@ export function CrazyWheelGame() {
         path[path.length - 1] = landedSlot + 0.5
       }
 
+      setHostMood('tease')
+      triggerHaptic('spinKick')
       setActiveBonus({
         kind: 'pachinko',
         slots,
@@ -1350,6 +1459,8 @@ export function CrazyWheelGame() {
         const hitSlot = slots[landedSlot]
         if (hitSlot.value === 'DOUBLE') {
           playSound('slotThunder')
+          triggerHaptic('teasePulse')
+          setHostMood('overdrive')
           const doubledSlots = slots.map((s) => {
             if (s.value === 'DOUBLE') return s
             const nextVal = Math.min(2500, s.value * 2)
@@ -1395,6 +1506,8 @@ export function CrazyWheelGame() {
       topBoost: number,
     ) => {
       playSound('spin')
+      triggerHaptic('spinKick')
+      setHostMood('attack')
       const nextSpinNum = spinCount + 1
       let centerIdx = nextInt(`crazy-wheel:mega:s${nextSpinNum}`, wedges.length)
       const flapperOffset = chosenFlapper === 'green' ? -2 : chosenFlapper === 'yellow' ? 2 : 0
@@ -1459,6 +1572,8 @@ export function CrazyWheelGame() {
           const landedWedge = wedges[landedIdx]
           if (landedWedge.kind === 'double' || landedWedge.kind === 'triple') {
             playSound('slotThunder')
+            triggerHaptic('teasePulse')
+            setHostMood('overdrive')
             const boostMult = landedWedge.kind === 'triple' ? 3 : 2
             const nextScale = Math.min(160, scaleFactor * boostMult)
             const hitText = landedWedge.kind === 'triple' ? 'TRIPLE! ALL WEDGES 3×!' : 'DOUBLE! ALL WEDGES 2×!'
@@ -1538,20 +1653,141 @@ export function CrazyWheelGame() {
       activeRound={!canBet}
       results={results}
     >
-      <div className="mx-auto flex w-full max-w-[1360px] flex-col gap-3.5 overflow-x-hidden">
-        {/* Studio Stage Header with Live2D Show Host + History Ribbon */}
-        <div className="flex flex-col gap-2.5 rounded-2xl border border-amber-400/25 bg-[radial-gradient(circle_at_top_left,rgba(244,63,94,0.16),transparent_48%),linear-gradient(180deg,#181226_0%,#0c111e_100%)] p-3 shadow-xl sm:p-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <div className="min-w-0 flex-1">
-              <Live2DTableHost
-                hostId="roulette"
-                mood={hostMood}
-                callout={hostCallout}
-                compact
-              />
-            </div>
+      <div className="mx-auto flex w-full min-w-0 max-w-[1360px] flex-col gap-2.5 overflow-x-hidden">
+        {/* Studio Stage Header with WebGL Live2D Show Host + Rolling Odometer + History Ribbon */}
+        <div className="flex min-w-0 flex-col gap-2 rounded-2xl border border-amber-400/25 bg-[radial-gradient(circle_at_top_left,rgba(244,63,94,0.16),transparent_48%),linear-gradient(180deg,#181226_0%,#0c111e_100%)] p-2.5 shadow-xl sm:p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {/* Compact WebGL <PixiLive2DMascot compactCameo /> Showdown Studio Host */}
+            {(() => {
+              const activeCallout = hostHypeQuip ?? hostCallout
+              const effectiveMood: ShowHostMood =
+                hostHypeQuip !== null && hostMood === 'idle' ? 'celebrate' : hostMood
+              const moodMeta = SHOWDOWN_MOOD_META[effectiveMood]
+              const isExcited =
+                hostHypeQuip !== null ||
+                effectiveMood === 'celebrate' ||
+                effectiveMood === 'overdrive'
+              const ringHex =
+                effectiveMood === 'near-miss'
+                  ? '#f43f5e'
+                  : effectiveMood === 'overdrive'
+                    ? '#fde047'
+                    : isExcited
+                      ? '#f43f5e'
+                      : '#fbbf24'
+              return (
+                <button
+                  type="button"
+                  onClick={handleHostHypeTap}
+                  data-studio-host="crazy-wheel"
+                  data-host-mood={effectiveMood}
+                  aria-label={`Celeste, Showdown Wheel Host. ${activeCallout}. Tap to hype.`}
+                  title="Tap Celeste (Showdown Host) to hype!"
+                  style={{
+                    borderColor: `${ringHex}75`,
+                    boxShadow: isExcited
+                      ? `0 0 20px ${ringHex}45, inset 0 1px 0 rgba(255,255,255,0.2)`
+                      : '0 6px 16px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255,255,255,0.12)',
+                  }}
+                  className="group relative flex min-w-0 max-w-full flex-1 cursor-pointer items-center gap-2 rounded-2xl border bg-[linear-gradient(145deg,rgba(36,15,28,0.95)_0%,rgba(14,10,22,0.97)_100%)] px-2 py-1.5 text-left transition-shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+                >
+                  <div
+                    className="relative h-12 w-12 shrink-0 overflow-hidden rounded-xl border-2 bg-black/55 sm:h-14 sm:w-14"
+                    style={{
+                      borderColor: ringHex,
+                      boxShadow: isExcited ? `0 0 16px ${ringHex}88` : `0 0 8px ${ringHex}33`,
+                    }}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 opacity-75"
+                      style={{
+                        background: `radial-gradient(circle at 50% 28%, ${ringHex}44 0%, transparent 72%)`,
+                      }}
+                    />
+                    {!hostImgFailed ? (
+                      <div className="pointer-events-none absolute left-1/2 top-0 h-[152%] w-[122%] -translate-x-1/2">
+                        <PixiLive2DMascot
+                          src="/assets/games/slots/mascots/celestial-princess.webp"
+                          winPoseAsset="/assets/games/slots/mascots/celestial-princess-win.webp"
+                          alt="Celeste — Showdown Wheel Host"
+                          mood={effectiveMood}
+                          accentHex="#fbbf24"
+                          secondaryHex="#f43f5e"
+                          hypePulseSeq={hostHypeSeq}
+                          streakLevel={
+                            effectiveMood === 'overdrive' ? 3 : effectiveMood === 'celebrate' ? 1 : 0
+                          }
+                          enablePointerTracking
+                          reducedMotion={reducedMotion}
+                          compactCameo
+                          onError={() => setHostImgFailed(true)}
+                          className="h-full w-full"
+                        />
+                      </div>
+                    ) : (
+                      <div className="grid h-full w-full place-items-center text-amber-300">
+                        <Crown className="h-4 w-4" />
+                      </div>
+                    )}
+                    {!reducedMotion && effectiveMood === 'overdrive' && (
+                      <motion.span
+                        aria-hidden="true"
+                        animate={{ opacity: [0.25, 0.85, 0.25] }}
+                        transition={{ duration: 0.85, repeat: Infinity, ease: 'easeInOut' }}
+                        className="pointer-events-none absolute inset-0 rounded-[10px] ring-2 ring-inset ring-amber-300"
+                      />
+                    )}
+                  </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate text-xs font-black leading-none text-white">
+                        Celeste
+                      </span>
+                      <span className="shrink-0 rounded-full border border-amber-400/50 bg-amber-400/15 px-1.5 py-0.5 text-[8.5px] font-black uppercase leading-none tracking-wider text-amber-300">
+                        Showdown Host
+                      </span>
+                      <span className="ml-auto hidden shrink-0 items-center gap-1 text-[8.5px] font-black uppercase tracking-wider text-slate-300/85 sm:inline-flex">
+                        <span
+                          className="h-1.5 w-1.5 rounded-full"
+                          style={{
+                            backgroundColor: moodMeta.dotHex,
+                            boxShadow: `0 0 6px ${moodMeta.dotHex}`,
+                          }}
+                        />
+                        {moodMeta.label}
+                      </span>
+                    </div>
+                    <div className="relative min-h-[20px]">
+                      <AnimatePresence mode="wait">
+                        <motion.div
+                          key={`${activeCallout}-${hostHypeSeq}`}
+                          initial={reducedMotion ? { opacity: 1 } : { opacity: 0, scale: 0.94, x: -4 }}
+                          animate={{ opacity: 1, scale: 1, x: 0 }}
+                          exit={{ opacity: 0 }}
+                          transition={{ duration: 0.16 }}
+                          className="inline-flex max-w-full items-center gap-1 rounded-lg border px-2 py-0.5"
+                          style={{
+                            borderColor: `${ringHex}75`,
+                            backgroundColor: 'rgba(8, 10, 20, 0.88)',
+                          }}
+                        >
+                          {isExcited && (
+                            <Sparkles className="h-2.5 w-2.5 shrink-0 text-amber-300" />
+                          )}
+                          <span className="truncate text-[10px] font-black uppercase tracking-[0.05em] text-amber-100">
+                            {activeCallout}
+                          </span>
+                        </motion.div>
+                      </AnimatePresence>
+                    </div>
+                  </div>
+                </button>
+              )
+            })()}
+
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
               <span
                 className="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[10.5px] font-black tabular-nums"
                 style={{
@@ -1563,25 +1799,31 @@ export function CrazyWheelGame() {
                 <Sparkles className="h-3 w-3" />
                 {effectiveRtpPct.toFixed(1)}% RTP · {oddsCfg.shortLabel}
               </span>
-              <div className="rounded-xl border border-white/10 bg-black/45 px-3 py-1.5 text-right">
+              <div
+                className={`rounded-xl border px-3 py-1 text-right transition ${
+                  lastPayout && lastPayout > 0
+                    ? 'border-emerald-400/50 bg-emerald-500/15 shadow-[0_0_16px_rgba(16,185,129,0.28)]'
+                    : 'border-white/10 bg-black/45'
+                }`}
+              >
                 <span className="block text-[9px] font-bold uppercase tracking-wider text-slate-400">
                   Last Return
                 </span>
                 <strong className="text-xs font-black text-emerald-300 tabular-nums">
-                  {lastPayout === null ? '—' : formatCredits(lastPayout)}
+                  {lastPayout === null ? '—' : formatCredits(rollingPayout)}
                 </strong>
               </div>
             </div>
           </div>
 
           {/* Live Recent Spin History Strip */}
-          <div className="flex items-center gap-2 border-t border-white/10 pt-2">
+          <div className="flex min-w-0 items-center gap-2 border-t border-white/10 pt-1.5">
             <span className="shrink-0 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
               Recent
             </span>
-            <div className="no-scrollbar flex flex-1 items-center gap-1.5 overflow-x-auto">
+            <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto">
               {spinHistory.length === 0 ? (
-                <span className="text-[11px] font-semibold text-slate-500">
+                <span className="truncate text-[11px] font-semibold text-slate-500">
                   Spin the 54-segment studio wheel to log results
                 </span>
               ) : (
@@ -1610,12 +1852,12 @@ export function CrazyWheelGame() {
         </div>
 
         {/* Main Studio Grid: Left Wheel + Top Slot Stage | Right Multi-Spot Betting Board */}
-        <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
+        <div className="grid min-w-0 grid-cols-1 gap-2.5 lg:grid-cols-12">
           {/* Studio Wheel & Pre-Spin Top-Slot Stage (5 cols) */}
-          <div className="relative flex flex-col items-center justify-between gap-3 rounded-2xl border border-amber-400/25 bg-[radial-gradient(circle_at_50%_30%,rgba(251,191,36,0.12),transparent_62%),linear-gradient(180deg,#1a1026_0%,#090e18_100%)] p-3.5 shadow-2xl lg:col-span-5">
+          <div className="relative flex min-w-0 flex-col items-center justify-between gap-2 rounded-2xl border border-amber-400/25 bg-[radial-gradient(circle_at_50%_30%,rgba(251,191,36,0.12),transparent_62%),linear-gradient(180deg,#1a1026_0%,#090e18_100%)] p-2.5 shadow-2xl sm:p-3 lg:col-span-5">
             {/* 2-Reel Pre-Spin Top Slot Multiplier Booster */}
-            <div className="w-full max-w-[330px] rounded-2xl border-2 border-amber-400/60 bg-gradient-to-b from-[#2b143b] via-[#170c24] to-[#0d0816] p-2.5 shadow-[0_0_24px_rgba(251,191,36,0.22)]">
-              <div className="mb-1.5 flex items-center justify-between">
+            <div className="w-full max-w-[320px] rounded-2xl border-2 border-amber-400/60 bg-gradient-to-b from-[#2b143b] via-[#170c24] to-[#0d0816] p-2 shadow-[0_0_24px_rgba(251,191,36,0.22)]">
+              <div className="mb-1 flex items-center justify-between">
                 <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-[0.16em] text-amber-300">
                   <Zap className="h-3 w-3" />
                   Top Slot Booster
@@ -1629,15 +1871,15 @@ export function CrazyWheelGame() {
                 </span>
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 gap-1.5">
                 {/* Reel 1: Target Segment */}
                 <div
-                  className="flex h-12 flex-col items-center justify-center rounded-xl border bg-slate-950/90 px-2 text-center shadow-inner"
+                  className="flex h-10 flex-col items-center justify-center rounded-xl border bg-slate-950/90 px-2 text-center shadow-inner"
                   style={{
                     borderColor: `${SPOT_BY_ID[topSlotDisplay.spot].color}99`,
                   }}
                 >
-                  <span className="text-[8.5px] font-bold uppercase tracking-wider text-slate-400">
+                  <span className="text-[8px] font-bold uppercase tracking-wider text-slate-400">
                     Segment
                   </span>
                   <strong
@@ -1649,11 +1891,11 @@ export function CrazyWheelGame() {
                 </div>
 
                 {/* Reel 2: Multiplier */}
-                <div className="flex h-12 flex-col items-center justify-center rounded-xl border border-amber-400/75 bg-gradient-to-b from-amber-500/20 to-slate-950/90 px-2 text-center shadow-inner">
-                  <span className="text-[8.5px] font-bold uppercase tracking-wider text-amber-200/80">
+                <div className="flex h-10 flex-col items-center justify-center rounded-xl border border-amber-400/75 bg-gradient-to-b from-amber-500/20 to-slate-950/90 px-2 text-center shadow-inner">
+                  <span className="text-[8px] font-bold uppercase tracking-wider text-amber-200/80">
                     Multiplier
                   </span>
-                  <strong className="text-base font-black text-amber-300 tabular-nums">
+                  <strong className="text-sm font-black text-amber-300 tabular-nums">
                     {topSlotDisplay.mult}×
                   </strong>
                 </div>
@@ -1661,22 +1903,48 @@ export function CrazyWheelGame() {
             </div>
 
             {/* 54-Segment Canvas Studio Wheel */}
-            <div className="relative flex w-full max-w-[360px] items-center justify-center">
+            <div className="relative flex w-full max-w-[292px] items-center justify-center xl:max-w-[324px]">
               <canvas
                 ref={mainCanvasRef}
                 aria-label="54-segment Crazy Showdown studio wheel"
-                className="aspect-square w-full max-w-[348px] select-none"
+                className="aspect-square w-full select-none"
               />
             </div>
 
-            {/* Live Studio Status Bar */}
-            <div className="w-full rounded-xl border border-white/10 bg-slate-950/75 px-3 py-2 text-center text-xs font-bold text-slate-200">
-              {statusMessage}
+            {/* Rolling Win Odometer Payout Banner + Studio Status Bar */}
+            <div className="w-full space-y-1.5">
+              <AnimatePresence>
+                {phase === 'settled' && lastPayout !== null && lastPayout > 0 && (
+                  <motion.div
+                    key={`cw-payout-${lastPayout}-${spinHistory.length}`}
+                    initial={reducedMotion ? { opacity: 1 } : { opacity: 0, y: 6, scale: 0.96 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0 }}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-emerald-400/60 bg-gradient-to-r from-emerald-500/20 via-amber-400/15 to-emerald-500/20 px-3 py-1.5 shadow-[0_0_22px_rgba(16,185,129,0.28)]"
+                  >
+                    <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.14em] text-emerald-200">
+                      <Trophy className="h-3.5 w-3.5 text-amber-300" />
+                      Payout
+                    </span>
+                    <strong className="text-sm font-black text-amber-300 tabular-nums sm:text-base">
+                      +{formatCredits(rollingPayout)}
+                      {lastWinMult > 0 && (
+                        <span className="ml-1.5 text-[11px] text-emerald-300">
+                          ({lastWinMult.toFixed(2)}×)
+                        </span>
+                      )}
+                    </strong>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+              <div className="w-full rounded-xl border border-white/10 bg-slate-950/75 px-3 py-1.5 text-center text-[11.5px] font-bold text-slate-200">
+                {statusMessage}
+              </div>
             </div>
           </div>
 
           {/* Right: Multi-Spot Studio Betting Board + Adaptive Chips + Interactive Bonus Arena (7 cols) */}
-          <div className="flex flex-col gap-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-3.5 shadow-xl lg:col-span-7">
+          <div className="flex min-w-0 flex-col gap-2.5 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-2.5 shadow-xl sm:p-3 lg:col-span-7">
             {/* Active Interactive Bonus Takeover OR Betting Board */}
             <AnimatePresence mode="wait">
               {phase === 'bonus' && activeBonus ? (
@@ -2081,11 +2349,11 @@ export function CrazyWheelGame() {
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
-                  className="flex flex-1 flex-col justify-between gap-3.5"
+                  className="flex flex-1 flex-col justify-between gap-2.5"
                 >
                   {/* Multi-Spot Betting Grid (4 Numbers + 4 Bonus Games) */}
                   <div>
-                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
                       <span className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
                         Multi-Spot Studio Board · Tap to Place Chips
                       </span>
@@ -2097,18 +2365,18 @@ export function CrazyWheelGame() {
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 sm:gap-2">
                       {SPOTS.map((spot) => {
                         const staked = bets[spot.id] ?? 0
                         const isTopBoosted = topSlot?.spot === spot.id
                         const isLanded = phase === 'settled' && landedSpot === spot.id
                         return (
-                          <div key={spot.id} className="relative">
+                          <div key={spot.id} className="relative min-w-0">
                             <button
                               type="button"
                               disabled={!canBet}
                               onClick={() => placeChipOnSpot(spot.id)}
-                              className={`group relative flex w-full flex-col items-center justify-between overflow-hidden rounded-xl border-2 px-2 py-3 text-center transition active:scale-[0.98] disabled:cursor-not-allowed ${
+                              className={`group relative flex w-full flex-col items-center justify-between overflow-hidden rounded-xl border-2 px-2 py-2 text-center transition active:scale-[0.98] disabled:cursor-not-allowed ${
                                 isLanded
                                   ? 'ring-2 ring-amber-300 shadow-[0_0_24px_rgba(251,191,36,0.5)]'
                                   : isTopBoosted
@@ -2186,9 +2454,9 @@ export function CrazyWheelGame() {
                   </div>
 
                   {/* Adaptive High-Roller Chip Tray & Quick Pills */}
-                  <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 p-3">
+                  <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 p-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Adaptive practice chip tray">
+                      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Adaptive practice chip tray">
                         {adaptiveChips.map((chip) => {
                           const active = selectedChip === chip.value
                           return (
@@ -2201,7 +2469,7 @@ export function CrazyWheelGame() {
                                 setSelectedChip(chip.value)
                               }}
                               aria-pressed={active}
-                              className={`grid h-10 w-10 place-items-center rounded-full border-2 text-[10.5px] font-black shadow-md transition tabular-nums disabled:opacity-40 ${
+                              className={`grid h-9 w-9 place-items-center rounded-full border-2 text-[10px] font-black shadow-md transition tabular-nums disabled:opacity-40 ${
                                 active
                                   ? '-translate-y-1 scale-110 ring-2 ring-amber-300 ring-offset-2 ring-offset-slate-950'
                                   : 'opacity-85 hover:-translate-y-0.5 hover:opacity-100'
@@ -2267,7 +2535,7 @@ export function CrazyWheelGame() {
                       type="button"
                       disabled={!canBet || totalStake <= 0 || totalStake > balance}
                       onClick={handleSpinWheel}
-                      className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#00e701] to-[#00b84c] px-6 py-3 text-sm font-black text-slate-950 shadow-[0_0_26px_rgba(0,231,1,0.35)] transition hover:brightness-110 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45 sm:w-auto"
+                      className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#00e701] to-[#00b84c] px-5 py-2.5 text-sm font-black text-slate-950 shadow-[0_0_26px_rgba(0,231,1,0.35)] transition hover:brightness-110 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45 sm:w-auto"
                     >
                       <Trophy className="h-4 w-4" />
                       <span>

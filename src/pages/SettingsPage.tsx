@@ -12,8 +12,10 @@ import {
   Disc3,
   Gauge,
   KeyRound,
+  MessageCircle,
   Music,
   Play,
+  Radio,
   RefreshCw,
   RotateCcw,
   ShieldCheck,
@@ -21,13 +23,29 @@ import {
   Smartphone,
   Sparkles,
   Swords,
+  Tv,
   Upload,
+  Vibrate,
   Volume2,
   VolumeX,
   Zap,
   type LucideIcon,
 } from 'lucide-react'
-import { audioEngine, playSound, type AudioEvent } from '../core/audio'
+import {
+  audioEngine,
+  playSound,
+  setBgmVolume as setAudioBgmVolume,
+  setMasterVolume as setAudioMasterVolume,
+  setMusicEnabled as setAudioMusicEnabled,
+  setSfxVolume as setAudioSfxVolume,
+  type AudioEvent,
+} from '../core/audio'
+import {
+  isHapticsSupported,
+  triggerHaptic,
+  useHapticsStore,
+} from '../core/haptics'
+import { useStreamHypeStore } from '../core/streamHypeStore'
 import {
   bonusHuntStore,
   type BestHitRecord,
@@ -823,13 +841,25 @@ export default function SettingsPage() {
   const totalWagered = walletStore((s) => s.totalWagered)
   const historyCount = walletStore((s) => s.history.length)
   const setAudioPrefs = walletStore((s) => s.setAudioPrefs)
-  const setSfxVolume = walletStore((s) => s.setSfxVolume)
-  const setBgmVolume = walletStore((s) => s.setBgmVolume)
-  const toggleBgm = walletStore((s) => s.toggleBgm)
   const setTurboMode = walletStore((s) => s.setTurboMode)
   const resetBalance = walletStore((s) => s.resetBalance)
   const oddsMode = oddsModeStore((s) => s.mode)
   const setOddsMode = oddsModeStore((s) => s.setMode)
+
+  const hapticsEnabled = useHapticsStore((s) => s.enabled)
+  const setHapticsEnabled = useHapticsStore((s) => s.setEnabled)
+  const hapticsHardwareSupported = useMemo(() => isHapticsSupported(), [])
+
+  const streamMode = useStreamHypeStore((s) => s.streamMode)
+  const showCrowdChat = useStreamHypeStore((s) => s.showCrowdChat)
+  const showSessionHud = useStreamHypeStore((s) => s.showSessionHud)
+  const sessionStartBalance = useStreamHypeStore((s) => s.sessionStartBalance)
+  const sessionPeakMult = useStreamHypeStore((s) => s.sessionPeakMult)
+  const sessionStreak = useStreamHypeStore((s) => s.sessionStreak)
+  const setStreamMode = useStreamHypeStore((s) => s.setStreamMode)
+  const setShowCrowdChat = useStreamHypeStore((s) => s.setShowCrowdChat)
+  const setShowSessionHud = useStreamHypeStore((s) => s.setShowSessionHud)
+  const resetStreamSession = useStreamHypeStore((s) => s.resetSession)
 
   const bonusVipXp = progressionStore((s) => s.bonusVipXp)
   const vaultBalanceGc = progressionStore((s) => s.vaultBalanceGc)
@@ -840,7 +870,9 @@ export default function SettingsPage() {
   const [clientSeed, setClientSeed] = useState('')
   const [resetOpen, setResetOpen] = useState(false)
   const [activePadId, setActivePadId] = useState<string | null>(null)
+  const [buzzPulse, setBuzzPulse] = useState(false)
   const padTimerRef = useRef<number | null>(null)
+  const buzzTimerRef = useRef<number | null>(null)
 
   // Cross-Device Save Sync Code state
   const [syncRevision, setSyncRevision] = useState(0)
@@ -855,6 +887,7 @@ export default function SettingsPage() {
     return () => {
       if (padTimerRef.current !== null) window.clearTimeout(padTimerRef.current)
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current)
+      if (buzzTimerRef.current !== null) window.clearTimeout(buzzTimerRef.current)
     }
   }, [])
 
@@ -973,16 +1006,29 @@ export default function SettingsPage() {
   }
 
   const updateMasterVolume = (value: number) => {
-    setAudioPrefs({ volume: value })
-    audioEngine.setVolume(value)
+    setAudioMasterVolume(value)
   }
 
   const updateSfxVolume = (value: number) => {
-    setSfxVolume(value)
+    setAudioSfxVolume(value)
   }
 
   const updateBgmVolume = (value: number) => {
-    setBgmVolume(value)
+    setAudioBgmVolume(value)
+  }
+
+  const handleTestBuzz = () => {
+    if (!hapticsEnabled) {
+      setHapticsEnabled(true)
+    }
+    triggerHaptic('bigWin')
+    playSound('slotJackpot')
+    setBuzzPulse(true)
+    if (buzzTimerRef.current !== null) window.clearTimeout(buzzTimerRef.current)
+    buzzTimerRef.current = window.setTimeout(() => {
+      setBuzzPulse(false)
+      buzzTimerRef.current = null
+    }, 650)
   }
 
   const triggerTestPad = (pad: SfxPadDef) => {
@@ -1189,12 +1235,12 @@ export default function SettingsPage() {
 
         {/* 3 Independent Bus Sliders */}
         <div className="space-y-4 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 p-4">
-          {/* Master Bus */}
+          {/* Master Volume */}
           <label className="block">
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[var(--text-primary)]">
                 <Volume2 className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
-                Master Output
+                Master Volume
               </span>
               <span className="rounded bg-[var(--bg-surface)] px-2 py-0.5 font-mono text-xs font-black text-[var(--accent-primary)] tabular-nums">
                 {Math.round(volume * 100)}%
@@ -1202,7 +1248,7 @@ export default function SettingsPage() {
             </div>
             <input
               type="range"
-              aria-label="Master volume"
+              aria-label="Master Volume"
               min="0"
               max="1"
               step="0.01"
@@ -1212,12 +1258,12 @@ export default function SettingsPage() {
             />
           </label>
 
-          {/* SFX Bus */}
+          {/* SFX Volume */}
           <label className="block border-t border-[var(--border)]/60 pt-3.5">
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[var(--text-primary)]">
                 <Sparkles className="h-3.5 w-3.5 text-[var(--accent-gold)]" />
-                Studio SFX Bus
+                SFX Volume
                 <span className="text-[10px] font-semibold normal-case tracking-normal text-[var(--text-muted)]">
                   (effective {effectiveSfxPct}%)
                 </span>
@@ -1228,7 +1274,7 @@ export default function SettingsPage() {
             </div>
             <input
               type="range"
-              aria-label="SFX volume"
+              aria-label="SFX Volume"
               min="0"
               max="1"
               step="0.01"
@@ -1238,7 +1284,7 @@ export default function SettingsPage() {
             />
           </label>
 
-          {/* Ambient BGM Bus */}
+          {/* Music Volume (Ambient BGM) */}
           <div className="border-t border-[var(--border)]/60 pt-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label
@@ -1246,7 +1292,7 @@ export default function SettingsPage() {
                 className="inline-flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[var(--text-primary)]"
               >
                 <Music className="h-3.5 w-3.5 text-[var(--accent-secondary)]" />
-                Ambient BGM Bus
+                Music Volume
                 <span className="text-[10px] font-semibold normal-case tracking-normal text-[var(--text-muted)]">
                   (effective {effectiveBgmPct}%)
                 </span>
@@ -1257,7 +1303,7 @@ export default function SettingsPage() {
                   aria-pressed={bgmEnabled}
                   onClick={() => {
                     playSound('click')
-                    toggleBgm()
+                    setAudioMusicEnabled(!bgmEnabled)
                   }}
                   className={`rounded-md border px-2.5 py-1 text-[11px] font-extrabold transition ${
                     bgmEnabled
@@ -1265,7 +1311,7 @@ export default function SettingsPage() {
                       : 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                   }`}
                 >
-                  {bgmEnabled ? 'BGM On' : 'BGM Off'}
+                  {bgmEnabled ? 'Music On' : 'Music Off'}
                 </button>
                 <span className="rounded bg-[var(--bg-surface)] px-2 py-0.5 font-mono text-xs font-black text-[var(--accent-secondary-hover)] tabular-nums">
                   {Math.round(bgmVolume * 100)}%
@@ -1275,7 +1321,7 @@ export default function SettingsPage() {
             <input
               id="bgm-volume-slider"
               type="range"
-              aria-label="Ambient BGM volume"
+              aria-label="Music Volume"
               min="0"
               max="1"
               step="0.01"
@@ -1332,6 +1378,202 @@ export default function SettingsPage() {
                 </button>
               )
             })}
+          </div>
+        </div>
+      </section>
+
+      {/* Tactile Haptics / Phone Vibration */}
+      <section className={`${panel} relative overflow-hidden`}>
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-[1.5px] bg-gradient-to-r from-transparent via-emerald-400/75 to-transparent"
+        />
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-emerald-400/35 bg-emerald-500/12 text-emerald-300">
+              <Vibrate className="h-4 w-4" />
+            </span>
+            <div>
+              <h2 className="text-lg font-extrabold leading-tight">
+                Tactile Haptics / Phone Vibration
+              </h2>
+              <p className="text-[11px] font-semibold text-[var(--text-muted)]">
+                Spin kicks, scatter teases, mine detonations, and big-win vibration bursts on mobile &amp; haptic devices
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleTestBuzz}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-extrabold transition active:scale-[0.97] ${
+                buzzPulse
+                  ? 'border-amber-400 bg-amber-400/20 text-amber-200 shadow-[0_0_16px_rgba(245,196,81,0.35)]'
+                  : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-primary)] hover:border-amber-400/60 hover:text-amber-200'
+              }`}
+            >
+              <Vibrate className={`h-3.5 w-3.5 ${buzzPulse ? 'animate-bounce' : ''}`} />
+              {buzzPulse ? 'Buzzing!' : 'Test Buzz'}
+            </button>
+
+            <button
+              type="button"
+              aria-pressed={hapticsEnabled}
+              onClick={() => {
+                const next = !hapticsEnabled
+                setHapticsEnabled(next)
+                playSound('click')
+                if (next) triggerHaptic('tap')
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-extrabold transition ${
+                hapticsEnabled
+                  ? 'border-[var(--accent-primary)]/50 bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
+                  : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {hapticsEnabled ? 'Vibration On' : 'Vibration Off'}
+            </button>
+          </div>
+        </div>
+
+        <p className="mt-3 text-[11px] text-[var(--text-muted)]">
+          {reducedMotion
+            ? 'Note: Reduced motion is currently enabled, which automatically pauses hardware vibration pulses.'
+            : hapticsHardwareSupported
+              ? 'Vibration API detected on this device — tactile patterns fire live across slots, grids, wheels, and cash-outs.'
+              : 'Desktop browser detected — preference is saved and activates automatically on phones and vibration-capable devices.'}
+        </p>
+      </section>
+
+      {/* Stream Broadcast Mode */}
+      <section className={`${panel} relative overflow-hidden`}>
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-[1.5px] bg-gradient-to-r from-transparent via-rose-400/75 to-transparent"
+        />
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-rose-400/35 bg-rose-500/12 text-rose-300">
+              <Radio className="h-4 w-4" />
+            </span>
+            <div>
+              <h2 className="text-lg font-extrabold leading-tight">Stream Broadcast Mode</h2>
+              <p className="text-[11px] font-semibold text-[var(--text-muted)]">
+                Reactive live crowd chat ticker, floating Session Stream HUD, and hype perimeter aura
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            aria-pressed={streamMode}
+            onClick={() => {
+              playSound('click')
+              triggerHaptic('tap')
+              setStreamMode(!streamMode)
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-extrabold transition ${
+              streamMode
+                ? 'border-rose-400/55 bg-rose-500/15 text-rose-200'
+                : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <span
+              className={`h-2 w-2 rounded-full ${streamMode ? 'bg-rose-500' : 'bg-[var(--text-muted)]'}`}
+            />
+            {streamMode ? 'Broadcast On' : 'Broadcast Off'}
+          </button>
+        </div>
+
+        <div className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 p-3.5">
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex items-center gap-2.5">
+              <MessageCircle className="h-4 w-4 shrink-0 text-[#00e701]" />
+              <div>
+                <div className="text-xs font-bold text-[var(--text-primary)]">Crowd Chat</div>
+                <div className="text-[11px] text-[var(--text-muted)]">
+                  Compact translucent crowd reactions to streaks, teases, and big multiplier hits.
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={!streamMode}
+              aria-pressed={showCrowdChat}
+              onClick={() => {
+                playSound('click')
+                setShowCrowdChat(!showCrowdChat)
+              }}
+              className={`shrink-0 rounded-lg border px-3 py-1.5 text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-45 ${
+                showCrowdChat
+                  ? 'border-[var(--accent-primary)]/50 bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]'
+                  : 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)]'
+              }`}
+            >
+              {showCrowdChat ? 'Visible' : 'Hidden'}
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-4 border-t border-[var(--border)]/60 pt-3">
+            <div className="flex items-center gap-2.5">
+              <Tv className="h-4 w-4 shrink-0 text-amber-300" />
+              <div>
+                <div className="text-xs font-bold text-[var(--text-primary)]">Session HUD</div>
+                <div className="text-[11px] text-[var(--text-muted)]">
+                  Floating Session Net GC, Peak ×, Streak meter, and 1-click Pin Best Hit pill.
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={!streamMode}
+              aria-pressed={showSessionHud}
+              onClick={() => {
+                playSound('click')
+                setShowSessionHud(!showSessionHud)
+              }}
+              className={`shrink-0 rounded-lg border px-3 py-1.5 text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-45 ${
+                showSessionHud
+                  ? 'border-amber-400/50 bg-amber-400/15 text-amber-200'
+                  : 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)]'
+              }`}
+            >
+              {showSessionHud ? 'Visible' : 'Hidden'}
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)]/60 pt-3 text-[11px] tabular-nums">
+            <div className="flex flex-wrap items-center gap-3 text-[var(--text-secondary)]">
+              <span>
+                Session Net:{' '}
+                <strong
+                  className={
+                    balance - sessionStartBalance >= 0 ? 'text-[#00e701]' : 'text-rose-400'
+                  }
+                >
+                  {balance - sessionStartBalance >= 0 ? '+' : ''}
+                  {formatCredits(round2(balance - sessionStartBalance))}
+                </strong>
+              </span>
+              <span>
+                Peak: <strong className="text-amber-300">{sessionPeakMult > 0 ? `${sessionPeakMult.toFixed(1)}×` : '—'}</strong>
+              </span>
+              <span>
+                Streak: <strong className="text-orange-300">{sessionStreak}</strong>
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                playSound('click')
+                resetStreamSession()
+              }}
+              className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--bg-panel)] px-2.5 py-1 text-[11px] font-bold text-[var(--text-secondary)] transition hover:border-white/25 hover:text-white"
+            >
+              <RotateCcw className="h-3 w-3" />
+              Reset Session
+            </button>
           </div>
         </div>
       </section>
@@ -1579,7 +1821,7 @@ export default function SettingsPage() {
           <button
             type="button"
             onClick={rotate}
-            className="stake-cta-primary inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-xs font-extrabold"
+            className="gampo-cta-primary inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-xs font-extrabold"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             Rotate Seed

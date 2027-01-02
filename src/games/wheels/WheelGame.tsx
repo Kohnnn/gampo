@@ -7,6 +7,7 @@ import { nextRoll } from '../../core/rng'
 import { round2 } from '../../core/format'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { playSound } from '../../core/audio'
+import { triggerHaptic } from '../../core/haptics'
 import {
   getOddsModeConfig,
   oddsBoostedRtp,
@@ -18,16 +19,16 @@ import { useWalletStore } from '../../core/walletStore'
 import { useGameSpacebar } from '../../core/useGameSpacebar'
 import type { BetResult } from '../../core/types'
 
-type Risk = 'Low' | 'Medium' | 'High'
-type SegmentCount = 10 | 20 | 30 | 40 | 50
+export type Risk = 'Low' | 'Medium' | 'High'
+export type SegmentCount = 10 | 20 | 30 | 40 | 50
 type Round = { stake: number; index: number; receiptRoll: number; nonce: number }
 
 const SEGMENT_COUNTS: readonly SegmentCount[] = [10, 20, 30, 40, 50]
 
-const RISK_TABLE: Record<Risk, readonly number[]> = {
-  Low: [0, 1.2, 1.2, 1.2, 1.5, 1.2, 1.2, 1.5, 1.2, 1.5],
-  Medium: [0, 1.5, 0, 1.5, 0, 2, 0, 1.5, 0, 3],
-  High: [0, 0, 0, 0, 0, 0, 0, 0, 0, 9.9],
+export const RISK_TABLE: Record<Risk, readonly number[]> = {
+  Low: [0, 1.2, 1.2, 1.2, 1.2, 0, 1.2, 1.2, 1.2, 1.2],
+  Medium: [0, 1.5, 0, 1.5, 0, 2, 0, 1.5, 0, 3.1],
+  High: [0, 0, 0, 0, 0, 0, 0, 0, 0, 9.6],
 }
 
 function segmentColorFor(mult: number): string {
@@ -39,7 +40,7 @@ function segmentColorFor(mult: number): string {
   return '#ed4163'
 }
 
-function makeSegments(count: SegmentCount, risk: Risk, oddsMode: OddsMode = 'strict'): PrizeWheelSegment[] {
+export function makeSegments(count: SegmentCount, risk: Risk, oddsMode: OddsMode = 'strict'): PrizeWheelSegment[] {
   if (risk === 'High') {
     const baseHighMult = round2(count * 0.96)
     const highMult = oddsPayoutMultiplier(baseHighMult, 0.96, oddsMode)
@@ -139,6 +140,7 @@ export function WheelGame() {
       setLastReturn(null)
       setSpinning(true)
       playSound('click')
+      triggerHaptic('spinKick')
       return true
     },
     [placeStake, segments.length, spinning],
@@ -185,8 +187,10 @@ export function WheelGame() {
       if (multiplier >= getBigWinThreshold('wheel')) {
         setBigWin({ amount: payout, multiplier })
         playSound('bigwin')
+        triggerHaptic('bigWin')
       } else {
         playSound('win')
+        triggerHaptic('win')
       }
     } else {
       playSound('lose')

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import confetti from 'canvas-confetti'
 import {
   Crown,
@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import { playSound } from '../../core/audio'
 import { formatCredits, round2 } from '../../core/format'
+import { triggerHaptic } from '../../core/haptics'
 import {
   getOddsModeConfig,
   oddsBoostedRtp,
@@ -25,8 +26,64 @@ import { nextFloat, nextRoll } from '../../core/rng'
 import type { BetResult, FairnessReceipt, GameSlug } from '../../core/types'
 import { useWalletStore, walletStore } from '../../core/walletStore'
 import { useGameSpacebar } from '../../core/useGameSpacebar'
+import { PixiLive2DMascot, type PixiLive2DMascotProps } from '../../engines/slot/PixiLive2DMascot'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
-import { Live2DTableHost, type TableHostMood } from '../../ui/Live2DTableHost'
+
+type MegaBallHostMood = PixiLive2DMascotProps['mood']
+
+const MEGABALL_HOST_QUIPS = [
+  'WATCH FOR 1-AWAY MEGA CARDS!',
+  '21ST GOLDEN BALL UP TO 100×!',
+  'AUTO-SORTING HOTTEST CARDS FIRST!',
+  'CRYSTAL BLOWER AT FULL LIFT!',
+  'STACK LINES FOR 10,000× CAP!',
+] as const
+
+const MEGABALL_MOOD_META: Record<MegaBallHostMood, { label: string; dotHex: string }> = {
+  idle: { label: 'LIVE', dotHex: '#34d399' },
+  tease: { label: '1 AWAY', dotHex: '#f59e0b' },
+  attack: { label: 'DRAW', dotHex: '#38bdf8' },
+  win: { label: 'LINE', dotHex: '#10d978' },
+  celebrate: { label: 'WIN', dotHex: '#10d978' },
+  overdrive: { label: 'MEGA', dotHex: '#fde047' },
+  'near-miss': { label: 'NEXT', dotHex: '#f43f5e' },
+}
+
+function useRollingOdometer(target: number, durationMs = 760, reducedMotion = false): number {
+  const [display, setDisplay] = useState(target)
+  const rafRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current)
+      rafRef.current = null
+    }
+    if (reducedMotion || !Number.isFinite(target) || target <= 0) {
+      setDisplay(target)
+      return
+    }
+    const startTime = performance.now()
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - startTime) / durationMs)
+      const eased = 1 - Math.pow(1 - t, 3)
+      setDisplay(t >= 1 ? target : round2(target * eased))
+      if (t < 1) {
+        rafRef.current = window.requestAnimationFrame(tick)
+      } else {
+        rafRef.current = null
+      }
+    }
+    rafRef.current = window.requestAnimationFrame(tick)
+    return () => {
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current)
+        rafRef.current = null
+      }
+    }
+  }, [target, durationMs, reducedMotion])
+
+  return display
+}
 
 // ---------------------------------------------------------------------------
 // Constants & Types
@@ -557,7 +614,9 @@ function drawCrystalBlowerCanvas(
 export function MegaBallGame() {
   const balance = useWalletStore((s) => s.balance)
   const storeTurboMode = useWalletStore((s) => s.turboMode)
-  const reducedMotion = useWalletStore((s) => s.reducedMotion)
+  const storeReducedMotion = useWalletStore((s) => s.reducedMotion)
+  const osReducedMotion = useReducedMotion()
+  const reducedMotion = Boolean(osReducedMotion || storeReducedMotion)
   const oddsMode = oddsModeStore((s) => s.mode)
   const oddsCfg = getOddsModeConfig(oddsMode)
   const effectiveRtpPct = oddsBoostedRtp(BASE_RTP_PCT, oddsMode)
@@ -596,10 +655,15 @@ export function MegaBallGame() {
     'Select 1–16 Bingo cards, choose Value Per Card, and Launch the 20-Ball Draw + 100× Mega Ball!',
   )
 
-  const [hostMood, setHostMood] = useState<TableHostMood>('idle')
+  const [hostMood, setHostMood] = useState<MegaBallHostMood>('idle')
   const [hostCallout, setHostCallout] = useState<string>(
     'MEGA BALL 100× LIVE — 20 BALLS + 21ST GOLDEN MEGA BALL!',
   )
+  const [hostHypeSeq, setHostHypeSeq] = useState(0)
+  const [hostHypeQuip, setHostHypeQuip] = useState<string | null>(null)
+  const [hostImgFailed, setHostImgFailed] = useState(false)
+  const hostHypeTimerRef = useRef<number | null>(null)
+  const [lastWinMult, setLastWinMult] = useState<number>(0)
   const [drawHistory, setDrawHistory] = useState<DrawHistoryItem[]>([])
   const [results, setResults] = useState<BetResult[]>([])
   const [bigWin, setBigWin] = useState<{
@@ -608,6 +672,29 @@ export function MegaBallGame() {
     hitContext?: string
     hitSubdetail?: string
   } | null>(null)
+
+  const rollingReturnGc = useRollingOdometer(
+    lastReturnGc ?? 0,
+    drawSpeed === 'turbo' ? 420 : 780,
+    reducedMotion,
+  )
+
+  const handleHostHypeTap = useCallback(() => {
+    playSound('chip')
+    triggerHaptic('tap')
+    setHostHypeSeq((prev) => {
+      const next = prev + 1
+      setHostHypeQuip(MEGABALL_HOST_QUIPS[prev % MEGABALL_HOST_QUIPS.length])
+      return next
+    })
+    if (hostHypeTimerRef.current !== null) {
+      window.clearTimeout(hostHypeTimerRef.current)
+    }
+    hostHypeTimerRef.current = window.setTimeout(() => {
+      hostHypeTimerRef.current = null
+      setHostHypeQuip(null)
+    }, 2200)
+  }, [])
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const chamberBallsRef = useRef<ChamberBall[]>(createChamberBalls('mega-ball:chamber'))
@@ -656,6 +743,10 @@ export function MegaBallGame() {
     mountedRef.current = true
     return () => {
       mountedRef.current = false
+      if (hostHypeTimerRef.current !== null) {
+        window.clearTimeout(hostHypeTimerRef.current)
+        hostHypeTimerRef.current = null
+      }
       clearTimers()
       if (rafRef.current !== null) {
         window.cancelAnimationFrame(rafRef.current)
@@ -774,7 +865,7 @@ export function MegaBallGame() {
       ),
     )
 
-    // Dynamic Auto-Sorting (like Evolution's Mega Ball!):
+    // Dynamic Auto-Sorting (live studio broadcast style):
     // - During draw / pre-Mega Ball: float `1 Away!` cards (especially those already on lines!) to the very top!
     // - After settlement: sort by highest payout / lines won descending!
     return [...evals].sort((a, b) => {
@@ -885,11 +976,13 @@ export function MegaBallGame() {
     setMegaBallMult(null)
     setLatestBall(null)
     setLastReturnGc(null)
+    setLastWinMult(0)
     setPhase('drawing')
-    setHostMood('deal')
+    setHostMood('attack')
     setHostCallout(`LAUNCHING 20-BALL DRAW ACROSS ${cardCount} ACTIVE CARDS!`)
     setStatusMessage('Crystal studio blower spinning — popping 20 numbered neon balls (1–51)...')
     playSound('spin')
+    triggerHaptic('spinKick')
 
     const proof = nextRoll(GAME_SLUG)
     const scope = `mega-ball:draw:${proof.nonce}`
@@ -936,7 +1029,8 @@ export function MegaBallGame() {
         if (linesNow > prevTotalLines) {
           prevTotalLines = linesNow
           playSound('slotWinLine', { step: Math.min(8, linesNow) })
-          setHostMood('win')
+          triggerHaptic('win')
+          setHostMood('celebrate')
           setHostCallout(
             `BALL #${ballNum} COMPLETED A LINE! (${linesNow} TOTAL ${
               linesNow === 1 ? 'LINE' : 'LINES'
@@ -948,7 +1042,8 @@ export function MegaBallGame() {
             volumeScale: 0.55,
           })
           if (idx === 15 && oneAwayNow > 0) {
-            setHostMood('tension')
+            triggerHaptic('teasePulse')
+            setHostMood('tease')
             setHostCallout(`${oneAwayNow} CARD${oneAwayNow === 1 ? '' : 'S'} 1 AWAY — FINAL BALLS COMING!`)
           }
         }
@@ -960,8 +1055,9 @@ export function MegaBallGame() {
     let oneAwayAt20 = 0
     scheduleTimeout(() => {
       setPhase('mega-wheel')
-      setHostMood('tension')
+      setHostMood('tease')
       playSound('slotAnticipation')
+      triggerHaptic('teasePulse')
 
       const set20 = new Set<number>(regular20)
       let oneAwayCount = 0
@@ -1006,6 +1102,10 @@ export function MegaBallGame() {
     scheduleTimeout(() => {
       setMegaBallMult(rolledMegaMult)
       playSound('wheelLand')
+      if (rolledMegaMult >= 20 || oneAwayAt20 > 0) {
+        triggerHaptic('teasePulse')
+      }
+      setHostMood(rolledMegaMult >= 25 ? 'attack' : 'tease')
       if (oneAwayAt20 > 0) {
         scheduleTimeout(
           () => playSound('tick', { rate: 1.2, volumeScale: 0.88 }),
@@ -1066,9 +1166,11 @@ export function MegaBallGame() {
         roundContextRef.current = null
         setPhase('settled')
         setLastReturnGc(totalReturnGc)
+        setLastWinMult(Math.max(effectiveMult, highestCardMult))
 
         if (megaHitCards.length > 0) {
           playSound('bigwin')
+          triggerHaptic('bigWin')
           setBigWin({
             amount: totalReturnGc,
             multiplier: Math.max(effectiveMult, highestCardMult),
@@ -1079,7 +1181,7 @@ export function MegaBallGame() {
               activeCardsSnapshot.length === 1 ? '' : 's'
             }`,
           })
-          setHostMood('bigwin')
+          setHostMood('overdrive')
           setHostCallout(
             `MEGA BALL #${ball21} (${rolledMegaMult}×) COMPLETED A LINE! +${formatCompactGc(totalReturnGc)}!`,
           )
@@ -1092,6 +1194,7 @@ export function MegaBallGame() {
         } else if (totalReturnGc > 0) {
           if (effectiveMult >= 5 || highestCardMult >= 50) {
             playSound('bigwin')
+            triggerHaptic('bigWin')
             setBigWin({
               amount: totalReturnGc,
               multiplier: Math.max(effectiveMult, highestCardMult),
@@ -1100,11 +1203,12 @@ export function MegaBallGame() {
                 activeCardsSnapshot.length === 1 ? '' : 's'
               }`,
             })
-            setHostMood('bigwin')
+            setHostMood('overdrive')
             confetti({ particleCount: 95, spread: 75, origin: { y: 0.54 } })
           } else {
             playSound('win')
-            setHostMood('win')
+            triggerHaptic('win')
+            setHostMood('celebrate')
             confetti({ particleCount: 40, spread: 58, origin: { y: 0.58 } })
           }
           setHostCallout(
@@ -1119,7 +1223,7 @@ export function MegaBallGame() {
           )
         } else {
           playSound('lose')
-          setHostMood('bust')
+          setHostMood('near-miss')
           setHostCallout(
             `MEGA BALL #${ball21} (${rolledMegaMult}×) MISSED — LAUNCH NEXT DRAW!`,
           )
@@ -1193,31 +1297,152 @@ export function MegaBallGame() {
       results={results}
     >
       <div
-        className={`mx-auto flex w-full max-w-[1360px] flex-col gap-3.5 overflow-x-hidden transition-all duration-300 ${
+        className={`mx-auto flex w-full min-w-0 max-w-[1360px] flex-col gap-2.5 overflow-x-hidden transition-all duration-300 ${
           isMegaStorm
             ? 'rounded-2xl ring-2 ring-amber-300/75 shadow-[0_0_50px_rgba(250,204,21,0.22)]'
             : ''
         }`}
       >
-        {/* Studio Header: Live2D Host + RTP + Last Return + Draw History Ribbon */}
+        {/* Studio Header: WebGL Live2D Host + RTP + Rolling Odometer + Draw History Ribbon */}
         <div
-          className={`flex flex-col gap-2.5 rounded-2xl border p-3 shadow-2xl transition-colors duration-300 sm:p-3.5 ${
+          className={`flex min-w-0 flex-col gap-2 rounded-2xl border p-2.5 shadow-2xl transition-colors duration-300 sm:p-3 ${
             isMegaStorm
               ? 'border-amber-300/75 bg-[radial-gradient(circle_at_top_left,rgba(250,204,21,0.28),transparent_50%),radial-gradient(circle_at_top_right,rgba(34,211,238,0.24),transparent_48%),linear-gradient(180deg,#1a142e_0%,#070b18_100%)]'
               : 'border-cyan-400/30 bg-[radial-gradient(circle_at_top_left,rgba(34,211,238,0.18),transparent_48%),radial-gradient(circle_at_top_right,rgba(250,204,21,0.14),transparent_45%),linear-gradient(180deg,#101531_0%,#080b18_100%)]'
           }`}
         >
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <div className="min-w-0 flex-1">
-              <Live2DTableHost
-                hostId="roulette"
-                mood={hostMood}
-                callout={hostCallout}
-                compact
-              />
-            </div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {/* Compact WebGL <PixiLive2DMascot compactCameo /> Mega Ball Studio Host */}
+            {(() => {
+              const activeCallout = hostHypeQuip ?? hostCallout
+              const effectiveMood: MegaBallHostMood =
+                hostHypeQuip !== null && hostMood === 'idle' ? 'celebrate' : hostMood
+              const moodMeta = MEGABALL_MOOD_META[effectiveMood]
+              const isExcited =
+                hostHypeQuip !== null ||
+                effectiveMood === 'celebrate' ||
+                effectiveMood === 'overdrive'
+              const ringHex =
+                effectiveMood === 'near-miss'
+                  ? '#f43f5e'
+                  : effectiveMood === 'overdrive'
+                    ? '#fde047'
+                    : isExcited
+                      ? '#facc15'
+                      : '#38bdf8'
+              return (
+                <button
+                  type="button"
+                  onClick={handleHostHypeTap}
+                  data-studio-host="mega-ball"
+                  data-host-mood={effectiveMood}
+                  aria-label={`Pippa, Mega Ball Studio Host. ${activeCallout}. Tap to hype.`}
+                  title="Tap Pippa (Mega Ball Host) to hype!"
+                  style={{
+                    borderColor: `${ringHex}75`,
+                    boxShadow: isExcited
+                      ? `0 0 20px ${ringHex}45, inset 0 1px 0 rgba(255,255,255,0.2)`
+                      : '0 6px 16px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255,255,255,0.12)',
+                  }}
+                  className="group relative flex min-w-0 max-w-full flex-1 cursor-pointer items-center gap-2 rounded-2xl border bg-[linear-gradient(145deg,rgba(14,24,52,0.95)_0%,rgba(8,12,26,0.97)_100%)] px-2 py-1.5 text-left transition-shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
+                >
+                  <div
+                    className="relative h-12 w-12 shrink-0 overflow-hidden rounded-xl border-2 bg-black/55 sm:h-14 sm:w-14"
+                    style={{
+                      borderColor: ringHex,
+                      boxShadow: isExcited ? `0 0 16px ${ringHex}88` : `0 0 8px ${ringHex}33`,
+                    }}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 opacity-75"
+                      style={{
+                        background: `radial-gradient(circle at 50% 28%, ${ringHex}44 0%, transparent 72%)`,
+                      }}
+                    />
+                    {!hostImgFailed ? (
+                      <div className="pointer-events-none absolute left-1/2 top-0 h-[152%] w-[122%] -translate-x-1/2">
+                        <PixiLive2DMascot
+                          src="/assets/games/slots/mascots/gummy-drops.webp"
+                          winPoseAsset="/assets/games/slots/mascots/gummy-drops-win.webp"
+                          alt="Pippa — Mega Ball Studio Host"
+                          mood={effectiveMood}
+                          accentHex="#38bdf8"
+                          secondaryHex="#facc15"
+                          hypePulseSeq={hostHypeSeq}
+                          streakLevel={
+                            effectiveMood === 'overdrive' ? 3 : effectiveMood === 'celebrate' ? 1 : 0
+                          }
+                          enablePointerTracking
+                          reducedMotion={reducedMotion}
+                          compactCameo
+                          onError={() => setHostImgFailed(true)}
+                          className="h-full w-full"
+                        />
+                      </div>
+                    ) : (
+                      <div className="grid h-full w-full place-items-center text-cyan-300">
+                        <Crown className="h-4 w-4" />
+                      </div>
+                    )}
+                    {!reducedMotion && effectiveMood === 'overdrive' && (
+                      <motion.span
+                        aria-hidden="true"
+                        animate={{ opacity: [0.25, 0.85, 0.25] }}
+                        transition={{ duration: 0.85, repeat: Infinity, ease: 'easeInOut' }}
+                        className="pointer-events-none absolute inset-0 rounded-[10px] ring-2 ring-inset ring-amber-300"
+                      />
+                    )}
+                  </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate text-xs font-black leading-none text-white">
+                        Pippa
+                      </span>
+                      <span className="shrink-0 rounded-full border border-cyan-400/55 bg-cyan-500/18 px-1.5 py-0.5 text-[8.5px] font-black uppercase leading-none tracking-wider text-cyan-200">
+                        Mega Ball Host
+                      </span>
+                      <span className="ml-auto hidden shrink-0 items-center gap-1 text-[8.5px] font-black uppercase tracking-wider text-slate-300/85 sm:inline-flex">
+                        <span
+                          className="h-1.5 w-1.5 rounded-full"
+                          style={{
+                            backgroundColor: moodMeta.dotHex,
+                            boxShadow: `0 0 6px ${moodMeta.dotHex}`,
+                          }}
+                        />
+                        {moodMeta.label}
+                      </span>
+                    </div>
+                    <div className="relative min-h-[20px]">
+                      <AnimatePresence mode="wait">
+                        <motion.div
+                          key={`${activeCallout}-${hostHypeSeq}`}
+                          initial={reducedMotion ? { opacity: 1 } : { opacity: 0, scale: 0.94, x: -4 }}
+                          animate={{ opacity: 1, scale: 1, x: 0 }}
+                          exit={{ opacity: 0 }}
+                          transition={{ duration: 0.16 }}
+                          className="inline-flex max-w-full items-center gap-1 rounded-lg border px-2 py-0.5"
+                          style={{
+                            borderColor: `${ringHex}75`,
+                            backgroundColor: 'rgba(6, 12, 26, 0.88)',
+                          }}
+                        >
+                          {isExcited && (
+                            <Sparkles className="h-2.5 w-2.5 shrink-0 text-amber-300" />
+                          )}
+                          <span className="truncate text-[10px] font-black uppercase tracking-[0.05em] text-amber-100">
+                            {activeCallout}
+                          </span>
+                        </motion.div>
+                      </AnimatePresence>
+                    </div>
+                  </div>
+                </button>
+              )
+            })()}
+
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
               <span
                 className="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[10.5px] font-black tabular-nums"
                 style={{
@@ -1230,19 +1455,25 @@ export function MegaBallGame() {
                 {effectiveRtpPct.toFixed(1)}% RTP · {oddsCfg.shortLabel}
               </span>
 
-              <div className="rounded-xl border border-cyan-400/25 bg-black/45 px-3 py-1.5 text-right">
+              <div
+                className={`rounded-xl border px-3 py-1 text-right transition ${
+                  lastReturnGc && lastReturnGc > 0
+                    ? 'border-emerald-400/50 bg-emerald-500/15 shadow-[0_0_16px_rgba(16,185,129,0.28)]'
+                    : 'border-cyan-400/25 bg-black/45'
+                }`}
+              >
                 <span className="block text-[9px] font-bold uppercase tracking-wider text-slate-400">
                   Last Return
                 </span>
                 <strong className="text-xs font-black text-emerald-300 tabular-nums">
-                  {lastReturnGc === null ? '—' : formatCompactGc(lastReturnGc)}
+                  {lastReturnGc === null ? '—' : formatCompactGc(rollingReturnGc)}
                 </strong>
               </div>
             </div>
           </div>
 
           {/* Draw History Ribbon */}
-          <div className="flex items-center gap-2 border-t border-white/10 pt-2">
+          <div className="flex min-w-0 items-center gap-2 border-t border-white/10 pt-1.5">
             <span className="shrink-0 text-[10px] font-extrabold uppercase tracking-wider text-cyan-300/90">
               Recent Mega Balls
             </span>
@@ -1251,7 +1482,7 @@ export function MegaBallGame() {
               className="no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto"
             >
               {drawHistory.length === 0 ? (
-                <span className="text-[11px] font-semibold text-slate-400">
+                <span className="truncate text-[11px] font-semibold text-slate-400">
                   Launch a 20-Ball Draw + 21st Golden Mega Ball (5×–100×) to record live draw history
                 </span>
               ) : (
@@ -1281,10 +1512,10 @@ export function MegaBallGame() {
         </div>
 
         {/* Top Studio Deck: Left 51-Ball Crystal Blower & Mega Wheel | Right 20-Ball Rack & Controls */}
-        <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
+        <div className="grid min-w-0 grid-cols-1 gap-2.5 lg:grid-cols-12">
           {/* Left: 51-Ball Crystal Studio Blower Chamber + Mega Ball Wheel Overlay (5 cols) */}
           <div
-            className={`relative flex min-w-0 flex-col items-center justify-between gap-2.5 rounded-2xl border-2 p-3.5 shadow-2xl transition-all duration-300 lg:col-span-5 ${
+            className={`relative flex min-w-0 flex-col items-center justify-between gap-2 rounded-2xl border-2 p-2.5 shadow-2xl transition-all duration-300 sm:p-3 lg:col-span-5 ${
               isMegaStorm
                 ? 'border-amber-300 bg-[radial-gradient(circle_at_50%_40%,rgba(250,204,21,0.28),transparent_62%),radial-gradient(circle_at_50%_75%,rgba(34,211,238,0.22),transparent_55%),linear-gradient(180deg,#1a1230_0%,#050712_100%)]'
                 : 'border-cyan-400/25 bg-[radial-gradient(circle_at_50%_30%,rgba(34,211,238,0.16),transparent_60%),linear-gradient(180deg,#121735_0%,#070a16_100%)]'
@@ -1304,11 +1535,11 @@ export function MegaBallGame() {
             </div>
 
             {/* Crystal Blower Canvas + Dramatic 21st Mega Ball Multiplier Wheel Overlay */}
-            <div className="relative flex w-full max-w-[290px] items-center justify-center">
+            <div className="relative flex w-full max-w-[236px] items-center justify-center xl:max-w-[252px]">
               <canvas
                 ref={canvasRef}
                 aria-label="51-ball animated crystal lottery studio blower chamber"
-                className="aspect-square w-full max-w-[272px] select-none"
+                className="aspect-square w-full select-none"
               />
 
               {/* Dramatic Golden-Cyan Mega Ball Multiplier Wheel Overlay */}
@@ -1398,16 +1629,42 @@ export function MegaBallGame() {
               </AnimatePresence>
             </div>
 
-            {/* Live Studio Status Pill */}
-            <div className="w-full rounded-xl border border-white/10 bg-slate-950/85 px-3 py-2 text-center text-xs font-bold text-slate-200">
-              {statusMessage}
+            {/* Rolling Win Odometer Payout Banner + Live Studio Status Pill */}
+            <div className="w-full space-y-1.5">
+              <AnimatePresence>
+                {phase === 'settled' && lastReturnGc !== null && lastReturnGc > 0 && (
+                  <motion.div
+                    key={`mb-payout-${lastReturnGc}-${drawHistory.length}`}
+                    initial={reducedMotion ? { opacity: 1 } : { opacity: 0, y: 6, scale: 0.96 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0 }}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-emerald-400/60 bg-gradient-to-r from-emerald-500/20 via-cyan-400/15 to-amber-400/20 px-3 py-1.5 shadow-[0_0_22px_rgba(16,185,129,0.28)]"
+                  >
+                    <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.14em] text-emerald-200">
+                      <Trophy className="h-3.5 w-3.5 text-amber-300" />
+                      Draw Payout
+                    </span>
+                    <strong className="text-sm font-black text-amber-300 tabular-nums sm:text-base">
+                      +{formatCredits(rollingReturnGc)}
+                      {lastWinMult > 0 && (
+                        <span className="ml-1.5 text-[11px] text-emerald-300">
+                          ({lastWinMult.toFixed(1)}×)
+                        </span>
+                      )}
+                    </strong>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+              <div className="w-full rounded-xl border border-white/10 bg-slate-950/85 px-3 py-1.5 text-center text-[11.5px] font-bold text-slate-200">
+                {statusMessage}
+              </div>
             </div>
           </div>
 
           {/* Right: 20-Ball Illuminated Glass Rack + Paytable + Card & High-Roller Controls (7 cols) */}
-          <div className="flex min-w-0 flex-col justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-3.5 shadow-xl lg:col-span-7">
+          <div className="flex min-w-0 flex-col justify-between gap-2.5 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-2.5 shadow-xl sm:p-3 lg:col-span-7">
             {/* 20-Ball Glass Rack + 21st Golden Mega Ball Pedestal */}
-            <div className="rounded-xl border border-cyan-400/35 bg-[linear-gradient(180deg,rgba(8,14,32,0.92),rgba(6,9,20,0.96))] p-3">
+            <div className="rounded-xl border border-cyan-400/35 bg-[linear-gradient(180deg,rgba(8,14,32,0.92),rgba(6,9,20,0.96))] p-2.5">
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[10px] font-black uppercase tracking-[0.16em] text-cyan-300">
                   20-Ball Glass Rack + 21st Golden Mega Ball
@@ -1530,7 +1787,7 @@ export function MegaBallGame() {
               {LINE_PAYOUT_LADDER.map((tier) => (
                 <div
                   key={tier.lines}
-                  className={`rounded-lg border px-2 py-1.5 text-center tabular-nums ${
+                  className={`rounded-lg border px-1.5 py-1 text-center tabular-nums ${
                     tier.lines >= 5
                       ? 'border-amber-400/50 bg-amber-500/15'
                       : 'border-white/10 bg-[var(--bg-canvas)]/80'
@@ -1551,7 +1808,7 @@ export function MegaBallGame() {
             </div>
 
             {/* Studio Card Selector + Adaptive High-Roller Value Per Card */}
-            <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/85 p-3">
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/85 p-2.5">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {/* Card Count (1, 4, 8, 12, 16) + Shuffle */}
                 <div className="min-w-0">
@@ -1743,8 +2000,8 @@ export function MegaBallGame() {
         </div>
 
         {/* Auto-Sorting Active 5×5 Bingo Cards Arena */}
-        <div className="rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-3.5 shadow-xl">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-2.5 shadow-xl sm:p-3">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <h2 className="text-xs font-black uppercase tracking-[0.14em] text-slate-200">
                 Active Mega Ball Cards ({cards.length}) · Auto-Sorting Closest To Line First
