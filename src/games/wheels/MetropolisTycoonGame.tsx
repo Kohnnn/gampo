@@ -30,6 +30,7 @@ import { formatCompactGc } from '../../core/progressionStore'
 import { nextFloat, nextRoll } from '../../core/rng'
 import type { BetResult, FairnessReceipt, GameSlug } from '../../core/types'
 import { useWalletStore, walletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { Live2DTableHost, type TableHostMood } from '../../ui/Live2DTableHost'
 
@@ -575,58 +576,90 @@ const PIP_COORDS: Record<number, Array<[number, number]>> = {
   6: [[16, 15], [40, 15], [16, 28], [40, 28], [16, 41], [40, 41]],
 }
 
-function RubyDie({ value, rolling, index }: { value: number; rolling: boolean; index: number }) {
+function RubyDie({
+  value,
+  rolling,
+  index,
+  rollSeq,
+}: {
+  value: number
+  rolling: boolean
+  index: number
+  rollSeq: number
+}) {
   const pips = PIP_COORDS[value] ?? PIP_COORDS[1]
+  const dir = index === 0 ? 1 : -1
   return (
-    <motion.div
-      animate={
-        rolling
-          ? {
-              rotate: index === 0 ? [0, 160, 340, 540, 720] : [0, -180, -360, -540, -720],
-              y: [0, -16, 2, -10, 0],
-              scale: [1, 1.14, 0.94, 1.06, 1],
-            }
-          : { rotate: 0, y: 0, scale: 1 }
-      }
-      transition={{ duration: 0.62, ease: 'easeOut' }}
-      className="relative h-14 w-14 shrink-0 sm:h-16 sm:w-16"
-    >
-      <svg viewBox="0 0 64 64" className="h-full w-full drop-shadow-[0_8px_16px_rgba(225,29,72,0.5)]">
-        <defs>
-          <linearGradient id={`ruby-face-${index}`} x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#fb7185" />
-            <stop offset="45%" stopColor="#e11d48" />
-            <stop offset="100%" stopColor="#881337" />
-          </linearGradient>
-        </defs>
-        {/* 3D Side Bevel */}
-        <rect x="6" y="8" width="52" height="52" rx="12" fill="#4c0519" />
-        {/* Top Gloss Ruby Face */}
-        <rect
-          x="4"
-          y="4"
-          width="52"
-          height="52"
-          rx="12"
-          fill={`url(#ruby-face-${index})`}
-          stroke="#fda4af"
-          strokeWidth="2"
-        />
-        <path
-          d="M 10 10 Q 28 6 48 10"
-          stroke="rgba(255,255,255,0.45)"
-          strokeWidth="2.5"
-          strokeLinecap="round"
-          fill="none"
-        />
-        {pips.map(([px, py], i) => (
-          <g key={i}>
-            <circle cx={px + 2} cy={py + 3} r="4.6" fill="rgba(0,0,0,0.35)" />
-            <circle cx={px + 2} cy={py + 2} r="4.4" fill="#fef9c3" />
-          </g>
-        ))}
-      </svg>
-    </motion.div>
+    <div className="relative h-14 w-14 shrink-0 [perspective:680px] sm:h-16 sm:w-16">
+      <motion.div
+        key={`${index}-${rollSeq}-${rolling ? 'roll' : 'land'}`}
+        initial={
+          rolling
+            ? { rotateX: 0, rotateY: 0, rotateZ: 0, y: 0, scale: 1 }
+            : { rotateX: dir * 24, rotateY: -dir * 18, scale: 1.08 }
+        }
+        animate={
+          rolling
+            ? {
+                rotateX: [0, dir * 210, dir * 420, dir * 630, dir * 720],
+                rotateY: [0, -dir * 180, -dir * 360, -dir * 540, -dir * 720],
+                rotateZ: [0, dir * 135, dir * 270, dir * 360, dir * 360],
+                y: [0, -18, 4, -11, 0],
+                scale: [1, 1.16, 0.92, 1.08, 1],
+              }
+            : { rotateX: 0, rotateY: 0, rotateZ: 0, y: 0, scale: 1 }
+        }
+        transition={
+          rolling
+            ? { duration: 0.62, ease: [0.22, 1, 0.36, 1] }
+            : { type: 'spring', stiffness: 380, damping: 20 }
+        }
+        className="relative h-full w-full [transform-style:preserve-3d]"
+      >
+        <svg
+          viewBox="0 0 64 64"
+          className={`h-full w-full transition-all ${
+            rolling
+              ? 'drop-shadow-[0_12px_22px_rgba(251,113,133,0.75)]'
+              : 'drop-shadow-[0_8px_16px_rgba(225,29,72,0.5)]'
+          }`}
+        >
+          <defs>
+            <linearGradient id={`ruby-face-${index}`} x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#fb7185" />
+              <stop offset="45%" stopColor="#e11d48" />
+              <stop offset="100%" stopColor="#881337" />
+            </linearGradient>
+          </defs>
+          {/* 3D Side Bevel */}
+          <rect x="6" y="8" width="52" height="52" rx="12" fill="#4c0519" />
+          {/* Top Gloss Ruby Face */}
+          <rect
+            x="4"
+            y="4"
+            width="52"
+            height="52"
+            rx="12"
+            fill={`url(#ruby-face-${index})`}
+            stroke="#fda4af"
+            strokeWidth="2"
+          />
+          <path
+            d="M 10 10 Q 28 6 48 10"
+            stroke="rgba(255,255,255,0.45)"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+            fill="none"
+          />
+          {pips.map(([px, py], i) => (
+            <g key={i}>
+              <circle cx={px + 2} cy={py + 3} r="4.6" fill="rgba(0,0,0,0.35)" />
+              <circle cx={px + 2} cy={py + 2} r="4.4" fill="#fef9c3" />
+            </g>
+          ))}
+        </svg>
+      </motion.div>
+    </div>
   )
 }
 
@@ -783,7 +816,11 @@ function IsometricMetropolisBoard({ board }: { board: BonusBoardState }) {
                     : '#0b1f1a'
 
           return (
-            <g key={tile.index}>
+            <motion.g
+              key={tile.index}
+              animate={{ y: isCurrent ? -3 : 0 }}
+              transition={{ type: 'spring', stiffness: 320, damping: 24 }}
+            >
               {/* 3D Slab Sides */}
               <polygon
                 points={leftWall}
@@ -877,9 +914,32 @@ function IsometricMetropolisBoard({ board }: { board: BonusBoardState }) {
                   ×{Math.pow(2, board.goPasses)} ACTIVE
                 </text>
               )}
-            </g>
+            </motion.g>
           )
         })}
+
+        {/* Glowing Highlight Zoom Ring on Currently Landed Isometric 3D Property Tile */}
+        <g transform={`translate(${tokenPt.x}, ${tokenPt.y - 3})`} className="pointer-events-none">
+          <ellipse cx="0" cy="0" rx={hw * 1.18} ry={hh * 1.24} fill="rgba(250, 204, 21, 0.16)" />
+          <motion.polygon
+            key={`zoom-burst-${board.tokenPos}-${board.rollsUsed}`}
+            points={`0,${-hh} ${hw},0 0,${hh} ${-hw},0`}
+            fill="none"
+            stroke="#34d399"
+            strokeWidth="2.4"
+            initial={{ scale: 0.92, opacity: 0.95 }}
+            animate={{ scale: 1.38, opacity: 0 }}
+            transition={{ duration: 0.72, ease: 'easeOut' }}
+          />
+          <motion.polygon
+            points={`0,${-hh} ${hw},0 0,${hh} ${-hw},0`}
+            fill="rgba(254, 240, 138, 0.08)"
+            stroke="#fde047"
+            strokeWidth="2.6"
+            animate={{ scale: [1.02, 1.14, 1.02], opacity: [0.95, 0.45, 0.95] }}
+            transition={{ duration: 1.45, repeat: Infinity, ease: 'easeInOut' }}
+          />
+        </g>
 
         {/* Animated Golden Tycoon Pawn Token */}
         <motion.g
@@ -1449,7 +1509,7 @@ export function MetropolisTycoonGame() {
       rafRef.current = null
       flapperAngleRef.current = 0
       setLandedSegment(targetSeg)
-      playSound('slotWheelLand')
+      playSound('wheelLand')
 
       // Handle CHANCE segment!
       if (targetSeg === 'chance') {
@@ -1970,6 +2030,28 @@ export function MetropolisTycoonGame() {
     setHostCallout('BACK AT THE 54-SEGMENT METROPOLIS WHEEL!')
   }, [])
 
+  // Universal Spacebar = Spin Wheel / Roll Dice (never scrolls page down)
+  useGameSpacebar(() => {
+    if (bigWin) return
+    if (phase === 'bonus-board' && bonusBoard) {
+      if (bonusBoard.stage === 'ready' && bonusBoard.rollsLeft > 0) {
+        handleRollDice()
+      } else if (bonusBoard.stage === 'finished') {
+        handleExitBonusBoard()
+      }
+      return
+    }
+    if (phase === 'chance-reveal' && chanceCard) {
+      playSound('click')
+      setChanceCard(null)
+      setPhase('settled')
+      return
+    }
+    if (canSpin && totalStake > 0 && (isCarrySpinPending || totalStake <= balance)) {
+      handleSpinWheel()
+    }
+  }, true)
+
   const sessionEvPct =
     sessionStats.totalStaked > 0
       ? round2((sessionStats.totalReturned / sessionStats.totalStaked) * 100)
@@ -2110,7 +2192,12 @@ export function MetropolisTycoonGame() {
                   {/* Twin 3D Ruby Dice Stage */}
                   <div className="rounded-xl border border-white/10 bg-black/45 p-3">
                     <div className="flex items-center justify-center gap-4">
-                      <RubyDie value={bonusBoard.dice[0]} rolling={bonusBoard.diceRolling} index={0} />
+                      <RubyDie
+                        value={bonusBoard.dice[0]}
+                        rolling={bonusBoard.diceRolling}
+                        index={0}
+                        rollSeq={bonusBoard.rollsUsed}
+                      />
                       <div className="text-center">
                         <span className="block text-[9px] font-bold uppercase tracking-wider text-slate-400">
                           Sum
@@ -2124,7 +2211,12 @@ export function MetropolisTycoonGame() {
                           </span>
                         )}
                       </div>
-                      <RubyDie value={bonusBoard.dice[1]} rolling={bonusBoard.diceRolling} index={1} />
+                      <RubyDie
+                        value={bonusBoard.dice[1]}
+                        rolling={bonusBoard.diceRolling}
+                        index={1}
+                        rollSeq={bonusBoard.rollsUsed}
+                      />
                     </div>
 
                     <div className="mt-3">
@@ -2136,13 +2228,18 @@ export function MetropolisTycoonGame() {
                           className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-300 via-amber-400 to-emerald-400 px-4 py-3 text-sm font-black text-slate-950 shadow-[0_0_24px_rgba(251,191,36,0.38)] transition hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45"
                         >
                           <Dices className="h-4 w-4" />
-                          {bonusBoard.stage === 'upgrades'
-                            ? 'Dropping Houses & Hotels...'
-                            : bonusBoard.stage === 'rolling'
-                              ? 'Tycoon Moving...'
-                              : bonusBoard.inJail
-                                ? `Roll Doubles for Jailbreak (${bonusBoard.rollsLeft} left)`
-                                : `Roll Twin Ruby Dice (${bonusBoard.rollsLeft} left)`}
+                          <span>
+                            {bonusBoard.stage === 'upgrades'
+                              ? 'Dropping Houses & Hotels...'
+                              : bonusBoard.stage === 'rolling'
+                                ? 'Tycoon Moving...'
+                                : bonusBoard.inJail
+                                  ? `Roll Doubles for Jailbreak (${bonusBoard.rollsLeft} left)`
+                                  : `Roll Twin Ruby Dice (${bonusBoard.rollsLeft} left)`}
+                          </span>
+                          <kbd className="hidden sm:inline-flex items-center rounded border border-slate-950/25 bg-slate-950/15 px-1.5 py-0.5 font-mono text-[10px] font-black uppercase tracking-wide text-slate-950/85">
+                            Space
+                          </kbd>
                         </button>
                       ) : (
                         <div className="space-y-2 rounded-xl border-2 border-amber-300/80 bg-gradient-to-b from-amber-400/20 to-emerald-950/80 p-3 text-center">
@@ -2166,7 +2263,10 @@ export function MetropolisTycoonGame() {
                             className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-400 px-4 py-2.5 text-xs font-black text-slate-950 shadow-lg hover:brightness-110"
                           >
                             <Play className="h-3.5 w-3.5" />
-                            Return to 54-Segment Wheel
+                            <span>Return to 54-Segment Wheel</span>
+                            <kbd className="hidden sm:inline-flex items-center rounded border border-slate-950/25 bg-slate-950/15 px-1.5 py-0.5 font-mono text-[10px] font-black uppercase tracking-wide text-slate-950/85">
+                              Space
+                            </kbd>
                           </button>
                         </div>
                       )}
@@ -2554,13 +2654,18 @@ export function MetropolisTycoonGame() {
                     className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#00e701] via-[#10b981] to-[#f5cf6b] px-6 py-3 text-sm font-black text-slate-950 shadow-[0_0_26px_rgba(16,185,129,0.38)] transition hover:brightness-110 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45 sm:w-auto"
                   >
                     <Trophy className="h-4 w-4" />
-                    {phase === 'spinning'
-                      ? 'Wheel Spinning...'
-                      : isCarrySpinPending
-                        ? `Spin Free ${carryMultiplier}× Boosted Wheel!`
-                        : totalStake > 0
-                          ? `Spin Tycoon Wheel (${formatCompactGc(totalStake)})`
-                          : 'Place Chips to Spin'}
+                    <span>
+                      {phase === 'spinning'
+                        ? 'Wheel Spinning...'
+                        : isCarrySpinPending
+                          ? `Spin Free ${carryMultiplier}× Boosted Wheel!`
+                          : totalStake > 0
+                            ? `Spin Tycoon Wheel (${formatCompactGc(totalStake)})`
+                            : 'Place Chips to Spin'}
+                    </span>
+                    <kbd className="hidden sm:inline-flex items-center rounded border border-slate-950/25 bg-slate-950/15 px-1.5 py-0.5 font-mono text-[10px] font-black uppercase tracking-wide text-slate-950/85">
+                      Space
+                    </kbd>
                   </button>
                 </div>
               </div>

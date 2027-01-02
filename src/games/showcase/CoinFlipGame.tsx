@@ -9,6 +9,7 @@ import { playSound } from '../../core/audio'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { oddsModeStore, oddsPayoutMultiplier, oddsWinChance } from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import type { BetResult } from '../../core/types'
 
 const STREAK_RUNGS = [1, 2, 3, 4, 5, 6] as const
@@ -196,6 +197,28 @@ export function CoinFlipGame() {
   }, [active, choice, creditReturn, landed, multiplier, stake, streak])
 
   const canCashOut = active && !spinning && landed && multiplier > 1
+
+  useGameSpacebar(
+    () => {
+      if (bigWin) {
+        setBigWin(null)
+        return
+      }
+      if (canCashOut) {
+        cashOut()
+        return
+      }
+      if (!active) {
+        onPlay(readDockStake('coinflip', lastStakeRef.current))
+      }
+    },
+    Boolean(bigWin) || !active || canCashOut,
+    {
+      onShiftTrigger: () => {
+        if (active && !spinning && landed) flip()
+      },
+    },
+  )
 
   return (
     <GameWorkspace

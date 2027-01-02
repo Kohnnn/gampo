@@ -15,6 +15,7 @@ import {
   type OddsMode,
 } from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import type { BetResult } from '../../core/types'
 
 type Risk = 'Low' | 'Medium' | 'High'
@@ -160,6 +161,14 @@ export function WheelGame() {
       autoResolveRef.current = resolve
     })
   }, [startSpin])
+
+  useGameSpacebar(() => {
+    if (bigWin) {
+      setBigWin(null)
+      return
+    }
+    handlePlay(readDockStake('wheel', lastStakeRef.current))
+  }, Boolean(bigWin) || !spinning)
 
   const handleComplete = (segment: PrizeWheelSegment, index: number) => {
     const round = roundRef.current

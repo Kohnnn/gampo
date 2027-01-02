@@ -33,6 +33,14 @@ import {
 } from '../../core/csEconomy'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
+
+function readDockStake(fallback: number): number {
+  if (typeof document === 'undefined') return fallback
+  const el = document.getElementById('stake-upgrader') as HTMLInputElement | null
+  const val = Number(el?.value)
+  return Number.isFinite(val) && val > 0 ? val : fallback
+}
 
 type RadarMode = 'under' | 'over'
 type CatalogFilter = 'all' | '1.5x' | '2x' | '5x' | '10x' | 'knives' | 'covert' | 'gems'
@@ -494,6 +502,14 @@ export function UpgraderGame() {
   const arcStartDeg = mode === 'under' ? 0 : Math.max(0, 360 - winChance * 3.6)
   const arcEndDeg = mode === 'under' ? winChance * 3.6 : 360
   const winArcPath = winChance > 0 ? describeArc(140, 140, 112, arcStartDeg, arcEndDeg) : ''
+
+  useGameSpacebar(() => {
+    if (bigWin) {
+      setBigWin(null)
+      return
+    }
+    runUpgrade(readDockStake(safeGcStake || 10))
+  }, Boolean(bigWin) || !spinning)
 
   return (
     <GameWorkspace

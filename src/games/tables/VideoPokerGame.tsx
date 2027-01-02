@@ -9,6 +9,7 @@ import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { oddsModeStore, oddsPayoutMultiplier, type OddsMode } from '../../core/oddsModeStore'
 import { formatCredits, round2 } from '../../core/format'
 import { useWalletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import {
   getVideoPokerOptimalHold,
   type VideoPokerCard,
@@ -303,6 +304,20 @@ export function VideoPokerGame() {
 
   const heldCount = held.filter(Boolean).length
   const expectedMult = phase === 'holding' && currentEvaluation.multiplier > 0 ? currentEvaluation.multiplier : 2
+
+  useGameSpacebar(() => {
+    if (bigWin) {
+      setBigWin(null)
+      return
+    }
+    if (phase === 'holding') {
+      drawCards()
+      return
+    }
+    const el = typeof document !== 'undefined' ? (document.getElementById('stake-videopoker') as HTMLInputElement | null) : null
+    const val = Number(el?.value)
+    dealNewHand(Number.isFinite(val) && val > 0 ? val : stake)
+  }, true)
 
   return (
     <GameWorkspace

@@ -7,7 +7,15 @@ import { playSound } from '../../core/audio'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { oddsBoostedRtp, oddsModeStore } from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
+
+function readDockStake(fallback: number): number {
+  if (typeof document === 'undefined') return fallback
+  const el = document.getElementById('stake-diceduels') as HTMLInputElement | null
+  const val = Number(el?.value)
+  return Number.isFinite(val) && val > 0 ? val : fallback
+}
 
 type ArenaFormat = 2 | 3 | 4
 
@@ -398,6 +406,14 @@ export function DiceDuelsGame() {
   )
 
   const displayedPot = round2(activeStake * format * effectiveRtp)
+
+  useGameSpacebar(() => {
+    if (bigWin) {
+      setBigWin(null)
+      return
+    }
+    startDuel(readDockStake(lastStakeRef.current))
+  }, Boolean(bigWin) || !rolling)
 
   return (
     <GameWorkspace

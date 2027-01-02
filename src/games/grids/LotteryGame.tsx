@@ -9,6 +9,7 @@ import { playSound } from '../../core/audio'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { oddsModeStore, oddsPayoutMultiplier } from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { GridTileBoard, type GridTile, type GridTileKind } from '../../engines/grid'
 
@@ -216,6 +217,14 @@ export function LotteryGame() {
       autoResolveRef.current = resolve
     })
   }, [start])
+
+  useGameSpacebar(() => {
+    if (bigWin) {
+      setBigWin(null)
+      return
+    }
+    start(readDockStake(lastStakeRef.current))
+  }, Boolean(bigWin) || (!active && !drawing))
 
   return (
     <GameWorkspace

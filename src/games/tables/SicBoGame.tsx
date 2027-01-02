@@ -9,6 +9,7 @@ import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { oddsModeStore, oddsPayoutMultiplier } from '../../core/oddsModeStore'
 import { formatCredits, round2 } from '../../core/format'
 import { useWalletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import type { BetResult } from '../../core/types'
 
 export interface SicBoBetOption {
@@ -261,6 +262,14 @@ export function SicBoGame() {
     )
     return outcome ?? { profit: 0, won: false }
   }, [activeStake, resolveRoll])
+
+  useGameSpacebar(() => {
+    if (bigWin) {
+      setBigWin(null)
+      return
+    }
+    handlePlay(readDockStake(activeStake))
+  }, true)
 
   return (
     <GameWorkspace

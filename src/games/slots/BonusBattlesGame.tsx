@@ -27,6 +27,7 @@ import { getOddsModeConfig, oddsBoostedRtp, oddsModeStore } from '../../core/odd
 import { nextInt, nextRoll } from '../../core/rng'
 import type { BetResult, GameSlug } from '../../core/types'
 import { useWalletStore, walletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import {
   chooseBookSpecialSymbol,
   spinSlot,
@@ -811,6 +812,20 @@ export function BonusBattlesGame() {
     playSound('click')
     skipRequestedRef.current = true
   }, [])
+
+  useGameSpacebar(() => {
+    if (bigWin) {
+      setBigWin(null)
+      return
+    }
+    if (phase === 'running') {
+      handleSkipBattle()
+      return
+    }
+    if (canAfford) {
+      launchBattle()
+    }
+  }, Boolean(bigWin) || phase === 'running' || canAfford)
 
   const seatGridColsClass =
     format === '1v1'

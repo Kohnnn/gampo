@@ -16,7 +16,7 @@ import {
   X,
   Zap,
 } from 'lucide-react'
-import { playSound } from '../../core/audio'
+import { pentatonicRateForStep, playSound } from '../../core/audio'
 import { formatCredits, round2 } from '../../core/format'
 import {
   getOddsModeConfig,
@@ -28,6 +28,7 @@ import {
 import { formatCompactGc } from '../../core/progressionStore'
 import { nextFloat, nextRoll } from '../../core/rng'
 import type { BetResult, FairnessReceipt, GameSlug } from '../../core/types'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { useWalletStore, walletStore } from '../../core/walletStore'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 
@@ -127,6 +128,7 @@ interface SymbolMeta {
   name: string
   short: string
   tier: 'high' | 'low' | 'special'
+  assetUrl: string
   accent: string
   glow: string
   bg: string
@@ -140,6 +142,7 @@ const SYMBOL_META: Record<SymbolId, SymbolMeta> = {
     name: 'Sun Crown',
     short: 'Crown',
     tier: 'high',
+    assetUrl: '/assets/games/slots/celestial/crown.webp',
     accent: '#fde047',
     glow: 'rgba(250, 204, 21, 0.55)',
     bg: 'from-amber-500/25 via-yellow-500/15 to-orange-950/55',
@@ -150,6 +153,7 @@ const SYMBOL_META: Record<SymbolId, SymbolMeta> = {
     name: 'Heart Scepter',
     short: 'Scepter',
     tier: 'high',
+    assetUrl: '/assets/games/slots/celestial/scepter.webp',
     accent: '#fb7185',
     glow: 'rgba(251, 113, 133, 0.55)',
     bg: 'from-rose-500/25 via-pink-500/15 to-rose-950/55',
@@ -160,6 +164,7 @@ const SYMBOL_META: Record<SymbolId, SymbolMeta> = {
     name: 'Crescent Brooch',
     short: 'Brooch',
     tier: 'high',
+    assetUrl: '/assets/games/slots/celestial/brooch.webp',
     accent: '#38bdf8',
     glow: 'rgba(56, 189, 248, 0.55)',
     bg: 'from-sky-500/25 via-blue-500/15 to-indigo-950/55',
@@ -170,6 +175,7 @@ const SYMBOL_META: Record<SymbolId, SymbolMeta> = {
     name: 'Star Chalice',
     short: 'Chalice',
     tier: 'high',
+    assetUrl: '/assets/games/slots/celestial/chalice.webp',
     accent: '#c084fc',
     glow: 'rgba(192, 132, 252, 0.55)',
     bg: 'from-purple-500/25 via-fuchsia-500/15 to-purple-950/55',
@@ -180,6 +186,7 @@ const SYMBOL_META: Record<SymbolId, SymbolMeta> = {
     name: 'Ruby Heart',
     short: 'Ruby',
     tier: 'low',
+    assetUrl: '/assets/games/slots/celestial/heart.webp',
     accent: '#ef4444',
     glow: 'rgba(239, 68, 68, 0.45)',
     bg: 'from-red-500/20 via-rose-500/10 to-slate-950/60',
@@ -190,6 +197,7 @@ const SYMBOL_META: Record<SymbolId, SymbolMeta> = {
     name: 'Sapphire Star',
     short: 'Sapphire',
     tier: 'low',
+    assetUrl: '/assets/games/slots/celestial/star.webp',
     accent: '#60a5fa',
     glow: 'rgba(96, 165, 250, 0.45)',
     bg: 'from-blue-500/20 via-sky-500/10 to-slate-950/60',
@@ -200,6 +208,7 @@ const SYMBOL_META: Record<SymbolId, SymbolMeta> = {
     name: 'Emerald Diamond',
     short: 'Emerald',
     tier: 'low',
+    assetUrl: '/assets/games/slots/celestial/diamond.webp',
     accent: '#34d399',
     glow: 'rgba(52, 211, 153, 0.45)',
     bg: 'from-emerald-500/20 via-teal-500/10 to-slate-950/60',
@@ -210,6 +219,7 @@ const SYMBOL_META: Record<SymbolId, SymbolMeta> = {
     name: 'Amethyst Moon',
     short: 'Amethyst',
     tier: 'low',
+    assetUrl: '/assets/games/slots/celestial/moon.webp',
     accent: '#a855f7',
     glow: 'rgba(168, 85, 247, 0.45)',
     bg: 'from-violet-500/20 via-purple-500/10 to-slate-950/60',
@@ -220,6 +230,7 @@ const SYMBOL_META: Record<SymbolId, SymbolMeta> = {
     name: 'Topaz Tear',
     short: 'Topaz',
     tier: 'low',
+    assetUrl: '/assets/games/slots/celestial/tear.webp',
     accent: '#f59e0b',
     glow: 'rgba(245, 158, 11, 0.45)',
     bg: 'from-amber-500/20 via-yellow-500/10 to-slate-950/60',
@@ -230,6 +241,7 @@ const SYMBOL_META: Record<SymbolId, SymbolMeta> = {
     name: 'Princess Scatter',
     short: 'Scatter',
     tier: 'special',
+    assetUrl: '/assets/games/slots/celestial/scatter.webp',
     accent: '#fef08a',
     glow: 'rgba(254, 240, 138, 0.72)',
     bg: 'from-amber-400/35 via-rose-500/25 to-indigo-950/70',
@@ -239,6 +251,7 @@ const SYMBOL_META: Record<SymbolId, SymbolMeta> = {
     name: 'Winged Heart Bomb',
     short: 'Mult',
     tier: 'special',
+    assetUrl: '/assets/games/slots/celestial/mult-heart.webp',
     accent: '#f472b6',
     glow: 'rgba(244, 114, 182, 0.7)',
     bg: 'from-pink-500/30 via-amber-400/20 to-indigo-950/70',
@@ -309,6 +322,21 @@ const STARLIGHT_BOKEH: ReadonlyArray<{
   { left: '84%', top: '72%', size: 6, delay: 0.3, dur: 4.5, color: '#f9a8d4' },
   { left: '94%', top: '48%', size: 4.5, delay: 1.5, dur: 4.7, color: '#93c5fd' },
   { left: '4%', top: '46%', size: 4, delay: 2.4, dur: 5.3, color: '#fef08a' },
+]
+
+// Deterministic radial shatter sparkle vectors (ZERO non-deterministic RNG)
+const SHATTER_SPARKLES: ReadonlyArray<{
+  dx: number
+  dy: number
+  color: string
+  delay: number
+}> = [
+  { dx: 0, dy: -26, color: '#fef08a', delay: 0.0 },
+  { dx: 23, dy: -13, color: '#ffffff', delay: 0.015 },
+  { dx: 23, dy: 13, color: '#f9a8d4', delay: 0.03 },
+  { dx: 0, dy: 26, color: '#fde047', delay: 0.01 },
+  { dx: -23, dy: 13, color: '#bae6fd', delay: 0.025 },
+  { dx: -23, dy: -13, color: '#ffffff', delay: 0.04 },
 ]
 
 // ---------------------------------------------------------------------------
@@ -643,9 +671,88 @@ function getMultTierPalette(mult: number): {
 }
 
 // ---------------------------------------------------------------------------
-// Bespoke Crisp SVG Celestial Jewels, Relics, Scatter & Winged Heart Bombs
+// Painted AAA WebP Celestial Jewels + Graceful SVG Fallback
 // ---------------------------------------------------------------------------
 
+function CelestialSymbolArt({ id, mult }: { id: SymbolId; mult: number }) {
+  const meta = SYMBOL_META[id]
+  const assetUrl = meta.assetUrl
+  const [failedSrc, setFailedSrc] = useState<string | null>(null)
+
+  if (failedSrc === assetUrl) {
+    return <CelestialSymbolSvg id={id} mult={mult} />
+  }
+
+  if (id === 'scatter') {
+    return (
+      <div className="relative flex h-full w-full items-center justify-center">
+        <img
+          src={assetUrl}
+          alt={meta.name}
+          draggable={false}
+          onError={() => setFailedSrc(assetUrl)}
+          className="h-[88%] w-[88%] -translate-y-[5%] select-none object-contain drop-shadow-[0_4px_10px_rgba(0,0,0,0.55)]"
+        />
+        <span className="pointer-events-none absolute bottom-0 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-amber-300/90 bg-indigo-950/92 px-1.5 py-[1px] text-[7px] font-black uppercase tracking-wider text-amber-200 shadow-[0_2px_8px_rgba(0,0,0,0.85)] sm:px-2 sm:text-[8.5px]">
+          SCATTER
+        </span>
+      </div>
+    )
+  }
+
+  if (id === 'mult') {
+    const pal = getMultTierPalette(mult)
+    const sizeClass =
+      mult >= 1000
+        ? 'text-[9.5px] sm:text-[12.5px]'
+        : mult >= 100
+          ? 'text-[11px] sm:text-[14.5px]'
+          : 'text-[13px] sm:text-[16.5px]'
+
+    return (
+      <div className="relative flex h-full w-full items-center justify-center">
+        {mult >= 25 && (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-1 rounded-full opacity-55 blur-md"
+            style={{ backgroundColor: pal.wingFill }}
+          />
+        )}
+        <img
+          src={assetUrl}
+          alt={mult > 0 ? `${mult}× Winged Heart Multiplier` : meta.name}
+          draggable={false}
+          onError={() => setFailedSrc(assetUrl)}
+          className="relative h-[94%] w-[94%] select-none object-contain drop-shadow-[0_4px_10px_rgba(0,0,0,0.55)]"
+        />
+        <span
+          className={`pointer-events-none absolute inset-0 flex items-center justify-center pt-[4%] font-black leading-none tracking-tight tabular-nums ${sizeClass}`}
+          style={{
+            color: mult >= 100 ? '#fef08a' : '#fffbeb',
+            textShadow:
+              '0 2px 4px rgba(15,23,42,0.98), 0 0 9px rgba(15,23,42,0.92), -1px -1px 0 rgba(120,53,15,0.95), 1px -1px 0 rgba(120,53,15,0.95), -1px 1px 0 rgba(120,53,15,0.95), 1px 1px 0 rgba(120,53,15,0.95)',
+          }}
+        >
+          {mult > 0 ? `${mult}×` : '×'}
+        </span>
+      </div>
+    )
+  }
+
+  return (
+    <div className="relative flex h-full w-full items-center justify-center">
+      <img
+        src={assetUrl}
+        alt={meta.name}
+        draggable={false}
+        onError={() => setFailedSrc(assetUrl)}
+        className="h-[92%] w-[92%] select-none object-contain drop-shadow-[0_4px_10px_rgba(0,0,0,0.55)]"
+      />
+    </div>
+  )
+}
+
+// Bespoke Crisp SVG Celestial Jewels, Relics, Scatter & Winged Heart Bombs (Fallback)
 function CelestialSymbolSvg({ id, mult }: { id: SymbolId; mult: number }) {
   switch (id) {
     case 'sun-crown':
@@ -1167,7 +1274,18 @@ export function CelestialPrincessGame() {
         const tumbleNum = sIdx + 1
         setTumbleStep(tumbleNum)
         setWinningCoords(step.winningCoords)
-        playSound('slotWinLine', { step: sIdx })
+        playSound('slotWinLine', {
+          step: sIdx,
+          rate: pentatonicRateForStep(sIdx),
+          volumeScale: Math.min(1.25, 0.92 + sIdx * 0.06),
+        })
+        if (tumbleNum >= 2) {
+          playSound('slotMeterCharge', {
+            step: sIdx + 1,
+            rate: pentatonicRateForStep(sIdx + 1),
+            volumeScale: Math.min(0.75, 0.42 + sIdx * 0.06),
+          })
+        }
 
         const stepGc = round2(step.stepBaseMult * baseStake)
         runningBaseGc = round2(runningBaseGc + stepGc)
@@ -1194,9 +1312,20 @@ export function CelestialPrincessGame() {
         await sleep(highlightDelay)
         if (!mountedRef.current) return
 
-        // Shatter winning symbols
+        // Shatter winning symbols with ascending crystal pitch cadence
         setShatteringCoords(step.winningCoords)
-        playSound('slotCascade', { step: sIdx })
+        playSound('slotCascade', {
+          step: sIdx + 1,
+          rate: pentatonicRateForStep(sIdx + 1),
+          volumeScale: Math.min(1.25, 0.95 + sIdx * 0.05),
+        })
+        if (tumbleNum >= 2) {
+          playSound('slotSpotDouble', {
+            step: sIdx + 2,
+            rate: pentatonicRateForStep(sIdx + 2),
+            volumeScale: 0.45,
+          })
+        }
         await sleep(shatterDelay)
         if (!mountedRef.current) return
 
@@ -1204,7 +1333,11 @@ export function CelestialPrincessGame() {
         setWinningCoords(new Set())
         setShatteringCoords(new Set())
         setGrid(step.gridAfter)
-        playSound('slotStop', { rate: 1 + Math.min(0.35, sIdx * 0.05), volumeScale: 0.7 })
+        playSound('slotStop', {
+          step: sIdx,
+          rate: Math.min(1.65, 1 + sIdx * 0.07),
+          volumeScale: 0.72,
+        })
         await sleep(dropDelay)
         if (!mountedRef.current) return
       }
@@ -1230,7 +1363,17 @@ export function CelestialPrincessGame() {
             mult: o.mult,
           })),
         )
-        playSound('slotOrbFly')
+        plan.orbCells.forEach((_orb, idx) => {
+          const timerId = window.setTimeout(() => {
+            if (!mountedRef.current) return
+            playSound('slotOrbFly', {
+              step: idx,
+              rate: pentatonicRateForStep(idx + 1),
+              volumeScale: 0.95,
+            })
+          }, idx * (fast ? 35 : 75))
+          timerIdsRef.current.push(timerId)
+        })
         if (maxOrb >= 25) playSound('slotThunder')
         setActiveOrbMult(isFs ? plan.nextGlobalMult : plan.orbSum)
         setTotalMultOrbPulse((p) => p + 1)
@@ -1602,6 +1745,14 @@ export function CelestialPrincessGame() {
     setAutoRemaining(0)
   }, [])
 
+  useGameSpacebar(
+    () => {
+      autoStopRef.current = false
+      void executeSingleSpin()
+    },
+    !spinning && !fsActive && !paytableOpen && !bigWin && effectiveSpinCost <= balance,
+  )
+
   const displayMultOrbValue = fsActive ? Math.max(1, fsGlobalMult) : Math.max(1, activeOrbMult)
   const hasActiveMult = fsActive ? fsGlobalMult > 0 : activeOrbMult > 0
 
@@ -1916,7 +2067,7 @@ export function CelestialPrincessGame() {
                           }
                           animate={
                             isShatter
-                              ? { scale: [1.14, 0], opacity: [1, 0], rotate: [0, 14] }
+                              ? { y: 0, opacity: 1, scale: 1.04 }
                               : isWinner
                                 ? {
                                     scale: [1, 1.09, 1.03],
@@ -1937,18 +2088,20 @@ export function CelestialPrincessGame() {
                                   : 0.28 + c * 0.025
                                 : 0.2,
                           }}
-                          className={`relative aspect-square overflow-hidden rounded-lg border bg-gradient-to-br p-1 transition-shadow sm:rounded-xl sm:p-1.5 ${meta.bg} ${
-                            isWinner
-                              ? 'z-20 border-yellow-200 ring-2 ring-amber-300 shadow-[0_0_20px_rgba(254,240,138,0.85)]'
-                              : isBomb
-                                ? 'border-pink-300/75 shadow-[0_0_14px_rgba(244,114,182,0.45)]'
-                                : isScatter
-                                  ? 'border-amber-300/80 shadow-[0_0_16px_rgba(250,204,21,0.5)]'
-                                  : 'border-indigo-300/20'
+                          className={`relative aspect-square rounded-lg border bg-gradient-to-br p-1 transition-shadow sm:rounded-xl sm:p-1.5 ${meta.bg} ${
+                            isShatter
+                              ? 'z-30 overflow-visible border-yellow-100 ring-2 ring-amber-200 shadow-[0_0_28px_rgba(254,240,138,0.95)]'
+                              : isWinner
+                                ? 'z-20 overflow-hidden border-yellow-200 ring-2 ring-amber-300 shadow-[0_0_20px_rgba(254,240,138,0.85)]'
+                                : isBomb
+                                  ? 'overflow-hidden border-pink-300/75 shadow-[0_0_14px_rgba(244,114,182,0.45)]'
+                                  : isScatter
+                                    ? 'overflow-hidden border-amber-300/80 shadow-[0_0_16px_rgba(250,204,21,0.5)]'
+                                    : 'overflow-hidden border-indigo-300/20'
                           }`}
                         >
                           {/* Golden Crystal Starburst Ring on Winning Cells */}
-                          {isWinner && (
+                          {isWinner && !isShatter && (
                             <motion.div
                               initial={{ opacity: 0, scale: 0.5 }}
                               animate={{ opacity: [0.35, 0.9, 0.35], scale: [0.85, 1.15, 0.95] }}
@@ -1957,7 +2110,56 @@ export function CelestialPrincessGame() {
                             />
                           )}
 
-                          <CelestialSymbolSvg id={cell.id} mult={cell.mult} />
+                          {/* Painted Symbol Body (Shatters Cleanly on Win) */}
+                          <motion.div
+                            animate={
+                              isShatter
+                                ? { scale: [1.14, 0], opacity: [1, 0], rotate: [0, 14] }
+                                : { scale: 1, opacity: 1, rotate: 0 }
+                            }
+                            transition={{ duration: turboMode ? 0.11 : 0.24, ease: 'easeIn' }}
+                            className="h-full w-full"
+                          >
+                            <CelestialSymbolArt id={cell.id} mult={cell.mult} />
+                          </motion.div>
+
+                          {/* Sparkling Glow Burst on Winning Shatters */}
+                          {isShatter && !reducedMotion && (
+                            <div
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-0 flex items-center justify-center"
+                            >
+                              <motion.span
+                                initial={{ scale: 0.35, opacity: 0.95 }}
+                                animate={{ scale: 1.55, opacity: 0 }}
+                                transition={{ duration: turboMode ? 0.12 : 0.26, ease: 'easeOut' }}
+                                className="absolute h-full w-full rounded-full border-2 border-yellow-200 bg-[radial-gradient(circle,rgba(255,255,255,0.85)_0%,rgba(254,240,138,0.55)_42%,transparent_72%)]"
+                              />
+                              {SHATTER_SPARKLES.map((sp, spIdx) => (
+                                <motion.span
+                                  key={spIdx}
+                                  initial={{ x: 0, y: 0, scale: 0.4, opacity: 1, rotate: 0 }}
+                                  animate={{
+                                    x: sp.dx,
+                                    y: sp.dy,
+                                    scale: [0.6, 1.25, 0],
+                                    opacity: [1, 1, 0],
+                                    rotate: 90,
+                                  }}
+                                  transition={{
+                                    duration: turboMode ? 0.12 : 0.26,
+                                    delay: sp.delay,
+                                    ease: 'easeOut',
+                                  }}
+                                  className="absolute h-2 w-2 rotate-45 rounded-[1px]"
+                                  style={{
+                                    backgroundColor: sp.color,
+                                    boxShadow: `0 0 8px ${sp.color}`,
+                                  }}
+                                />
+                              ))}
+                            </div>
+                          )}
                         </motion.div>
                       )
                     }),
@@ -2410,7 +2612,7 @@ export function CelestialPrincessGame() {
                         className="flex items-center gap-2.5 rounded-xl border border-white/10 bg-slate-900/75 p-2"
                       >
                         <div className="h-11 w-11 shrink-0">
-                          <CelestialSymbolSvg id={id} mult={0} />
+                          <CelestialSymbolArt id={id} mult={0} />
                         </div>
                         <div className="min-w-0 text-[10.5px] leading-tight tabular-nums">
                           <span className="block truncate font-black" style={{ color: meta.accent }}>

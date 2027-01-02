@@ -35,6 +35,7 @@ import {
 import confetti from 'canvas-confetti'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { SkinInspectModal } from '../../ui/SkinInspectModal'
 import { CaseArt, PixiCaseReel, type CaseReelItem } from '../../engines/showcase'
 import { resolveCaseImageUrl } from '../../engines/showcase/PixiCaseReel'
@@ -2541,6 +2542,14 @@ export function CasesGame() {
     setTab('unbox')
     if (activeUnboxCase) handleUnboxCase(activeUnboxCase)
   }
+
+  useGameSpacebar(() => {
+    if (bigWinBanner) {
+      setBigWinBanner(null)
+      return
+    }
+    handleWorkspacePlay()
+  }, Boolean(bigWinBanner) || !(spinning || battleActive || tradeForging))
 
   // -------------------------------------------------------------------------
   // Render Tab 1: Unbox (All 5 Container Categories — 110 Containers)

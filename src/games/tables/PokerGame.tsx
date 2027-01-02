@@ -26,6 +26,7 @@ import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { oddsBoostedRtp, oddsModeStore } from '../../core/oddsModeStore'
 import { formatCredits, round2 } from '../../core/format'
 import { useWalletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import type { BetResult } from '../../core/types'
 import {
   buildRangeMatrix,
@@ -1454,6 +1455,16 @@ export function PokerGame() {
       </div>
     </div>
   )
+
+  useGameSpacebar(() => {
+    if (bigWin) {
+      setBigWin(null)
+      return
+    }
+    if (studioMode === 'table' && !roundActive && balance >= stake) {
+      dealNewHand(stake)
+    }
+  }, Boolean(bigWin) || (studioMode === 'table' && !roundActive && balance >= stake))
 
   return (
     <GameWorkspace

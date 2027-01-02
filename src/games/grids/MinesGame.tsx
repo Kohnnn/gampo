@@ -7,6 +7,7 @@ import { PixiGridBackdrop, type PixiGridBackdropHandle } from '../../engines/gri
 import { nextInt, shuffle } from '../../core/rng'
 import { getOddsModeConfig, oddsBoostedRtp, oddsModeStore } from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { playSound } from '../../core/audio'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
 import type { BetResult } from '../../core/types'
@@ -435,6 +436,20 @@ export function MinesGame() {
     const chosen = hiddenIndices[nextInt(`mines:random:${Date.now()}:${picks}`, hiddenIndices.length)]
     onTileClick(chosen)
   }
+
+  useGameSpacebar(() => {
+    if (bigWin) {
+      setBigWin(null)
+      return
+    }
+    if (canCashOut) {
+      cashOut()
+      return
+    }
+    if (!inRound) {
+      startRound(readDockStake(roundStake || 10))
+    }
+  }, Boolean(bigWin) || !inRound || canCashOut)
 
   const boardAuraBorderClass =
     comboHeat.level > 0

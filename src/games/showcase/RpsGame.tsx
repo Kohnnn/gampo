@@ -7,6 +7,7 @@ import { playSound } from '../../core/audio'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { oddsModeStore, oddsPayoutMultiplier, oddsWinChance } from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import type { BetResult, GameSlug } from '../../core/types'
 
 type Choice = 'rock' | 'paper' | 'scissors'
@@ -192,6 +193,14 @@ export function RpsGame() {
     const stake = readDockStake(lastStakeRef.current)
     return onPlay(stake) ?? { profit: 0, won: false }
   }, [onPlay])
+
+  useGameSpacebar(() => {
+    if (bigWin) {
+      setBigWin(null)
+      return
+    }
+    onPlay(readDockStake(lastStakeRef.current))
+  }, true)
 
   const outcomeBanner =
     outcome === 'win'

@@ -20,6 +20,7 @@ import {
   oddsPayoutMultiplier,
 } from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import type { BetResult } from '../../core/types'
 
 const RISKS: readonly PlinkoRisk[] = ['low', 'medium', 'high']
@@ -147,6 +148,14 @@ export function PlinkoGame() {
     },
     [launchDrop],
   )
+
+  useGameSpacebar(() => {
+    if (bigWin) {
+      setBigWin(null)
+      return
+    }
+    onPlay(readDockStake('plinko', lastStakeRef.current))
+  }, true)
 
   const onAutoTick = useCallback(async () => {
     const amount = readDockStake('plinko', lastStakeRef.current)

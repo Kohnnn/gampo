@@ -8,6 +8,7 @@ import { playSound } from '../../core/audio'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { oddsModeStore, oddsPayoutMultiplier } from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { PixiSlideRibbon, type PixiSlideRibbonHandle, type SlideRibbonTile } from '../../engines/wheel'
 
@@ -191,6 +192,14 @@ export function SlideGame() {
 
   const activeIndex = round?.outcomeIndex ?? outcomeIndexFor(target)
   const targetPercent = ((target - 1.1) / (100 - 1.1)) * 100
+
+  useGameSpacebar(() => {
+    if (bigWin) {
+      setBigWin(null)
+      return
+    }
+    handlePlay(readDockStake('slide', lastStakeRef.current))
+  }, Boolean(bigWin) || !round)
 
   return (
     <GameWorkspace

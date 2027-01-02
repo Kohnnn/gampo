@@ -10,6 +10,7 @@ import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { oddsModeStore, oddsPayoutMultiplier, oddsWinChance } from '../../core/oddsModeStore'
 import { formatCredits, round2 } from '../../core/format'
 import { useWalletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import type { BetResult, GameSlug } from '../../core/types'
 
 const game: GameSlug = 'darts'
@@ -127,6 +128,14 @@ export function DartsGame() {
     const stake = readDockStake(lastStakeRef.current)
     return executeThrow(stake)
   }, [executeThrow])
+
+  useGameSpacebar(() => {
+    if (bigWin) {
+      setBigWin(null)
+      return
+    }
+    onPlay(readDockStake(lastStakeRef.current))
+  }, Boolean(bigWin) || !throwing)
 
   return (
     <GameWorkspace

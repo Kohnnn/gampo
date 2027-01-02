@@ -8,7 +8,15 @@ import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { oddsModeStore, oddsPayoutMultiplier } from '../../core/oddsModeStore'
 import { formatCredits, round2 } from '../../core/format'
 import { useWalletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import type { BetResult } from '../../core/types'
+
+function readDockStake(fallback: number): number {
+  if (typeof document === 'undefined') return fallback
+  const el = document.getElementById('stake-war') as HTMLInputElement | null
+  const val = Number(el?.value)
+  return Number.isFinite(val) && val > 0 ? val : fallback
+}
 
 type WarSuit = 'clubs' | 'diamonds' | 'hearts' | 'spades'
 
@@ -278,6 +286,26 @@ export function CasinoWarGame() {
   const playerWinning = phase === 'settled' && tone === 'win'
   const dealerWinning = phase === 'settled' && tone === 'lose'
   const canAffordWar = balance >= pendingStake
+
+  useGameSpacebar(
+    () => {
+      if (bigWin) {
+        setBigWin(null)
+        return
+      }
+      if (phase === 'tie') {
+        if (canAffordWar) goToWar()
+        return
+      }
+      dealShowdown(readDockStake(10))
+    },
+    Boolean(bigWin) || phase !== 'tie' || canAffordWar,
+    {
+      onShiftTrigger: () => {
+        if (phase === 'tie') surrenderTie()
+      },
+    },
+  )
 
   return (
     <GameWorkspace

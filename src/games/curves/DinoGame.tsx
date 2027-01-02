@@ -11,8 +11,16 @@ import {
   oddsPayoutMultiplier,
 } from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import type { BetResult } from '../../core/types'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
+
+function readDockStake(fallback: number): number {
+  if (typeof document === 'undefined') return fallback
+  const el = document.getElementById('stake-dino') as HTMLInputElement | null
+  const val = Number(el?.value)
+  return Number.isFinite(val) && val > 0 ? val : fallback
+}
 
 function makeResult(
   stake: number,
@@ -143,7 +151,7 @@ export function DinoGame() {
   useEffect(() => {
     if (!running) return undefined
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.code === 'Space' || event.code === 'ArrowUp') {
+      if (event.code === 'ArrowUp') {
         event.preventDefault()
         jump()
       }
@@ -151,6 +159,26 @@ export function DinoGame() {
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [running, jump])
+
+  useGameSpacebar(
+    () => {
+      if (bigWin) {
+        setBigWin(null)
+        return
+      }
+      if (running) {
+        jump()
+        return
+      }
+      startRun(readDockStake(stake || 10))
+    },
+    true,
+    {
+      onShiftTrigger: () => {
+        if (running) settle(true)
+      },
+    },
+  )
 
   const handleCrash = useCallback(() => {
     if (!running) return

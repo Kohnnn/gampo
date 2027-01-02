@@ -14,8 +14,16 @@ import {
   oddsWinChance,
 } from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import type { BetResult } from '../../core/types'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
+
+function readDockStake(fallback: number): number {
+  if (typeof document === 'undefined') return fallback
+  const el = document.getElementById('stake-pump') as HTMLInputElement | null
+  const val = Number(el?.value)
+  return Number.isFinite(val) && val > 0 ? val : fallback
+}
 
 type PumpMode = 'Easy' | 'Medium' | 'Hard' | 'Expert'
 type PressureZoneId = 'safe' | 'pressurized' | 'critical' | 'overdrive'
@@ -216,6 +224,18 @@ export function PumpGame() {
     const timer = window.setInterval(pump, turboMode ? 480 : reducedMotion ? 850 : 1250)
     return () => window.clearInterval(timer)
   }, [active, pump, reducedMotion, turboMode])
+
+  useGameSpacebar(() => {
+    if (bigWin) {
+      setBigWin(null)
+      return
+    }
+    if (active) {
+      settle(true)
+      return
+    }
+    startRound(readDockStake(stake || 10))
+  }, true)
 
   const clampedPressure = Math.min(1, Math.max(0, pressure))
   const pressureZone = useMemo(() => resolvePressureZone(clampedPressure), [clampedPressure])

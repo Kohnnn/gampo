@@ -15,7 +15,15 @@ import {
   type OddsMode,
 } from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { getBlackjackHint, type BlackjackStrategyAction } from '../../core/blackjackStrategy'
+
+function readDockStake(fallback: number): number {
+  if (typeof document === 'undefined') return fallback
+  const el = document.getElementById('stake-blackjack') as HTMLInputElement | null
+  const val = Number(el?.value)
+  return Number.isFinite(val) && val > 0 ? val : fallback
+}
 import type { BetResult } from '../../core/types'
 import { PlayingCard } from '../../engines/table/CardDeckView'
 import { ChipStack, chipBreakdown } from '../../engines/table/ChipStack'
@@ -790,6 +798,16 @@ export function BlackjackGame() {
       : dealerEval?.isBlackjack
         ? 'bj'
         : 'neutral'
+
+  useGameSpacebar(() => {
+    if (bigWin) {
+      setBigWin(null)
+      return
+    }
+    if (!round) {
+      deal(readDockStake(10))
+    }
+  }, Boolean(bigWin) || !round)
 
   return (
     <GameWorkspace

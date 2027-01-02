@@ -8,9 +8,17 @@ import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { oddsBoostedRtp, oddsModeStore } from '../../core/oddsModeStore'
 import { formatCredits, round2 } from '../../core/format'
 import { useWalletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import type { BetResult, GameSlug } from '../../core/types'
 
 const GAME: GameSlug = 'hilo'
+
+function readDockStake(fallback: number): number {
+  if (typeof document === 'undefined') return fallback
+  const el = document.getElementById('stake-hilo') as HTMLInputElement | null
+  const val = Number(el?.value)
+  return Number.isFinite(val) && val > 0 ? val : fallback
+}
 const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'] as const
 const SUITS = ['spades', 'hearts', 'diamonds', 'clubs'] as const
 
@@ -311,6 +319,20 @@ export function HiloGame() {
       playSound('cashout')
     }
   }
+
+  useGameSpacebar(() => {
+    if (bigWin) {
+      setBigWin(null)
+      return
+    }
+    if (active && streak > 0) {
+      cashOut()
+      return
+    }
+    if (!active) {
+      start(readDockStake(stake))
+    }
+  }, Boolean(bigWin) || !active || streak > 0)
 
   return (
     <GameWorkspace

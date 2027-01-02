@@ -8,6 +8,7 @@ import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { oddsModeStore, oddsPayoutMultiplier } from '../../core/oddsModeStore'
 import { formatCredits, round2 } from '../../core/format'
 import { useWalletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import type { BetResult } from '../../core/types'
 
 type ColorChoice = 'Emerald' | 'Sapphire' | 'Ruby' | 'Gold'
@@ -187,6 +188,14 @@ export function ColorPickGame() {
       autoResolveRef.current = resolve
     })
   }, [startSpin])
+
+  useGameSpacebar(() => {
+    if (bigWin) {
+      setBigWin(null)
+      return
+    }
+    handlePlay(readDockStake(lastStakeRef.current))
+  }, Boolean(bigWin) || !spinning)
 
   return (
     <GameWorkspace

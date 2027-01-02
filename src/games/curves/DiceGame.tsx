@@ -8,6 +8,7 @@ import { nextRoll } from '../../core/rng'
 import { playSound } from '../../core/audio'
 import { getOddsModeConfig, oddsBoostedRtp, oddsModeStore } from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import type { BetResult } from '../../core/types'
 
 const BASE_RTP_PCT = 98 // 98% baseline Dice RTP (scales up to 98.8% Balanced / 99.8% Lucky)
@@ -221,6 +222,14 @@ export function DiceGame() {
     if (!outcome) return { profit: 0, won: false }
     return outcome
   }, [runRoll])
+
+  useGameSpacebar(() => {
+    if (bigWin) {
+      setBigWin(null)
+      return
+    }
+    handlePlay(readDockStake('dice', lastStakeRef.current))
+  }, true)
 
   const redTrackPct = direction === 'over' ? threshold : 100 - threshold
   const greenTrackPct = 100 - redTrackPct

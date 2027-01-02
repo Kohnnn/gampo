@@ -8,7 +8,15 @@ import { playSound } from '../../core/audio'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { oddsBoostedRtp, oddsModeStore } from '../../core/oddsModeStore'
 import { useWalletStore, walletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
+
+function readDockStake(fallback: number): number {
+  if (typeof document === 'undefined') return fallback
+  const el = document.getElementById('stake-clucknboom') as HTMLInputElement | null
+  const val = Number(el?.value)
+  return Number.isFinite(val) && val > 0 ? val : fallback
+}
 
 type GridSize = 4 | 5 | 6
 
@@ -371,6 +379,20 @@ export function CluckNBoomGame() {
     () => Array.from({ length: maxC4 }, (_, idx) => idx + 1),
     [maxC4],
   )
+
+  useGameSpacebar(() => {
+    if (bigWin) {
+      setBigWin(null)
+      return
+    }
+    if (canCashOut) {
+      cashOut()
+      return
+    }
+    if (!inRound) {
+      startRound(readDockStake(roundStake || 10))
+    }
+  }, Boolean(bigWin) || !inRound || canCashOut)
 
   return (
     <GameWorkspace

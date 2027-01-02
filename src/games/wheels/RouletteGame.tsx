@@ -4,6 +4,7 @@ import { Compass, Flame, RotateCcw, Snowflake, Trash2, Undo2 } from 'lucide-reac
 import type { BetResult } from '../../core/types'
 import { nextRoll } from '../../core/rng'
 import { useWalletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { playSound } from '../../core/audio'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
 import {
@@ -576,6 +577,14 @@ export function RouletteGame() {
   )
 
   const lastWinner = !spinning && recent[0] ? recent[0].value : null
+
+  useGameSpacebar(() => {
+    if (bigWin) {
+      setBigWin(null)
+      return
+    }
+    spin(false)
+  }, Boolean(bigWin) || !spinning)
 
   return (
     <GameWorkspace

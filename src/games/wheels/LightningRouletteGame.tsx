@@ -15,6 +15,7 @@ import {
 import type { BetResult, FairnessReceipt, GameSlug } from '../../core/types'
 import { nextFloat, nextInt, nextRoll, shuffle } from '../../core/rng'
 import { useWalletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { playSound } from '../../core/audio'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
 import {
@@ -1081,6 +1082,22 @@ export function LightningRouletteGame() {
 
   const lastWinner = spinPhase === 'idle' && recentSpins[0] ? recentSpins[0].value : null
   const revealedCount = scratchCard ? scratchCard.revealed.filter(Boolean).length : 0
+
+  useGameSpacebar(() => {
+    if (bigWin) {
+      setBigWin(null)
+      return
+    }
+    if (arenaMode === 'lightning') {
+      if (!isBusy) spinLightningWheel()
+      return
+    }
+    if (scratchCard && !scratchCard.settled) {
+      revealAllScratchCells()
+      return
+    }
+    buyScratchCard(selectedTier)
+  }, Boolean(bigWin) || (arenaMode === 'lightning' ? !isBusy : true))
 
   return (
     <GameWorkspace

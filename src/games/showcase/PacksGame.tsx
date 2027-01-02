@@ -9,6 +9,7 @@ import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { oddsModeStore, oddsPayoutMultiplier, type OddsMode } from '../../core/oddsModeStore'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
 import { useWalletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import type { BetResult } from '../../core/types'
 
 type PackKind = 'common' | 'rare' | 'mythic'
@@ -402,6 +403,20 @@ export function PacksGame() {
   )
   const revealedCount = cards.filter((c) => c.revealed).length
   const isRoundBusy = phase === 'tearing' || phase === 'fanning'
+
+  useGameSpacebar(() => {
+    if (bigWin) {
+      setBigWin(null)
+      return
+    }
+    if (phase === 'fanning') {
+      revealAll()
+      return
+    }
+    if (!isRoundBusy) {
+      handlePlay(readDockStake(lastStakeRef.current))
+    }
+  }, Boolean(bigWin) || phase === 'fanning' || !isRoundBusy)
 
   return (
     <GameWorkspace

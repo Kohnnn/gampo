@@ -7,6 +7,7 @@ import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { oddsModeStore, oddsPayoutMultiplier, type OddsMode } from '../../core/oddsModeStore'
 import { shuffle } from '../../core/rng'
 import { useWalletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { playSound } from '../../core/audio'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
 import type { BetResult } from '../../core/types'
@@ -271,6 +272,14 @@ export function KenoGame() {
       autoResolveRef.current = resolve
     })
   }, [startRound])
+
+  useGameSpacebar(() => {
+    if (bigWin) {
+      setBigWin(null)
+      return
+    }
+    handlePlay(readDockStake('keno', lastStakeRef.current))
+  }, Boolean(bigWin) || !inRound)
 
   const payoutLadder = useMemo(() => {
     const count = selected.length

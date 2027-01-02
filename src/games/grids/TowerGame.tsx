@@ -5,6 +5,7 @@ import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { TowerBoard, type TowerFloor, type TowerTileState } from '../../engines/grid'
 import { shuffle } from '../../core/rng'
 import { useWalletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { playSound } from '../../core/audio'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import {
@@ -27,6 +28,13 @@ interface TowerRow {
 }
 
 const TOTAL_FLOORS = 9
+
+function readDockStake(fallback: number): number {
+  if (typeof document === 'undefined') return fallback
+  const el = document.getElementById('stake-tower') as HTMLInputElement | null
+  const val = Number(el?.value)
+  return Number.isFinite(val) && val > 0 ? val : fallback
+}
 
 interface ModeConfig {
   label: string
@@ -448,6 +456,20 @@ export function TowerGame() {
       }),
     [activeFloor, effectiveMultipliers, inRound, rows],
   )
+
+  useGameSpacebar(() => {
+    if (bigWin) {
+      setBigWin(null)
+      return
+    }
+    if (canCashOut) {
+      cashOut()
+      return
+    }
+    if (!inRound) {
+      startRound(readDockStake(roundStake || 10))
+    }
+  }, Boolean(bigWin) || !inRound || canCashOut)
 
   return (
     <GameWorkspace

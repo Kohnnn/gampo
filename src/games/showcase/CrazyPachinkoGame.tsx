@@ -21,6 +21,7 @@ import { formatCompactGc } from '../../core/progressionStore'
 import { nextFloat, nextRoll } from '../../core/rng'
 import type { BetResult, FairnessReceipt, GameSlug } from '../../core/types'
 import { useWalletStore, walletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { Live2DTableHost, type TableHostMood } from '../../ui/Live2DTableHost'
 
@@ -450,6 +451,8 @@ function renderPachinkoWallCanvas(
   activeDropZone: number,
   doubleSurgeAlpha: number,
   ambientPhase: number,
+  shakeX = 0,
+  shakeY = 0,
 ) {
   const ctx = canvas.getContext('2d')
   if (!ctx) return
@@ -464,6 +467,9 @@ function renderPachinkoWallCanvas(
 
   ctx.save()
   ctx.scale(dpr, dpr)
+  if (shakeX !== 0 || shakeY !== 0) {
+    ctx.translate(shakeX, shakeY)
+  }
 
   // 1. Towering Obsidian-and-Gold Studio Backdrop
   const bgGrad = ctx.createLinearGradient(0, 0, 0, WALL_H)
@@ -592,16 +598,25 @@ function renderPachinkoWallCanvas(
     ctx.stroke()
   }
 
-  // 5. Peg Impact Flash Rings
+  // 5. Peg Impact Flash Rings & Dramatic DOUBLE Golden Shockwaves
   for (let i = 0; i < rings.length; i += 1) {
     const ring = rings[i]
+    const isShockwave = ring.maxR >= 100
+    ctx.save()
+    ctx.globalAlpha = Math.max(0, ring.alpha)
     ctx.beginPath()
     ctx.arc(ring.x, ring.y, ring.r, 0, Math.PI * 2)
     ctx.strokeStyle = ring.color
-    ctx.globalAlpha = Math.max(0, ring.alpha)
-    ctx.lineWidth = 2
+    ctx.lineWidth = isShockwave ? 4.8 : 2
     ctx.stroke()
-    ctx.globalAlpha = 1
+    if (isShockwave) {
+      ctx.beginPath()
+      ctx.arc(ring.x, ring.y, Math.max(2, ring.r - 3.5), 0, Math.PI * 2)
+      ctx.strokeStyle = '#ffffff'
+      ctx.lineWidth = 1.6
+      ctx.stroke()
+    }
+    ctx.restore()
   }
 
   // 6. 16 Illuminated Bottom Multiplier Buckets
@@ -726,6 +741,7 @@ function renderPachinkoWallCanvas(
 export function CrazyPachinkoGame() {
   const balance = useWalletStore((s) => s.balance)
   const turboMode = useWalletStore((s) => s.turboMode)
+  const reducedMotion = useWalletStore((s) => s.reducedMotion)
   const oddsMode = oddsModeStore((s) => s.mode)
   const oddsCfg = getOddsModeConfig(oddsMode)
   const effectiveRtpPct = oddsBoostedRtp(BASE_RTP_PCT, oddsMode)
@@ -762,6 +778,7 @@ export function CrazyPachinkoGame() {
   const [highlightedBucket, setHighlightedBucket] = useState<number | null>(null)
   const [doublesHit, setDoublesHit] = useState(0)
   const [doubleBannerText, setDoubleBannerText] = useState<string | null>(null)
+  const [doubleShakeSeq, setDoubleShakeSeq] = useState(0)
   const [activeDropZone, setActiveDropZone] = useState<number>(7)
   const [lastReturnGc, setLastReturnGc] = useState<number | null>(null)
   const [statusMessage, setStatusMessage] = useState<string>(
@@ -785,6 +802,7 @@ export function CrazyPachinkoGame() {
   const sparksRef = useRef<SparkParticle[]>([])
   const ringsRef = useRef<FlashRing[]>([])
   const doubleSurgeAlphaRef = useRef(0)
+  const cameraShakeRef = useRef(0)
   const ambientPhaseRef = useRef(0)
   const highlightedBucketRef = useRef<number | null>(null)
   const activeDropZoneRef = useRef<number>(7)
@@ -792,6 +810,7 @@ export function CrazyPachinkoGame() {
   const timersRef = useRef<number[]>([])
   const mountedRef = useRef(true)
   const turboRef = useRef(turboMode)
+  const reducedMotionRef = useRef(reducedMotion)
   const dropSeqRef = useRef(0)
 
   // Active bonus round context for accurate ledger/settlement
@@ -819,6 +838,10 @@ export function CrazyPachinkoGame() {
   useEffect(() => {
     turboRef.current = turboMode
   }, [turboMode])
+
+  useEffect(() => {
+    reducedMotionRef.current = reducedMotion
+  }, [reducedMotion])
 
   const clearTimers = useCallback(() => {
     for (const id of timersRef.current) {
@@ -925,7 +948,33 @@ export function CrazyPachinkoGame() {
           setHighlightedBucket(bucketIdx)
           highlightedBucketRef.current = bucketIdx
           doubleSurgeAlphaRef.current = 1.0
+          cameraShakeRef.current = 1.0
+          setDoubleShakeSeq((n) => n + 1)
 
+          // Dramatic golden shockwave rings + spark burst erupting from the DOUBLE bucket
+          const bx = WALL_MARGIN + (bucketIdx + 0.5) * BUCKET_W
+          const by = BUCKET_TOP_Y + 34
+          ringsRef.current.push(
+            { x: bx, y: by, r: 12, maxR: 290, alpha: 1, color: '#fde047' },
+            { x: bx, y: by, r: 8, maxR: 185, alpha: 0.95, color: '#facc15' },
+            { x: bx, y: by, r: 6, maxR: 118, alpha: 0.9, color: '#e879f9' },
+          )
+          for (let s = 0; s < 18; s += 1) {
+            const ang = -Math.PI * (0.08 + (s / 18) * 0.84)
+            const spd = 115 + (s % 5) * 48
+            sparksRef.current.push({
+              x: bx,
+              y: by - 8,
+              vx: Math.cos(ang) * spd,
+              vy: Math.sin(ang) * spd - 45,
+              life: 0.72,
+              maxLife: 0.72,
+              color: s % 3 === 0 ? '#ffffff' : s % 2 === 0 ? '#fde047' : '#e879f9',
+              size: 3.6,
+            })
+          }
+
+          playSound('wheelLand')
           playSound('slotThunder')
           playSound('slotSpotDouble', { step: Math.min(8, nextDoubles * 2) })
           confetti({ particleCount: 55, spread: 70, origin: { y: 0.56 } })
@@ -979,6 +1028,7 @@ export function CrazyPachinkoGame() {
       }
 
       const bucketEdge = Math.abs(bucketIdx - 7.5)
+      playSound('wheelLand')
       playSound('plinkoBucket', { step: Math.min(8, Math.round(8 - bucketEdge)) })
 
       if (effectiveMult >= 5 || rawMult >= 35 || ctx.doublesHit > 0) {
@@ -1251,11 +1301,15 @@ export function CrazyPachinkoGame() {
       if (doubleSurgeAlphaRef.current > 0) {
         doubleSurgeAlphaRef.current = Math.max(0, doubleSurgeAlphaRef.current - frameDt * 1.15)
       }
+      if (cameraShakeRef.current > 0) {
+        cameraShakeRef.current = Math.max(0, cameraShakeRef.current - frameDt * 2.4)
+      }
 
       const nextRings: FlashRing[] = []
       for (const r of ringsRef.current) {
-        r.r += (r.maxR - r.r) * Math.min(1, frameDt * 12)
-        r.alpha -= frameDt * 2.8
+        const isShockwave = r.maxR >= 100
+        r.r += (r.maxR - r.r) * Math.min(1, frameDt * (isShockwave ? 6.5 : 12))
+        r.alpha -= frameDt * (isShockwave ? 1.45 : 2.8)
         if (r.alpha > 0.02) nextRings.push(r)
       }
       ringsRef.current = nextRings
@@ -1284,6 +1338,12 @@ export function CrazyPachinkoGame() {
       }
 
       if (canvasRef.current) {
+        const shakeAmp =
+          !reducedMotionRef.current && cameraShakeRef.current > 0.01
+            ? cameraShakeRef.current * cameraShakeRef.current * 7.5
+            : 0
+        const shakeX = shakeAmp > 0 ? Math.sin(ambientPhaseRef.current * 72) * shakeAmp : 0
+        const shakeY = shakeAmp > 0 ? Math.cos(ambientPhaseRef.current * 59) * (shakeAmp * 0.65) : 0
         renderPachinkoWallCanvas(
           canvasRef.current,
           pegsRef.current,
@@ -1295,6 +1355,8 @@ export function CrazyPachinkoGame() {
           activeDropZoneRef.current,
           doubleSurgeAlphaRef.current,
           ambientPhaseRef.current,
+          shakeX,
+          shakeY,
         )
       }
 
@@ -1746,6 +1808,25 @@ export function CrazyPachinkoGame() {
     setStatusMessage('Spin the 5×3 Qualification Slot or trigger a Direct Pachinko Drop!')
   }, [phase])
 
+  // Universal Spacebar = Spin Qualifier Slot or Drop Golden Puck (never scrolls page down)
+  useGameSpacebar(() => {
+    if (bigWin) return
+    if (phase === 'top-up') {
+      if (!topUpSpinning && activeBonusRef.current) {
+        handleLaunchWallDrop()
+      }
+      return
+    }
+    if (
+      (phase === 'slot' || phase === 'settled') &&
+      !slotSpinning &&
+      baseStake > 0 &&
+      baseStake <= balance
+    ) {
+      handleSpinQualifierSlot()
+    }
+  }, true)
+
   const direct15Cost = round2(baseStake * DIRECT_DROP_COST_MULT)
   const super40Cost = round2(baseStake * SUPER_DROP_COST_MULT)
   const topUpCost = round2(activeBaseStake * TOP_UP_COST_MULT)
@@ -1910,12 +1991,36 @@ export function CrazyPachinkoGame() {
             </div>
 
             {/* 60fps Canvas 2D Physics Peg-Wall */}
-            <div className="relative mx-auto w-full max-w-[680px] overflow-hidden rounded-xl border border-amber-400/30 bg-[#080712]">
+            <motion.div
+              key={`wall-shake-${doubleShakeSeq}`}
+              animate={
+                !reducedMotion && doubleShakeSeq > 0
+                  ? { x: [0, -6, 6, -4, 4, -2, 0], y: [0, 3, -3, 2, -2, 0] }
+                  : { x: 0, y: 0 }
+              }
+              transition={{ duration: 0.42, ease: 'easeOut' }}
+              className="relative mx-auto w-full max-w-[680px] overflow-hidden rounded-xl border border-amber-400/30 bg-[#080712]"
+            >
               <canvas
                 ref={canvasRef}
                 aria-label="Crazy Pachinko 60fps physics peg wall with 16 multiplier buckets"
                 className="block aspect-[640/548] w-full select-none"
               />
+
+              {/* Golden Shockwave Ring Pulse Overlay on DOUBLE Hit */}
+              <AnimatePresence>
+                {doubleShakeSeq > 0 && doubleBannerText && (
+                  <motion.div
+                    key={`gold-shockwave-${doubleShakeSeq}`}
+                    aria-hidden="true"
+                    initial={{ opacity: 0.95, scale: 0.25 }}
+                    animate={{ opacity: 0, scale: 1.55 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.72, ease: 'easeOut' }}
+                    className="pointer-events-none absolute left-1/2 top-3/4 h-72 w-72 -translate-x-1/2 -translate-y-1/2 rounded-full border-[4px] border-amber-300 shadow-[0_0_52px_rgba(253,224,71,0.95),inset_0_0_32px_rgba(253,224,71,0.65)]"
+                  />
+                )}
+              </AnimatePresence>
 
               {/* Dramatic DOUBLE Cascade Neon Surge Overlay */}
               <AnimatePresence>
@@ -1938,7 +2043,7 @@ export function CrazyPachinkoGame() {
                   </motion.div>
                 )}
               </AnimatePresence>
-            </div>
+            </motion.div>
 
             {/* Compact 16-Bucket High-Contrast Readout Strip (Guaranteed legibility on 390px iPhone!) */}
             <div className="grid grid-cols-8 gap-1 sm:grid-cols-[repeat(16,minmax(0,1fr))]">
@@ -2132,9 +2237,14 @@ export function CrazyPachinkoGame() {
                     className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-400 via-fuchsia-400 to-cyan-400 px-5 py-3.5 text-sm font-black text-slate-950 shadow-[0_0_32px_rgba(250,204,21,0.45)] transition hover:brightness-110 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <Flame className="h-4 w-4" />
-                    {phase === 'dropping'
-                      ? 'Plasma Puck In Flight...'
-                      : 'DROP GOLDEN PUCK ON WALL!'}
+                    <span>
+                      {phase === 'dropping'
+                        ? 'Plasma Puck In Flight...'
+                        : 'DROP GOLDEN PUCK ON WALL!'}
+                    </span>
+                    <kbd className="hidden sm:inline-flex items-center rounded border border-slate-950/25 bg-slate-950/15 px-1.5 py-0.5 font-mono text-[10px] font-black uppercase tracking-wide text-slate-950/85">
+                      Space
+                    </kbd>
                   </button>
                 </motion.div>
               ) : (
@@ -2296,9 +2406,14 @@ export function CrazyPachinkoGame() {
                       className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#00e701] via-[#22d3ee] to-[#a855f7] px-5 py-3 text-sm font-black text-slate-950 shadow-[0_0_24px_rgba(34,211,238,0.3)] transition hover:brightness-110 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45"
                     >
                       <Trophy className="h-4 w-4" />
-                      {slotSpinning
-                        ? 'Spinning 5×3 Reels...'
-                        : `Spin Qualifier (${formatCompactGc(baseStake)})`}
+                      <span>
+                        {slotSpinning
+                          ? 'Spinning 5×3 Reels...'
+                          : `Spin Qualifier (${formatCompactGc(baseStake)})`}
+                      </span>
+                      <kbd className="hidden sm:inline-flex items-center rounded border border-slate-950/25 bg-slate-950/15 px-1.5 py-0.5 font-mono text-[10px] font-black uppercase tracking-wide text-slate-950/85">
+                        Space
+                      </kbd>
                     </button>
 
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">

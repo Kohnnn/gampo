@@ -8,6 +8,7 @@ import { nextRoll } from '../../core/rng'
 import { playSound } from '../../core/audio'
 import { getOddsModeConfig, oddsBoostedRtp, oddsModeStore } from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import type { BetResult } from '../../core/types'
 
 const HOUSE_EDGE_FACTOR = 97 // 97% RTP
@@ -308,6 +309,14 @@ export function LimboGame() {
     const stake = readDockStake('limbo', lastStakeRef.current)
     return executeRound(stake)
   }, [executeRound])
+
+  useGameSpacebar(() => {
+    if (bigWin) {
+      setBigWin(null)
+      return
+    }
+    handlePlay(readDockStake('limbo', lastStakeRef.current))
+  }, Boolean(bigWin) || !rolling)
 
   // Logarithmic pressure gauge mapping so low & extreme targets both sweep dramatically
   const gaugeMaxMult = Math.max(10, target * 2.5)

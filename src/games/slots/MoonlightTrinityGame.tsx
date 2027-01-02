@@ -18,7 +18,7 @@ import {
   X,
   Zap,
 } from 'lucide-react'
-import { playSound } from '../../core/audio'
+import { pentatonicRateForStep, playSound } from '../../core/audio'
 import { formatCredits, round2 } from '../../core/format'
 import {
   getOddsModeConfig,
@@ -30,6 +30,7 @@ import {
 import { formatCompactGc } from '../../core/progressionStore'
 import { nextFloat, nextRoll } from '../../core/rng'
 import type { BetResult, FairnessReceipt, GameSlug } from '../../core/types'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { useWalletStore, walletStore } from '../../core/walletStore'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 
@@ -201,52 +202,63 @@ const PAYTABLE: Record<PayKey, readonly [number, number, number]> = {
   'storm-crystal': [0.045, 0.125, 0.57],
 }
 
-const SYMBOL_LABELS: Record<SymbolId, { name: string; short: string; accent: string; bg: string }> = {
+const SYMBOL_LABELS: Record<
+  SymbolId,
+  { name: string; short: string; assetUrl: string; accent: string; bg: string }
+> = {
   wild: {
     name: 'Crescent Wild',
     short: 'Wild',
+    assetUrl: '/assets/games/slots/trinity/wild-moon.webp',
     accent: '#fef08a',
     bg: 'from-amber-300/35 via-yellow-500/25 to-indigo-950/75',
   },
   'ruby-emblem': {
     name: 'Ruby Emblem',
     short: 'Ruby',
+    assetUrl: '/assets/games/slots/trinity/ruby.webp',
     accent: '#fb7185',
     bg: 'from-rose-500/28 via-red-600/18 to-slate-950/65',
   },
   'sapphire-emblem': {
     name: 'Sapphire Emblem',
     short: 'Sapphire',
+    assetUrl: '/assets/games/slots/trinity/sapphire.webp',
     accent: '#38bdf8',
     bg: 'from-sky-500/28 via-blue-600/18 to-slate-950/65',
   },
   'amethyst-emblem': {
     name: 'Amethyst Emblem',
     short: 'Amethyst',
+    assetUrl: '/assets/games/slots/trinity/amethyst.webp',
     accent: '#c084fc',
     bg: 'from-purple-500/28 via-violet-600/18 to-slate-950/65',
   },
   'star-bell': {
     name: 'Golden Bell',
     short: 'Bell',
+    assetUrl: '/assets/games/slots/trinity/bell.webp',
     accent: '#facc15',
     bg: 'from-amber-500/20 via-yellow-600/10 to-slate-950/65',
   },
   'crimson-heart': {
     name: 'Love Charm',
     short: 'Heart',
+    assetUrl: '/assets/games/slots/trinity/heart.webp',
     accent: '#f43f5e',
     bg: 'from-pink-500/20 via-rose-600/10 to-slate-950/65',
   },
   'lunar-ribbon': {
     name: 'Star Ribbon',
     short: 'Ribbon',
+    assetUrl: '/assets/games/slots/trinity/star.webp',
     accent: '#60a5fa',
     bg: 'from-blue-500/20 via-sky-600/10 to-slate-950/65',
   },
   'storm-crystal': {
     name: 'Storm Prism',
     short: 'Prism',
+    assetUrl: '/assets/games/slots/trinity/prism.webp',
     accent: '#22d3ee',
     bg: 'from-cyan-500/20 via-purple-600/10 to-slate-950/65',
   },
@@ -569,9 +581,49 @@ function getAdaptiveQuickStakes(balance: number): AdaptiveStakeOption[] {
 }
 
 // ---------------------------------------------------------------------------
-// Bespoke Crisp SVG Anime-Celestial Symbols (Heroine Crests, Charms & Wild)
+// Painted AAA WebP Anime-Celestial Emblems + Graceful SVG Fallback
 // ---------------------------------------------------------------------------
 
+function TrinitySymbolArt({ id }: { id: SymbolId }) {
+  const meta = SYMBOL_LABELS[id]
+  const assetUrl = meta.assetUrl
+  const [failedSrc, setFailedSrc] = useState<string | null>(null)
+
+  if (failedSrc === assetUrl) {
+    return <TrinitySymbolSvg id={id} />
+  }
+
+  if (id === 'wild') {
+    return (
+      <div className="relative flex h-full w-full items-center justify-center">
+        <img
+          src={assetUrl}
+          alt={meta.name}
+          draggable={false}
+          onError={() => setFailedSrc(assetUrl)}
+          className="h-[88%] w-[88%] -translate-y-[5%] select-none object-contain drop-shadow-[0_4px_10px_rgba(0,0,0,0.55)]"
+        />
+        <span className="pointer-events-none absolute bottom-0 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-amber-100/90 bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 px-1.5 py-[1px] text-[7.5px] font-black uppercase tracking-wider text-slate-950 shadow-[0_2px_8px_rgba(250,204,21,0.75)] sm:px-2 sm:text-[8.5px]">
+          WILD
+        </span>
+      </div>
+    )
+  }
+
+  return (
+    <div className="relative flex h-full w-full items-center justify-center">
+      <img
+        src={assetUrl}
+        alt={meta.name}
+        draggable={false}
+        onError={() => setFailedSrc(assetUrl)}
+        className="h-[92%] w-[92%] select-none object-contain drop-shadow-[0_4px_10px_rgba(0,0,0,0.55)]"
+      />
+    </div>
+  )
+}
+
+// Bespoke Crisp SVG Anime-Celestial Symbols (Heroine Crests, Charms & Wild Fallback)
 function TrinitySymbolSvg({ id }: { id: SymbolId }) {
   switch (id) {
     case 'wild':
@@ -937,7 +989,18 @@ export function MoonlightTrinityGame() {
         wonMult = round2(wonMult + stepWinMult)
         setMatchedCoords(toClear)
         setWildSpawnCoords(toSpawnWild)
-        playSound('slotWinLine', { step: steps - 1 })
+        playSound('slotWinLine', {
+          step: steps - 1,
+          rate: pentatonicRateForStep(steps - 1),
+          volumeScale: Math.min(1.25, 0.92 + (steps - 1) * 0.06),
+        })
+        if (toSpawnWild.size > 0) {
+          playSound('slotSpotDouble', {
+            step: steps,
+            rate: pentatonicRateForStep(steps),
+            volumeScale: 0.58,
+          })
+        }
 
         if (meterAdded > 0) {
           const prevMeter = meter
@@ -967,7 +1030,11 @@ export function MoonlightTrinityGame() {
         setMatchedCoords(new Set())
         setWildSpawnCoords(new Set())
         setBoard(cloneBoard(curBoard))
-        playSound('slotCascade', { step: steps - 1 })
+        playSound('slotCascade', {
+          step: steps,
+          rate: pentatonicRateForStep(steps),
+          volumeScale: Math.min(1.2, 0.94 + (steps - 1) * 0.05),
+        })
 
         mult = Math.min(MAX_CASCADE_MULT, mult + 1)
         setCascadeMult(mult)
@@ -1573,6 +1640,14 @@ export function MoonlightTrinityGame() {
     setAutoRemaining(0)
   }, [])
 
+  useGameSpacebar(
+    () => {
+      autoStopRef.current = false
+      void executeBaseSpin()
+    },
+    !spinning && !fsActive && !pendingBonus && !paytableOpen && !bigWin && stake <= balance,
+  )
+
   // Remaining non-empty tiles count for visual grid-clear suspense!
   const remainingTileCount = useMemo(() => {
     let n = 0
@@ -1923,7 +1998,16 @@ export function MoonlightTrinityGame() {
                                           : 'border-white/10'
                                 }`}
                               >
-                                <TrinitySymbolSvg id={tile.id} />
+                                {(isMatched || isWildSpawn) && !reducedMotion && (
+                                  <motion.div
+                                    aria-hidden="true"
+                                    initial={{ opacity: 0.25, scale: 0.7 }}
+                                    animate={{ opacity: [0.4, 0.95, 0.4], scale: [0.88, 1.12, 0.94] }}
+                                    transition={{ duration: 0.36, repeat: Infinity }}
+                                    className="pointer-events-none absolute inset-0 rounded-lg bg-[radial-gradient(circle,rgba(254,240,138,0.58)_0%,transparent_70%)]"
+                                  />
+                                )}
+                                <TrinitySymbolArt id={tile.id} />
                                 {isWildSpawn && (
                                   <span className="pointer-events-none absolute -top-1.5 right-0 rounded-full bg-amber-300 px-1 text-[8px] font-black text-slate-950 shadow">
                                     +WILD
@@ -2402,7 +2486,7 @@ export function MoonlightTrinityGame() {
                         className="flex items-center gap-2 rounded-xl border border-white/10 bg-slate-900/75 p-2"
                       >
                         <div className="h-10 w-10 shrink-0">
-                          <TrinitySymbolSvg id={id} />
+                          <TrinitySymbolArt id={id} />
                         </div>
                         <div className="min-w-0 text-[10px] leading-tight tabular-nums">
                           <span className="block truncate font-black" style={{ color: meta.accent }}>

@@ -24,6 +24,7 @@ import { formatCompactGc } from '../../core/progressionStore'
 import { nextFloat, nextRoll } from '../../core/rng'
 import type { BetResult, FairnessReceipt, GameSlug } from '../../core/types'
 import { useWalletStore, walletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { Live2DTableHost, type TableHostMood } from '../../ui/Live2DTableHost'
 
@@ -556,6 +557,7 @@ function drawCrystalBlowerCanvas(
 export function MegaBallGame() {
   const balance = useWalletStore((s) => s.balance)
   const storeTurboMode = useWalletStore((s) => s.turboMode)
+  const reducedMotion = useWalletStore((s) => s.reducedMotion)
   const oddsMode = oddsModeStore((s) => s.mode)
   const oddsCfg = getOddsModeConfig(oddsMode)
   const effectiveRtpPct = oddsBoostedRtp(BASE_RTP_PCT, oddsMode)
@@ -950,6 +952,7 @@ export function MegaBallGame() {
 
     // After Ball #20 → Dramatic Golden-Cyan Lightning + Mega Ball Multiplier Wheel!
     const after20Ms = (REGULAR_DRAW_COUNT + 1) * ballIntervalMs + (drawSpeed === 'turbo' ? 140 : 420)
+    let oneAwayAt20 = 0
     scheduleTimeout(() => {
       setPhase('mega-wheel')
       setHostMood('tension')
@@ -961,6 +964,20 @@ export function MegaBallGame() {
         if (evaluateCard(c, set20, null, null, cardValue, oddsMode).oneAwayNumbers.length > 0) {
           oneAwayCount += 1
         }
+      }
+      oneAwayAt20 = oneAwayCount
+
+      // 1 Away! Heartbeat tension chime sequence as the 21st Mega Ball approaches
+      if (oneAwayCount > 0) {
+        playSound('tick', { rate: 0.96, volumeScale: 0.72 })
+        scheduleTimeout(
+          () => playSound('tick', { rate: 1.08, volumeScale: 0.82 }),
+          drawSpeed === 'turbo' ? 140 : 300,
+        )
+        scheduleTimeout(
+          () => playSound('slotBonusIntro', { volumeScale: 0.58 }),
+          drawSpeed === 'turbo' ? 260 : 620,
+        )
       }
 
       setHostCallout(
@@ -983,7 +1000,17 @@ export function MegaBallGame() {
     const wheelStopMs = after20Ms + (drawSpeed === 'turbo' ? 560 : 1450)
     scheduleTimeout(() => {
       setMegaBallMult(rolledMegaMult)
-      playSound('slotWheelLand')
+      playSound('wheelLand')
+      if (oneAwayAt20 > 0) {
+        scheduleTimeout(
+          () => playSound('tick', { rate: 1.2, volumeScale: 0.88 }),
+          drawSpeed === 'turbo' ? 90 : 210,
+        )
+        scheduleTimeout(
+          () => playSound('tick', { rate: 1.34, volumeScale: 0.95 }),
+          drawSpeed === 'turbo' ? 190 : 450,
+        )
+      }
       setHostCallout(
         `MEGA BALL MULTIPLIER LOCKED: ${rolledMegaMult}×! LAUNCHING 21ST BALL...`,
       )
@@ -1133,6 +1160,15 @@ export function MegaBallGame() {
   ])
 
   const isMegaStorm = phase === 'mega-wheel' || phase === 'mega-draw'
+  const isOneAwayHeartbeat = isMegaStorm && liveStats.oneAwayCards > 0
+
+  // Universal Spacebar = Launch 20-Ball Draw (never scrolls page down)
+  useGameSpacebar(() => {
+    if (bigWin) return
+    if (canConfigure && totalStake > 0 && totalStake <= balance) {
+      handleLaunchDraw()
+    }
+  }, true)
 
   return (
     <GameWorkspace
@@ -1363,7 +1399,13 @@ export function MegaBallGame() {
                 </span>
                 <div className="flex items-center gap-2 text-[10px] font-black tabular-nums">
                   {liveStats.oneAwayCards > 0 && phase !== 'settled' && (
-                    <span className="rounded-full border border-amber-300/70 bg-amber-400/20 px-2 py-0.5 text-amber-200">
+                    <span
+                      className={`rounded-full border px-2 py-0.5 text-amber-200 transition ${
+                        isOneAwayHeartbeat
+                          ? 'animate-pulse border-amber-300 bg-amber-400/35 shadow-[0_0_20px_rgba(251,191,36,0.68)]'
+                          : 'border-amber-300/70 bg-amber-400/20'
+                      }`}
+                    >
                       ⚡ {liveStats.oneAwayCards} Card{liveStats.oneAwayCards === 1 ? '' : 's'} 1 AWAY!
                     </span>
                   )}
@@ -1427,9 +1469,11 @@ export function MegaBallGame() {
                   className={`flex shrink-0 items-center justify-center gap-2 rounded-xl border-2 px-3 py-2 sm:flex-col sm:gap-1 ${
                     megaBallNumber !== null
                       ? 'border-amber-300 bg-gradient-to-b from-amber-500/30 to-amber-950/60 shadow-[0_0_24px_rgba(250,204,21,0.5)]'
-                      : isMegaStorm
-                        ? 'border-amber-300/80 bg-amber-500/15 animate-pulse'
-                        : 'border-amber-400/35 bg-slate-950/80'
+                      : isOneAwayHeartbeat
+                        ? 'animate-pulse border-amber-300 bg-gradient-to-b from-amber-500/25 to-rose-950/45 shadow-[0_0_30px_rgba(251,191,36,0.62)] ring-2 ring-amber-300/70'
+                        : isMegaStorm
+                          ? 'border-amber-300/80 bg-amber-500/15 animate-pulse'
+                          : 'border-amber-400/35 bg-slate-950/80'
                   }`}
                 >
                   <span className="text-[9px] font-black uppercase tracking-wider text-amber-300">
@@ -1672,7 +1716,10 @@ export function MegaBallGame() {
                 ) : (
                   <>
                     <Trophy className="h-4 w-4" />
-                    Launch 20-Ball Draw ({formatCompactGc(totalStake)})
+                    <span>Launch 20-Ball Draw ({formatCompactGc(totalStake)})</span>
+                    <kbd className="hidden sm:inline-flex items-center rounded border border-slate-950/25 bg-slate-950/15 px-1.5 py-0.5 font-mono text-[10px] font-black uppercase tracking-wide text-slate-950/85">
+                      Space
+                    </kbd>
                   </>
                 )}
               </button>
@@ -1720,6 +1767,7 @@ export function MegaBallGame() {
           >
             {evaluatedCards.map((ev) => {
               const isOneAway = ev.oneAwayNumbers.length > 0 && phase !== 'settled'
+              const isCardHeartbeat = isOneAway && isMegaStorm
               const isMegaWinner = ev.megaBallCompletedLine
               const hasLines = ev.completedLines > 0
 
@@ -1727,15 +1775,39 @@ export function MegaBallGame() {
                 <motion.div
                   key={ev.card.id}
                   layout
-                  transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+                  animate={
+                    isCardHeartbeat && !reducedMotion
+                      ? {
+                          scale: [1, 1.018, 1, 1.012, 1],
+                          boxShadow: [
+                            '0 0 18px rgba(245,158,11,0.38)',
+                            '0 0 38px rgba(251,191,36,0.78)',
+                            '0 0 20px rgba(245,158,11,0.42)',
+                            '0 0 30px rgba(244,63,94,0.52)',
+                            '0 0 18px rgba(245,158,11,0.38)',
+                          ],
+                        }
+                      : { scale: 1 }
+                  }
+                  transition={
+                    isCardHeartbeat && !reducedMotion
+                      ? {
+                          layout: { duration: 0.25, ease: [0.22, 1, 0.36, 1] },
+                          scale: { duration: 1.05, repeat: Infinity, ease: 'easeInOut' },
+                          boxShadow: { duration: 1.05, repeat: Infinity, ease: 'easeInOut' },
+                        }
+                      : { duration: 0.25, ease: [0.22, 1, 0.36, 1] }
+                  }
                   className={`flex min-w-0 flex-col gap-2 rounded-xl border-2 p-2.5 transition-shadow ${
                     isMegaWinner
                       ? 'border-amber-300 bg-[radial-gradient(circle_at_top,rgba(250,204,21,0.28),transparent_65%),#141024] shadow-[0_0_28px_rgba(250,204,21,0.55)]'
-                      : isOneAway
-                        ? 'border-amber-400/85 bg-[radial-gradient(circle_at_top,rgba(245,158,11,0.18),transparent_62%),#101223] shadow-[0_0_20px_rgba(245,158,11,0.32)]'
-                        : hasLines
-                          ? 'border-emerald-400/75 bg-[radial-gradient(circle_at_top,rgba(16,185,129,0.18),transparent_62%),#0c1622]'
-                          : 'border-white/10 bg-[#0a0f1d]'
+                      : isCardHeartbeat
+                        ? 'border-amber-300 bg-[radial-gradient(circle_at_top,rgba(251,191,36,0.28),transparent_62%),#161228] ring-1 ring-amber-200/70'
+                        : isOneAway
+                          ? 'border-amber-400/85 bg-[radial-gradient(circle_at_top,rgba(245,158,11,0.18),transparent_62%),#101223] shadow-[0_0_20px_rgba(245,158,11,0.32)]'
+                          : hasLines
+                            ? 'border-emerald-400/75 bg-[radial-gradient(circle_at_top,rgba(16,185,129,0.18),transparent_62%),#0c1622]'
+                            : 'border-white/10 bg-[#0a0f1d]'
                   }`}
                 >
                   {/* Card Header: Card #, Live Status & Payout */}
@@ -1750,7 +1822,16 @@ export function MegaBallGame() {
                           ⚡ MEGA {megaBallMult}×!
                         </span>
                       ) : isOneAway ? (
-                        <span className="truncate rounded-full bg-amber-400 px-2 py-0.5 text-[9px] font-black text-slate-950 shadow">
+                        <span
+                          className={`inline-flex items-center gap-1 truncate rounded-full px-2 py-0.5 text-[9px] font-black text-slate-950 shadow ${
+                            isCardHeartbeat
+                              ? 'bg-gradient-to-r from-amber-300 via-yellow-200 to-amber-400 shadow-[0_0_12px_rgba(253,224,71,0.85)]'
+                              : 'bg-amber-400'
+                          }`}
+                        >
+                          {isCardHeartbeat && (
+                            <span className="h-1.5 w-1.5 animate-ping rounded-full bg-rose-600" />
+                          )}
                           1 AWAY!
                         </span>
                       ) : hasLines ? (

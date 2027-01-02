@@ -24,6 +24,7 @@ import {
 import { nextInt, nextRoll, shuffle } from '../../core/rng'
 import type { BetResult, GameSlug } from '../../core/types'
 import { useWalletStore, walletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { Live2DTableHost, type TableHostMood } from '../../ui/Live2DTableHost'
 
@@ -1213,7 +1214,7 @@ export function CrazyWheelGame() {
           mainRafRef.current = null
           flapperAngleRef.current = 0
           setLandedSpot(targetSpot)
-          playSound('slotWheelLand')
+          playSound('wheelLand')
 
           const spotSpec = SPOT_BY_ID[targetSpot]
           const topBoost = topSlotMatched ? lockedTopSlot.multiplier : 1
@@ -1442,7 +1443,7 @@ export function CrazyWheelGame() {
           megaRafRef.current = window.requestAnimationFrame(stepMega)
         } else {
           megaRafRef.current = null
-          playSound('slotWheelLand')
+          playSound('wheelLand')
           const landedWedge = wedges[landedIdx]
           if (landedWedge.kind === 'double' || landedWedge.kind === 'triple') {
             playSound('slotThunder')
@@ -1493,6 +1494,30 @@ export function CrazyWheelGame() {
     },
     [scheduleTimeout, settleRound, turboMode],
   )
+
+  // Universal Spacebar = Spin Showdown Wheel / Trigger Active Bonus Action (never scrolls page down)
+  useGameSpacebar(() => {
+    if (bigWin) return
+    if (phase === 'bonus' && activeBonus) {
+      if (activeBonus.kind === 'coin-flip' && activeBonus.stage === 'ready') {
+        handleTriggerCoinFlip()
+      } else if (activeBonus.kind === 'pachinko' && activeBonus.stage === 'ready') {
+        handleStartPachinko()
+      } else if (activeBonus.kind === 'crazy-wheel' && activeBonus.stage === 'pick-flapper') {
+        runMegaWheelSpin(
+          activeBonus.wedges,
+          activeBonus.chosenFlapper,
+          activeBonus.scaleFactor,
+          activeBonus.spinCount,
+          activeBonus.topBoost,
+        )
+      }
+      return
+    }
+    if (canBet && totalStake > 0 && totalStake <= balance) {
+      handleSpinWheel()
+    }
+  }, true)
 
   return (
     <GameWorkspace
@@ -1743,11 +1768,16 @@ export function CrazyWheelGame() {
                         className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-amber-300 to-amber-500 px-6 py-3 text-sm font-black text-slate-950 shadow-lg transition hover:brightness-110 disabled:opacity-45"
                       >
                         <Coins className="h-4 w-4" />
-                        {activeBonus.stage === 'ready'
-                          ? 'Flip the Coin!'
-                          : activeBonus.stage === 'flipping'
-                            ? 'Flipping...'
-                            : `${activeBonus.winningSide.toUpperCase()} WINS!`}
+                        <span>
+                          {activeBonus.stage === 'ready'
+                            ? 'Flip the Coin!'
+                            : activeBonus.stage === 'flipping'
+                              ? 'Flipping...'
+                              : `${activeBonus.winningSide.toUpperCase()} WINS!`}
+                        </span>
+                        <kbd className="hidden sm:inline-flex items-center rounded border border-slate-950/25 bg-slate-950/15 px-1.5 py-0.5 font-mono text-[10px] font-black uppercase tracking-wide text-slate-950/85">
+                          Space
+                        </kbd>
                       </button>
                     </div>
                   )}
@@ -1848,9 +1878,12 @@ export function CrazyWheelGame() {
                           <button
                             type="button"
                             onClick={handleStartPachinko}
-                            className="rounded-xl bg-gradient-to-r from-pink-500 to-fuchsia-500 px-4 py-2 text-xs font-black text-white shadow-lg hover:brightness-110"
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-pink-500 to-fuchsia-500 px-4 py-2 text-xs font-black text-white shadow-lg hover:brightness-110"
                           >
-                            Drop Glowing Puck!
+                            <span>Drop Glowing Puck!</span>
+                            <kbd className="hidden sm:inline-flex items-center rounded border border-white/30 bg-black/20 px-1.5 py-0.5 font-mono text-[9.5px] font-black uppercase tracking-wide text-white/90">
+                              Space
+                            </kbd>
                           </button>
                         )}
                       </div>
@@ -2020,7 +2053,10 @@ export function CrazyWheelGame() {
                             className="mt-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-300 via-amber-400 to-rose-500 px-4 py-2.5 text-xs font-black text-slate-950 shadow-lg transition hover:brightness-110 disabled:opacity-45"
                           >
                             <Disc3 className="h-4 w-4" />
-                            Spin Mega Wheel!
+                            <span>Spin Mega Wheel!</span>
+                            <kbd className="hidden sm:inline-flex items-center rounded border border-slate-950/25 bg-slate-950/15 px-1.5 py-0.5 font-mono text-[9.5px] font-black uppercase tracking-wide text-slate-950/85">
+                              Space
+                            </kbd>
                           </button>
                         </div>
                       </div>
@@ -2222,13 +2258,18 @@ export function CrazyWheelGame() {
                       className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#00e701] to-[#00b84c] px-6 py-3 text-sm font-black text-slate-950 shadow-[0_0_26px_rgba(0,231,1,0.35)] transition hover:brightness-110 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45 sm:w-auto"
                     >
                       <Trophy className="h-4 w-4" />
-                      {!canBet
-                        ? phase === 'top-slot'
-                          ? 'Top Slot Rolling...'
-                          : 'Wheel Spinning...'
-                        : totalStake > 0
-                          ? `Spin Showdown Wheel (${formatCredits(totalStake)})`
-                          : 'Place Chips to Spin'}
+                      <span>
+                        {!canBet
+                          ? phase === 'top-slot'
+                            ? 'Top Slot Rolling...'
+                            : 'Wheel Spinning...'
+                          : totalStake > 0
+                            ? `Spin Showdown Wheel (${formatCredits(totalStake)})`
+                            : 'Place Chips to Spin'}
+                      </span>
+                      <kbd className="hidden sm:inline-flex items-center rounded border border-slate-950/25 bg-slate-950/15 px-1.5 py-0.5 font-mono text-[10px] font-black uppercase tracking-wide text-slate-950/85">
+                        Space
+                      </kbd>
                     </button>
                   </div>
                 </motion.div>

@@ -13,8 +13,16 @@ import {
   oddsWinChance,
 } from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import type { BetResult } from '../../core/types'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
+
+function readDockStake(fallback: number): number {
+  if (typeof document === 'undefined') return fallback
+  const el = document.getElementById('stake-drill') as HTMLInputElement | null
+  const val = Number(el?.value)
+  return Number.isFinite(val) && val > 0 ? val : fallback
+}
 
 function makeResult(
   stake: number,
@@ -179,6 +187,18 @@ export function DrillGame() {
     const timer = window.setInterval(drill, turboMode ? 420 : reducedMotion ? 700 : 1100)
     return () => window.clearInterval(timer)
   }, [active, drill, reducedMotion, turboMode])
+
+  useGameSpacebar(() => {
+    if (bigWin) {
+      setBigWin(null)
+      return
+    }
+    if (active) {
+      settle(true)
+      return
+    }
+    startRound(readDockStake(stake || 10))
+  }, true)
 
   const depthProgress = Math.min(1, Math.max(0, depth / Math.max(1, depthTarget)))
   const stratum = useMemo(() => getStratum(depthProgress), [depthProgress])

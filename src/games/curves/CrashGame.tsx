@@ -15,6 +15,7 @@ import { nextRange, nextRoll } from '../../core/rng'
 import { bgmEngine, playSound } from '../../core/audio'
 import { getOddsModeConfig, oddsBoostedRtp, oddsModeStore } from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import type { BetResult } from '../../core/types'
 
 type FeedEntry = {
@@ -333,6 +334,20 @@ export function CrashGame() {
       autoResolveRef.current = resolve
     })
   }, [startRound])
+
+  useGameSpacebar(() => {
+    if (bigWin) {
+      setBigWin(null)
+      return
+    }
+    if (active && !crashed) {
+      collectReturn()
+      return
+    }
+    if (!active) {
+      startRound(readDockStake(lastStakeRef.current))
+    }
+  }, Boolean(bigWin) || !active || !crashed)
 
   return (
     <GameWorkspace

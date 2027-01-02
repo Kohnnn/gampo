@@ -9,7 +9,15 @@ import { playSound } from '../../core/audio'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { oddsModeStore, oddsPayoutMultiplier } from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
+
+function readDockStake(fallback: number): number {
+  if (typeof document === 'undefined') return fallback
+  const el = document.getElementById('stake-snakes') as HTMLInputElement | null
+  const val = Number(el?.value)
+  return Number.isFinite(val) && val > 0 ? val : fallback
+}
 import { LaneBoard, type Lane } from '../../engines/grid'
 
 const MULTIPLIERS = [1, 1.12, 1.28, 1.5, 1.8, 2.2, 2.8, 3.6, 4.8, 6.4]
@@ -155,6 +163,26 @@ export function SnakesGame() {
     playSound('cashout')
     finish(payout, true, `Path secured at ${formatMultiplier(multiplier)}.`)
   }
+
+  useGameSpacebar(
+    () => {
+      if (bigWin) {
+        setBigWin(null)
+        return
+      }
+      if (active) {
+        rollDice()
+        return
+      }
+      start(readDockStake(stake))
+    },
+    true,
+    {
+      onShiftTrigger: () => {
+        if (active && position > 0) cashOut()
+      },
+    },
+  )
 
   return (
     <GameWorkspace

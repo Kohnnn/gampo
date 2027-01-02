@@ -10,6 +10,7 @@ import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { oddsBoostedRtp, oddsModeStore, oddsWinChance } from '../../core/oddsModeStore'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
 import { useWalletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import type { BetResult } from '../../core/types'
 
 const LADDER_STEPS = [1, 2, 3, 4, 5, 6, 7, 8] as const
@@ -218,6 +219,28 @@ export function FlipGame() {
 
   const canFlipAgain = active && !spinning && landed
   const canCashOut = active && !spinning && streak > 0
+
+  useGameSpacebar(
+    () => {
+      if (bigWin) {
+        setBigWin(null)
+        return
+      }
+      if (canCashOut) {
+        cashOut()
+        return
+      }
+      if (!active && !spinning) {
+        onPlay(readDockStake(lastStakeRef.current))
+      }
+    },
+    Boolean(bigWin) || (!active && !spinning) || canCashOut,
+    {
+      onShiftTrigger: () => {
+        if (canFlipAgain) triggerFlip(choice)
+      },
+    },
+  )
 
   return (
     <GameWorkspace

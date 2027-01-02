@@ -9,7 +9,15 @@ import { playSound } from '../../core/audio'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { oddsModeStore, oddsPayoutMultiplier, oddsWinChance } from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
+
+function readDockStake(fallback: number): number {
+  if (typeof document === 'undefined') return fallback
+  const el = document.getElementById('stake-moles') as HTMLInputElement | null
+  const val = Number(el?.value)
+  return Number.isFinite(val) && val > 0 ? val : fallback
+}
 import { GridTileBoard, type GridTile, type GridTileKind } from '../../engines/grid'
 
 const EMPTY_GRID: GridTile[] = Array.from({ length: 9 }, (_, index) => ({ id: index, kind: 'hidden' }))
@@ -120,6 +128,20 @@ export function MolesGame() {
     playSound('cashout')
     finish(payout, true, `Gem streak secured at ${formatMultiplier(multiplier)}.`)
   }
+
+  useGameSpacebar(() => {
+    if (bigWin) {
+      setBigWin(null)
+      return
+    }
+    if (active && hits > 0) {
+      cashOut()
+      return
+    }
+    if (!active) {
+      start(readDockStake(stake))
+    }
+  }, Boolean(bigWin) || !active || hits > 0)
 
   return (
     <GameWorkspace

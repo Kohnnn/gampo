@@ -6,55 +6,64 @@ import {
   ArrowUpRight,
   CandlestickChart,
   Flame,
+  Keyboard,
+  Layers,
   LineChart,
+  Radio,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
   Target,
   TrendingDown,
   TrendingUp,
+  WifiOff,
+  X,
   Zap,
 } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
+import { getGame } from '../../core/catalog'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
+import {
+  formatAssetPrice,
+  LIVE_ASSET_MAP,
+  LIVE_ASSETS,
+  useLiveMarketFeed,
+  type LiveAssetId,
+  type LiveAssetMeta,
+  type LiveTickEvent,
+} from '../../core/liveMarketFeed'
 import { getFairnessState, nextRoll, verifyRoll } from '../../core/rng'
 import { bgmEngine, playSound } from '../../core/audio'
 import { getOddsModeConfig, oddsBoostedRtp, oddsModeStore } from '../../core/oddsModeStore'
-import { useWalletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
+import { useWalletStore, walletStore } from '../../core/walletStore'
 import type { BetResult, FairnessReceipt, GameSlug } from '../../core/types'
 
 const GAME_SLUG = 'leverage-arena' as GameSlug
-const BASE_RTP_PCT = 96.5
-const MAX_CANDLES = 56
+const CATALOG_BASE_RTP_PCT = getGame(GAME_SLUG).rtpPct
+const MAX_CANDLES = 60
 const TICKS_PER_CANDLE = 6
+const MAX_OPEN_POSITIONS = 3
 
-type MarketId = 'BTC-SIM' | 'ETH-SIM' | 'SOL-SIM' | 'GOLD-SIM'
+type FeedMode = 'live' | 'sim'
 type TradeDirection = 'LONG' | 'SHORT'
 type ChartDisplayMode = 'hybrid' | 'candles' | 'line'
-
-interface MarketSpec {
-  id: MarketId
-  name: string
-  badge: string
-  basePrice: number
-  tickVol: number
-  decimals: number
-  accentHex: string
-  glowRgba: string
-}
+type SettleReason = 'closed' | 'tp' | 'sl' | 'liquidated'
 
 interface Candle {
   open: number
   high: number
   low: number
   close: number
-  tickIndex: number
+  time: number
 }
 
 interface ActivePosition {
   id: string
-  market: MarketId
+  slotNumber: number
+  assetId: LiveAssetId
+  feedMode: FeedMode
   direction: TradeDirection
   margin: number
   leverage: number
@@ -62,6 +71,8 @@ interface ActivePosition {
   liquidationPrice: number
   takeProfitPct: number | null
   takeProfitPrice: number | null
+  stopLossPct: number | null
+  stopLossPrice: number | null
   houseEdge: number
   openedAt: number
   openedTick: number
@@ -70,7 +81,8 @@ interface ActivePosition {
 
 interface ClosedTradeEntry {
   id: string
-  market: MarketId
+  assetId: LiveAssetId
+  feedMode: FeedMode
   direction: TradeDirection
   leverage: number
   margin: number
@@ -80,13 +92,13 @@ interface ClosedTradeEntry {
   pnl: number
   effectiveMultiplier: number
   roiPct: number
-  reason: 'closed' | 'tp' | 'liquidated'
+  reason: SettleReason
   nonce: number
   createdAt: number
 }
 
 interface ShockwaveBurst {
-  kind: 'liquidated' | 'cashout' | 'tp'
+  kind: SettleReason
   xRatio: number
   price: number
   startedAt: number
@@ -100,67 +112,15 @@ interface QuickMarginChip {
   isPct?: boolean
 }
 
-const MARKETS: readonly MarketSpec[] = [
-  {
-    id: 'BTC-SIM',
-    name: 'Alpha Index Sim',
-    badge: 'High Vol',
-    basePrice: 96420,
-    tickVol: 0.00044,
-    decimals: 2,
-    accentHex: '#f5a623',
-    glowRgba: 'rgba(245, 166, 35, 0.25)',
-  },
-  {
-    id: 'ETH-SIM',
-    name: 'Beta Index Sim',
-    badge: 'Swift Vol',
-    basePrice: 3420,
-    tickVol: 0.00052,
-    decimals: 2,
-    accentHex: '#38bdf8',
-    glowRgba: 'rgba(56, 189, 248, 0.25)',
-  },
-  {
-    id: 'SOL-SIM',
-    name: 'Gamma Index Sim',
-    badge: 'Turbo Vol',
-    basePrice: 188.5,
-    tickVol: 0.00066,
-    decimals: 3,
-    accentHex: '#00e701',
-    glowRgba: 'rgba(0, 231, 1, 0.25)',
-  },
-  {
-    id: 'GOLD-SIM',
-    name: 'Bullion Index Sim',
-    badge: 'Steady Vol',
-    basePrice: 2740,
-    tickVol: 0.0003,
-    decimals: 2,
-    accentHex: '#fde047',
-    glowRgba: 'rgba(253, 224, 71, 0.24)',
-  },
-] as const
-
-const MARKET_BY_ID: Record<MarketId, MarketSpec> = {
-  'BTC-SIM': MARKETS[0],
-  'ETH-SIM': MARKETS[1],
-  'SOL-SIM': MARKETS[2],
-  'GOLD-SIM': MARKETS[3],
-}
-
 const LEVERAGE_STOPS = [10, 25, 50, 100, 250, 500, 1000] as const
 type LeverageStop = (typeof LEVERAGE_STOPS)[number]
 
 const TP_PRESETS: readonly (number | null)[] = [null, 50, 100, 300, 1000]
+const SL_PRESETS: readonly (number | null)[] = [null, 25, 50, 75]
 
-function formatIndexPrice(value: number, decimals: number): string {
-  if (!Number.isFinite(value)) return '0.00'
-  return value.toLocaleString('en-US', {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
-  })
+function formatQuotePrice(value: number, decimals: number, showPrefix = true): string {
+  const formatted = formatAssetPrice(value, decimals)
+  return showPrefix ? `$${formatted}` : formatted
 }
 
 function formatCompactCredits(value: number): string {
@@ -218,78 +178,102 @@ function getAdaptiveQuickMargins(balance: number): QuickMarginChip[] {
 
 /**
  * Deterministic seeded price-tick step driven strictly by SHA-256 `verifyRoll`
- * from `src/core/rng.ts`. Produces realistic candle wicks, volatility clusters,
- * and gentle mean-reversion around the synthetic index anchor.
+ * from `src/core/rng.ts`. Used exclusively in SIM TURBO mode.
  */
 function deterministicTickStep(
   streamSeed: string,
-  market: MarketSpec,
+  asset: LiveAssetMeta,
   tickIndex: number,
   prevPrice: number,
   prevMomentum: number,
 ): { nextPrice: number; nextMomentum: number; wickUp: number; wickDown: number } {
-  const u1 = Math.max(1e-7, verifyRoll(streamSeed, market.id, tickIndex, 'lev:u1'))
-  const u2 = verifyRoll(streamSeed, market.id, tickIndex, 'lev:u2')
-  const u3 = verifyRoll(streamSeed, market.id, tickIndex, 'lev:u3')
+  const u1 = Math.max(1e-7, verifyRoll(streamSeed, asset.id, tickIndex, 'lev:u1'))
+  const u2 = verifyRoll(streamSeed, asset.id, tickIndex, 'lev:u2')
+  const u3 = verifyRoll(streamSeed, asset.id, tickIndex, 'lev:u3')
 
-  // Box-Muller normal variate from two deterministic SHA-256 uniform rolls
   const gaussian = Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2)
   const clampedZ = Math.max(-3.3, Math.min(3.3, gaussian))
-
-  // Volatility cluster burst on ~8% of ticks for exhilarating wick action
   const burstMultiplier = u3 > 0.92 ? 1.85 : u3 < 0.08 ? 0.62 : 1.0
 
-  // Gentle mean reversion keeps the synthetic practice index anchored sensibly
-  const deviation = (prevPrice - market.basePrice) / market.basePrice
+  const basePrice = asset.fallbackBasePrice
+  const deviation = (prevPrice - basePrice) / basePrice
   const meanReversion = -deviation * 0.008
 
-  // Subtle short-term momentum persistence
-  const nextMomentum = prevMomentum * 0.42 + clampedZ * market.tickVol * 0.24
-  const pctChange = clampedZ * market.tickVol * burstMultiplier + nextMomentum + meanReversion
+  const nextMomentum = prevMomentum * 0.42 + clampedZ * asset.simTickVol * 0.24
+  const pctChange = clampedZ * asset.simTickVol * burstMultiplier + nextMomentum + meanReversion
 
-  const minFloor = market.basePrice * 0.45
-  const maxCeil = market.basePrice * 1.95
+  const minFloor = basePrice * 0.45
+  const maxCeil = basePrice * 1.95
   const nextPrice = Math.min(maxCeil, Math.max(minFloor, prevPrice * (1 + pctChange)))
 
-  const wickSpread = Math.abs(clampedZ) * market.tickVol * 0.42 * prevPrice
+  const wickSpread = Math.abs(clampedZ) * asset.simTickVol * 0.42 * prevPrice
   const wickUp = Math.max(prevPrice, nextPrice) + wickSpread * (0.3 + u2 * 0.7)
-  const wickDown = Math.max(minFloor, Math.min(prevPrice, nextPrice) - wickSpread * (0.3 + (1 - u2) * 0.7))
+  const wickDown = Math.max(
+    minFloor,
+    Math.min(prevPrice, nextPrice) - wickSpread * (0.3 + (1 - u2) * 0.7),
+  )
 
   return { nextPrice, nextMomentum, wickUp, wickDown }
 }
 
-function buildInitialHistory(
+function buildInitialSimHistory(
   streamSeed: string,
-  market: MarketSpec,
+  asset: LiveAssetMeta,
 ): { candles: Candle[]; price: number; momentum: number; tickIndex: number; subTick: number } {
   const candles: Candle[] = []
-  let price = market.basePrice
+  let price = asset.fallbackBasePrice
   let momentum = 0
   let tickIndex = 0
+  const now = Date.now()
 
-  for (let c = 0; c < 44; c += 1) {
+  for (let c = 0; c < 46; c += 1) {
     const open = price
     let high = price
     let low = price
     for (let s = 0; s < TICKS_PER_CANDLE; s += 1) {
       tickIndex += 1
-      const step = deterministicTickStep(streamSeed, market, tickIndex, price, momentum)
+      const step = deterministicTickStep(streamSeed, asset, tickIndex, price, momentum)
       price = step.nextPrice
       momentum = step.nextMomentum
       if (step.wickUp > high) high = step.wickUp
       if (step.wickDown < low) low = step.wickDown
     }
-    candles.push({ open, high, low, close: price, tickIndex })
+    candles.push({ open, high, low, close: price, time: now - (46 - c) * 1000 })
   }
 
   return { candles, price, momentum, tickIndex, subTick: 0 }
 }
 
-function computePositionMetrics(position: ActivePosition, livePrice: number) {
+function computeStopLossPrice(
+  entryPrice: number,
+  direction: TradeDirection,
+  leverage: number,
+  houseEdge: number,
+  stopLossPct: number | null,
+): number | null {
+  if (stopLossPct === null || stopLossPct <= 0) return null
+  // Solve effectiveMultiplier = 1 + rawMovePct * leverage - houseEdge = 1 - stopLossPct/100
+  const adverseMove = Math.max(0.00001, (stopLossPct / 100 - houseEdge) / leverage)
+  return direction === 'LONG' ? entryPrice * (1 - adverseMove) : entryPrice * (1 + adverseMove)
+}
+
+function computeTakeProfitPrice(
+  entryPrice: number,
+  direction: TradeDirection,
+  leverage: number,
+  houseEdge: number,
+  takeProfitPct: number | null,
+): number | null {
+  if (takeProfitPct === null || takeProfitPct <= 0) return null
+  const gainMove = (takeProfitPct / 100 + houseEdge) / leverage
+  return direction === 'LONG' ? entryPrice * (1 + gainMove) : entryPrice * (1 - gainMove)
+}
+
+function computePositionMetrics(position: ActivePosition, currentPrice: number) {
   const rawMovePct =
     position.direction === 'LONG'
-      ? (livePrice - position.entryPrice) / position.entryPrice
-      : (position.entryPrice - livePrice) / position.entryPrice
+      ? (currentPrice - position.entryPrice) / position.entryPrice
+      : (position.entryPrice - currentPrice) / position.entryPrice
 
   const effectiveMultiplier = Math.max(0, 1 + rawMovePct * position.leverage - position.houseEdge)
   const currentReturn = round2(position.margin * effectiveMultiplier)
@@ -298,13 +282,14 @@ function computePositionMetrics(position: ActivePosition, livePrice: number) {
 
   const distToLiqPct =
     position.direction === 'LONG'
-      ? ((livePrice - position.liquidationPrice) / livePrice) * 100
-      : ((position.liquidationPrice - livePrice) / livePrice) * 100
+      ? ((currentPrice - position.liquidationPrice) / Math.max(1e-9, currentPrice)) * 100
+      : ((position.liquidationPrice - currentPrice) / Math.max(1e-9, currentPrice)) * 100
 
   const initialLiqGapPct =
-    (Math.abs(position.entryPrice - position.liquidationPrice) / position.entryPrice) * 100
+    (Math.abs(position.entryPrice - position.liquidationPrice) / Math.max(1e-9, position.entryPrice)) * 100
 
-  const safetyRatio = initialLiqGapPct > 0 ? Math.max(0, Math.min(1, distToLiqPct / initialLiqGapPct)) : 0
+  const safetyRatio =
+    initialLiqGapPct > 0 ? Math.max(0, Math.min(1, distToLiqPct / initialLiqGapPct)) : 0
 
   return {
     effectiveMultiplier,
@@ -325,28 +310,34 @@ export function LeverageArenaGame() {
 
   const oddsMode = oddsModeStore((s) => s.mode)
   const oddsCfg = getOddsModeConfig(oddsMode)
-  const effectiveRtpPct = oddsBoostedRtp(BASE_RTP_PCT, oddsMode)
+  // Single source of truth shared with GameWorkspace (catalog.ts) — zero conflicting RTP numbers
+  const effectiveRtpPct = oddsBoostedRtp(CATALOG_BASE_RTP_PCT, oddsMode)
   const houseEdge = useMemo(
     () => Math.max(0.004, Number((1 - effectiveRtpPct / 100).toFixed(4))),
     [effectiveRtpPct],
   )
 
-  const [marketId, setMarketId] = useState<MarketId>('BTC-SIM')
+  const [feedMode, setFeedMode] = useState<FeedMode>(() =>
+    typeof navigator !== 'undefined' && navigator.onLine === false ? 'sim' : 'live',
+  )
+  const [assetId, setAssetId] = useState<LiveAssetId>('BTC')
   const [direction, setDirection] = useState<TradeDirection>('LONG')
   const [margin, setMargin] = useState<number>(25)
   const [leverageIndex, setLeverageIndex] = useState<number>(4) // default 250x
   const [takeProfitPct, setTakeProfitPct] = useState<number | null>(100)
+  const [stopLossPct, setStopLossPct] = useState<number | null>(50)
   const [chartMode, setChartMode] = useState<ChartDisplayMode>('hybrid')
+  const [quickCloseOnSpace, setQuickCloseOnSpace] = useState<boolean>(true)
 
-  const [position, setPosition] = useState<ActivePosition | null>(null)
-  const [livePrice, setLivePrice] = useState<number>(MARKETS[0].basePrice)
-  const [sessionChangePct, setSessionChangePct] = useState<number>(0)
+  const [positions, setPositions] = useState<ActivePosition[]>([])
+  const [livePrice, setLivePrice] = useState<number>(LIVE_ASSET_MAP.BTC.fallbackBasePrice)
+  const [simChangePct, setSimChangePct] = useState<number>(0)
   const [results, setResults] = useState<BetResult[]>([])
   const [tradeTape, setTradeTape] = useState<ClosedTradeEntry[]>([])
   const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [statusBanner, setStatusBanner] = useState<{
     id: number
-    kind: 'liquidated' | 'cashout' | 'tp' | 'info'
+    kind: SettleReason | 'info'
     text: string
     detail: string
   } | null>(null)
@@ -360,39 +351,48 @@ export function LeverageArenaGame() {
     return { seedHash: f.serverSeed.slice(0, 12), clientSeed: f.clientSeed, nonce: f.nonce, tick: 0 }
   })
 
-  const market = MARKET_BY_ID[marketId]
+  const asset = LIVE_ASSET_MAP[assetId]
   const leverage: LeverageStop = LEVERAGE_STOPS[leverageIndex] ?? 100
   const quickMargins = useMemo(() => getAdaptiveQuickMargins(balance), [balance])
 
-  // Refs for 60fps canvas rendering without unnecessary React re-renders
+  // Refs for 60fps canvas rendering & exact zero-drift price locking
   const canvasHostRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const feedModeRef = useRef<FeedMode>(feedMode)
+  const assetIdRef = useRef<LiveAssetId>(assetId)
   const streamSeedRef = useRef<string>('')
   const candlesRef = useRef<Candle[]>([])
-  const priceRef = useRef<number>(MARKETS[0].basePrice)
-  const displayPriceRef = useRef<number>(MARKETS[0].basePrice)
-  const anchorPriceRef = useRef<number>(MARKETS[0].basePrice)
+  const priceRef = useRef<number>(LIVE_ASSET_MAP.BTC.fallbackBasePrice)
+  const anchorPriceRef = useRef<number>(LIVE_ASSET_MAP.BTC.fallbackBasePrice)
   const momentumRef = useRef<number>(0)
   const tickIndexRef = useRef<number>(0)
   const subTickRef = useRef<number>(0)
   const yBoundsRef = useRef<{ min: number; max: number } | null>(null)
-  const positionRef = useRef<ActivePosition | null>(null)
+  const positionsRef = useRef<ActivePosition[]>([])
   const burstRef = useRef<ShockwaveBurst | null>(null)
   const bannerTimerRef = useRef<number | null>(null)
   const bonusBgmRef = useRef<boolean>(false)
+  const lastPriceCommitRef = useRef<number>(0)
+  const trailingPriceTimerRef = useRef<number | null>(null)
 
-  positionRef.current = position
+  feedModeRef.current = feedMode
+  assetIdRef.current = assetId
+  positionsRef.current = positions
 
   const showBanner = useCallback(
-    (kind: 'liquidated' | 'cashout' | 'tp' | 'info', text: string, detail: string) => {
+    (kind: SettleReason | 'info', text: string, detail: string) => {
       if (bannerTimerRef.current !== null) {
         window.clearTimeout(bannerTimerRef.current)
+      }
+      if (trailingPriceTimerRef.current !== null) {
+        window.clearTimeout(trailingPriceTimerRef.current)
+        trailingPriceTimerRef.current = null
       }
       setStatusBanner({ id: Date.now(), kind, text, detail })
       bannerTimerRef.current = window.setTimeout(() => {
         setStatusBanner(null)
         bannerTimerRef.current = null
-      }, turboMode ? 1600 : 3200)
+      }, turboMode ? 1700 : 3200)
     },
     [turboMode],
   )
@@ -402,42 +402,35 @@ export function LeverageArenaGame() {
       if (bannerTimerRef.current !== null) {
         window.clearTimeout(bannerTimerRef.current)
       }
+      if (trailingPriceTimerRef.current !== null) {
+        window.clearTimeout(trailingPriceTimerRef.current)
+        trailingPriceTimerRef.current = null
+      }
+      // Protect any open practice margin on navigation away
+      const stranded = positionsRef.current
+      if (stranded.length > 0) {
+        positionsRef.current = []
+        const markPrice = priceRef.current
+        for (const pos of stranded) {
+          const m = computePositionMetrics(pos, markPrice)
+          walletStore.getState().creditReturn(m.currentReturn, GAME_SLUG, {
+            action: 'auto-close-unmount',
+            assetId: pos.assetId,
+            multiplier: m.effectiveMultiplier,
+          })
+        }
+      }
     }
   }, [])
 
-  // Initialize deterministic market history whenever symbol changes (only allowed while flat)
-  useEffect(() => {
-    const spec = MARKET_BY_ID[marketId]
-    const receipt = nextRoll(`leverage-arena:stream:${marketId}`)
-    const seed = receipt.digest ?? `${receipt.serverSeedHash}:${receipt.clientSeed}:${receipt.nonce}`
-    streamSeedRef.current = seed
-
-    const init = buildInitialHistory(seed, spec)
-    candlesRef.current = init.candles
-    priceRef.current = init.price
-    displayPriceRef.current = init.price
-    anchorPriceRef.current = init.candles[0]?.open ?? spec.basePrice
-    momentumRef.current = init.momentum
-    tickIndexRef.current = init.tickIndex
-    subTickRef.current = init.subTick
-    yBoundsRef.current = null
-    burstRef.current = null
-
-    setLivePrice(init.price)
-    setSessionChangePct(round2(((init.price - anchorPriceRef.current) / anchorPriceRef.current) * 100))
-    setStreamMeta({
-      seedHash: receipt.serverSeedHash.slice(0, 12),
-      clientSeed: receipt.clientSeed.slice(0, 12),
-      nonce: receipt.nonce,
-      tick: init.tickIndex,
-    })
-  }, [marketId])
-
   const settlePosition = useCallback(
-    (activePos: ActivePosition, exitPrice: number, reason: 'closed' | 'tp' | 'liquidated') => {
-      if (!positionRef.current || positionRef.current.id !== activePos.id) return
-      positionRef.current = null
-      setPosition(null)
+    (activePos: ActivePosition, exitPrice: number, reason: SettleReason, silent = false) => {
+      const currentList = positionsRef.current
+      if (!currentList.some((p) => p.id === activePos.id)) return
+
+      const nextList = currentList.filter((p) => p.id !== activePos.id)
+      positionsRef.current = nextList
+      setPositions(nextList)
 
       const metrics = computePositionMetrics(activePos, exitPrice)
       const finalMult = reason === 'liquidated' ? 0 : metrics.effectiveMultiplier
@@ -446,7 +439,8 @@ export function LeverageArenaGame() {
       const roiPct = reason === 'liquidated' ? -100 : round2((finalMult - 1) * 100)
 
       creditReturn(payout, GAME_SLUG, {
-        market: activePos.market,
+        assetId: activePos.assetId,
+        feedMode: activePos.feedMode,
         direction: activePos.direction,
         leverage: activePos.leverage,
         entryPrice: activePos.entryPrice,
@@ -457,52 +451,75 @@ export function LeverageArenaGame() {
       })
 
       const now = Date.now()
-      const spec = MARKET_BY_ID[activePos.market]
-      if (reason === 'liquidated') {
-        playSound('explode')
-        burstRef.current = {
-          kind: 'liquidated',
-          xRatio: 0.86,
-          price: activePos.liquidationPrice,
-          startedAt: performance.now(),
-          label: 'LIQUIDATED',
-          sublabel: `-${formatCredits(activePos.margin)}`,
-        }
-        showBanner(
-          'liquidated',
-          `LIQUIDATED · ${activePos.direction} ${activePos.leverage}×`,
-          `Crossed ${formatIndexPrice(activePos.liquidationPrice, spec.decimals)} · -${formatCredits(activePos.margin)}`,
-        )
-      } else {
-        const wonProfit = pnl > 0
-        if (finalMult >= getBigWinThreshold('crash')) {
-          setBigWin({ amount: payout, multiplier: round2(finalMult) })
-          playSound('bigwin')
-        } else if (wonProfit) {
-          playSound('cashout')
+      const spec = LIVE_ASSET_MAP[activePos.assetId]
+      const showPrefix = activePos.feedMode === 'live'
+
+      if (!silent) {
+        if (reason === 'liquidated') {
+          playSound('explode')
+          burstRef.current = {
+            kind: 'liquidated',
+            xRatio: 0.86,
+            price: activePos.liquidationPrice,
+            startedAt: performance.now(),
+            label: `#${activePos.slotNumber} LIQUIDATED`,
+            sublabel: `-${formatCredits(activePos.margin)}`,
+          }
+          showBanner(
+            'liquidated',
+            `#${activePos.slotNumber} LIQUIDATED · ${activePos.direction} ${activePos.leverage}×`,
+            `Crossed ${formatQuotePrice(activePos.liquidationPrice, spec.decimals, showPrefix)} · -${formatCredits(activePos.margin)}`,
+          )
+        } else if (reason === 'sl') {
+          playSound('lose')
+          burstRef.current = {
+            kind: 'sl',
+            xRatio: 0.86,
+            price: exitPrice,
+            startedAt: performance.now(),
+            label: `#${activePos.slotNumber} SL HIT · ${formatMultiplier(finalMult)}`,
+            sublabel: `${pnl >= 0 ? '+' : ''}${formatCredits(pnl)}`,
+          }
+          showBanner(
+            'sl',
+            `#${activePos.slotNumber} STOP-LOSS HIT · ${formatMultiplier(finalMult)}`,
+            `Exited ${formatQuotePrice(exitPrice, spec.decimals, showPrefix)} · ${pnl >= 0 ? '+' : ''}${formatCredits(pnl)}`,
+          )
         } else {
-          playSound('click')
+          const wonProfit = pnl > 0
+          if (finalMult >= getBigWinThreshold('crash')) {
+            setBigWin({ amount: payout, multiplier: round2(finalMult) })
+            playSound('bigwin')
+          } else if (wonProfit) {
+            playSound('cashout')
+          } else {
+            playSound('click')
+          }
+          burstRef.current = {
+            kind: reason === 'tp' ? 'tp' : 'closed',
+            xRatio: 0.86,
+            price: exitPrice,
+            startedAt: performance.now(),
+            label:
+              reason === 'tp'
+                ? `#${activePos.slotNumber} TP HIT · ${formatMultiplier(finalMult)}`
+                : `#${activePos.slotNumber} CLOSED · ${formatMultiplier(finalMult)}`,
+            sublabel: `${pnl >= 0 ? '+' : ''}${formatCredits(pnl)}`,
+          }
+          showBanner(
+            reason === 'tp' ? 'tp' : 'closed',
+            reason === 'tp'
+              ? `#${activePos.slotNumber} TAKE-PROFIT HIT · ${formatMultiplier(finalMult)}`
+              : `#${activePos.slotNumber} CLOSED · ${formatMultiplier(finalMult)}`,
+            `${pnl >= 0 ? '+' : ''}${formatCredits(pnl)} (${roiPct >= 0 ? '+' : ''}${roiPct.toFixed(1)}% ROI)`,
+          )
         }
-        burstRef.current = {
-          kind: reason === 'tp' ? 'tp' : 'cashout',
-          xRatio: 0.86,
-          price: exitPrice,
-          startedAt: performance.now(),
-          label: reason === 'tp' ? `TP HIT · ${formatMultiplier(finalMult)}` : `CLOSED · ${formatMultiplier(finalMult)}`,
-          sublabel: `${pnl >= 0 ? '+' : ''}${formatCredits(pnl)}`,
-        }
-        showBanner(
-          reason === 'tp' ? 'tp' : 'cashout',
-          reason === 'tp'
-            ? `TAKE-PROFIT HIT · ${formatMultiplier(finalMult)}`
-            : `POSITION CLOSED · ${formatMultiplier(finalMult)}`,
-          `${pnl >= 0 ? '+' : ''}${formatCredits(pnl)} (${roiPct >= 0 ? '+' : ''}${roiPct.toFixed(1)}% ROI)`,
-        )
       }
 
       const closedEntry: ClosedTradeEntry = {
         id: activePos.id,
-        market: activePos.market,
+        assetId: activePos.assetId,
+        feedMode: activePos.feedMode,
         direction: activePos.direction,
         leverage: activePos.leverage,
         margin: activePos.margin,
@@ -516,7 +533,7 @@ export function LeverageArenaGame() {
         nonce: activePos.receipt.nonce,
         createdAt: now,
       }
-      setTradeTape((prev) => [closedEntry, ...prev].slice(0, 14))
+      setTradeTape((prev) => [closedEntry, ...prev].slice(0, 16))
 
       const betResult: BetResult = {
         id: activePos.id,
@@ -531,22 +548,187 @@ export function LeverageArenaGame() {
         fairness: activePos.receipt,
         createdAt: now,
         meta: {
-          market: activePos.market,
+          assetId: activePos.assetId,
+          feedMode: activePos.feedMode,
           direction: activePos.direction,
           leverage: activePos.leverage,
           reason,
         },
       }
-      setResults((prev) => [betResult, ...prev].slice(0, 10))
+      setResults((prev) => [betResult, ...prev].slice(0, 12))
     },
     [creditReturn, showBanner],
   )
 
-  // Live deterministic tick generator
+  const evaluateOpenPositions = useCallback(
+    (currentPrice: number) => {
+      const snapshot = positionsRef.current
+      if (snapshot.length === 0) return
+
+      for (const pos of snapshot) {
+        if (pos.assetId !== assetIdRef.current) continue
+
+        const hitLiq =
+          pos.direction === 'LONG'
+            ? currentPrice <= pos.liquidationPrice
+            : currentPrice >= pos.liquidationPrice
+        if (hitLiq) {
+          settlePosition(pos, pos.liquidationPrice, 'liquidated')
+          continue
+        }
+
+        if (pos.stopLossPrice !== null) {
+          const hitSl =
+            pos.direction === 'LONG'
+              ? currentPrice <= pos.stopLossPrice
+              : currentPrice >= pos.stopLossPrice
+          if (hitSl) {
+            settlePosition(pos, currentPrice, 'sl')
+            continue
+          }
+        }
+
+        if (pos.takeProfitPrice !== null) {
+          const hitTp =
+            pos.direction === 'LONG'
+              ? currentPrice >= pos.takeProfitPrice
+              : currentPrice <= pos.takeProfitPrice
+          if (hitTp) {
+            settlePosition(pos, currentPrice, 'tp')
+          }
+        }
+      }
+    },
+    [settlePosition],
+  )
+
+  // Low-latency tick callback directly from WebSocket / REST / Sim-Fallback feed
+  const handleLiveFeedTick = useCallback(
+    (tick: LiveTickEvent) => {
+      if (feedModeRef.current !== 'live' || tick.assetId !== assetIdRef.current) return
+
+      priceRef.current = tick.price
+      tickIndexRef.current += 1
+
+      const candles = candlesRef.current
+      const bucketTime = Math.floor(tick.time / 60_000) * 60_000
+      const tip = candles[candles.length - 1]
+      if (!tip) {
+        candlesRef.current = [
+          { open: tick.price, high: tick.price, low: tick.price, close: tick.price, time: bucketTime },
+        ]
+      } else if (bucketTime > tip.time) {
+        const nextOpen = tip.close
+        candles.push({
+          open: nextOpen,
+          high: Math.max(nextOpen, tick.price),
+          low: Math.min(nextOpen, tick.price),
+          close: tick.price,
+          time: bucketTime,
+        })
+        if (candles.length > MAX_CANDLES) candles.shift()
+      } else {
+        tip.close = tick.price
+        if (tick.price > tip.high) tip.high = tick.price
+        if (tick.price < tip.low) tip.low = tick.price
+      }
+
+      // Sync React header state tightly (with trailing flush) so header & Y-axis pill never drift
+      const now = performance.now()
+      const elapsed = now - lastPriceCommitRef.current
+      if (elapsed >= 50 || positionsRef.current.length > 0) {
+        if (trailingPriceTimerRef.current !== null) {
+          window.clearTimeout(trailingPriceTimerRef.current)
+          trailingPriceTimerRef.current = null
+        }
+        lastPriceCommitRef.current = now
+        setLivePrice(tick.price)
+      } else if (trailingPriceTimerRef.current === null) {
+        trailingPriceTimerRef.current = window.setTimeout(() => {
+          trailingPriceTimerRef.current = null
+          lastPriceCommitRef.current = performance.now()
+          setLivePrice(priceRef.current)
+        }, Math.max(16, 50 - elapsed))
+      }
+
+      evaluateOpenPositions(tick.price)
+    },
+    [evaluateOpenPositions],
+  )
+
+  // Real Live Market Feed (active only when feedMode === 'live')
+  const liveFeed = useLiveMarketFeed(assetId, feedMode === 'live', {
+    onTick: handleLiveFeedTick,
+  })
+
+  // Sync liveFeed candles & price snapshots into Canvas refs (e.g. when initial 60 Binance klines load)
   useEffect(() => {
-    const tickIntervalMs = turboMode ? 95 : reducedMotion ? 220 : 165
+    if (feedMode !== 'live') return
+    if (liveFeed.assetId !== assetId) return
+
+    if (liveFeed.candles.length > 0) {
+      candlesRef.current = liveFeed.candles.map((c) => ({
+        open: c.open,
+        high: c.high,
+        low: c.low,
+        close: c.close,
+        time: c.time,
+      }))
+    }
+    priceRef.current = liveFeed.price
+    setLivePrice(liveFeed.price)
+    setStreamMeta((prev) => ({ ...prev, tick: liveFeed.tickCount }))
+    evaluateOpenPositions(liveFeed.price)
+  }, [
+    assetId,
+    evaluateOpenPositions,
+    feedMode,
+    liveFeed.assetId,
+    liveFeed.candles,
+    liveFeed.price,
+    liveFeed.tickCount,
+  ])
+
+  // Reset chart Y-bounds cleanly whenever asset or feed mode switches
+  useEffect(() => {
+    yBoundsRef.current = null
+    burstRef.current = null
+  }, [assetId, feedMode])
+
+  // Initialize deterministic SIM TURBO history when in SIM mode or changing asset
+  useEffect(() => {
+    if (feedMode !== 'sim') return
+    const spec = LIVE_ASSET_MAP[assetId]
+    const receipt = nextRoll(`leverage-arena:stream:${assetId}`)
+    const seed = receipt.digest ?? `${receipt.serverSeedHash}:${receipt.clientSeed}:${receipt.nonce}`
+    streamSeedRef.current = seed
+
+    const init = buildInitialSimHistory(seed, spec)
+    candlesRef.current = init.candles
+    priceRef.current = init.price
+    anchorPriceRef.current = init.candles[0]?.open ?? spec.fallbackBasePrice
+    momentumRef.current = init.momentum
+    tickIndexRef.current = init.tickIndex
+    subTickRef.current = init.subTick
+    yBoundsRef.current = null
+    burstRef.current = null
+
+    setLivePrice(init.price)
+    setSimChangePct(round2(((init.price - anchorPriceRef.current) / anchorPriceRef.current) * 100))
+    setStreamMeta({
+      seedHash: receipt.serverSeedHash.slice(0, 12),
+      clientSeed: receipt.clientSeed.slice(0, 12),
+      nonce: receipt.nonce,
+      tick: init.tickIndex,
+    })
+  }, [assetId, feedMode])
+
+  // SIM TURBO deterministic tick loop (inactive when in LIVE REAL PRICE mode)
+  useEffect(() => {
+    if (feedMode !== 'sim') return
+    const tickIntervalMs = turboMode ? 95 : reducedMotion ? 220 : 160
     const timer = window.setInterval(() => {
-      const spec = MARKET_BY_ID[marketId]
+      const spec = LIVE_ASSET_MAP[assetId]
       const seed = streamSeedRef.current
       if (!seed) return
 
@@ -557,7 +739,6 @@ export function LeverageArenaGame() {
       priceRef.current = step.nextPrice
       momentumRef.current = step.nextMomentum
 
-      // Update or append candle
       const candles = candlesRef.current
       if (candles.length === 0 || subTickRef.current >= TICKS_PER_CANDLE) {
         subTickRef.current = 1
@@ -567,7 +748,7 @@ export function LeverageArenaGame() {
           high: Math.max(openPrice, step.wickUp),
           low: Math.min(openPrice, step.wickDown),
           close: step.nextPrice,
-          tickIndex: nextTick,
+          time: Date.now(),
         })
         if (candles.length > MAX_CANDLES) {
           candles.shift()
@@ -578,50 +759,25 @@ export function LeverageArenaGame() {
         currentCandle.close = step.nextPrice
         if (step.wickUp > currentCandle.high) currentCandle.high = step.wickUp
         if (step.wickDown < currentCandle.low) currentCandle.low = step.wickDown
-        currentCandle.tickIndex = nextTick
+        currentCandle.time = Date.now()
       }
 
       setLivePrice(step.nextPrice)
       if (anchorPriceRef.current > 0) {
-        setSessionChangePct(
+        setSimChangePct(
           round2(((step.nextPrice - anchorPriceRef.current) / anchorPriceRef.current) * 100),
         )
       }
       setStreamMeta((prev) => ({ ...prev, tick: nextTick }))
-
-      // Check active position liquidation & auto take-profit triggers
-      const activePos = positionRef.current
-      if (activePos && activePos.market === marketId) {
-        const hitLiq =
-          activePos.direction === 'LONG'
-            ? step.nextPrice <= activePos.liquidationPrice
-            : step.nextPrice >= activePos.liquidationPrice
-
-        if (hitLiq) {
-          settlePosition(activePos, activePos.liquidationPrice, 'liquidated')
-          return
-        }
-
-        if (activePos.takeProfitPrice !== null) {
-          const hitTp =
-            activePos.direction === 'LONG'
-              ? step.nextPrice >= activePos.takeProfitPrice
-              : step.nextPrice <= activePos.takeProfitPrice
-
-          if (hitTp) {
-            settlePosition(activePos, step.nextPrice, 'tp')
-            return
-          }
-        }
-      }
+      evaluateOpenPositions(step.nextPrice)
     }, tickIntervalMs)
 
     return () => window.clearInterval(timer)
-  }, [marketId, reducedMotion, settlePosition, turboMode])
+  }, [assetId, evaluateOpenPositions, feedMode, reducedMotion, turboMode])
 
-  // Escalate BGM tension while a high-leverage position is open
+  // Escalate BGM tension while any high-leverage position is open
   useEffect(() => {
-    const highTension = Boolean(position && position.leverage >= 100)
+    const highTension = positions.some((p) => p.leverage >= 100)
     if (highTension && !bonusBgmRef.current) {
       bonusBgmRef.current = true
       bgmEngine.setGameTheme('crash', 'bonus')
@@ -629,9 +785,9 @@ export function LeverageArenaGame() {
       bonusBgmRef.current = false
       bgmEngine.setGameTheme('crash', 'idle')
     }
-  }, [position])
+  }, [positions])
 
-  // 60fps HTML5 Canvas Live Candlestick + Price Spline + Entry/Liq/TP Renderer
+  // 60fps HTML5 Canvas Live Candlestick + Price Spline + Multi-Position Entry/TP/SL/Liq Renderer
   useEffect(() => {
     const host = canvasHostRef.current
     const canvas = canvasRef.current
@@ -660,14 +816,21 @@ export function LeverageArenaGame() {
     observer?.observe(host)
 
     const draw = (nowMs: number) => {
-      const spec = MARKET_BY_ID[marketId]
+      const spec = LIVE_ASSET_MAP[assetId]
+      const isLiveMode = feedMode === 'live'
       const candles = candlesRef.current
-      const targetPrice = priceRef.current
-      // Smooth 60fps spring lerp on the visual price head
-      const lerpFactor = reducedMotion ? 1 : 0.24
-      displayPriceRef.current += (targetPrice - displayPriceRef.current) * lerpFactor
-      const smoothPrice = displayPriceRef.current
-      const activePos = positionRef.current
+      // Exact live tick price locked 1:1 with the header readout (ZERO drift!)
+      const exactPrice = priceRef.current
+      const openList = positionsRef.current
+
+      // Aggregate unrealized P&L for ambient mood wash
+      let totalUnrealizedPnl = 0
+      let minSafetyRatio = 1
+      for (const p of openList) {
+        const m = computePositionMetrics(p, exactPrice)
+        totalUnrealizedPnl += m.unrealizedPnl
+        if (m.safetyRatio < minSafetyRatio) minSafetyRatio = m.safetyRatio
+      }
 
       // Clear background with deep obsidian gradient
       const bgGrad = ctx.createLinearGradient(0, 0, 0, height)
@@ -677,11 +840,10 @@ export function LeverageArenaGame() {
       ctx.fillStyle = bgGrad
       ctx.fillRect(0, 0, width, height)
 
-      // Live P&L ambient glow wash on chart edges
-      if (activePos) {
-        const liveMetrics = computePositionMetrics(activePos, smoothPrice)
-        const isProfit = liveMetrics.unrealizedPnl >= 0
-        const dangerBoost = !isProfit ? (1 - liveMetrics.safetyRatio) * 0.26 : 0
+      // Ambient P&L glow wash
+      if (openList.length > 0) {
+        const isProfit = totalUnrealizedPnl >= 0
+        const dangerBoost = !isProfit ? (1 - minSafetyRatio) * 0.26 : 0
         const auraGrad = ctx.createRadialGradient(
           width * 0.5,
           isProfit ? 0 : height,
@@ -691,7 +853,7 @@ export function LeverageArenaGame() {
           width * 0.72,
         )
         if (isProfit) {
-          auraGrad.addColorStop(0, 'rgba(0, 231, 1, 0.16)')
+          auraGrad.addColorStop(0, 'rgba(0, 231, 1, 0.15)')
           auraGrad.addColorStop(1, 'rgba(0, 231, 1, 0)')
         } else {
           auraGrad.addColorStop(0, `rgba(244, 63, 94, ${0.14 + dangerBoost})`)
@@ -701,57 +863,61 @@ export function LeverageArenaGame() {
         ctx.fillRect(0, 0, width, height)
       }
 
-      const axisWidth = width < 440 ? 64 : 78
+      const axisWidth = width < 440 ? 70 : 86
       const padLeft = 12
       const padTop = 20
       const padBottom = 26
       const chartW = Math.max(120, width - padLeft - axisWidth)
       const chartH = Math.max(120, height - padTop - padBottom)
 
-      // Compute Y-axis price bounds (zoom to recent candles on 250x+ positions so ENTRY/LIQ stay dramatic)
-      let rawMin = smoothPrice
-      let rawMax = smoothPrice
-      const boundStart =
-        activePos && activePos.leverage >= 250 ? Math.max(0, candles.length - 22) : 0
+      // Compute dynamic Y-axis bounds including open position levels
+      let rawMin = exactPrice
+      let rawMax = exactPrice
+      const maxLevOpen = openList.reduce((acc, p) => Math.max(acc, p.leverage), 0)
+      const boundStart = maxLevOpen >= 250 ? Math.max(0, candles.length - 22) : 0
       for (let i = boundStart; i < candles.length; i += 1) {
         const c = candles[i]
         if (c.low < rawMin) rawMin = c.low
         if (c.high > rawMax) rawMax = c.high
       }
-      if (activePos) {
-        rawMin = Math.min(rawMin, activePos.entryPrice, activePos.liquidationPrice)
-        rawMax = Math.max(rawMax, activePos.entryPrice, activePos.liquidationPrice)
-        if (activePos.takeProfitPrice !== null) {
-          // Include TP in view if within 3.2x current chart span so high-leverage lines stay crisp
-          const span = Math.max(rawMax - rawMin, spec.basePrice * 0.001)
-          if (Math.abs(activePos.takeProfitPrice - activePos.entryPrice) <= span * 2.8) {
-            rawMin = Math.min(rawMin, activePos.takeProfitPrice)
-            rawMax = Math.max(rawMax, activePos.takeProfitPrice)
+
+      const baseSpan = Math.max(rawMax - rawMin, exactPrice * 0.0008)
+      for (const pos of openList) {
+        rawMin = Math.min(rawMin, pos.entryPrice, pos.liquidationPrice)
+        rawMax = Math.max(rawMax, pos.entryPrice, pos.liquidationPrice)
+        if (pos.stopLossPrice !== null) {
+          rawMin = Math.min(rawMin, pos.stopLossPrice)
+          rawMax = Math.max(rawMax, pos.stopLossPrice)
+        }
+        if (pos.takeProfitPrice !== null) {
+          if (Math.abs(pos.takeProfitPrice - pos.entryPrice) <= baseSpan * 3.0) {
+            rawMin = Math.min(rawMin, pos.takeProfitPrice)
+            rawMax = Math.max(rawMax, pos.takeProfitPrice)
           }
         }
       }
 
-      const minSpan = Math.max(spec.basePrice * 0.0008, rawMax - rawMin)
+      const minSpan = Math.max(exactPrice * 0.0005, rawMax - rawMin)
       const targetMin = rawMin - minSpan * 0.14
       const targetMax = rawMax + minSpan * 0.14
 
       if (!yBoundsRef.current) {
         yBoundsRef.current = { min: targetMin, max: targetMax }
       } else {
-        const smoothY = reducedMotion ? 1 : 0.16
+        const smoothY = reducedMotion ? 1 : 0.18
         yBoundsRef.current.min += (targetMin - yBoundsRef.current.min) * smoothY
         yBoundsRef.current.max += (targetMax - yBoundsRef.current.max) * smoothY
       }
 
       const yMin = yBoundsRef.current.min
-      const yMax = Math.max(yMin + 1e-6, yBoundsRef.current.max)
+      const yMax = Math.max(yMin + 1e-9, yBoundsRef.current.max)
       const priceToY = (p: number) => padTop + (1 - (p - yMin) / (yMax - yMin)) * chartH
 
-      // Horizontal & vertical subtle terminal grid lines
+      // Horizontal & vertical subtle grid lines
       ctx.strokeStyle = 'rgba(148, 163, 184, 0.09)'
       ctx.lineWidth = 1
       const gridRows = 5
-      ctx.font = '600 10px "JetBrains Mono", ui-monospace, monospace'
+      ctx.font = '600 9.5px "JetBrains Mono", ui-monospace, monospace'
       ctx.textAlign = 'left'
       ctx.textBaseline = 'middle'
 
@@ -764,7 +930,7 @@ export function LeverageArenaGame() {
         ctx.stroke()
 
         ctx.fillStyle = 'rgba(148, 163, 184, 0.65)'
-        ctx.fillText(formatIndexPrice(gp, spec.decimals), padLeft + chartW + 6, gy)
+        ctx.fillText(formatQuotePrice(gp, spec.decimals, isLiveMode), padLeft + chartW + 5, gy)
       }
 
       const gridCols = 6
@@ -776,23 +942,29 @@ export function LeverageArenaGame() {
         ctx.stroke()
       }
 
-      // Draw Crimson Danger Zone Band beyond Liquidation Line when position is open
-      if (activePos) {
-        const liqY = Math.max(padTop, Math.min(padTop + chartH, priceToY(activePos.liquidationPrice)))
+      // Glowing Crimson Liquidation Zone Bands for all open positions
+      const liqPulse = reducedMotion ? 0.5 : (Math.sin(nowMs / 280) + 1) / 2
+      for (const pos of openList) {
+        const liqY = Math.max(padTop, Math.min(padTop + chartH, priceToY(pos.liquidationPrice)))
         ctx.save()
         ctx.beginPath()
-        if (activePos.direction === 'LONG') {
+        if (pos.direction === 'LONG') {
           ctx.rect(padLeft, liqY, chartW, Math.max(0, padTop + chartH - liqY))
         } else {
           ctx.rect(padLeft, padTop, chartW, Math.max(0, liqY - padTop))
         }
-        ctx.fillStyle = 'rgba(244, 63, 94, 0.14)'
+        const bandGrad =
+          pos.direction === 'LONG'
+            ? ctx.createLinearGradient(0, liqY, 0, padTop + chartH)
+            : ctx.createLinearGradient(0, liqY, 0, padTop)
+        bandGrad.addColorStop(0, `rgba(244, 63, 94, ${0.22 + liqPulse * 0.08})`)
+        bandGrad.addColorStop(1, 'rgba(136, 19, 55, 0.09)')
+        ctx.fillStyle = bandGrad
         ctx.fill()
         ctx.clip()
 
-        // Diagonal crimson hazard stripes
-        ctx.strokeStyle = 'rgba(244, 63, 94, 0.22)'
-        ctx.lineWidth = 1.2
+        ctx.strokeStyle = 'rgba(244, 63, 94, 0.24)'
+        ctx.lineWidth = 1.15
         for (let sx = -height; sx < width + height; sx += 18) {
           ctx.beginPath()
           ctx.moveTo(sx, padTop)
@@ -806,18 +978,18 @@ export function LeverageArenaGame() {
       const count = candles.length
       if (count > 0) {
         const rightHeadX = padLeft + chartW * 0.92
-        const slotWidth = Math.max(4, Math.min(13, (rightHeadX - padLeft) / Math.max(count, 24)))
+        const slotWidth = Math.max(3.8, Math.min(13, (rightHeadX - padLeft) / Math.max(count, 24)))
         const startX = rightHeadX - (count - 1) * slotWidth
-        const bodyWidth = Math.max(2.5, slotWidth * 0.62)
+        const bodyWidth = Math.max(2.4, slotWidth * 0.62)
 
         const points: Array<{ x: number; y: number }> = []
 
         for (let i = 0; i < count; i += 1) {
           const c = candles[i]
           const isLast = i === count - 1
-          const closeVal = isLast ? smoothPrice : c.close
-          const highVal = isLast ? Math.max(c.high, smoothPrice) : c.high
-          const lowVal = isLast ? Math.min(c.low, smoothPrice) : c.low
+          const closeVal = isLast ? exactPrice : c.close
+          const highVal = isLast ? Math.max(c.high, exactPrice) : c.high
+          const lowVal = isLast ? Math.min(c.low, exactPrice) : c.low
           const x = startX + i * slotWidth
           const yOpen = priceToY(c.open)
           const yClose = priceToY(closeVal)
@@ -830,7 +1002,6 @@ export function LeverageArenaGame() {
             const wickColor = bull ? 'rgba(0, 231, 1, 0.72)' : 'rgba(244, 63, 94, 0.78)'
             const fillColor = bull ? '#00e701' : '#f43f5e'
 
-            // Wick
             ctx.strokeStyle = wickColor
             ctx.lineWidth = 1.25
             ctx.beginPath()
@@ -838,29 +1009,35 @@ export function LeverageArenaGame() {
             ctx.lineTo(x, yLow)
             ctx.stroke()
 
-            // Candle body
             const top = Math.min(yOpen, yClose)
             const bodyH = Math.max(1.8, Math.abs(yClose - yOpen))
             ctx.fillStyle = fillColor
-            ctx.globalAlpha = chartMode === 'hybrid' ? 0.72 : 0.92
+            ctx.globalAlpha = chartMode === 'hybrid' ? 0.74 : 0.92
             ctx.fillRect(x - bodyWidth / 2, top, bodyWidth, bodyH)
             ctx.globalAlpha = 1
           }
         }
 
-        // Neon Price Line (shown in hybrid & line modes)
         if (chartMode !== 'candles' && points.length > 1) {
           const lastPt = points[points.length - 1]
           const firstPt = points[0]
-          const lineStroke = activePos
-            ? computePositionMetrics(activePos, smoothPrice).unrealizedPnl >= 0
-              ? '#00e701'
-              : '#fb7185'
-            : spec.accentHex
+          const lineStroke =
+            openList.length > 0
+              ? totalUnrealizedPnl >= 0
+                ? '#00e701'
+                : '#fb7185'
+              : spec.accentHex
 
           if (chartMode === 'line') {
             const areaGrad = ctx.createLinearGradient(0, padTop, 0, padTop + chartH)
-            areaGrad.addColorStop(0, activePos ? 'rgba(0, 231, 1, 0.22)' : spec.glowRgba)
+            areaGrad.addColorStop(
+              0,
+              openList.length > 0
+                ? totalUnrealizedPnl >= 0
+                  ? 'rgba(0, 231, 1, 0.22)'
+                  : 'rgba(244, 63, 94, 0.22)'
+                : spec.glowRgba,
+            )
             areaGrad.addColorStop(1, 'rgba(13, 17, 23, 0)')
             ctx.beginPath()
             ctx.moveTo(firstPt.x, padTop + chartH)
@@ -884,13 +1061,13 @@ export function LeverageArenaGame() {
           ctx.stroke()
           ctx.restore()
 
-          // Pulsing Live Price Head Beacon
           const pulse = reducedMotion ? 0.5 : (Math.sin(nowMs / 240) + 1) / 2
           ctx.beginPath()
           ctx.arc(lastPt.x, lastPt.y, 6 + pulse * 6, 0, Math.PI * 2)
-          ctx.fillStyle = lineStroke === '#fb7185'
-            ? `rgba(251, 113, 133, ${0.28 - pulse * 0.18})`
-            : `rgba(0, 231, 1, ${0.32 - pulse * 0.2})`
+          ctx.fillStyle =
+            lineStroke === '#fb7185'
+              ? `rgba(251, 113, 133, ${0.28 - pulse * 0.18})`
+              : `rgba(0, 231, 1, ${0.32 - pulse * 0.2})`
           ctx.fill()
 
           ctx.beginPath()
@@ -903,89 +1080,119 @@ export function LeverageArenaGame() {
         }
       }
 
-      // Helper to render glowing horizontal price levels (ENTRY, LIQ, TP)
+      // Draw Entry, TP (emerald), SL (amber), and Liq (crimson) horizontal dashed overlays
+      const usedLeftLabelYs: number[] = []
+      const resolveLabelY = (rawY: number): number => {
+        let candidate = Math.max(padTop + 10, Math.min(padTop + chartH - 10, rawY))
+        for (let attempt = 0; attempt < 6; attempt += 1) {
+          const clash = usedLeftLabelYs.some((y) => Math.abs(y - candidate) < 18)
+          if (!clash) break
+          candidate = Math.min(padTop + chartH - 10, candidate + 19)
+        }
+        usedLeftLabelYs.push(candidate)
+        return candidate
+      }
+
       const drawLevelLine = (
         price: number,
         color: string,
         bgColor: string,
         labelText: string,
-        dashed: boolean,
+        dashPattern: number[],
+        showAxisPill: boolean,
       ) => {
         const y = priceToY(price)
-        if (y < padTop - 6 || y > padTop + chartH + 6) return
-        const clampedY = Math.max(padTop + 8, Math.min(padTop + chartH - 8, y))
+        if (y < padTop - 8 || y > padTop + chartH + 8) return
+        const lineY = Math.max(padTop + 6, Math.min(padTop + chartH - 6, y))
+        const pillCenterY = resolveLabelY(lineY)
 
         ctx.save()
         ctx.strokeStyle = color
-        ctx.lineWidth = dashed ? 1.6 : 1.9
+        ctx.lineWidth = 1.65
         ctx.shadowColor = color
-        ctx.shadowBlur = 8
-        if (dashed) ctx.setLineDash([6, 4])
+        ctx.shadowBlur = 7
+        if (dashPattern.length > 0) ctx.setLineDash(dashPattern)
         ctx.beginPath()
-        ctx.moveTo(padLeft, clampedY)
-        ctx.lineTo(padLeft + chartW, clampedY)
+        ctx.moveTo(padLeft, lineY)
+        ctx.lineTo(padLeft + chartW, lineY)
         ctx.stroke()
         ctx.restore()
 
         // Left pill label
-        ctx.font = '800 10px "Inter", system-ui, sans-serif'
-        const labelW = ctx.measureText(labelText).width + 14
+        ctx.font = '800 9.5px "Inter", system-ui, sans-serif'
+        const labelW = ctx.measureText(labelText).width + 12
         const pillX = padLeft + 6
-        const pillY = clampedY - 9
+        const pillY = pillCenterY - 8.5
         ctx.fillStyle = bgColor
         ctx.strokeStyle = color
         ctx.lineWidth = 1
         ctx.beginPath()
-        ctx.roundRect(pillX, pillY, labelW, 18, 5)
+        ctx.roundRect(pillX, pillY, labelW, 17, 4.5)
         ctx.fill()
         ctx.stroke()
 
         ctx.fillStyle = '#ffffff'
         ctx.textAlign = 'left'
         ctx.textBaseline = 'middle'
-        ctx.fillText(labelText, pillX + 7, clampedY + 0.5)
+        ctx.fillText(labelText, pillX + 6, pillCenterY + 0.5)
 
-        // Right axis price tag
-        const priceTag = formatIndexPrice(price, spec.decimals)
-        ctx.fillStyle = color
-        ctx.beginPath()
-        ctx.roundRect(padLeft + chartW + 3, clampedY - 9, axisWidth - 6, 18, 4)
-        ctx.fill()
-        ctx.fillStyle = '#061018'
-        ctx.font = '800 9.5px "JetBrains Mono", ui-monospace, monospace'
-        ctx.fillText(priceTag, padLeft + chartW + 6, clampedY + 0.5)
-      }
-
-      if (activePos) {
-        drawLevelLine(
-          activePos.entryPrice,
-          '#22d3ee',
-          'rgba(8, 51, 68, 0.92)',
-          `ENTRY ${activePos.direction} ${activePos.leverage}×`,
-          false,
-        )
-        drawLevelLine(
-          activePos.liquidationPrice,
-          '#f43f5e',
-          'rgba(76, 5, 25, 0.94)',
-          'LIQ DANGER ZONE',
-          true,
-        )
-        if (activePos.takeProfitPrice !== null && activePos.takeProfitPct !== null) {
-          drawLevelLine(
-            activePos.takeProfitPrice,
-            '#00e701',
-            'rgba(5, 46, 22, 0.92)',
-            `TP +${activePos.takeProfitPct}%`,
-            true,
-          )
+        if (showAxisPill) {
+          const priceTag = formatQuotePrice(price, spec.decimals, isLiveMode)
+          ctx.fillStyle = color
+          ctx.beginPath()
+          ctx.roundRect(padLeft + chartW + 2, lineY - 8.5, axisWidth - 4, 17, 4)
+          ctx.fill()
+          ctx.fillStyle = '#061018'
+          ctx.font = '800 9px "JetBrains Mono", ui-monospace, monospace'
+          ctx.fillText(priceTag, padLeft + chartW + 5, lineY + 0.5)
         }
       }
 
-      // Live Price Horizontal Dotted Guide + Axis Pill
-      const liveY = Math.max(padTop + 10, Math.min(padTop + chartH - 10, priceToY(smoothPrice)))
+      const showSlotPrefix = openList.length > 1
+      for (const pos of openList) {
+        const prefix = showSlotPrefix ? `#${pos.slotNumber} ` : ''
+        drawLevelLine(
+          pos.entryPrice,
+          '#22d3ee',
+          'rgba(8, 51, 68, 0.92)',
+          `${prefix}ENTRY ${pos.direction} ${pos.leverage}×`,
+          [8, 4],
+          openList.length === 1,
+        )
+        if (pos.takeProfitPrice !== null && pos.takeProfitPct !== null) {
+          drawLevelLine(
+            pos.takeProfitPrice,
+            '#00e701',
+            'rgba(5, 46, 22, 0.92)',
+            `${prefix}TP +${pos.takeProfitPct}%`,
+            [5, 4],
+            openList.length === 1,
+          )
+        }
+        if (pos.stopLossPrice !== null && pos.stopLossPct !== null) {
+          drawLevelLine(
+            pos.stopLossPrice,
+            '#f59e0b',
+            'rgba(69, 26, 3, 0.92)',
+            `${prefix}SL -${pos.stopLossPct}%`,
+            [5, 4],
+            openList.length === 1,
+          )
+        }
+        drawLevelLine(
+          pos.liquidationPrice,
+          '#f43f5e',
+          'rgba(76, 5, 25, 0.94)',
+          `${prefix}LIQ ZONE`,
+          [4, 3],
+          openList.length === 1,
+        )
+      }
+
+      // Live Price Horizontal Dotted Guide + Axis Pill — LOCKED 1:1 TO exactPrice (ZERO DRIFT)
+      const liveY = Math.max(padTop + 10, Math.min(padTop + chartH - 10, priceToY(exactPrice)))
       ctx.save()
-      ctx.strokeStyle = 'rgba(244, 247, 251, 0.35)'
+      ctx.strokeStyle = 'rgba(244, 247, 251, 0.42)'
       ctx.lineWidth = 1
       ctx.setLineDash([3, 3])
       ctx.beginPath()
@@ -994,22 +1201,27 @@ export function LeverageArenaGame() {
       ctx.stroke()
       ctx.restore()
 
-      const liveTagColor = activePos
-        ? computePositionMetrics(activePos, smoothPrice).unrealizedPnl >= 0
-          ? '#00e701'
-          : '#f43f5e'
-        : '#f4f7fb'
+      const liveTagColor =
+        openList.length > 0
+          ? totalUnrealizedPnl >= 0
+            ? '#00e701'
+            : '#f43f5e'
+          : '#f4f7fb'
       ctx.fillStyle = liveTagColor
       ctx.beginPath()
-      ctx.roundRect(padLeft + chartW + 3, liveY - 10, axisWidth - 6, 20, 4)
+      ctx.roundRect(padLeft + chartW + 2, liveY - 10, axisWidth - 4, 20, 4)
       ctx.fill()
       ctx.fillStyle = '#070b10'
-      ctx.font = '800 10px "JetBrains Mono", ui-monospace, monospace'
+      ctx.font = '800 9.5px "JetBrains Mono", ui-monospace, monospace'
       ctx.textAlign = 'left'
       ctx.textBaseline = 'middle'
-      ctx.fillText(formatIndexPrice(smoothPrice, spec.decimals), padLeft + chartW + 6, liveY + 0.5)
+      ctx.fillText(
+        formatQuotePrice(exactPrice, spec.decimals, isLiveMode),
+        padLeft + chartW + 5,
+        liveY + 0.5,
+      )
 
-      // Shockwave Burst Animation (Liquidation crimson blast or Cashout/TP emerald rings)
+      // Shockwave Burst Animation
       const burst = burstRef.current
       if (burst) {
         const elapsed = nowMs - burst.startedAt
@@ -1021,14 +1233,14 @@ export function LeverageArenaGame() {
           const bx = padLeft + chartW * burst.xRatio
           const by = Math.max(padTop + 24, Math.min(padTop + chartH - 24, priceToY(burst.price)))
           const isLiq = burst.kind === 'liquidated'
-          const primaryRgb = isLiq ? '244, 63, 94' : '0, 231, 1'
+          const isSl = burst.kind === 'sl'
+          const primaryRgb = isLiq ? '244, 63, 94' : isSl ? '245, 158, 11' : '0, 231, 1'
 
           if (isLiq && p < 0.35) {
             ctx.fillStyle = `rgba(244, 63, 94, ${(1 - p / 0.35) * 0.28})`
             ctx.fillRect(0, 0, width, height)
           }
 
-          // 3 Expanding Shockwave Rings
           for (let ring = 0; ring < 3; ring += 1) {
             const rp = Math.max(0, p - ring * 0.12)
             if (rp <= 0 || rp >= 1) continue
@@ -1040,7 +1252,6 @@ export function LeverageArenaGame() {
             ctx.stroke()
           }
 
-          // Deterministic radial sparks (pure indexed angular spread)
           const sparkCount = 14
           for (let s = 0; s < sparkCount; s += 1) {
             const angle = (s / sparkCount) * Math.PI * 2 + (s % 2) * 0.18
@@ -1054,17 +1265,24 @@ export function LeverageArenaGame() {
             ctx.fill()
           }
 
-          // Center callout tag
           const fade = p > 0.72 ? (1 - p) / 0.28 : 1
           ctx.save()
           ctx.globalAlpha = Math.max(0, Math.min(1, fade))
           ctx.font = '900 13px "Inter", system-ui, sans-serif'
           ctx.textAlign = 'center'
-          ctx.fillStyle = isLiq ? '#fda4af' : '#86efac'
-          ctx.fillText(burst.label, Math.min(width - 110, Math.max(100, bx - 40)), by - 16 - p * 22)
+          ctx.fillStyle = isLiq ? '#fda4af' : isSl ? '#fde68a' : '#86efac'
+          ctx.fillText(
+            burst.label,
+            Math.min(width - 110, Math.max(100, bx - 40)),
+            by - 16 - p * 22,
+          )
           ctx.font = '800 11px "JetBrains Mono", ui-monospace, monospace'
           ctx.fillStyle = '#ffffff'
-          ctx.fillText(burst.sublabel, Math.min(width - 110, Math.max(100, bx - 40)), by + 2 - p * 22)
+          ctx.fillText(
+            burst.sublabel,
+            Math.min(width - 110, Math.max(100, bx - 40)),
+            by + 2 - p * 22,
+          )
           ctx.restore()
         }
       }
@@ -1077,28 +1295,44 @@ export function LeverageArenaGame() {
       window.cancelAnimationFrame(rafId)
       observer?.disconnect()
     }
-  }, [chartMode, marketId, reducedMotion])
+  }, [assetId, chartMode, feedMode, reducedMotion])
 
-  // Preview levels when flat
+  // Preview levels for the next order
   const previewLevels = useMemo(() => {
     const refPrice = livePrice
     const liqMove = (1 - houseEdge) / leverage
-    const liqPrice =
-      direction === 'LONG' ? refPrice * (1 - liqMove) : refPrice * (1 + liqMove)
-    const tpPrice =
-      takeProfitPct !== null
-        ? direction === 'LONG'
-          ? refPrice * (1 + (takeProfitPct / 100 + houseEdge) / leverage)
-          : refPrice * (1 - (takeProfitPct / 100 + houseEdge) / leverage)
-        : null
+    const liqPrice = direction === 'LONG' ? refPrice * (1 - liqMove) : refPrice * (1 + liqMove)
+    const tpPrice = computeTakeProfitPrice(refPrice, direction, leverage, houseEdge, takeProfitPct)
+    const slPrice = computeStopLossPrice(refPrice, direction, leverage, houseEdge, stopLossPct)
     const notionalGc = round2(margin * leverage)
-    return { liqPrice, tpPrice, liqMovePct: round2(liqMove * 100), notionalGc }
-  }, [direction, houseEdge, leverage, livePrice, margin, takeProfitPct])
+    return { liqPrice, tpPrice, slPrice, liqMovePct: round2(liqMove * 100), notionalGc }
+  }, [direction, houseEdge, leverage, livePrice, margin, stopLossPct, takeProfitPct])
 
-  const liveMetrics = useMemo(
-    () => (position ? computePositionMetrics(position, livePrice) : null),
-    [livePrice, position],
-  )
+  // Live per-position metrics & aggregate portfolio totals
+  const positionSnapshots = useMemo(() => {
+    return positions.map((pos) => ({
+      pos,
+      metrics: computePositionMetrics(pos, livePrice),
+    }))
+  }, [livePrice, positions])
+
+  const aggregateStats = useMemo(() => {
+    let totalMargin = 0
+    let totalReturn = 0
+    let totalPnl = 0
+    for (const item of positionSnapshots) {
+      totalMargin += item.pos.margin
+      totalReturn += item.metrics.currentReturn
+      totalPnl += item.metrics.unrealizedPnl
+    }
+    const roiPct = totalMargin > 0 ? round2((totalPnl / totalMargin) * 100) : 0
+    return {
+      totalMargin: round2(totalMargin),
+      totalReturn: round2(totalReturn),
+      totalPnl: round2(totalPnl),
+      roiPct,
+    }
+  }, [positionSnapshots])
 
   const changeMargin = useCallback(
     (nextVal: number) => {
@@ -1113,12 +1347,25 @@ export function LeverageArenaGame() {
   )
 
   const openPosition = useCallback(() => {
-    if (positionRef.current) return
-    const liveBalance = useWalletStore.getState().balance
+    if (positionsRef.current.length >= MAX_OPEN_POSITIONS) {
+      playSound('click')
+      showBanner(
+        'info',
+        `MAX ${MAX_OPEN_POSITIONS} ACTIVE POSITIONS`,
+        'Close an open position before adding another entry.',
+      )
+      return
+    }
+
+    const liveBalance = walletStore.getState().balance
     const safeMargin = round2(Math.min(liveBalance, Math.max(1, margin)))
     if (safeMargin <= 0 || safeMargin > liveBalance || !placeStake(safeMargin, GAME_SLUG)) {
       playSound('lose')
-      showBanner('info', 'INSUFFICIENT PRACTICE CREDITS', 'Lower your practice margin or claim practice credits.')
+      showBanner(
+        'info',
+        'INSUFFICIENT PRACTICE GC',
+        'Lower your practice margin or claim virtual Practice GC.',
+      )
       return
     }
 
@@ -1126,16 +1373,20 @@ export function LeverageArenaGame() {
     const entry = priceRef.current
     const liqMove = (1 - houseEdge) / leverage
     const liqPrice = direction === 'LONG' ? entry * (1 - liqMove) : entry * (1 + liqMove)
-    const tpPrice =
-      takeProfitPct !== null
-        ? direction === 'LONG'
-          ? entry * (1 + (takeProfitPct / 100 + houseEdge) / leverage)
-          : entry * (1 - (takeProfitPct / 100 + houseEdge) / leverage)
-        : null
+    const tpPrice = computeTakeProfitPrice(entry, direction, leverage, houseEdge, takeProfitPct)
+    const slPrice = computeStopLossPrice(entry, direction, leverage, houseEdge, stopLossPct)
+
+    const usedSlots = new Set(positionsRef.current.map((p) => p.slotNumber))
+    let slotNumber = 1
+    while (usedSlots.has(slotNumber) && slotNumber <= MAX_OPEN_POSITIONS) {
+      slotNumber += 1
+    }
 
     const nextPos: ActivePosition = {
       id: `lev-${Date.now()}-${receipt.nonce}`,
-      market: marketId,
+      slotNumber,
+      assetId,
+      feedMode,
       direction,
       margin: safeMargin,
       leverage,
@@ -1143,13 +1394,17 @@ export function LeverageArenaGame() {
       liquidationPrice: liqPrice,
       takeProfitPct,
       takeProfitPrice: tpPrice,
+      stopLossPct,
+      stopLossPrice: slPrice,
       houseEdge,
       openedAt: Date.now(),
       openedTick: tickIndexRef.current,
       receipt,
     }
-    positionRef.current = nextPos
-    setPosition(nextPos)
+
+    const nextList = [...positionsRef.current, nextPos]
+    positionsRef.current = nextList
+    setPositions(nextList)
     setStreamMeta((prev) => ({
       ...prev,
       seedHash: receipt.serverSeedHash.slice(0, 12),
@@ -1157,46 +1412,244 @@ export function LeverageArenaGame() {
       nonce: receipt.nonce,
     }))
     playSound('tick')
-  }, [direction, houseEdge, leverage, margin, marketId, placeStake, showBanner, takeProfitPct])
+  }, [
+    assetId,
+    direction,
+    feedMode,
+    houseEdge,
+    leverage,
+    margin,
+    placeStake,
+    showBanner,
+    stopLossPct,
+    takeProfitPct,
+  ])
 
-  const closePositionNow = useCallback(() => {
-    const activePos = positionRef.current
-    if (!activePos) return
-    settlePosition(activePos, priceRef.current, 'closed')
-  }, [settlePosition])
+  const closeSinglePosition = useCallback(
+    (posId: string) => {
+      const target = positionsRef.current.find((p) => p.id === posId)
+      if (!target) return
+      settlePosition(target, priceRef.current, 'closed')
+    },
+    [settlePosition],
+  )
 
-  const handleMarketSelect = useCallback((nextMarket: MarketId) => {
-    if (positionRef.current) {
-      playSound('click')
-      showBanner('info', 'POSITION ACTIVE', 'Close your open practice position before switching index feeds.')
+  const closeAllPositions = useCallback(() => {
+    const snapshot = [...positionsRef.current]
+    if (snapshot.length === 0) return
+    const exitPrice = priceRef.current
+    let combinedPnl = 0
+    let combinedReturn = 0
+    let combinedMargin = 0
+
+    for (const pos of snapshot) {
+      const m = computePositionMetrics(pos, exitPrice)
+      combinedMargin += pos.margin
+      combinedReturn += m.currentReturn
+      combinedPnl += m.unrealizedPnl
+      settlePosition(pos, exitPrice, 'closed', snapshot.length > 1)
+    }
+
+    if (snapshot.length > 1) {
+      const combinedMult = combinedMargin > 0 ? round2(combinedReturn / combinedMargin) : 0
+      playSound(combinedPnl > 0 ? 'cashout' : 'click')
+      burstRef.current = {
+        kind: 'closed',
+        xRatio: 0.86,
+        price: exitPrice,
+        startedAt: performance.now(),
+        label: `CLOSED ALL (${snapshot.length}) · ${formatMultiplier(combinedMult)}`,
+        sublabel: `${combinedPnl >= 0 ? '+' : ''}${formatCredits(combinedPnl)}`,
+      }
+      showBanner(
+        'closed',
+        `CLOSED ALL ${snapshot.length} POSITIONS`,
+        `Collected ${formatCredits(combinedReturn)} (${combinedPnl >= 0 ? '+' : ''}${formatCredits(combinedPnl)})`,
+      )
+    }
+  }, [settlePosition, showBanner])
+
+  // Spacebar Play hook: always suppresses scroll; opens or closes active position based on Quick-Close toggle
+  const handleSpacebarTrigger = useCallback(() => {
+    if (quickCloseOnSpace && positionsRef.current.length > 0) {
+      const latest = positionsRef.current[positionsRef.current.length - 1]
+      if (latest) {
+        settlePosition(latest, priceRef.current, 'closed')
+      }
       return
     }
-    playSound('click')
-    setMarketId(nextMarket)
-  }, [showBanner])
+    openPosition()
+  }, [openPosition, quickCloseOnSpace, settlePosition])
+
+  const handleShiftSpacebarTrigger = useCallback(() => {
+    if (quickCloseOnSpace) {
+      openPosition()
+    } else if (positionsRef.current.length > 0) {
+      const latest = positionsRef.current[positionsRef.current.length - 1]
+      if (latest) {
+        settlePosition(latest, priceRef.current, 'closed')
+      }
+    }
+  }, [openPosition, quickCloseOnSpace, settlePosition])
+
+  useGameSpacebar(handleSpacebarTrigger, true, {
+    onShiftTrigger: handleShiftSpacebarTrigger,
+  })
+
+  const handleAssetSelect = useCallback(
+    (nextAsset: LiveAssetId) => {
+      if (positionsRef.current.length > 0 && nextAsset !== assetId) {
+        playSound('click')
+        showBanner(
+          'info',
+          'POSITIONS ACTIVE',
+          'Close your open Practice GC positions before switching asset feeds.',
+        )
+        return
+      }
+      playSound('click')
+      setAssetId(nextAsset)
+    },
+    [assetId, showBanner],
+  )
+
+  const handleFeedModeSwitch = useCallback(
+    (nextMode: FeedMode) => {
+      if (nextMode === feedMode) return
+      if (positionsRef.current.length > 0) {
+        playSound('click')
+        showBanner(
+          'info',
+          'POSITIONS ACTIVE',
+          'Close open Practice GC positions before switching Live vs Sim mode.',
+        )
+        return
+      }
+      playSound('click')
+      setFeedMode(nextMode)
+    },
+    [feedMode, showBanner],
+  )
 
   const safeMargin = round2(Math.min(Math.max(1, margin), Math.max(1, balance)))
-  const canOpen = !position && safeMargin >= 1 && safeMargin <= balance
+  const canOpenMore =
+    positions.length < MAX_OPEN_POSITIONS && safeMargin >= 1 && safeMargin <= balance
+  const isLiveFeed = feedMode === 'live'
+  const headerChangePct = isLiveFeed ? liveFeed.change24hPct : simChangePct
+
+  const liveBadge = useMemo(() => {
+    if (!isLiveFeed) {
+      return {
+        label: 'SIM TURBO',
+        tone: 'border-cyan-400/45 bg-cyan-500/12 text-cyan-200',
+        dot: 'bg-cyan-400',
+        pulse: false,
+      }
+    }
+    if (liveFeed.status === 'live-ws') {
+      return {
+        label: 'BINANCE LIVE',
+        tone: 'border-[#00e701]/55 bg-[#00e701]/14 text-[#86efac]',
+        dot: 'bg-[#00e701]',
+        pulse: true,
+      }
+    }
+    if (liveFeed.status === 'live-rest') {
+      return {
+        label: 'LIVE REST',
+        tone: 'border-emerald-400/50 bg-emerald-500/14 text-emerald-200',
+        dot: 'bg-emerald-400',
+        pulse: true,
+      }
+    }
+    if (liveFeed.status === 'connecting') {
+      return {
+        label: 'CONNECTING',
+        tone: 'border-amber-400/45 bg-amber-500/12 text-amber-200',
+        dot: 'bg-amber-400',
+        pulse: true,
+      }
+    }
+    return {
+      label: 'OFFLINE SIM',
+      tone: 'border-amber-400/45 bg-amber-500/12 text-amber-200',
+      dot: 'bg-amber-400',
+      pulse: false,
+    }
+  }, [isLiveFeed, liveFeed.status])
 
   return (
     <GameWorkspace
       game={GAME_SLUG}
       hideBetDock
-      activeRound={Boolean(position)}
+      activeRound={positions.length > 0}
       results={results}
       turboMode={turboMode}
     >
-      <div className="mx-auto flex w-full max-w-[1380px] flex-col gap-3">
-        {/* Top Synthetic Index Switcher Bar */}
+      <div className="mx-auto flex w-full max-w-[1380px] min-w-0 flex-col gap-3">
+        {/* Top Live Market Mode Toggle + 6 Asset Tabs Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-2 shadow-inner">
+          {/* LIVE REAL PRICE | SIM TURBO Switcher */}
+          <div className="flex shrink-0 items-center gap-2">
+            <div
+              role="group"
+              aria-label="Market price feed mode"
+              className="inline-flex rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] p-0.5"
+            >
+              <button
+                type="button"
+                aria-pressed={isLiveFeed}
+                onClick={() => handleFeedModeSwitch('live')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[10.5px] font-black uppercase tracking-wide transition ${
+                  isLiveFeed
+                    ? 'bg-[#00e701]/20 text-[#86efac] shadow-[0_0_14px_rgba(0,231,1,0.2)]'
+                    : 'text-[var(--text-muted)] hover:text-white'
+                }`}
+              >
+                <Radio className="h-3.5 w-3.5" />
+                <span>LIVE REAL PRICE</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={!isLiveFeed}
+                onClick={() => handleFeedModeSwitch('sim')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[10.5px] font-black uppercase tracking-wide transition ${
+                  !isLiveFeed
+                    ? 'bg-cyan-500/20 text-cyan-200 shadow-[0_0_14px_rgba(34,211,238,0.2)]'
+                    : 'text-[var(--text-muted)] hover:text-white'
+                }`}
+              >
+                <Zap className="h-3.5 w-3.5" />
+                <span>SIM TURBO</span>
+              </button>
+            </div>
+
+            <span
+              title={
+                isLiveFeed
+                  ? `Active feed source: ${liveFeed.sourceLabel}`
+                  : 'Deterministic SHA-256 practice turbo simulator'
+              }
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-wider ${liveBadge.tone}`}
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${liveBadge.dot} ${
+                  liveBadge.pulse && !reducedMotion ? 'animate-pulse' : ''
+                }`}
+              />
+              <span>{liveBadge.label}</span>
+            </span>
+          </div>
+
+          {/* 6 Live Market Asset Tabs */}
           <div
             role="tablist"
-            aria-label="Synthetic practice price feeds"
+            aria-label="Live and simulated practice assets"
             className="no-scrollbar flex min-w-0 max-w-full flex-1 items-center gap-1.5 overflow-x-auto"
           >
-            {MARKETS.map((item) => {
-              const selected = item.id === marketId
-              const lockedByPos = Boolean(position && !selected)
+            {LIVE_ASSETS.map((item) => {
+              const selected = item.id === assetId
+              const lockedByPos = positions.length > 0 && !selected
               return (
                 <button
                   key={item.id}
@@ -1204,8 +1657,8 @@ export function LeverageArenaGame() {
                   role="tab"
                   aria-selected={selected}
                   disabled={lockedByPos}
-                  onClick={() => handleMarketSelect(item.id)}
-                  className={`flex shrink-0 items-center gap-2 rounded-xl border px-3 py-1.5 text-left transition disabled:cursor-not-allowed disabled:opacity-45 ${
+                  onClick={() => handleAssetSelect(item.id)}
+                  className={`flex shrink-0 items-center gap-2 rounded-xl border px-2.5 py-1.5 text-left transition disabled:cursor-not-allowed disabled:opacity-45 ${
                     selected
                       ? 'border-[var(--accent-primary)]/70 bg-[var(--bg-surface)] text-white shadow-[0_0_16px_rgba(0,231,1,0.16)]'
                       : 'border-[var(--border)] bg-[var(--bg-canvas)]/70 text-[var(--text-secondary)] hover:border-[var(--text-muted)] hover:text-white'
@@ -1216,9 +1669,9 @@ export function LeverageArenaGame() {
                     style={{ backgroundColor: item.accentHex, boxShadow: `0 0 8px ${item.accentHex}` }}
                   />
                   <div className="leading-tight">
-                    <div className="text-xs font-black tracking-tight">{item.id}</div>
-                    <div className="text-[9.5px] font-semibold text-[var(--text-muted)]">
-                      {item.badge}
+                    <div className="text-[11px] font-black tracking-tight">{item.shortLabel}</div>
+                    <div className="text-[9px] font-semibold text-[var(--text-muted)]">
+                      {isLiveFeed ? item.pairLabel : item.badge}
                     </div>
                   </div>
                 </button>
@@ -1226,16 +1679,16 @@ export function LeverageArenaGame() {
             })}
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
-            <span className="inline-flex items-center gap-1 rounded-full border border-cyan-400/35 bg-cyan-500/10 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-cyan-200">
-              <Activity className="h-3 w-3" />
-              Practice Sim · GC Only
+          <div className="hidden shrink-0 items-center gap-1.5 xl:flex">
+            <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-300">
+              <Activity className="h-3 w-3 text-[#00e701]" />
+              Practice GC Only
             </span>
           </div>
         </div>
 
         {/* Main Split Layout: Stage-First Canvas (Right on Desktop) + Pro Trading Cockpit (Left on Desktop) */}
-        <div className="grid min-w-0 gap-3.5 lg:grid-cols-[320px_minmax(0,1fr)] lg:items-start">
+        <div className="grid min-w-0 gap-3.5 lg:grid-cols-[332px_minmax(0,1fr)] lg:items-start">
           {/* LEFT: Trading Cockpit (order-2 on mobile so live chart stays stage-first!) */}
           <section
             aria-label="Practice leverage trading cockpit"
@@ -1245,20 +1698,22 @@ export function LeverageArenaGame() {
             <div>
               <div className="mb-1.5 flex items-center justify-between text-[11px]">
                 <span className="font-bold text-[var(--text-secondary)]">Position Direction</span>
-                <span className="font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
-                  {market.id}
+                <span className="inline-flex items-center gap-1 font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
+                  <Layers className="h-3 w-3 text-cyan-300" />
+                  <span>
+                    {positions.length}/{MAX_OPEN_POSITIONS} Open
+                  </span>
                 </span>
               </div>
               <div className="grid grid-cols-2 gap-2" role="group" aria-label="Trade direction">
                 <button
                   type="button"
-                  disabled={Boolean(position)}
                   aria-pressed={direction === 'LONG'}
                   onClick={() => {
                     playSound('click')
                     setDirection('LONG')
                   }}
-                  className={`flex items-center justify-center gap-1.5 rounded-xl border py-2.5 text-xs font-black tracking-wide transition disabled:opacity-55 ${
+                  className={`flex items-center justify-center gap-1.5 rounded-xl border py-2.5 text-xs font-black tracking-wide transition ${
                     direction === 'LONG'
                       ? 'border-[#00e701] bg-[#00e701]/18 text-[#86efac] shadow-[0_0_20px_rgba(0,231,1,0.24)]'
                       : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-muted)] hover:border-[#00e701]/45 hover:text-white'
@@ -1269,13 +1724,12 @@ export function LeverageArenaGame() {
                 </button>
                 <button
                   type="button"
-                  disabled={Boolean(position)}
                   aria-pressed={direction === 'SHORT'}
                   onClick={() => {
                     playSound('click')
                     setDirection('SHORT')
                   }}
-                  className={`flex items-center justify-center gap-1.5 rounded-xl border py-2.5 text-xs font-black tracking-wide transition disabled:opacity-55 ${
+                  className={`flex items-center justify-center gap-1.5 rounded-xl border py-2.5 text-xs font-black tracking-wide transition ${
                     direction === 'SHORT'
                       ? 'border-[#f43f5e] bg-[#f43f5e]/20 text-[#fda4af] shadow-[0_0_20px_rgba(244,63,94,0.26)]'
                       : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-muted)] hover:border-[#f43f5e]/45 hover:text-white'
@@ -1287,7 +1741,7 @@ export function LeverageArenaGame() {
               </div>
             </div>
 
-            {/* Practice Margin (GC) + Adaptive High-Roller Quick Chips */}
+            {/* Practice Margin (GC) + Adaptive Quick Chips */}
             <div>
               <div className="mb-1.5 flex items-center justify-between text-[11px]">
                 <label htmlFor="leverage-margin-input" className="font-bold text-[var(--text-secondary)]">
@@ -1298,12 +1752,11 @@ export function LeverageArenaGame() {
                   <span>·</span>
                   <button
                     type="button"
-                    disabled={Boolean(position)}
                     onClick={() => {
                       playSound('chip')
                       changeMargin(balance)
                     }}
-                    className="font-bold text-[var(--text-secondary)] hover:text-[var(--accent-primary)] disabled:opacity-40"
+                    className="font-bold text-[var(--text-secondary)] hover:text-[var(--accent-primary)]"
                   >
                     Max
                   </button>
@@ -1317,32 +1770,29 @@ export function LeverageArenaGame() {
                   min={1}
                   max={Math.max(1, balance)}
                   step="any"
-                  disabled={Boolean(position)}
                   value={margin}
                   onChange={(e) => changeMargin(Number(e.target.value))}
-                  className="min-w-0 flex-1 bg-transparent px-3 py-2 text-sm font-extrabold text-[var(--text-primary)] outline-none tabular-nums disabled:opacity-55"
+                  className="min-w-0 flex-1 bg-transparent px-3 py-2 text-sm font-extrabold text-[var(--text-primary)] outline-none tabular-nums"
                 />
                 <span className="pr-2 text-[11px] font-black text-[var(--accent-gold)]">GC</span>
                 <div className="flex border-l border-[var(--border)] bg-[var(--bg-panel)]">
                   <button
                     type="button"
-                    disabled={Boolean(position)}
                     onClick={() => {
                       playSound('chip')
                       changeMargin(Math.max(1, round2(safeMargin / 2)))
                     }}
-                    className="px-2.5 py-2 text-xs font-bold text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-white disabled:opacity-40"
+                    className="px-2.5 py-2 text-xs font-bold text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-white"
                   >
                     ½
                   </button>
                   <button
                     type="button"
-                    disabled={Boolean(position)}
                     onClick={() => {
                       playSound('chip')
                       changeMargin(round2(safeMargin * 2))
                     }}
-                    className="border-l border-[var(--border)] px-2.5 py-2 text-xs font-bold text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-white disabled:opacity-40"
+                    className="border-l border-[var(--border)] px-2.5 py-2 text-xs font-bold text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-white"
                   >
                     2×
                   </button>
@@ -1360,7 +1810,7 @@ export function LeverageArenaGame() {
                     <button
                       key={chip.label}
                       type="button"
-                      disabled={Boolean(position) || chip.amount > balance}
+                      disabled={chip.amount > balance}
                       onClick={() => {
                         playSound('chip')
                         changeMargin(chip.amount)
@@ -1387,7 +1837,11 @@ export function LeverageArenaGame() {
                   htmlFor="leverage-slider"
                   className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[var(--text-secondary)]"
                 >
-                  <Flame className={`h-3.5 w-3.5 ${leverage >= 500 ? 'text-[#f43f5e]' : 'text-[var(--accent-gold)]'}`} />
+                  <Flame
+                    className={`h-3.5 w-3.5 ${
+                      leverage >= 500 ? 'text-[#f43f5e]' : 'text-[var(--accent-gold)]'
+                    }`}
+                  />
                   <span>Leverage Power</span>
                 </label>
                 <span
@@ -1409,13 +1863,12 @@ export function LeverageArenaGame() {
                 min={0}
                 max={LEVERAGE_STOPS.length - 1}
                 step={1}
-                disabled={Boolean(position)}
                 value={leverageIndex}
                 onChange={(e) => {
                   playSound('click')
                   setLeverageIndex(Number(e.target.value))
                 }}
-                className="w-full accent-[#00e701] disabled:opacity-50"
+                className="w-full accent-[#00e701]"
               />
 
               <div className="mt-2 grid grid-cols-7 gap-1">
@@ -1425,12 +1878,11 @@ export function LeverageArenaGame() {
                     <button
                       key={stop}
                       type="button"
-                      disabled={Boolean(position)}
                       onClick={() => {
                         playSound('click')
                         setLeverageIndex(idx)
                       }}
-                      className={`min-w-0 truncate rounded-md border px-0.5 py-1 text-[9.5px] font-black tabular-nums transition disabled:opacity-45 ${
+                      className={`min-w-0 truncate rounded-md border px-0.5 py-1 text-[9.5px] font-black tabular-nums transition ${
                         active
                           ? stop >= 500
                             ? 'border-[#f43f5e] bg-[#f43f5e]/25 text-[#fda4af]'
@@ -1445,111 +1897,126 @@ export function LeverageArenaGame() {
               </div>
             </div>
 
-            {/* Optional Auto Take-Profit Presets */}
-            <div>
-              <div className="mb-1.5 flex items-center justify-between text-[11px]">
-                <span className="inline-flex items-center gap-1 font-bold text-[var(--text-secondary)]">
-                  <Target className="h-3.5 w-3.5 text-[#00e701]" />
-                  <span>Auto Take-Profit</span>
-                </span>
-                <span className="font-bold text-[var(--text-muted)] tabular-nums">
-                  {takeProfitPct === null ? 'Manual Close' : `+${takeProfitPct}% ROI`}
-                </span>
+            {/* Auto Take-Profit (Emerald) + Auto Stop-Loss (Amber) */}
+            <div className="space-y-2.5">
+              <div>
+                <div className="mb-1 flex items-center justify-between text-[11px]">
+                  <span className="inline-flex items-center gap-1 font-bold text-[var(--text-secondary)]">
+                    <Target className="h-3.5 w-3.5 text-[#00e701]" />
+                    <span>Auto Take-Profit (TP)</span>
+                  </span>
+                  <span className="font-bold text-[#86efac] tabular-nums">
+                    {takeProfitPct === null ? 'Off' : `+${takeProfitPct}% ROI`}
+                  </span>
+                </div>
+                <div className="grid grid-cols-5 gap-1">
+                  {TP_PRESETS.map((preset) => {
+                    const active = takeProfitPct === preset
+                    return (
+                      <button
+                        key={preset === null ? 'tp-off' : preset}
+                        type="button"
+                        onClick={() => {
+                          playSound('click')
+                          setTakeProfitPct(preset)
+                        }}
+                        className={`min-w-0 truncate rounded-lg border py-1.5 text-[10px] font-black tabular-nums transition ${
+                          active
+                            ? 'border-[#00e701]/80 bg-[#00e701]/18 text-[#86efac]'
+                            : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-muted)] hover:text-white'
+                        }`}
+                      >
+                        {preset === null ? 'Off' : `+${preset}%`}
+                      </button>
+                    )
+                  })}
+                </div>
               </div>
-              <div className="grid grid-cols-5 gap-1">
-                {TP_PRESETS.map((preset) => {
-                  const active = takeProfitPct === preset
-                  return (
-                    <button
-                      key={preset === null ? 'off' : preset}
-                      type="button"
-                      disabled={Boolean(position)}
-                      onClick={() => {
-                        playSound('click')
-                        setTakeProfitPct(preset)
-                      }}
-                      className={`rounded-lg border py-1.5 text-[10px] font-black tabular-nums transition disabled:opacity-45 ${
-                        active
-                          ? 'border-[#00e701]/80 bg-[#00e701]/18 text-[#86efac]'
-                          : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-muted)] hover:text-white'
-                      }`}
-                    >
-                      {preset === null ? 'Off' : `+${preset}%`}
-                    </button>
-                  )
-                })}
+
+              <div>
+                <div className="mb-1 flex items-center justify-between text-[11px]">
+                  <span className="inline-flex items-center gap-1 font-bold text-[var(--text-secondary)]">
+                    <ShieldAlert className="h-3.5 w-3.5 text-amber-400" />
+                    <span>Auto Stop-Loss (SL)</span>
+                  </span>
+                  <span className="font-bold text-amber-300 tabular-nums">
+                    {stopLossPct === null ? 'Off' : `-${stopLossPct}% ROI`}
+                  </span>
+                </div>
+                <div className="grid grid-cols-4 gap-1">
+                  {SL_PRESETS.map((preset) => {
+                    const active = stopLossPct === preset
+                    return (
+                      <button
+                        key={preset === null ? 'sl-off' : preset}
+                        type="button"
+                        onClick={() => {
+                          playSound('click')
+                          setStopLossPct(preset)
+                        }}
+                        className={`min-w-0 truncate rounded-lg border py-1.5 text-[10px] font-black tabular-nums transition ${
+                          active
+                            ? 'border-amber-400/80 bg-amber-500/20 text-amber-200'
+                            : 'border-[var(--border)] bg-[var(--bg-input)] text-[var(--text-muted)] hover:text-white'
+                        }`}
+                      >
+                        {preset === null ? 'Off' : `-${preset}%`}
+                      </button>
+                    )
+                  })}
+                </div>
               </div>
             </div>
 
-            {/* Exact Position Order Summary Preview */}
+            {/* Next Position Order Summary Preview */}
             <div className="space-y-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 px-3 py-2.5 text-[11px]">
               <div className="flex items-center justify-between">
                 <span className="text-[var(--text-muted)]">Practice Size</span>
                 <span className="font-extrabold text-white tabular-nums">
-                  {formatCompactCredits(position ? round2(position.margin * position.leverage) : previewLevels.notionalGc)}
+                  {formatCompactCredits(previewLevels.notionalGc)}
                 </span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-[var(--text-muted)]">
-                  {position ? 'Locked Entry' : 'Est. Entry'}
-                </span>
+                <span className="text-[var(--text-muted)]">Est. Entry</span>
                 <span className="font-mono font-bold text-cyan-300 tabular-nums">
-                  {formatIndexPrice(position ? position.entryPrice : livePrice, market.decimals)}
+                  {formatQuotePrice(livePrice, asset.decimals, isLiveFeed)}
                 </span>
               </div>
+              {previewLevels.tpPrice !== null && (
+                <div className="flex items-center justify-between">
+                  <span className="text-[#86efac]">Take-Profit</span>
+                  <span className="font-mono font-extrabold text-[#00e701] tabular-nums">
+                    {formatQuotePrice(previewLevels.tpPrice, asset.decimals, isLiveFeed)}
+                  </span>
+                </div>
+              )}
+              {previewLevels.slPrice !== null && (
+                <div className="flex items-center justify-between">
+                  <span className="text-amber-300">Stop-Loss</span>
+                  <span className="font-mono font-extrabold text-amber-400 tabular-nums">
+                    {formatQuotePrice(previewLevels.slPrice, asset.decimals, isLiveFeed)}
+                  </span>
+                </div>
+              )}
               <div className="flex items-center justify-between">
                 <span className="inline-flex items-center gap-1 text-[#fda4af]">
                   <ShieldAlert className="h-3 w-3" />
                   Est. Liquidation
                 </span>
                 <span className="font-mono font-extrabold text-[#f43f5e] tabular-nums">
-                  {formatIndexPrice(
-                    position ? position.liquidationPrice : previewLevels.liqPrice,
-                    market.decimals,
-                  )}{' '}
+                  {formatQuotePrice(previewLevels.liqPrice, asset.decimals, isLiveFeed)}{' '}
                   <span className="text-[10px] opacity-80">
                     ({previewLevels.liqMovePct.toFixed(2)}%)
                   </span>
                 </span>
               </div>
-              {(position ? position.takeProfitPrice : previewLevels.tpPrice) !== null && (
-                <div className="flex items-center justify-between">
-                  <span className="text-[#86efac]">Auto Take-Profit</span>
-                  <span className="font-mono font-extrabold text-[#00e701] tabular-nums">
-                    {formatIndexPrice(
-                      (position ? position.takeProfitPrice : previewLevels.tpPrice) ?? livePrice,
-                      market.decimals,
-                    )}
-                  </span>
-                </div>
-              )}
             </div>
 
-            {/* Primary Action Button: Open Position or Close Position */}
-            {position && liveMetrics ? (
+            {/* Primary Action Buttons: Open New Position (up to 3!) + Quick Close All when open */}
+            <div className="space-y-2">
               <motion.button
                 type="button"
-                whileTap={reducedMotion ? undefined : { scale: 0.98 }}
-                onClick={closePositionNow}
-                className={`flex w-full flex-col items-center justify-center rounded-xl px-4 py-3 text-center transition ${
-                  liveMetrics.unrealizedPnl >= 0
-                    ? 'bg-gradient-to-b from-[#00e701] to-[#00b843] text-[#041d08] shadow-[0_6px_26px_rgba(0,231,1,0.38)] hover:brightness-110'
-                    : 'bg-gradient-to-b from-[#f59e0b] to-[#d97706] text-[#1a0d00] shadow-[0_6px_24px_rgba(245,158,11,0.34)] hover:brightness-110'
-                }`}
-              >
-                <span className="text-sm font-black uppercase tracking-wide">
-                  CLOSE POSITION · {formatMultiplier(liveMetrics.effectiveMultiplier)}
-                </span>
-                <span className="mt-0.5 text-[11px] font-extrabold tabular-nums opacity-90">
-                  Collect {formatCredits(liveMetrics.currentReturn)} (
-                  {liveMetrics.unrealizedPnl >= 0 ? '+' : ''}
-                  {formatCredits(liveMetrics.unrealizedPnl)})
-                </span>
-              </motion.button>
-            ) : (
-              <motion.button
-                type="button"
-                disabled={!canOpen}
+                disabled={!canOpenMore}
                 whileTap={reducedMotion ? undefined : { scale: 0.98 }}
                 onClick={openPosition}
                 className={`flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-black tracking-wide transition disabled:cursor-not-allowed disabled:opacity-45 ${
@@ -1559,17 +2026,69 @@ export function LeverageArenaGame() {
                 }`}
               >
                 <Zap className="h-4 w-4 fill-current" />
-                <span>
-                  OPEN {direction} {leverage}× · {formatCredits(safeMargin)}
+                <span className="truncate">
+                  {positions.length >= MAX_OPEN_POSITIONS
+                    ? `MAX ${MAX_OPEN_POSITIONS} POSITIONS OPEN`
+                    : `OPEN ${direction} ${leverage}× · ${formatCredits(safeMargin)}`}
                 </span>
+                {(!quickCloseOnSpace || positions.length === 0) && positions.length < MAX_OPEN_POSITIONS && (
+                  <kbd className="hidden rounded bg-black/20 px-1.5 py-0.5 font-mono text-[9.5px] font-black uppercase sm:inline">
+                    Space
+                  </kbd>
+                )}
               </motion.button>
-            )}
 
-            {/* Odds Mode & Practice Disclaimer Pill */}
+              {positions.length > 0 && (
+                <button
+                  type="button"
+                  onClick={closeAllPositions}
+                  className={`flex w-full items-center justify-center gap-2 rounded-xl border px-3 py-2 text-xs font-black uppercase tracking-wide transition ${
+                    aggregateStats.totalPnl >= 0
+                      ? 'border-[#00e701]/65 bg-[#00e701]/14 text-[#86efac] hover:bg-[#00e701]/22'
+                      : 'border-amber-400/65 bg-amber-500/14 text-amber-200 hover:bg-amber-500/22'
+                  }`}
+                >
+                  <span>
+                    Close {positions.length === 1 ? 'Position' : `All (${positions.length})`} ·{' '}
+                    {aggregateStats.totalPnl >= 0 ? '+' : ''}
+                    {formatCredits(aggregateStats.totalPnl)}
+                  </span>
+                </button>
+              )}
+
+              {/* Spacebar Quick-Close Toggle */}
+              <div className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-[10px]">
+                <span className="inline-flex items-center gap-1.5 font-bold text-[var(--text-secondary)]">
+                  <Keyboard className="h-3.5 w-3.5 text-cyan-300" />
+                  <span>Spacebar Action</span>
+                </span>
+                <button
+                  type="button"
+                  aria-pressed={quickCloseOnSpace}
+                  onClick={() => {
+                    playSound('click')
+                    setQuickCloseOnSpace((prev) => !prev)
+                  }}
+                  className={`rounded-md border px-2 py-0.5 font-black uppercase tracking-wider transition ${
+                    quickCloseOnSpace
+                      ? 'border-[#00e701]/50 bg-[#00e701]/15 text-[#86efac]'
+                      : 'border-cyan-400/45 bg-cyan-500/12 text-cyan-200'
+                  }`}
+                >
+                  {quickCloseOnSpace ? 'Open / Quick-Close' : 'Stack Up To 3×'}
+                </button>
+              </div>
+            </div>
+
+            {/* Unified Odds Mode & RTP Transparency Pill (matches GameWorkspace 1:1!) */}
             <div className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)]/75 px-2.5 py-1.5 text-[10px] font-bold">
               <span className="inline-flex items-center gap-1.5 text-[var(--text-muted)]">
-                <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: oddsCfg.accentHex }} />
-                {oddsCfg.shortLabel} Odds · Spread {(houseEdge * 100).toFixed(2)}%
+                <span
+                  className="h-1.5 w-1.5 rounded-full"
+                  style={{ backgroundColor: oddsCfg.accentHex }}
+                />
+                {oddsCfg.shortLabel} · {isLiveFeed ? 'Live Spread' : 'Practice Spread'}{' '}
+                {(houseEdge * 100).toFixed(2)}%
               </span>
               <span className="tabular-nums" style={{ color: oddsCfg.accentHex }}>
                 {effectiveRtpPct.toFixed(1)}% RTP
@@ -1577,34 +2096,42 @@ export function LeverageArenaGame() {
             </div>
           </section>
 
-          {/* RIGHT: Live 60fps Canvas Price Arena + Position HUD + Closed Trade Tape */}
+          {/* RIGHT: Live 60fps Canvas Price Arena + Multi-Position Strip + Closed Trade Tape */}
           <div className="order-1 flex min-w-0 flex-col gap-3 lg:order-2">
             {/* Price Ticker & Chart Display Controls */}
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] px-3.5 py-2.5">
               <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
                 <div className="flex items-center gap-2">
-                  <span className="text-sm font-black tracking-tight text-white">{market.id}</span>
+                  <span className="text-sm font-black tracking-tight text-white">
+                    {isLiveFeed ? asset.pairLabel : `${asset.id}-SIM`}
+                  </span>
                   <span className="text-[11px] font-semibold text-[var(--text-muted)]">
-                    {market.name}
+                    {isLiveFeed ? asset.displayName : 'Turbo Practice Index'}
                   </span>
                 </div>
-                <span className="font-mono text-xl font-black tracking-tight text-white tabular-nums sm:text-2xl">
-                  {formatIndexPrice(livePrice, market.decimals)}
+                <span
+                  data-testid="leverage-live-price"
+                  className="font-mono text-xl font-black tracking-tight text-white tabular-nums sm:text-2xl"
+                >
+                  {formatQuotePrice(livePrice, asset.decimals, isLiveFeed)}
                 </span>
                 <span
                   className={`inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[11px] font-extrabold tabular-nums ${
-                    sessionChangePct >= 0
+                    headerChangePct >= 0
                       ? 'bg-[#00e701]/15 text-[#86efac]'
                       : 'bg-[#f43f5e]/18 text-[#fda4af]'
                   }`}
                 >
-                  {sessionChangePct >= 0 ? (
+                  {headerChangePct >= 0 ? (
                     <ArrowUpRight className="h-3.5 w-3.5" />
                   ) : (
                     <ArrowDownRight className="h-3.5 w-3.5" />
                   )}
-                  {sessionChangePct >= 0 ? '+' : ''}
-                  {sessionChangePct.toFixed(2)}%
+                  {headerChangePct >= 0 ? '+' : ''}
+                  {headerChangePct.toFixed(2)}%
+                  <span className="ml-0.5 text-[9.5px] opacity-75">
+                    {isLiveFeed ? '24h' : 'sim'}
+                  </span>
                 </span>
               </div>
 
@@ -1641,94 +2168,144 @@ export function LeverageArenaGame() {
               </div>
             </div>
 
-            {/* Active Live Position P&L Telemetry Banner */}
+            {/* Multi-Position Active Trades Strip (Up to 3 Simultaneous Long/Short Positions!) */}
             <AnimatePresence>
-              {position && liveMetrics && (
+              {positionSnapshots.length > 0 && (
                 <motion.div
-                  key={position.id}
                   initial={reducedMotion ? { opacity: 1 } : { opacity: 0, y: -8 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -6 }}
-                  className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3 transition-shadow ${
-                    liveMetrics.unrealizedPnl >= 0
-                      ? 'border-[#00e701]/65 bg-[#062214]/92 shadow-[0_0_28px_rgba(0,231,1,0.22)]'
-                      : 'border-[#f43f5e]/65 bg-[#260912]/92 shadow-[0_0_28px_rgba(244,63,94,0.26)]'
-                  }`}
+                  className="flex min-w-0 flex-col gap-2 rounded-2xl border border-[var(--border)] bg-[#0b131e]/95 p-3 shadow-[0_12px_30px_rgba(0,0,0,0.42)]"
                 >
-                  <div className="flex flex-wrap items-center gap-3 sm:gap-4">
-                    <div>
-                      <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-300">
-                        {position.direction} · {position.leverage}×
-                      </div>
-                      <div className="text-xs font-bold text-cyan-300 tabular-nums">
-                        Margin {formatCredits(position.margin)}
-                      </div>
-                    </div>
-
-                    <div className="h-7 w-px bg-white/10" aria-hidden="true" />
-
-                    <div>
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-300">
-                        Unrealized P&amp;L
-                      </div>
-                      <div
-                        className={`text-lg font-black leading-tight tabular-nums ${
-                          liveMetrics.unrealizedPnl >= 0 ? 'text-[#00e701]' : 'text-[#fb7185]'
+                  {/* Aggregate Summary Strip */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                      <span className="inline-flex items-center gap-1.5 font-black uppercase tracking-wider text-cyan-300">
+                        <Layers className="h-3.5 w-3.5" />
+                        Active Positions ({positionSnapshots.length}/{MAX_OPEN_POSITIONS})
+                      </span>
+                      <span className="text-[11px] font-bold text-slate-400 tabular-nums">
+                        Margin {formatCredits(aggregateStats.totalMargin)}
+                      </span>
+                      <span
+                        className={`font-mono text-sm font-black tabular-nums ${
+                          aggregateStats.totalPnl >= 0 ? 'text-[#00e701]' : 'text-[#fb7185]'
                         }`}
                       >
-                        {liveMetrics.unrealizedPnl >= 0 ? '+' : ''}
-                        {formatCredits(liveMetrics.unrealizedPnl)}
-                      </div>
+                        {aggregateStats.totalPnl >= 0 ? '+' : ''}
+                        {formatCredits(aggregateStats.totalPnl)} ({aggregateStats.roiPct >= 0 ? '+' : ''}
+                        {aggregateStats.roiPct.toFixed(1)}%)
+                      </span>
                     </div>
 
-                    <div>
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-300">
-                        ROI · Mult
-                      </div>
-                      <div className="flex items-center gap-1.5 tabular-nums">
-                        <span
-                          className={`text-sm font-black ${
-                            liveMetrics.roiPct >= 0 ? 'text-[#86efac]' : 'text-[#fda4af]'
-                          }`}
-                        >
-                          {liveMetrics.roiPct >= 0 ? '+' : ''}
-                          {liveMetrics.roiPct.toFixed(1)}%
-                        </span>
-                        <span className="rounded-md bg-white/10 px-1.5 py-0.5 text-xs font-black text-white">
-                          {formatMultiplier(liveMetrics.effectiveMultiplier)}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="min-w-[110px]">
-                      <div className="flex items-center justify-between text-[10px] font-bold text-slate-300 tabular-nums">
-                        <span>Liq Buffer</span>
-                        <span className={liveMetrics.safetyRatio < 0.35 ? 'text-[#fb7185]' : 'text-cyan-300'}>
-                          {liveMetrics.distToLiqPct.toFixed(3)}%
-                        </span>
-                      </div>
-                      <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-black/50">
-                        <div
-                          className={`h-full rounded-full transition-all duration-150 ${
-                            liveMetrics.safetyRatio < 0.35
-                              ? 'bg-[#f43f5e]'
-                              : liveMetrics.safetyRatio < 0.65
-                                ? 'bg-amber-400'
-                                : 'bg-[#00e701]'
-                          }`}
-                          style={{ width: `${Math.round(liveMetrics.safetyRatio * 100)}%` }}
-                        />
-                      </div>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={closeAllPositions}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white px-3 py-1 text-[11px] font-black uppercase tracking-wide text-[#07111a] shadow transition hover:brightness-95"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                      <span>Close All</span>
+                    </button>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={closePositionNow}
-                    className="shrink-0 rounded-xl bg-white px-4 py-2 text-xs font-black uppercase tracking-wide text-[#07111a] shadow-lg transition hover:brightness-95"
-                  >
-                    Close Now
-                  </button>
+                  {/* Individual Position Rows */}
+                  <div className="grid min-w-0 gap-2 md:grid-cols-2 xl:grid-cols-3">
+                    {positionSnapshots.map(({ pos, metrics }) => {
+                      const inProfit = metrics.unrealizedPnl >= 0
+                      const isLong = pos.direction === 'LONG'
+                      const showPrefix = pos.feedMode === 'live'
+                      return (
+                        <div
+                          key={pos.id}
+                          className={`flex min-w-0 flex-col justify-between gap-2 rounded-xl border p-2.5 transition ${
+                            inProfit
+                              ? 'border-[#00e701]/45 bg-[#062013]/85'
+                              : 'border-[#f43f5e]/45 bg-[#240912]/85'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex min-w-0 items-center gap-1.5">
+                              <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] font-black text-white">
+                                #{pos.slotNumber}
+                              </span>
+                              <span
+                                className={`rounded px-1.5 py-0.5 text-[10px] font-black uppercase ${
+                                  isLong
+                                    ? 'bg-[#00e701]/20 text-[#86efac]'
+                                    : 'bg-[#f43f5e]/20 text-[#fda4af]'
+                                }`}
+                              >
+                                {pos.direction} {pos.leverage}×
+                              </span>
+                              <span className="truncate text-[10.5px] font-bold text-slate-300 tabular-nums">
+                                {formatCompactCredits(pos.margin)}
+                              </span>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => closeSinglePosition(pos.id)}
+                              className="shrink-0 rounded-md bg-white px-2.5 py-1 text-[10px] font-black uppercase text-[#07111a] transition hover:brightness-95"
+                            >
+                              Close
+                            </button>
+                          </div>
+
+                          <div className="flex items-baseline justify-between gap-2 tabular-nums">
+                            <span
+                              className={`font-mono text-sm font-black ${
+                                inProfit ? 'text-[#00e701]' : 'text-[#fb7185]'
+                              }`}
+                            >
+                              {inProfit ? '+' : ''}
+                              {formatCredits(metrics.unrealizedPnl)}
+                            </span>
+                            <span
+                              className={`text-[11px] font-extrabold ${
+                                inProfit ? 'text-[#86efac]' : 'text-[#fda4af]'
+                              }`}
+                            >
+                              {metrics.roiPct >= 0 ? '+' : ''}
+                              {metrics.roiPct.toFixed(1)}% · {formatMultiplier(metrics.effectiveMultiplier)}
+                            </span>
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 font-mono text-[9.5px] text-slate-300 tabular-nums">
+                            <span>
+                              Entry{' '}
+                              <strong className="text-cyan-300">
+                                {formatQuotePrice(pos.entryPrice, asset.decimals, showPrefix)}
+                              </strong>
+                            </span>
+                            <span>
+                              Liq{' '}
+                              <strong className="text-[#fb7185]">
+                                {formatQuotePrice(pos.liquidationPrice, asset.decimals, showPrefix)}
+                              </strong>
+                            </span>
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-black/55">
+                              <div
+                                className={`h-full rounded-full transition-all duration-150 ${
+                                  metrics.safetyRatio < 0.35
+                                    ? 'bg-[#f43f5e]'
+                                    : metrics.safetyRatio < 0.65
+                                      ? 'bg-amber-400'
+                                      : 'bg-[#00e701]'
+                                }`}
+                                style={{ width: `${Math.round(metrics.safetyRatio * 100)}%` }}
+                              />
+                            </div>
+                            <span className="font-mono text-[9.5px] font-bold text-slate-300 tabular-nums">
+                              {metrics.distToLiqPct.toFixed(2)}% buf
+                            </span>
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
                 </motion.div>
               )}
             </AnimatePresence>
@@ -1737,14 +2314,22 @@ export function LeverageArenaGame() {
             <div className="relative overflow-hidden rounded-2xl border border-[var(--border)] bg-[#090e14] shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_18px_40px_rgba(0,0,0,0.45)]">
               <div
                 ref={canvasHostRef}
-                className="relative h-[320px] w-full sm:h-[385px] lg:h-[420px]"
+                className="relative h-[320px] w-full sm:h-[390px] lg:h-[430px]"
               >
                 <canvas
                   ref={canvasRef}
-                  aria-label={`${market.id} synthetic live price candlestick chart`}
+                  aria-label={`${asset.pairLabel} live leverage candlestick chart`}
                   className="block h-full w-full"
                 />
               </div>
+
+              {/* Offline Fallback Subtle Corner Notice */}
+              {isLiveFeed && liveFeed.status === 'sim-fallback' && (
+                <div className="pointer-events-none absolute bottom-2 left-3 inline-flex items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-950/85 px-2.5 py-1 text-[10px] font-bold text-amber-200 backdrop-blur-sm">
+                  <WifiOff className="h-3 w-3" />
+                  <span>Network unavailable · running deterministic Practice Sim fallback</span>
+                </div>
+              )}
 
               {/* Floating Result / Liquidation Status Callout */}
               <AnimatePresence>
@@ -1759,14 +2344,20 @@ export function LeverageArenaGame() {
                     className={`pointer-events-none absolute left-1/2 top-3 z-20 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-x-2.5 gap-y-0.5 rounded-2xl border px-4 py-2 text-center backdrop-blur-md ${
                       statusBanner.kind === 'liquidated'
                         ? 'border-[#f43f5e]/80 bg-[#2b0711]/92 text-[#fecdd3] shadow-[0_10px_30px_rgba(244,63,94,0.35)]'
-                        : statusBanner.kind === 'tp' || statusBanner.kind === 'cashout'
-                          ? 'border-[#00e701]/75 bg-[#062413]/92 text-[#dcfce7] shadow-[0_10px_30px_rgba(0,231,1,0.3)]'
-                          : 'border-cyan-400/60 bg-[#082032]/92 text-cyan-100'
+                        : statusBanner.kind === 'sl'
+                          ? 'border-amber-400/80 bg-[#2a1704]/92 text-amber-100 shadow-[0_10px_28px_rgba(245,158,11,0.3)]'
+                          : statusBanner.kind === 'tp' || statusBanner.kind === 'closed'
+                            ? 'border-[#00e701]/75 bg-[#062413]/92 text-[#dcfce7] shadow-[0_10px_30px_rgba(0,231,1,0.3)]'
+                            : 'border-cyan-400/60 bg-[#082032]/92 text-cyan-100'
                     }`}
                   >
                     <span className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-wider">
-                      {statusBanner.kind === 'liquidated' ? (
-                        <ShieldAlert className="h-3.5 w-3.5 text-[#fb7185]" />
+                      {statusBanner.kind === 'liquidated' || statusBanner.kind === 'sl' ? (
+                        <ShieldAlert
+                          className={`h-3.5 w-3.5 ${
+                            statusBanner.kind === 'liquidated' ? 'text-[#fb7185]' : 'text-amber-300'
+                          }`}
+                        />
                       ) : (
                         <Sparkles className="h-3.5 w-3.5 text-[#00e701]" />
                       )}
@@ -1780,7 +2371,7 @@ export function LeverageArenaGame() {
               </AnimatePresence>
             </div>
 
-            {/* Closed Trade Tape + Provable Seed Verification Bar */}
+            {/* Closed Trade Tape + Feed / Provable Seed Verification Bar */}
             <div className="flex flex-col gap-2 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-black uppercase tracking-wider text-[var(--text-secondary)]">
@@ -1789,7 +2380,9 @@ export function LeverageArenaGame() {
                 <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 truncate font-mono text-[10px] font-semibold text-[var(--text-muted)]">
                   <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#00e701]" />
                   <span className="truncate">
-                    Seed {streamMeta.seedHash}… · Nonce #{streamMeta.nonce} · Tick #{streamMeta.tick}
+                    {isLiveFeed
+                      ? `${liveFeed.sourceLabel} · ${asset.pairLabel} · Ticks #${liveFeed.tickCount} · Practice GC`
+                      : `Seed ${streamMeta.seedHash}… · Nonce #${streamMeta.nonce} · Tick #${streamMeta.tick}`}
                   </span>
                 </span>
               </div>
@@ -1800,29 +2393,36 @@ export function LeverageArenaGame() {
               >
                 {tradeTape.length === 0 ? (
                   <span className="text-xs font-medium text-[var(--text-muted)]">
-                    Open a LONG or SHORT synthetic position to record your closed trade tape.
+                    Open up to 3 simultaneous LONG or SHORT positions (press Space to trade) to record closed Practice GC trades.
                   </span>
                 ) : (
                   tradeTape.map((entry) => {
                     const isWin = entry.pnl > 0
                     const isLiq = entry.reason === 'liquidated'
+                    const isSl = entry.reason === 'sl'
                     return (
                       <span
                         key={entry.id}
                         className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-extrabold tabular-nums ${
                           isLiq
                             ? 'border-[#f43f5e]/55 bg-[#f43f5e]/15 text-[#fda4af]'
-                            : isWin
-                              ? 'border-[#00e701]/55 bg-[#00e701]/14 text-[#86efac]'
-                              : 'border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                            : isSl
+                              ? 'border-amber-400/55 bg-amber-500/15 text-amber-200'
+                              : isWin
+                                ? 'border-[#00e701]/55 bg-[#00e701]/14 text-[#86efac]'
+                                : 'border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
                         }`}
                       >
                         <span>
-                          {entry.direction} {entry.leverage}×
+                          {entry.assetId} {entry.direction} {entry.leverage}×
                         </span>
                         <span className="opacity-55">·</span>
                         <span>
-                          {isLiq ? 'LIQ' : `${formatMultiplier(entry.effectiveMultiplier)}`}
+                          {isLiq
+                            ? 'LIQ'
+                            : isSl
+                              ? `SL ${formatMultiplier(entry.effectiveMultiplier)}`
+                              : formatMultiplier(entry.effectiveMultiplier)}
                         </span>
                         <span className="opacity-55">·</span>
                         <span>

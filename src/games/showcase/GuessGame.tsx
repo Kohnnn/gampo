@@ -7,6 +7,7 @@ import { playSound } from '../../core/audio'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { oddsBoostedRtp, oddsModeStore } from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import type { BetResult, GameSlug } from '../../core/types'
 
 const GAME: GameSlug = 'guess'
@@ -152,6 +153,14 @@ export function GuessGame() {
     const stake = readDockStake(lastStakeRef.current)
     return onPlay(stake) ?? { profit: 0, won: false }
   }, [onPlay])
+
+  useGameSpacebar(() => {
+    if (bigWin) {
+      setBigWin(null)
+      return
+    }
+    onPlay(readDockStake(lastStakeRef.current))
+  }, true)
 
   const changeRange = (value: number) => {
     const safe = Math.min(100, Math.max(10, Math.floor(value)))

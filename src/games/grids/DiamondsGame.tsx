@@ -5,6 +5,7 @@ import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { PixiGridBackdrop, type PixiGridBackdropHandle } from '../../engines/grid'
 import { nextInt } from '../../core/rng'
 import { useWalletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { playSound } from '../../core/audio'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { oddsModeStore, oddsPayoutMultiplier, type OddsMode } from '../../core/oddsModeStore'
@@ -275,6 +276,14 @@ export function DiamondsGame() {
     const stake = readDockStake(lastStakeRef.current)
     return drawHand(stake) ?? { profit: 0, won: false }
   }, [drawHand])
+
+  useGameSpacebar(() => {
+    if (bigWin) {
+      setBigWin(null)
+      return
+    }
+    drawHand(readDockStake(lastStakeRef.current))
+  }, true)
 
   return (
     <GameWorkspace

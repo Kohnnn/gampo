@@ -19,6 +19,7 @@ import { formatCompactGc } from '../../core/progressionStore'
 import { nextFloat, nextRoll } from '../../core/rng'
 import type { BetResult, FairnessReceipt, GameSlug } from '../../core/types'
 import { useWalletStore, walletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { Live2DTableHost, type TableHostMood } from '../../ui/Live2DTableHost'
 
@@ -921,7 +922,7 @@ export function AviatorJetXGame() {
           ? 'DUAL AFTERBURNERS LIT — BOTH COCKPITS AIRBORNE!'
           : `COCKPIT ${wantA ? 'A' : 'B'} AIRBORNE — WATCH THE MACH CURVE!`,
       )
-      playSound('spin')
+      playSound('jetTakeoff')
     },
     [clearScheduled, effectiveRtpPct],
   )
@@ -1145,19 +1146,87 @@ export function AviatorJetXGame() {
             ctx.stroke()
           }
 
-          // Subtle Altitude Telemetry Markers on Right Edge
-          ctx.fillStyle = 'rgba(148, 163, 184, 0.55)'
-          ctx.font = '800 9px ui-monospace, SFMono-Regular, monospace'
+          // Crisp Military HUD Vertical Altimeter Tape & Altitude Ticks on Right Edge
+          const hudColor =
+            sim.phase === 'crashed'
+              ? '#fb7185'
+              : sim.multiplier >= 10
+                ? '#facc15'
+                : '#22d3ee'
+          const tapeTop = 22
+          const tapeBottom = horizonY - 12
+          const railX = cssW - 14
+          const altFt =
+            sim.phase === 'idle'
+              ? 0
+              : Math.min(999_000, Math.round(Math.log2(Math.max(1, sim.multiplier)) * 18_500 + sim.elapsedSec * 950))
+          const scrollPx = ((altFt / 500) * 8) % 40
+
+          // Translucent HUD Altimeter Rail Strip
+          ctx.fillStyle = 'rgba(4, 12, 28, 0.45)'
+          ctx.fillRect(cssW - 64, tapeTop - 4, 56, tapeBottom - tapeTop + 8)
+          ctx.strokeStyle =
+            sim.phase === 'crashed' ? 'rgba(244, 63, 94, 0.45)' : 'rgba(56, 189, 248, 0.38)'
+          ctx.lineWidth = 1.2
+          ctx.beginPath()
+          ctx.moveTo(railX, tapeTop)
+          ctx.lineTo(railX, tapeBottom)
+          ctx.stroke()
+
+          // Scrolling Minor & Major Altitude Graduation Ticks
+          const baseFl = Math.floor(altFt / 2500) * 25
+          ctx.font = '800 8.5px ui-monospace, SFMono-Regular, monospace'
           ctx.textAlign = 'right'
-          const markers = [
-            { y: cssH * 0.18, txt: 'ORBIT · FL900' },
-            { y: cssH * 0.38, txt: 'MACH 5 · FL600' },
-            { y: cssH * 0.58, txt: 'STRATOS · FL350' },
-            { y: horizonY - 6, txt: 'RUNWAY 01' },
-          ]
-          for (const mk of markers) {
-            ctx.fillText(mk.txt, cssW - 10, mk.y)
+          ctx.textBaseline = 'middle'
+          let majorStep = 0
+          for (let ty = tapeBottom - scrollPx; ty >= tapeTop; ty -= 8) {
+            const tickIndex = Math.round((tapeBottom - scrollPx - ty) / 8)
+            const isMajor = tickIndex % 5 === 0
+            const tickLen = isMajor ? 10 : 5
+            ctx.beginPath()
+            ctx.moveTo(railX - tickLen, ty)
+            ctx.lineTo(railX, ty)
+            ctx.strokeStyle = isMajor ? hudColor : 'rgba(148, 163, 184, 0.42)'
+            ctx.lineWidth = isMajor ? 1.4 : 0.9
+            ctx.stroke()
+
+            if (isMajor) {
+              const flVal = Math.max(0, baseFl + majorStep * 25)
+              const flLabel = flVal >= 990 ? 'ORBIT' : `FL${String(flVal).padStart(3, '0')}`
+              ctx.fillStyle = 'rgba(203, 213, 225, 0.72)'
+              ctx.fillText(flLabel, railX - 13, ty)
+              majorStep += 1
+            }
           }
+
+          // Live Current-Altitude Chevron Indicator Box
+          const hudMidY = Math.max(
+            tapeTop + 14,
+            Math.min(tapeBottom - 14, tapeBottom - (tapeBottom - tapeTop) * Math.min(0.92, altFactor * 0.85 + 0.08)),
+          )
+          const altReadout =
+            altFt >= 990_000
+              ? 'LEO'
+              : `${(altFt / 1000).toFixed(1)}k`
+          ctx.beginPath()
+          ctx.roundRect(cssW - 63, hudMidY - 9, 46, 18, 4)
+          ctx.fillStyle = 'rgba(2, 6, 23, 0.92)'
+          ctx.fill()
+          ctx.lineWidth = 1.4
+          ctx.strokeStyle = hudColor
+          ctx.stroke()
+          ctx.beginPath()
+          ctx.moveTo(cssW - 17, hudMidY - 4)
+          ctx.lineTo(cssW - 11, hudMidY)
+          ctx.lineTo(cssW - 17, hudMidY + 4)
+          ctx.closePath()
+          ctx.fillStyle = hudColor
+          ctx.fill()
+
+          ctx.fillStyle = hudColor
+          ctx.font = '900 9px ui-monospace, SFMono-Regular, monospace'
+          ctx.textAlign = 'center'
+          ctx.fillText(altReadout, cssW - 40, hudMidY + 0.5)
           ctx.restore()
 
           // 4. Exponential Flight Curve + Area Fill + Stealth Jet Position
@@ -1356,6 +1425,29 @@ export function AviatorJetXGame() {
       setHostCallout(`COCKPIT ${cid} ARMED (${formatCompactGc(desiredStake)})!`)
     },
     [balance, flightPhase, updateCockpit],
+  )
+
+  // Universal Spacebar: Space = Launch Flight / Eject Cockpit A; Shift+Space = Eject Cockpit B (never scrolls page down)
+  useGameSpacebar(
+    () => {
+      if (bigWin) return
+      if (simRef.current.phase === 'flying') {
+        if (cockpitARef.current.status === 'flying') {
+          ejectCockpit('A')
+        }
+      } else {
+        launchFlight(false)
+      }
+    },
+    true,
+    {
+      onShiftTrigger: () => {
+        if (bigWin) return
+        if (simRef.current.phase === 'flying' && cockpitBRef.current.status === 'flying') {
+          ejectCockpit('B')
+        }
+      },
+    },
   )
 
   const armedCount =
@@ -1608,8 +1700,11 @@ export function AviatorJetXGame() {
             onClick={() => ejectCockpit(cockpit.id)}
             className="flex w-full flex-col items-center justify-center rounded-xl border-2 border-amber-300 bg-gradient-to-r from-[#00e701] via-[#10b981] to-[#facc15] px-4 py-2.5 text-slate-950 shadow-[0_0_28px_rgba(0,231,1,0.45)] transition hover:brightness-110"
           >
-            <span className="text-[11px] font-black uppercase tracking-[0.14em]">
-              EJECT COCKPIT {cockpit.id} NOW
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-[0.14em]">
+              <span>EJECT COCKPIT {cockpit.id} NOW</span>
+              <kbd className="hidden sm:inline-flex items-center rounded border border-slate-950/25 bg-slate-950/15 px-1.5 py-0.5 font-mono text-[9.5px] font-black uppercase tracking-wide text-slate-950/85">
+                {cockpit.id === 'A' ? 'Space' : 'Shift+Space'}
+              </kbd>
             </span>
             <span className="text-sm font-black tabular-nums">
               +{formatCompactGc(liveReturnGc)} ({liveMultiplier.toFixed(2)}×)
@@ -1862,11 +1957,16 @@ export function AviatorJetXGame() {
                 className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#00e701] via-[#22d3ee] to-[#38bdf8] px-6 py-2.5 text-sm font-black text-slate-950 shadow-[0_0_26px_rgba(34,211,238,0.35)] transition hover:brightness-110 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45 sm:w-auto"
               >
                 <Zap className="h-4 w-4 fill-current" />
-                {flightPhase === 'flying'
-                  ? `In Flight · ${flyingCount} Active`
-                  : armedCount > 0
-                    ? `Launch Flight (${armedCount} Cockpit${armedCount === 2 ? 's' : ''} · ${formatCompactGc(totalArmedStake)})`
-                    : `1-Click Launch Flight (${formatCompactGc(cockpitA.stake)})`}
+                <span>
+                  {flightPhase === 'flying'
+                    ? `In Flight · ${flyingCount} Active`
+                    : armedCount > 0
+                      ? `Launch Flight (${armedCount} Cockpit${armedCount === 2 ? 's' : ''} · ${formatCompactGc(totalArmedStake)})`
+                      : `1-Click Launch Flight (${formatCompactGc(cockpitA.stake)})`}
+                </span>
+                <kbd className="hidden sm:inline-flex items-center rounded border border-slate-950/25 bg-slate-950/15 px-1.5 py-0.5 font-mono text-[10px] font-black uppercase tracking-wide text-slate-950/85">
+                  Space
+                </kbd>
               </button>
             </div>
 

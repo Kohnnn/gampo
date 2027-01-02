@@ -11,8 +11,16 @@ import {
   oddsPayoutMultiplier,
 } from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
+
+function readDockStake(fallback: number): number {
+  if (typeof document === 'undefined') return fallback
+  const el = document.getElementById('stake-roll') as HTMLInputElement | null
+  const val = Number(el?.value)
+  return Number.isFinite(val) && val > 0 ? val : fallback
+}
 
 // 15-tile horizontal roulette order
 const ROLL_ORDER = [0, 11, 5, 10, 6, 9, 7, 8, 1, 14, 2, 13, 3, 12, 4] as const
@@ -444,6 +452,14 @@ export function RollGame() {
     },
     [spinReel],
   )
+
+  useGameSpacebar(() => {
+    if (bigWin) {
+      setBigWin(null)
+      return
+    }
+    handleWorkspacePlay(readDockStake(selectedChip))
+  }, Boolean(bigWin) || !spinning)
 
   return (
     <GameWorkspace

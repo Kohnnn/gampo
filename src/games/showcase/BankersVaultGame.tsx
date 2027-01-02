@@ -32,6 +32,7 @@ import { formatCompactGc } from '../../core/progressionStore'
 import { nextFloat, nextRoll } from '../../core/rng'
 import type { BetResult, FairnessReceipt, GameSlug } from '../../core/types'
 import { useWalletStore, walletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { Live2DTableHost, type TableHostMood } from '../../ui/Live2DTableHost'
 
@@ -741,7 +742,7 @@ export function BankersVaultGame() {
 
   const handleEnterBriefcaseArena = useCallback(() => {
     if (phase !== 'top-up' || topUpSpinning) return
-    playSound('caseOpen')
+    playSound('briefcaseOpen')
     setPhase('arena')
     setArenaStage('opening')
     setCurrentRoundIdx(0)
@@ -766,8 +767,8 @@ export function BankersVaultGame() {
       )
       const commentary = buildBankerCommentary(remaining, roundIdx)
 
-      playSound('c4Beep')
-      scheduleTimeout(() => playSound('c4Beep', { rate: 1.08 }), 160)
+      playSound('bankerRing')
+      scheduleTimeout(() => playSound('bankerRing', { rate: 1.06, volumeScale: 0.9 }), 240)
       setBankerOffer({
         roundIndex: roundIdx,
         remainingCount: remaining.length,
@@ -800,17 +801,17 @@ export function BankersVaultGame() {
       const openedItem = updated.find((c) => c.caseNumber === caseNumber)!
       const totalVal = round2(openedItem.baseMult + openedItem.topUpMult)
 
-      // Sound cue: knocking out a LOW steel-blue case is GREAT! Knocking out a HIGH gold/crimson case hurts!
+      // Sound cue: always pop latches with studio briefcaseOpen, then layer emotional reaction
+      playSound('briefcaseOpen')
       if (openedItem.baseMult <= 2.5) {
-        playSound('caseOpen')
         setHostMood('win')
         setHostCallout(`BLUE KNOCKOUT! CASE #${String(caseNumber).padStart(2, '0')} HAD ${formatMultBadge(totalVal)}!`)
       } else if (openedItem.baseMult >= 100) {
-        playSound('lose')
+        scheduleTimeout(() => playSound('lose'), 110)
         setHostMood('bust')
         setHostCallout(`OUCH! ${formatMultBadge(totalVal)} ELIMINATED FROM THE VAULT!`)
       } else {
-        playSound('caseRare')
+        scheduleTimeout(() => playSound('caseRare'), 110)
         setHostMood('tension')
         setHostCallout(`CASE #${String(caseNumber).padStart(2, '0')} REVEALED ${formatMultBadge(totalVal)}!`)
       }
@@ -857,7 +858,7 @@ export function BankersVaultGame() {
     )
     const lastPicked = shuffled[need - 1] ?? null
 
-    playSound('caseOpen')
+    playSound('briefcaseOpen')
     setBriefcases(updated)
     setLastRevealedCase(lastPicked ? { ...lastPicked, opened: true } : null)
     setOpenedThisRound(quota)
@@ -1043,6 +1044,7 @@ export function BankersVaultGame() {
       const payoutGc = round2(
         oddsPayoutMultiplier(wonMult, 0.9635, oddsMode) * vaultUnit,
       )
+      playSound('briefcaseOpen')
       playSound('caseKnife')
       settleVaultShow({
         decision: choice,
@@ -1065,6 +1067,30 @@ export function BankersVaultGame() {
     setHostMood('idle')
     setHostCallout('NEW SHOW READY — SET STAKE & UNLOCK THE VAULT!')
   }, [])
+
+  // Universal Spacebar = Unlock Vault / Enter Arena / Quick Open / Next Show (never scrolls page down)
+  useGameSpacebar(() => {
+    if (bigWin) return
+    if (phase === 'vault-lock') {
+      if (!vaultSpinning && entryCost > 0 && entryCost <= balance) {
+        handleSpinVaultLock()
+      }
+      return
+    }
+    if (phase === 'top-up') {
+      if (!topUpSpinning) {
+        handleEnterBriefcaseArena()
+      }
+      return
+    }
+    if (phase === 'arena') {
+      if (arenaStage === 'opening') {
+        handleAutoPickRemainingInRound()
+      } else if (arenaStage === 'settled') {
+        handleResetToVaultLock()
+      }
+    }
+  }, true)
 
   // Derived Arena Values
   const playerCase = useMemo(() => briefcases.find((c) => c.isPlayerCase) ?? null, [briefcases])
@@ -1461,12 +1487,15 @@ export function BankersVaultGame() {
                   {vaultSpinning ? (
                     <>
                       <KeyRound className="h-4 w-4 animate-spin" />
-                      Aligning 3-Ring Titanium Lock...
+                      <span>Aligning 3-Ring Titanium Lock...</span>
                     </>
                   ) : (
                     <>
                       <Unlock className="h-4 w-4" />
-                      Unlock &amp; Enter Vault ({formatCompactGc(entryCost)})
+                      <span>Unlock &amp; Enter Vault ({formatCompactGc(entryCost)})</span>
+                      <kbd className="hidden sm:inline-flex items-center rounded border border-slate-950/25 bg-slate-950/15 px-1.5 py-0.5 font-mono text-[10px] font-black uppercase tracking-wide text-slate-950/85">
+                        Space
+                      </kbd>
                     </>
                   )}
                 </button>
@@ -1589,8 +1618,11 @@ export function BankersVaultGame() {
                     onClick={handleEnterBriefcaseArena}
                     className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#00e701] to-[#10b981] px-5 py-3 text-sm font-black text-slate-950 shadow-[0_0_24px_rgba(0,231,1,0.34)] transition hover:brightness-110 disabled:opacity-45"
                   >
-                    Enter Briefcase Arena
+                    <span>Enter Briefcase Arena</span>
                     <ArrowRight className="h-4 w-4" />
+                    <kbd className="hidden sm:inline-flex items-center rounded border border-slate-950/25 bg-slate-950/15 px-1.5 py-0.5 font-mono text-[10px] font-black uppercase tracking-wide text-slate-950/85">
+                      Space
+                    </kbd>
                   </button>
                 </div>
               </div>
@@ -1692,7 +1724,13 @@ export function BankersVaultGame() {
               </div>
 
               {/* Center Stage (6 Cols): 16 Briefcases + Your Golden Pedestal + Crimson Banker Phone */}
-              <div className="flex min-w-0 flex-col justify-between gap-3 rounded-2xl border border-amber-400/30 bg-[radial-gradient(circle_at_top,rgba(251,191,36,0.12),transparent_55%),#080c16] p-3.5 shadow-2xl lg:col-span-6">
+              <div
+                className={`flex min-w-0 flex-col justify-between gap-3 rounded-2xl border p-3.5 transition-all duration-300 lg:col-span-6 ${
+                  arenaStage === 'final-two'
+                    ? 'border-amber-300/85 bg-[radial-gradient(circle_at_50%_18%,rgba(251,191,36,0.28),transparent_60%),#080c16] shadow-[0_0_60px_rgba(251,191,36,0.38)]'
+                    : 'border-amber-400/30 bg-[radial-gradient(circle_at_top,rgba(251,191,36,0.12),transparent_55%),#080c16] shadow-2xl'
+                }`}
+              >
                 {/* Round Status Banner */}
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/50 px-3 py-2">
                   <div>
@@ -1720,9 +1758,12 @@ export function BankersVaultGame() {
                     <button
                       type="button"
                       onClick={handleAutoPickRemainingInRound}
-                      className="shrink-0 rounded-lg border border-amber-400/50 bg-amber-500/15 px-2.5 py-1.5 text-[10.5px] font-black text-amber-200 transition hover:bg-amber-500/25"
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-amber-400/50 bg-amber-500/15 px-2.5 py-1.5 text-[10.5px] font-black text-amber-200 transition hover:bg-amber-500/25"
                     >
-                      Quick Open ({remainingToOpenInRound})
+                      <span>Quick Open ({remainingToOpenInRound})</span>
+                      <kbd className="hidden sm:inline-flex items-center rounded border border-amber-300/35 bg-amber-400/15 px-1.5 py-0.5 font-mono text-[9.5px] font-black uppercase tracking-wide text-amber-200/90">
+                        Space
+                      </kbd>
                     </button>
                   )}
                 </div>
@@ -1798,24 +1839,44 @@ export function BankersVaultGame() {
                       initial={{ opacity: 0, scale: 0.94 }}
                       animate={{ opacity: 1, scale: 1 }}
                       exit={{ opacity: 0, scale: 0.95 }}
-                      className="flex flex-1 flex-col items-center justify-between gap-4 rounded-2xl border-2 border-amber-300/80 bg-[radial-gradient(circle_at_top,rgba(251,191,36,0.24),rgba(10,12,22,0.96))] p-4 text-center shadow-[0_0_38px_rgba(251,191,36,0.3)]"
+                      className="relative flex flex-1 flex-col items-center justify-between gap-4 overflow-hidden rounded-2xl border-2 border-amber-300/90 bg-[radial-gradient(circle_at_50%_0%,rgba(253,224,71,0.34),rgba(217,119,6,0.14)_42%,rgba(10,12,22,0.97)_78%)] p-4 text-center shadow-[0_0_52px_rgba(251,191,36,0.45),inset_0_1px_0_rgba(254,249,195,0.65)]"
                     >
-                      <div>
-                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-300 px-3 py-0.5 text-[10px] font-black uppercase tracking-widest text-slate-950">
+                      {/* Dramatic Golden Overhead Climax Spotlights */}
+                      <motion.div
+                        aria-hidden="true"
+                        animate={{ opacity: [0.45, 0.85, 0.45], scale: [0.96, 1.06, 0.96] }}
+                        transition={{ duration: 2.4, repeat: Infinity, ease: 'easeInOut' }}
+                        className="pointer-events-none absolute -top-20 left-1/2 h-64 w-[135%] -translate-x-1/2 rounded-full bg-[radial-gradient(ellipse_at_50%_30%,rgba(254,240,138,0.42),rgba(245,158,11,0.16)_46%,transparent_72%)] blur-xl"
+                      />
+                      <motion.div
+                        aria-hidden="true"
+                        animate={{ rotate: [-6, 6, -6], opacity: [0.22, 0.42, 0.22] }}
+                        transition={{ duration: 3.4, repeat: Infinity, ease: 'easeInOut' }}
+                        className="pointer-events-none absolute -top-10 left-1/4 h-64 w-36 origin-top -rotate-12 bg-gradient-to-b from-amber-200/45 via-amber-300/15 to-transparent blur-md"
+                      />
+                      <motion.div
+                        aria-hidden="true"
+                        animate={{ rotate: [6, -6, 6], opacity: [0.22, 0.42, 0.22] }}
+                        transition={{ duration: 3.4, repeat: Infinity, ease: 'easeInOut' }}
+                        className="pointer-events-none absolute -top-10 right-1/4 h-64 w-36 origin-top rotate-12 bg-gradient-to-b from-amber-200/45 via-amber-300/15 to-transparent blur-md"
+                      />
+
+                      <div className="relative z-10">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-300 px-3 py-0.5 text-[10px] font-black uppercase tracking-widest text-slate-950 shadow-[0_0_18px_rgba(253,224,71,0.75)]">
                           <Crown className="h-3.5 w-3.5" />
                           Final 2 Vault Showdown
                         </span>
-                        <h3 className="mt-2 text-lg font-black text-white">
+                        <h3 className="mt-2 text-lg font-black text-white drop-shadow-[0_2px_12px_rgba(251,191,36,0.4)]">
                           Will You Keep Your Vault Case or Swap?
                         </h3>
-                        <p className="mt-0.5 text-xs font-semibold text-slate-300">
+                        <p className="mt-0.5 text-xs font-semibold text-amber-100/85">
                           Only 2 unopened multipliers remain on the board!
                         </p>
                       </div>
 
-                      <div className="grid w-full grid-cols-2 gap-3">
-                        <div className="flex flex-col items-center rounded-2xl border-2 border-amber-300 bg-amber-500/15 p-3">
-                          <Briefcase className="h-9 w-9 text-amber-300" />
+                      <div className="relative z-10 grid w-full grid-cols-2 gap-3">
+                        <div className="flex flex-col items-center rounded-2xl border-2 border-amber-300 bg-gradient-to-b from-amber-400/25 to-amber-950/55 p-3 shadow-[0_0_32px_rgba(251,191,36,0.42)]">
+                          <Briefcase className="h-9 w-9 text-amber-200 drop-shadow-[0_0_12px_rgba(253,224,71,0.85)]" />
                           <span className="mt-1 text-[10px] font-black uppercase text-amber-200">
                             Your Vault Case
                           </span>
@@ -1829,9 +1890,9 @@ export function BankersVaultGame() {
                           )}
                         </div>
 
-                        <div className="flex flex-col items-center rounded-2xl border-2 border-sky-400/75 bg-sky-500/15 p-3">
-                          <Briefcase className="h-9 w-9 text-sky-300" />
-                          <span className="mt-1 text-[10px] font-black uppercase text-sky-200">
+                        <div className="flex flex-col items-center rounded-2xl border-2 border-amber-200/85 bg-gradient-to-b from-sky-400/20 via-amber-500/15 to-slate-950/75 p-3 shadow-[0_0_30px_rgba(251,191,36,0.34)]">
+                          <Briefcase className="h-9 w-9 text-sky-200 drop-shadow-[0_0_12px_rgba(253,224,71,0.7)]" />
+                          <span className="mt-1 text-[10px] font-black uppercase text-amber-100">
                             Final Floor Case
                           </span>
                           <strong className="text-2xl font-black text-white tabular-nums">
@@ -1845,11 +1906,11 @@ export function BankersVaultGame() {
                         </div>
                       </div>
 
-                      <div className="grid w-full grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      <div className="relative z-10 grid w-full grid-cols-1 gap-2.5 sm:grid-cols-2">
                         <button
                           type="button"
                           onClick={() => handleFinalTwoDecision('KEEP')}
-                          className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-300 to-amber-500 px-4 py-3 text-sm font-black text-slate-950 shadow-lg hover:brightness-110"
+                          className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-300 to-amber-500 px-4 py-3 text-sm font-black text-slate-950 shadow-[0_0_24px_rgba(251,191,36,0.5)] hover:brightness-110"
                         >
                           <ShieldCheck className="h-4 w-4" />
                           KEEP MY CASE (#{String(playerCase.caseNumber).padStart(2, '0')})
@@ -1922,7 +1983,10 @@ export function BankersVaultGame() {
                         className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#00e701] to-[#10b981] px-5 py-3 text-sm font-black text-slate-950 shadow-lg hover:brightness-110"
                       >
                         <RotateCcw className="h-4 w-4" />
-                        Play Next Banker&apos;s Vault Show
+                        <span>Play Next Banker&apos;s Vault Show</span>
+                        <kbd className="hidden sm:inline-flex items-center rounded border border-slate-950/25 bg-slate-950/15 px-1.5 py-0.5 font-mono text-[10px] font-black uppercase tracking-wide text-slate-950/85">
+                          Space
+                        </kbd>
                       </button>
                     </motion.div>
                   ) : (

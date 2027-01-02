@@ -14,6 +14,7 @@ import {
   oddsPayoutMultiplier,
 } from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import type { BetResult } from '../../core/types'
 import { PlayingCard } from '../../engines/table/CardDeckView'
 import { ChipStack, chipDenominationForAmount } from '../../engines/table/ChipStack'
@@ -489,6 +490,14 @@ export function BaccaratGame() {
     const res = play(tickStake, false)
     return res ?? { profit: 0, won: false }
   }, [play, stake])
+
+  useGameSpacebar(() => {
+    if (bigWin) {
+      setBigWin(null)
+      return
+    }
+    play(readDockStake(stake), true)
+  }, Boolean(bigWin) || !squeezing)
 
   const bigRoadCells = useMemo(() => buildBigRoad(coups, 6), [coups])
   const bigRoadCols = useMemo(() => Math.max(14, ...bigRoadCells.map((c) => c.col + 2)), [bigRoadCells])

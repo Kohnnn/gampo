@@ -10,36 +10,67 @@ import {
   CheckCircle2,
   Flame,
   Play,
+  Radio,
   RefreshCw,
   ShieldCheck,
   Square,
   TrendingDown,
   TrendingUp,
+  WifiOff,
   Zap,
 } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { Live2DTableHost, type TableHostMood } from '../../ui/Live2DTableHost'
 import { playSound } from '../../core/audio'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
+import { getGame } from '../../core/catalog'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
+import {
+  formatAssetPrice,
+  LIVE_ASSET_MAP,
+  useLiveMarketFeed,
+  type LiveAssetId,
+  type LiveTickEvent,
+  type MarketCandle,
+} from '../../core/liveMarketFeed'
 import { getOddsModeConfig, oddsBoostedRtp, oddsModeStore } from '../../core/oddsModeStore'
 import { formatCompactGc } from '../../core/progressionStore'
 import { nextFloat } from '../../core/rng'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import type { BetResult, GameSlug } from '../../core/types'
 import { useWalletStore, walletStore } from '../../core/walletStore'
 
 const GAME_SLUG = 'stock-market-live' as GameSlug
-const BASE_RTP_PCT = 96.5
+const CATALOG_BASE_RTP_PCT = getGame(GAME_SLUG).rtpPct
 const STUDIO_PROFIT_COMMISSION = 0.01 // 1% studio execution commission on net profit at Collect Portfolio
 const HISTORY_CANDLE_LIMIT = 20
+const LIVE_ROUND_MS = 15_000
 const NORMAL_ROUND_MS = 5000
 const TURBO_ROUND_MS = 1500
+const AUTO_RIDE_PAUSE_LIVE_MS = 2200
 const AUTO_RIDE_PAUSE_NORMAL_MS = 1800
 const AUTO_RIDE_PAUSE_TURBO_MS = 700
 const TICK_WAYPOINTS = 18
 
 export type MarketDirection = 'UP' | 'DOWN'
+type StockFeedMode = 'live' | 'sim'
 type RoundPhase = 'idle' | 'live' | 'cooldown'
+
+const STOCK_LIVE_ASSETS: readonly LiveAssetId[] = ['BTC', 'ETH', 'SOL', 'GOLD']
+
+/**
+ * Real-time volatility scaling multipliers so genuine 15-second crypto & bullion
+ * price moves (e.g. ±0.05% BTC) map transparently into exciting ±1%..±100%
+ * Practice GC portfolio candle moves.
+ */
+const LIVE_VOL_AMPLIFIER: Record<LiveAssetId, number> = {
+  BTC: 600,
+  ETH: 500,
+  SOL: 400,
+  GOLD: 850,
+  BNB: 550,
+  DOGE: 360,
+}
 
 export interface FinishedCandle {
   id: string
@@ -49,13 +80,22 @@ export interface FinishedCandle {
   lowPct: number
   tradedDirection?: MarketDirection
   wonTrade?: boolean
+  assetId?: LiveAssetId
+  openPrice?: number
+  closePrice?: number
+  rawDeltaPct?: number
 }
 
 interface LiveCandleAnim {
   roundNumber: number
   startedAt: number
   durationMs: number
-  waypoints: number[] // pct values from 0 -> final closePct
+  isLiveMarket: boolean
+  assetId: LiveAssetId
+  openPrice: number
+  livePrice: number
+  rawDeltaPct: number
+  waypoints: number[] // used in SIM TURBO mode
   closePct: number
   highPct: number
   lowPct: number
@@ -79,6 +119,53 @@ interface QuickStakePreset {
   label: string
   amount: number
   isPct?: boolean
+}
+
+function formatUsdQuote(value: number, decimals: number): string {
+  return `$${formatAssetPrice(value, decimals)}`
+}
+
+function computeScaledLiveReturn(
+  openPrice: number,
+  currentPrice: number,
+  assetId: LiveAssetId,
+): { rawDeltaPct: number; scaledPct: number } {
+  if (openPrice <= 0 || !Number.isFinite(currentPrice)) {
+    return { rawDeltaPct: 0, scaledPct: 0 }
+  }
+  const rawDeltaPct = ((currentPrice - openPrice) / openPrice) * 100
+  const amp = LIVE_VOL_AMPLIFIER[assetId] ?? 500
+  const scaledPct = round2(Math.max(-100, Math.min(100, rawDeltaPct * amp)))
+  return { rawDeltaPct, scaledPct }
+}
+
+function mapLiveCandlesToHistory(
+  rawCandles: readonly MarketCandle[],
+  assetId: LiveAssetId,
+): FinishedCandle[] {
+  const slice = rawCandles.slice(-HISTORY_CANDLE_LIMIT)
+  // 1-minute candles span 4x longer than 15s rounds -> use 0.28x of the 15s amplifier for historical backdrop
+  const historyAmp = (LIVE_VOL_AMPLIFIER[assetId] ?? 500) * 0.28
+  return slice.map((c, idx) => {
+    const base = c.open > 0 ? c.open : Math.max(1e-6, c.close)
+    const rawClosePct = ((c.close - base) / base) * 100
+    const rawHighPct = ((c.high - base) / base) * 100
+    const rawLowPct = ((c.low - base) / base) * 100
+    const closePct = round2(Math.max(-98, Math.min(98, rawClosePct * historyAmp)))
+    const highPct = round2(Math.max(0, closePct, Math.min(100, rawHighPct * historyAmp)))
+    const lowPct = round2(Math.min(0, closePct, Math.max(-100, rawLowPct * historyAmp)))
+    return {
+      id: `live-hist-${assetId}-${c.time}-${idx}`,
+      roundNumber: idx + 1,
+      closePct,
+      highPct,
+      lowPct,
+      assetId,
+      openPrice: c.open,
+      closePrice: c.close,
+      rawDeltaPct: rawClosePct,
+    }
+  })
 }
 
 function getAdaptiveQuickStakes(balance: number): QuickStakePreset[] {
@@ -113,16 +200,8 @@ function formatSignedPct(value: number, decimals = 1): string {
 }
 
 /**
- * Samples a single Stock Market Live candle closing cleanly in [-100%, +100%],
+ * Samples a single SIM TURBO candle closing cleanly in [-100%, +100%],
  * exclusively driven by provably-fair `nextFloat`.
- *
- * Calibrated Strict RTP math:
- * - Magnitude `m` in [0.02, 1.00] via `0.02 + 0.98 * u^1.65` gives E[m] = 0.3898 (38.98% avg move).
- * - With player chosen direction `dir`, gross single-candle expected factor is:
- *     E[1 + matchSign * m] = 1 + (2 * pMatch - 1) * E[m]
- * - Choosing `pMatch = 0.5 - (1 - targetRtp) / (2 * 0.3898)` sets exact calibrated Strict 96.5% RTP
- *   (and respects Balanced / Lucky odds boost cleanly), while keeping the compounding return
- *   100% faithful to the displayed candle close percentage!
  */
 function sampleCandleRound(
   roundNumber: number,
@@ -139,13 +218,14 @@ function sampleCandleRound(
   const uWickHi = nextFloat(`stock-market:wick-hi:${roundNumber}`)
   const uWickLo = nextFloat(`stock-market:wick-lo:${roundNumber}`)
 
-  // Smooth magnitude distribution between 2% and 100% (exciting typical 15%-55% moves + occasional 80%-100% surges)
-  // Solve E[net] = pMatch*(1 + (1 - fee)*E[m]) + (1 - pMatch)*(1 - E[m]) = targetRtp -> exact 96.50% Strict RTP
   const expectedMeanMove = 0.02 + 0.98 / 2.65 // ~0.389811
   const targetRtp = Math.max(0.9, Math.min(0.996, effectiveRtpPct / 100))
   const pMatch = Math.max(
     0.42,
-    Math.min(0.5, (1 - Math.max(0, 1 - targetRtp) / expectedMeanMove) / (2 - STUDIO_PROFIT_COMMISSION)),
+    Math.min(
+      0.5,
+      (1 - Math.max(0, 1 - targetRtp) / expectedMeanMove) / (2 - STUDIO_PROFIT_COMMISSION),
+    ),
   )
 
   const matched = uDir < pMatch
@@ -154,7 +234,6 @@ function sampleCandleRound(
   const directionSign = chosenDir === 'UP' ? (matched ? 1 : -1) : matched ? -1 : 1
   const closePct = round2(directionSign * rawPct)
 
-  // Generate dramatic tick-by-tick intermediate path from 0.0% to closePct via nextFloat
   const waypoints: number[] = [0]
   let runningHigh = Math.max(0, closePct)
   let runningLow = Math.min(0, closePct)
@@ -180,7 +259,7 @@ function sampleCandleRound(
   return { closePct, highPct, lowPct, waypoints }
 }
 
-function buildInitialCandles(): FinishedCandle[] {
+function buildInitialSimCandles(): FinishedCandle[] {
   const seedCandles: FinishedCandle[] = []
   for (let i = 1; i <= HISTORY_CANDLE_LIMIT; i += 1) {
     const uDir = nextFloat(`stock-market:init:dir:${i}`)
@@ -280,7 +359,12 @@ export function StockMarketLiveGame() {
 
   const oddsMode = oddsModeStore((s) => s.mode)
   const oddsCfg = getOddsModeConfig(oddsMode)
-  const effectiveRtpPct = oddsBoostedRtp(BASE_RTP_PCT, oddsMode)
+  const effectiveRtpPct = oddsBoostedRtp(CATALOG_BASE_RTP_PCT, oddsMode)
+
+  const [feedMode, setFeedMode] = useState<StockFeedMode>(() =>
+    typeof navigator !== 'undefined' && navigator.onLine === false ? 'sim' : 'live',
+  )
+  const [liveAssetId, setLiveAssetId] = useState<LiveAssetId>('BTC')
 
   const [speedMode, setSpeedMode] = useState<'normal' | 'turbo'>(() =>
     storeTurbo ? 'turbo' : 'normal',
@@ -300,13 +384,17 @@ export function StockMarketLiveGame() {
   const [roundPhase, setRoundPhase] = useState<RoundPhase>('idle')
   const [livePctDisplay, setLivePctDisplay] = useState<number>(0)
   const [progressPct, setProgressPct] = useState<number>(0)
+  const [roundRemainingSec, setRoundRemainingSec] = useState<number>(0)
   const [cooldownLeftMs, setCooldownLeftMs] = useState<number>(0)
 
-  const [candles, setCandles] = useState<FinishedCandle[]>(() => buildInitialCandles())
+  const [roundOpenPrice, setRoundOpenPrice] = useState<number | null>(null)
+  const [roundRawDeltaPct, setRoundRawDeltaPct] = useState<number>(0)
+
+  const [candles, setCandles] = useState<FinishedCandle[]>(() => buildInitialSimCandles())
   const [sessionPnlHistory, setSessionPnlHistory] = useState<number[]>([0])
   const [results, setResults] = useState<BetResult[]>([])
   const [statusMessage, setStatusMessage] = useState(
-    'Allocate Practice GC to Portfolio or launch a 1-Click Single-Candle Trade',
+    'Allocate Practice GC to Portfolio or press Space for a 1-Click Live Candle Trade',
   )
   const [hostMood, setHostMood] = useState<TableHostMood>('idle')
   const [hostCallout, setHostCallout] = useState<string | null>(null)
@@ -314,6 +402,9 @@ export function StockMarketLiveGame() {
   const [selectedCandle, setSelectedCandle] = useState<FinishedCandle | null>(null)
 
   const quickStakes = useMemo(() => getAdaptiveQuickStakes(balance), [balance])
+  const activeAsset = LIVE_ASSET_MAP[liveAssetId]
+  const isLiveFeedMode = feedMode === 'live'
+  const liveVolAmp = LIVE_VOL_AMPLIFIER[liveAssetId]
 
   // Refs for 60fps Canvas rendering & safe async callbacks
   const canvasHostRef = useRef<HTMLDivElement>(null)
@@ -328,7 +419,11 @@ export function StockMarketLiveGame() {
   const directionRef = useRef<MarketDirection>(direction)
   const autoRideRef = useRef<boolean>(autoRide)
   const isTurboRef = useRef<boolean>(isTurbo)
+  const feedModeRef = useRef<StockFeedMode>(feedMode)
+  const liveAssetIdRef = useRef<LiveAssetId>(liveAssetId)
+  const liveSpotPriceRef = useRef<number>(LIVE_ASSET_MAP.BTC.fallbackBasePrice)
   const effectiveRtpRef = useRef<number>(effectiveRtpPct)
+  const seededLiveHistoryAssetRef = useRef<string | null>(null)
   const cooldownTimerRef = useRef<number | null>(null)
   const cooldownTickRef = useRef<number | null>(null)
   const settleTimerRef = useRef<number | null>(null)
@@ -340,7 +435,88 @@ export function StockMarketLiveGame() {
   directionRef.current = direction
   autoRideRef.current = autoRide
   isTurboRef.current = isTurbo
+  feedModeRef.current = feedMode
+  liveAssetIdRef.current = liveAssetId
   effectiveRtpRef.current = effectiveRtpPct
+
+  // Low-latency real-time tick receiver for active 15s live market candles
+  const handleLiveTick = useCallback((tick: LiveTickEvent) => {
+    if (feedModeRef.current !== 'live' || tick.assetId !== liveAssetIdRef.current) return
+    liveSpotPriceRef.current = tick.price
+
+    const anim = liveAnimRef.current
+    if (anim && anim.isLiveMarket && anim.assetId === tick.assetId) {
+      const { rawDeltaPct, scaledPct } = computeScaledLiveReturn(
+        anim.openPrice,
+        tick.price,
+        anim.assetId,
+      )
+      anim.livePrice = tick.price
+      anim.rawDeltaPct = rawDeltaPct
+      anim.currentPct = scaledPct
+      anim.closePct = scaledPct
+      if (scaledPct > anim.runningHigh) anim.runningHigh = scaledPct
+      if (scaledPct < anim.runningLow) anim.runningLow = scaledPct
+      anim.highPct = anim.runningHigh
+      anim.lowPct = anim.runningLow
+    }
+  }, [])
+
+  const liveFeed = useLiveMarketFeed(liveAssetId, isLiveFeedMode, {
+    onTick: handleLiveTick,
+  })
+
+  // Keep liveSpotPriceRef & initial 20-candle history synced with live market feed
+  useEffect(() => {
+    if (!isLiveFeedMode) return
+    if (liveFeed.assetId !== liveAssetId) return
+    liveSpotPriceRef.current = liveFeed.price
+
+    const anim = liveAnimRef.current
+    if (anim && anim.isLiveMarket && anim.assetId === liveAssetId) {
+      const { rawDeltaPct, scaledPct } = computeScaledLiveReturn(
+        anim.openPrice,
+        liveFeed.price,
+        anim.assetId,
+      )
+      anim.livePrice = liveFeed.price
+      anim.rawDeltaPct = rawDeltaPct
+      anim.currentPct = scaledPct
+      anim.closePct = scaledPct
+      if (scaledPct > anim.runningHigh) anim.runningHigh = scaledPct
+      if (scaledPct < anim.runningLow) anim.runningLow = scaledPct
+      anim.highPct = anim.runningHigh
+      anim.lowPct = anim.runningLow
+    }
+
+    // Seed 20-bar chart with real asset candles once per asset switch (when not actively ticking)
+    const seedKey = `${liveAssetId}:${liveFeed.status === 'connecting' ? 'init' : 'ready'}`
+    if (
+      !liveAnimRef.current &&
+      liveFeed.candles.length > 0 &&
+      seededLiveHistoryAssetRef.current !== seedKey &&
+      (seededLiveHistoryAssetRef.current === null ||
+        !seededLiveHistoryAssetRef.current.startsWith(`${liveAssetId}:ready`))
+    ) {
+      seededLiveHistoryAssetRef.current = seedKey
+      const mapped = mapLiveCandlesToHistory(liveFeed.candles, liveAssetId)
+      if (mapped.length > 0) {
+        setCandles(mapped)
+        roundSeqRef.current = mapped.length
+      }
+    }
+  }, [isLiveFeedMode, liveAssetId, liveFeed.assetId, liveFeed.candles, liveFeed.price, liveFeed.status])
+
+  // Reset history cleanly when switching back to SIM TURBO mode
+  useEffect(() => {
+    if (isLiveFeedMode) return
+    seededLiveHistoryAssetRef.current = null
+    setRoundOpenPrice(null)
+    setRoundRawDeltaPct(0)
+    const simCandles = buildInitialSimCandles()
+    setCandles(simCandles)
+    roundSeqRef.current = simCandles.length
+  }, [isLiveFeedMode])
 
   const clearScheduledTimers = useCallback(() => {
     if (cooldownTimerRef.current !== null) {
@@ -428,8 +604,9 @@ export function StockMarketLiveGame() {
     })
   }, [])
 
-  // Forward ref to startCandleRound for Auto-Ride loop
-  const startCandleRef = useRef<(mode: 'portfolio' | 'instant', instantStake?: number) => void>(() => {})
+  const startCandleRef = useRef<(mode: 'portfolio' | 'instant', instantStake?: number) => void>(
+    () => {},
+  )
 
   const scheduleAutoRideNext = useCallback(() => {
     clearScheduledTimers()
@@ -438,7 +615,12 @@ export function StockMarketLiveGame() {
       setCooldownLeftMs(0)
       return
     }
-    const pauseMs = isTurboRef.current ? AUTO_RIDE_PAUSE_TURBO_MS : AUTO_RIDE_PAUSE_NORMAL_MS
+    const pauseMs =
+      feedModeRef.current === 'live'
+        ? AUTO_RIDE_PAUSE_LIVE_MS
+        : isTurboRef.current
+          ? AUTO_RIDE_PAUSE_TURBO_MS
+          : AUTO_RIDE_PAUSE_NORMAL_MS
     const startedAt = performance.now()
     setRoundPhase('cooldown')
     setCooldownLeftMs(pauseMs)
@@ -471,85 +653,160 @@ export function StockMarketLiveGame() {
       }
 
       const activeDirection = directionRef.current
+      const usingLiveMarket = feedModeRef.current === 'live'
+      const chosenAssetId = liveAssetIdRef.current
+      const assetMeta = LIVE_ASSET_MAP[chosenAssetId]
+
       roundSeqRef.current += 1
       const roundNumber = roundSeqRef.current
-      const sample = sampleCandleRound(roundNumber, activeDirection, effectiveRtpRef.current)
-      const durationMs = reducedMotion
-        ? 450
-        : isTurboRef.current
-          ? TURBO_ROUND_MS
-          : NORMAL_ROUND_MS
 
-      liveAnimRef.current = {
-        roundNumber,
-        startedAt: performance.now(),
-        durationMs,
-        waypoints: sample.waypoints,
-        closePct: sample.closePct,
-        highPct: sample.highPct,
-        lowPct: sample.lowPct,
-        currentPct: 0,
-        runningHigh: 0,
-        runningLow: 0,
-        direction: activeDirection,
-        mode,
-        instantStake,
+      let durationMs: number
+      let anim: LiveCandleAnim
+
+      if (usingLiveMarket) {
+        const openPrice = liveSpotPriceRef.current
+        durationMs = LIVE_ROUND_MS
+        setRoundOpenPrice(openPrice)
+        setRoundRawDeltaPct(0)
+
+        anim = {
+          roundNumber,
+          startedAt: performance.now(),
+          durationMs,
+          isLiveMarket: true,
+          assetId: chosenAssetId,
+          openPrice,
+          livePrice: openPrice,
+          rawDeltaPct: 0,
+          waypoints: [0, 0],
+          closePct: 0,
+          highPct: 0,
+          lowPct: 0,
+          currentPct: 0,
+          runningHigh: 0,
+          runningLow: 0,
+          direction: activeDirection,
+          mode,
+          instantStake,
+        }
+      } else {
+        const sample = sampleCandleRound(roundNumber, activeDirection, effectiveRtpRef.current)
+        durationMs = reducedMotion
+          ? 450
+          : isTurboRef.current
+            ? TURBO_ROUND_MS
+            : NORMAL_ROUND_MS
+        setRoundOpenPrice(null)
+        setRoundRawDeltaPct(0)
+
+        anim = {
+          roundNumber,
+          startedAt: performance.now(),
+          durationMs,
+          isLiveMarket: false,
+          assetId: chosenAssetId,
+          openPrice: 0,
+          livePrice: 0,
+          rawDeltaPct: 0,
+          waypoints: sample.waypoints,
+          closePct: sample.closePct,
+          highPct: sample.highPct,
+          lowPct: sample.lowPct,
+          currentPct: 0,
+          runningHigh: 0,
+          runningLow: 0,
+          direction: activeDirection,
+          mode,
+          instantStake,
+        }
       }
 
+      liveAnimRef.current = anim
       setRoundPhase('live')
       setLivePctDisplay(0)
       setProgressPct(0)
+      setRoundRemainingSec(durationMs / 1000)
       setHostMood('deal')
       setHostCallout(
-        activeDirection === 'UP' ? 'BULL POSITION LOCKED ▲' : 'BEAR POSITION LOCKED ▼',
+        usingLiveMarket
+          ? `${assetMeta.shortLabel} 15s ${activeDirection === 'UP' ? 'BULL ▲' : 'BEAR ▼'}`
+          : activeDirection === 'UP'
+            ? 'BULL POSITION LOCKED ▲'
+            : 'BEAR POSITION LOCKED ▼',
       )
       setStatusMessage(
-        `Candle #${roundNumber} LIVE · Riding ${activeDirection === 'UP' ? 'UP (BULL ▲)' : 'DOWN (BEAR ▼)'}…`,
+        usingLiveMarket
+          ? `15s Live ${assetMeta.pairLabel} Candle #${roundNumber} · Open ${formatUsdQuote(anim.openPrice, assetMeta.decimals)} · Riding ${activeDirection === 'UP' ? 'UP ▲' : 'DOWN ▼'}…`
+          : `Candle #${roundNumber} LIVE · Riding ${activeDirection === 'UP' ? 'UP (BULL ▲)' : 'DOWN (BEAR ▼)'}…`,
       )
       playSound('tick')
 
       settleTimerRef.current = window.setTimeout(() => {
-        const anim = liveAnimRef.current
-        if (!anim) return
+        const activeAnim = liveAnimRef.current
+        if (!activeAnim) return
         liveAnimRef.current = null
         settleTimerRef.current = null
 
-        const finalPct = anim.closePct
+        let finalPct = activeAnim.closePct
+        let finalHigh = activeAnim.highPct
+        let finalLow = activeAnim.lowPct
+        let finalClosePrice = activeAnim.livePrice
+        let finalRawDelta = activeAnim.rawDeltaPct
+
+        if (activeAnim.isLiveMarket) {
+          finalClosePrice = liveSpotPriceRef.current
+          const computed = computeScaledLiveReturn(
+            activeAnim.openPrice,
+            finalClosePrice,
+            activeAnim.assetId,
+          )
+          finalRawDelta = computed.rawDeltaPct
+          finalPct = computed.scaledPct
+          finalHigh = Math.max(activeAnim.runningHigh, finalPct, 0)
+          finalLow = Math.min(activeAnim.runningLow, finalPct, 0)
+          setRoundRawDeltaPct(finalRawDelta)
+        }
+
         const matched =
-          (anim.direction === 'UP' && finalPct > 0) ||
-          (anim.direction === 'DOWN' && finalPct < 0)
+          (activeAnim.direction === 'UP' && finalPct > 0) ||
+          (activeAnim.direction === 'DOWN' && finalPct < 0)
         const signedImpactRatio =
-          anim.direction === 'UP' ? finalPct / 100 : -finalPct / 100
+          activeAnim.direction === 'UP' ? finalPct / 100 : -finalPct / 100
 
         const finished: FinishedCandle = {
-          id: `candle-${Date.now()}-${anim.roundNumber}`,
-          roundNumber: anim.roundNumber,
+          id: `candle-${Date.now()}-${activeAnim.roundNumber}`,
+          roundNumber: activeAnim.roundNumber,
           closePct: finalPct,
-          highPct: anim.highPct,
-          lowPct: anim.lowPct,
-          tradedDirection: anim.direction,
+          highPct: finalHigh,
+          lowPct: finalLow,
+          tradedDirection: activeAnim.direction,
           wonTrade: matched,
+          assetId: activeAnim.isLiveMarket ? activeAnim.assetId : undefined,
+          openPrice: activeAnim.isLiveMarket ? activeAnim.openPrice : undefined,
+          closePrice: activeAnim.isLiveMarket ? finalClosePrice : undefined,
+          rawDeltaPct: activeAnim.isLiveMarket ? finalRawDelta : undefined,
         }
         setCandles((prev) => [...prev, finished].slice(-HISTORY_CANDLE_LIMIT))
         setSelectedCandle(finished)
         setLivePctDisplay(finalPct)
         setProgressPct(100)
+        setRoundRemainingSec(0)
 
-        if (anim.mode === 'instant') {
-          // 1-Click Instant Single-Candle Trade settles straight back to walletStore
+        if (activeAnim.mode === 'instant') {
           const grossFactor = Math.max(0, 1 + signedImpactRatio)
-          const grossReturn = round2(anim.instantStake * grossFactor)
-          const profit = Math.max(0, round2(grossReturn - anim.instantStake))
+          const grossReturn = round2(activeAnim.instantStake * grossFactor)
+          const profit = Math.max(0, round2(grossReturn - activeAnim.instantStake))
           const commission = round2(profit * STUDIO_PROFIT_COMMISSION)
           const finalReturn = round2(Math.max(0, grossReturn - commission))
-          const net = round2(finalReturn - anim.instantStake)
-          const mult = anim.instantStake > 0 ? round2(finalReturn / anim.instantStake) : 0
+          const net = round2(finalReturn - activeAnim.instantStake)
+          const mult = activeAnim.instantStake > 0 ? round2(finalReturn / activeAnim.instantStake) : 0
 
           if (finalReturn > 0) {
             creditReturn(finalReturn, GAME_SLUG, {
-              mode: 'instant',
-              roundNumber: anim.roundNumber,
-              direction: anim.direction,
+              mode: activeAnim.isLiveMarket ? 'instant-live-feed' : 'instant',
+              assetId: activeAnim.isLiveMarket ? activeAnim.assetId : 'SIM',
+              roundNumber: activeAnim.roundNumber,
+              direction: activeAnim.direction,
               closePct: finalPct,
               commission,
               multiplier: mult,
@@ -561,13 +818,18 @@ export function StockMarketLiveGame() {
           const betRes: BetResult = {
             id: finished.id,
             game: GAME_SLUG,
-            stake: anim.instantStake,
+            stake: activeAnim.instantStake,
             payout: finalReturn,
             net,
             multiplier: mult,
             won: net > 0,
             createdAt: Date.now(),
-            meta: { mode: 'instant', direction: anim.direction, closePct: finalPct },
+            meta: {
+              mode: activeAnim.isLiveMarket ? 'live-15s' : 'instant',
+              assetId: activeAnim.isLiveMarket ? activeAnim.assetId : 'SIM',
+              direction: activeAnim.direction,
+              closePct: finalPct,
+            },
           }
           setResults((prev) => [betRes, ...prev].slice(0, 12))
 
@@ -582,9 +844,18 @@ export function StockMarketLiveGame() {
           if (net > 0) {
             playSound(mult >= 1.75 ? 'bigwin' : 'win')
             setHostMood(mult >= 1.75 ? 'bigwin' : 'win')
-            setHostCallout(`${anim.direction === 'UP' ? 'BULL' : 'BEAR'} HIT ${formatSignedPct(finalPct)}!`)
+            setHostCallout(
+              `${activeAnim.direction === 'UP' ? 'BULL' : 'BEAR'} HIT ${formatSignedPct(finalPct)}!`,
+            )
             setStatusMessage(
               `1-Click Trade Closed ${formatSignedPct(finalPct)} · Returned ${formatCompactGc(finalReturn)} (+${formatCompactGc(net)})`,
+            )
+          } else if (net === 0) {
+            playSound('click')
+            setHostMood('idle')
+            setHostCallout('FLAT CLOSE · 0.0%')
+            setStatusMessage(
+              `Candle Closed Flat (0.0%) · Stake ${formatCompactGc(finalReturn)} Returned`,
             )
           } else {
             playSound('lose')
@@ -621,7 +892,6 @@ export function StockMarketLiveGame() {
         }
 
         if (wiped) {
-          // Record total wipeout in session P&L & results
           const lostInvested = portfolioInvestedRef.current
           portfolioInvestedRef.current = 0
           setPortfolioInvested(0)
@@ -655,11 +925,16 @@ export function StockMarketLiveGame() {
           playSound(Math.abs(finalPct) >= 50 ? 'bigwin' : 'win')
           setHostMood(Math.abs(finalPct) >= 50 ? 'bigwin' : 'win')
           setHostCallout(
-            `${anim.direction === 'UP' ? 'BULL' : 'BEAR'} SURGE ${formatSignedPct(finalPct)}!`,
+            `${activeAnim.direction === 'UP' ? 'BULL' : 'BEAR'} SURGE ${formatSignedPct(finalPct)}!`,
           )
           setStatusMessage(
             `Portfolio compounded ${formatSignedPct(signedImpactRatio * 100)} (+${formatCompactGc(deltaGc)}) → ${formatCompactGc(finalPortfolio)}!`,
           )
+        } else if (deltaGc === 0) {
+          playSound('click')
+          setHostMood('idle')
+          setHostCallout('FLAT CLOSE · 0.0%')
+          setStatusMessage(`Candle closed flat (0.0%) · Portfolio steady at ${formatCompactGc(finalPortfolio)}`)
         } else {
           playSound('lose')
           setHostMood('bust')
@@ -703,7 +978,7 @@ export function StockMarketLiveGame() {
     setHostMood('tension')
     setHostCallout(`PORTFOLIO ${formatCompactGc(nextPortfolio)}`)
     setStatusMessage(
-      `Allocated +${formatCompactGc(amount)} to Portfolio (${formatCompactGc(nextPortfolio)} live) · Choose UP ▲ or DOWN ▼ & Run Candle!`,
+      `Allocated +${formatCompactGc(amount)} to Portfolio (${formatCompactGc(nextPortfolio)} live) · Press Space to Run Candle!`,
     )
   }, [placeStake, roundPhase, stakeInput])
 
@@ -818,6 +1093,20 @@ export function StockMarketLiveGame() {
     setDirection((prev) => (prev === 'UP' ? 'DOWN' : 'UP'))
   }, [roundPhase])
 
+  // Universal Spacebar Play Hook: Space launches round / 1-click trade; Shift+Space switches UP/DOWN!
+  const handleSpacebarTrigger = useCallback(() => {
+    if (liveAnimRef.current) return
+    if (portfolioValueRef.current > 0) {
+      startCandleRound('portfolio')
+    } else {
+      handleInstantTrade()
+    }
+  }, [handleInstantTrade, startCandleRound])
+
+  useGameSpacebar(handleSpacebarTrigger, true, {
+    onShiftTrigger: handleSwitchDirection,
+  })
+
   // 60fps Canvas 2D Holographic Candlestick Broadcast Renderer
   useEffect(() => {
     const host = canvasHostRef.current
@@ -848,26 +1137,46 @@ export function StockMarketLiveGame() {
     observer?.observe(host)
 
     const draw = (nowMs: number) => {
-      // Update live candle interpolation
+      // Update live candle interpolation (real live market feed OR SIM TURBO waypoints)
       const anim = liveAnimRef.current
       if (anim) {
         const elapsed = Math.max(0, nowMs - anim.startedAt)
         const progress = Math.min(1, elapsed / Math.max(1, anim.durationMs))
-        const segFloat = progress * (anim.waypoints.length - 1)
-        const idx0 = Math.min(anim.waypoints.length - 1, Math.floor(segFloat))
-        const idx1 = Math.min(anim.waypoints.length - 1, idx0 + 1)
-        const localT = segFloat - idx0
-        const smoothT = localT * localT * (3 - 2 * localT)
-        const interpPct =
-          anim.waypoints[idx0] + (anim.waypoints[idx1] - anim.waypoints[idx0]) * smoothT
-        anim.currentPct = interpPct
-        if (interpPct > anim.runningHigh) anim.runningHigh = interpPct
-        if (interpPct < anim.runningLow) anim.runningLow = interpPct
 
-        if (nowMs - lastUiSync >= 45 || progress >= 1) {
+        if (anim.isLiveMarket) {
+          // Real live ticks drive currentPct directly via handleLiveTick & liveSpotPriceRef
+          const latestSpot = liveSpotPriceRef.current
+          const { rawDeltaPct, scaledPct } = computeScaledLiveReturn(
+            anim.openPrice,
+            latestSpot,
+            anim.assetId,
+          )
+          anim.livePrice = latestSpot
+          anim.rawDeltaPct = rawDeltaPct
+          anim.currentPct = scaledPct
+          if (scaledPct > anim.runningHigh) anim.runningHigh = scaledPct
+          if (scaledPct < anim.runningLow) anim.runningLow = scaledPct
+        } else {
+          const segFloat = progress * (anim.waypoints.length - 1)
+          const idx0 = Math.min(anim.waypoints.length - 1, Math.floor(segFloat))
+          const idx1 = Math.min(anim.waypoints.length - 1, idx0 + 1)
+          const localT = segFloat - idx0
+          const smoothT = localT * localT * (3 - 2 * localT)
+          const interpPct =
+            anim.waypoints[idx0] + (anim.waypoints[idx1] - anim.waypoints[idx0]) * smoothT
+          anim.currentPct = interpPct
+          if (interpPct > anim.runningHigh) anim.runningHigh = interpPct
+          if (interpPct < anim.runningLow) anim.runningLow = interpPct
+        }
+
+        if (nowMs - lastUiSync >= 50 || progress >= 1) {
           lastUiSync = nowMs
-          setLivePctDisplay(round2(interpPct))
+          setLivePctDisplay(round2(anim.currentPct))
           setProgressPct(Math.round(progress * 100))
+          setRoundRemainingSec(Math.max(0, (anim.durationMs - elapsed) / 1000))
+          if (anim.isLiveMarket) {
+            setRoundRawDeltaPct(anim.rawDeltaPct)
+          }
         }
       }
 
@@ -880,7 +1189,9 @@ export function StockMarketLiveGame() {
       ctx.fillRect(0, 0, width, height)
 
       // Ambient holographic bull/bear wash from active candle
-      const activePct = anim ? anim.currentPct : (candlesRef.current[candlesRef.current.length - 1]?.closePct ?? 0)
+      const activePct = anim
+        ? anim.currentPct
+        : (candlesRef.current[candlesRef.current.length - 1]?.closePct ?? 0)
       const auraGrad = ctx.createRadialGradient(
         width * 0.82,
         activePct >= 0 ? height * 0.28 : height * 0.72,
@@ -905,7 +1216,8 @@ export function StockMarketLiveGame() {
       const padBottom = 26
       const chartW = Math.max(120, width - padLeft - axisW)
       const chartH = Math.max(120, height - padTop - padBottom)
-      const pctToY = (pct: number) => padTop + ((100 - Math.max(-100, Math.min(100, pct))) / 200) * chartH
+      const pctToY = (pct: number) =>
+        padTop + ((100 - Math.max(-100, Math.min(100, pct))) / 200) * chartH
       const zeroY = pctToY(0)
 
       // 2. Subtle Grid Lines (-100%, -50%, 0%, +50%, +100%)
@@ -928,7 +1240,6 @@ export function StockMarketLiveGame() {
         ctx.fillText(`${lv > 0 ? '+' : ''}${lv}%`, padLeft + chartW + 6, y)
       }
 
-      // Vertical holographic studio columns
       const vCols = 7
       ctx.strokeStyle = 'rgba(56, 189, 248, 0.055)'
       for (let c = 1; c < vCols; c += 1) {
@@ -952,7 +1263,6 @@ export function StockMarketLiveGame() {
       ctx.stroke()
       ctx.restore()
 
-      // Right axis 0.00% pill
       ctx.fillStyle = 'rgba(14, 116, 144, 0.92)'
       ctx.beginPath()
       ctx.roundRect(padLeft + chartW + 3, zeroY - 9, axisW - 6, 18, 4)
@@ -964,7 +1274,7 @@ export function StockMarketLiveGame() {
       // 4. Plot 20 Finished Glass Candles + Dedicated Right Hero Lane for Live Candle
       const finished = candlesRef.current
       const visibleCount = Math.min(HISTORY_CANDLE_LIMIT, finished.length)
-      const totalSlots = HISTORY_CANDLE_LIMIT + 2.2 // extra breathing room for the hero live candle
+      const totalSlots = HISTORY_CANDLE_LIMIT + 2.2
       const slotW = chartW / totalSlots
       const bodyW = Math.max(5, Math.min(20, slotW * 0.68))
 
@@ -990,7 +1300,6 @@ export function StockMarketLiveGame() {
         ctx.save()
         ctx.globalAlpha = alphaScale
 
-        // Wick
         ctx.strokeStyle = primaryHex
         ctx.lineWidth = isHero ? 2.2 : 1.4
         ctx.beginPath()
@@ -998,7 +1307,6 @@ export function StockMarketLiveGame() {
         ctx.lineTo(cx, yLow)
         ctx.stroke()
 
-        // Frosted Glass Candle Body
         const bodyTop = Math.min(yZero, yClose)
         const bodyH = Math.max(3, Math.abs(yClose - yZero))
         const bodyGrad = ctx.createLinearGradient(0, bodyTop, 0, bodyTop + bodyH)
@@ -1024,19 +1332,24 @@ export function StockMarketLiveGame() {
         ctx.lineWidth = isHero ? 1.8 : 1.1
         ctx.stroke()
 
-        // Inner top glass reflection highlight
         if (bodyH > 8) {
           ctx.fillStyle = 'rgba(255, 255, 255, 0.22)'
-          ctx.fillRect(cx - w / 2 + 1.5, bodyTop + 1.5, Math.max(1, w * 0.3), Math.max(2, bodyH - 3))
+          ctx.fillRect(
+            cx - w / 2 + 1.5,
+            bodyTop + 1.5,
+            Math.max(1, w * 0.3),
+            Math.max(2, bodyH - 3),
+          )
         }
 
-        // Subtle close % readout for major finished candles or hero candle
         if (isHero) {
           const pillText = formatSignedPct(closePct, 1)
           ctx.font = '900 10.5px "JetBrains Mono", ui-monospace, monospace'
           const tw = ctx.measureText(pillText).width + 12
           const pillX = Math.max(padLeft + 4, Math.min(padLeft + chartW - tw - 4, cx - tw / 2))
-          const pillY = bull ? Math.max(padTop + 2, yClose - 24) : Math.min(padTop + chartH - 22, yClose + 8)
+          const pillY = bull
+            ? Math.max(padTop + 2, yClose - 24)
+            : Math.min(padTop + chartH - 22, yClose + 8)
           ctx.fillStyle = deepHex
           ctx.strokeStyle = primaryHex
           ctx.lineWidth = 1.4
@@ -1053,19 +1366,25 @@ export function StockMarketLiveGame() {
         ctx.restore()
       }
 
-      // Draw finished 20 candles left-to-right
       for (let i = 0; i < visibleCount; i += 1) {
         const candle = finished[finished.length - visibleCount + i]
         const cx = padLeft + (i + 0.65) * slotW
         const recencyAlpha = 0.48 + (i / Math.max(1, visibleCount - 1)) * 0.46
-        drawGlassCandle(cx, candle.closePct, candle.highPct, candle.lowPct, bodyW, false, recencyAlpha)
+        drawGlassCandle(
+          cx,
+          candle.closePct,
+          candle.highPct,
+          candle.lowPct,
+          bodyW,
+          false,
+          recencyAlpha,
+        )
       }
 
       // 5. Dedicated LIVE ANIMATED CANDLE Studio Lane
       const heroX = padLeft + (HISTORY_CANDLE_LIMIT + 1.05) * slotW
       const heroW = Math.max(12, Math.min(28, slotW * 1.15))
 
-      // Subtle vertical spotlight rail behind Live Candle
       const railGrad = ctx.createLinearGradient(0, padTop, 0, padTop + chartH)
       railGrad.addColorStop(0, 'rgba(56, 189, 248, 0.04)')
       railGrad.addColorStop(0.5, 'rgba(56, 189, 248, 0.11)')
@@ -1084,7 +1403,6 @@ export function StockMarketLiveGame() {
           1,
         )
 
-        // Horizontal live tick guide + right axis live percentage badge
         const liveY = pctToY(anim.currentPct)
         const liveHex = anim.currentPct >= 0 ? '#10e87b' : '#fb5672'
 
@@ -1099,7 +1417,6 @@ export function StockMarketLiveGame() {
         ctx.stroke()
         ctx.restore()
 
-        // Pulsing radar ring at live head
         const pulse = reducedMotion ? 0.4 : (Math.sin(nowMs / 170) + 1) / 2
         ctx.beginPath()
         ctx.arc(heroX, liveY, 5 + pulse * 7, 0, Math.PI * 2)
@@ -1119,7 +1436,6 @@ export function StockMarketLiveGame() {
         ctx.textBaseline = 'middle'
         ctx.fillText(formatSignedPct(anim.currentPct, 1), padLeft + chartW + 6, liveY + 0.5)
       } else {
-        // Ready beacon on 0.00% line waiting for next candle
         const pulse = reducedMotion ? 0.5 : (Math.sin(nowMs / 360) + 1) / 2
         ctx.beginPath()
         ctx.arc(heroX, zeroY, 5 + pulse * 5, 0, Math.PI * 2)
@@ -1172,12 +1488,15 @@ export function StockMarketLiveGame() {
         }
       }
 
-      // Bottom studio caption inside canvas
-      ctx.fillStyle = 'rgba(148, 163, 184, 0.52)'
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.56)'
       ctx.font = '700 9px "JetBrains Mono", ui-monospace, monospace'
       ctx.textAlign = 'left'
       ctx.textBaseline = 'bottom'
-      ctx.fillText(`LAST ${visibleCount} CANDLES + LIVE STUDIO TICK`, padLeft + 4, height - 6)
+      const caption =
+        feedModeRef.current === 'live'
+          ? `LAST ${visibleCount} BARS + LIVE 15s ${LIVE_ASSET_MAP[liveAssetIdRef.current].pairLabel} REAL TICK`
+          : `LAST ${visibleCount} CANDLES + LIVE STUDIO TICK`
+      ctx.fillText(caption, padLeft + 4, height - 6)
 
       rafId = window.requestAnimationFrame(draw)
     }
@@ -1199,16 +1518,151 @@ export function StockMarketLiveGame() {
     return round2(Math.max(0, portfolioValue * (1 + signedRatio)))
   }, [direction, hasPortfolio, isLive, livePctDisplay, portfolioValue])
 
+  const feedStatusBadge = useMemo(() => {
+    if (!isLiveFeedMode) {
+      return {
+        label: 'SIM TURBO',
+        tone: 'border-cyan-400/45 bg-cyan-500/12 text-cyan-200',
+        dot: 'bg-cyan-400',
+        pulse: false,
+      }
+    }
+    if (liveFeed.status === 'live-ws') {
+      return {
+        label: 'BINANCE LIVE',
+        tone: 'border-[#10e87b]/55 bg-[#10e87b]/14 text-[#6ee7b7]',
+        dot: 'bg-[#10e87b]',
+        pulse: true,
+      }
+    }
+    if (liveFeed.status === 'live-rest') {
+      return {
+        label: 'LIVE REST',
+        tone: 'border-emerald-400/50 bg-emerald-500/14 text-emerald-200',
+        dot: 'bg-emerald-400',
+        pulse: true,
+      }
+    }
+    if (liveFeed.status === 'connecting') {
+      return {
+        label: 'CONNECTING',
+        tone: 'border-amber-400/45 bg-amber-500/12 text-amber-200',
+        dot: 'bg-amber-400',
+        pulse: true,
+      }
+    }
+    return {
+      label: 'OFFLINE SIM',
+      tone: 'border-amber-400/45 bg-amber-500/12 text-amber-200',
+      dot: 'bg-amber-400',
+      pulse: false,
+    }
+  }, [isLiveFeedMode, liveFeed.status])
+
   return (
     <GameWorkspace
       game={GAME_SLUG}
       hideBetDock
       activeRound={isLive || hasPortfolio}
       results={results}
-      turboMode={isTurbo}
+      turboMode={!isLiveFeedMode && isTurbo}
     >
       <div className="mx-auto flex w-full max-w-[1380px] min-w-0 flex-col gap-3">
-        {/* TOP BROADCAST STUDIO RIBBON: Live2D Market Anchor + Speed/Auto-Ride Controls + Bull vs Bear Sentiment Meter */}
+        {/* LIVE REAL FEED (15s) | SIM TURBO (5s) SWITCHER + 4 LIVE ASSET SELECTOR BAR */}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-2 shadow-inner">
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              role="group"
+              aria-label="Stock Market Live price feed mode"
+              className="inline-flex rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] p-0.5"
+            >
+              <button
+                type="button"
+                disabled={isLive}
+                aria-pressed={isLiveFeedMode}
+                onClick={() => {
+                  playSound('click')
+                  setFeedMode('live')
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[10.5px] font-black uppercase tracking-wide transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                  isLiveFeedMode
+                    ? 'bg-[#10e87b]/20 text-[#6ee7b7] shadow-[0_0_14px_rgba(16,232,123,0.2)]'
+                    : 'text-[var(--text-muted)] hover:text-white'
+                }`}
+              >
+                <Radio className="h-3.5 w-3.5" />
+                <span>LIVE REAL FEED (15s)</span>
+              </button>
+              <button
+                type="button"
+                disabled={isLive}
+                aria-pressed={!isLiveFeedMode}
+                onClick={() => {
+                  playSound('click')
+                  setFeedMode('sim')
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[10.5px] font-black uppercase tracking-wide transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                  !isLiveFeedMode
+                    ? 'bg-cyan-500/20 text-cyan-200 shadow-[0_0_14px_rgba(34,211,238,0.2)]'
+                    : 'text-[var(--text-muted)] hover:text-white'
+                }`}
+              >
+                <Zap className="h-3.5 w-3.5" />
+                <span>SIM TURBO (5s)</span>
+              </button>
+            </div>
+
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-wider ${feedStatusBadge.tone}`}
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${feedStatusBadge.dot} ${
+                  feedStatusBadge.pulse && !reducedMotion ? 'animate-pulse' : ''
+                }`}
+              />
+              <span>{feedStatusBadge.label}</span>
+            </span>
+          </div>
+
+          {/* 4 Live Market Asset Tabs (BTC/USDT, ETH/USDT, SOL/USDT, GOLD) */}
+          <div
+            role="tablist"
+            aria-label="Live market assets for 15s candle rounds"
+            className="no-scrollbar flex min-w-0 max-w-full flex-1 items-center gap-1.5 overflow-x-auto sm:justify-end"
+          >
+            {STOCK_LIVE_ASSETS.map((id) => {
+              const meta = LIVE_ASSET_MAP[id]
+              const selected = isLiveFeedMode && liveAssetId === id
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  disabled={isLive}
+                  onClick={() => {
+                    playSound('click')
+                    setLiveAssetId(id)
+                    if (!isLiveFeedMode) setFeedMode('live')
+                  }}
+                  className={`flex shrink-0 items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-black transition disabled:cursor-not-allowed disabled:opacity-45 ${
+                    selected
+                      ? 'border-[#10e87b]/65 bg-[var(--bg-surface)] text-white shadow-[0_0_14px_rgba(16,232,123,0.16)]'
+                      : 'border-[var(--border)] bg-[var(--bg-canvas)]/70 text-[var(--text-secondary)] hover:border-[var(--text-muted)] hover:text-white'
+                  }`}
+                >
+                  <span
+                    className="h-2 w-2 shrink-0 rounded-full"
+                    style={{ backgroundColor: meta.accentHex, boxShadow: `0 0 6px ${meta.accentHex}` }}
+                  />
+                  <span>{meta.pairLabel}</span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
+        {/* TOP BROADCAST STUDIO RIBBON: Live2D Market Anchor + Status + Bull vs Bear Sentiment Meter */}
         <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-[#22d3ee]/25 bg-gradient-to-r from-[#09131e] via-[#0d1929] to-[#09131e] p-2.5 shadow-[0_14px_34px_rgba(0,0,0,0.45)]">
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
             <Live2DTableHost
@@ -1223,7 +1677,9 @@ export function StockMarketLiveGame() {
                 <span className="inline-flex items-center gap-1 rounded-full border border-[#10e87b]/40 bg-[#10e87b]/12 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#6ee7b7]">
                   <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#10e87b]" />
                   {isLive
-                    ? 'LIVE CANDLE'
+                    ? isLiveFeedMode
+                      ? `LIVE 15s · ${roundRemainingSec.toFixed(1)}s`
+                      : 'LIVE CANDLE'
                     : roundPhase === 'cooldown'
                       ? `NEXT IN ${(cooldownLeftMs / 1000).toFixed(1)}s`
                       : 'MARKET READY'}
@@ -1232,7 +1688,7 @@ export function StockMarketLiveGame() {
                   Virtual Practice Credits
                 </span>
               </div>
-              <p className="max-w-[520px] truncate text-[11px] font-semibold text-[#cbd5e1]">
+              <p className="max-w-[540px] truncate text-[11px] font-semibold text-[#cbd5e1]">
                 {statusMessage}
               </p>
             </div>
@@ -1324,7 +1780,6 @@ export function StockMarketLiveGame() {
                 </span>
               </div>
 
-              {/* Collect Portfolio + Quick Switch UP <-> DOWN when portfolio is live */}
               {hasPortfolio && (
                 <div className="mt-2.5 space-y-1.5">
                   <motion.button
@@ -1348,6 +1803,7 @@ export function StockMarketLiveGame() {
                     <button
                       type="button"
                       disabled={isLive}
+                      title="Shortcut: Shift + Space"
                       onClick={handleSwitchDirection}
                       className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[#38bdf8]/40 bg-[#38bdf8]/12 px-2 py-0.5 font-black text-[#7dd3fc] transition hover:bg-[#38bdf8]/22 disabled:opacity-40"
                     >
@@ -1364,7 +1820,7 @@ export function StockMarketLiveGame() {
               <div className="mb-1.5 flex items-center justify-between text-[11px]">
                 <span className="font-bold text-[var(--text-secondary)]">Position Direction</span>
                 <span className="font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
-                  {isLive ? 'Locked Until Close' : 'Ready to Switch'}
+                  {isLive ? 'Locked Until Close' : 'Shift+Space to Flip'}
                 </span>
               </div>
               <div className="grid grid-cols-2 gap-2" role="group" aria-label="Candle direction">
@@ -1405,7 +1861,7 @@ export function StockMarketLiveGame() {
               </div>
             </div>
 
-            {/* PRACTICE STAKE INPUT + ADAPTIVE HIGH-ROLLER QUICK STAKES */}
+            {/* PRACTICE STAKE INPUT + ADAPTIVE QUICK STAKES */}
             <div>
               <div className="mb-1.5 flex items-center justify-between text-[11px]">
                 <label htmlFor="sm-stake-input" className="font-bold text-[var(--text-secondary)]">
@@ -1527,11 +1983,18 @@ export function StockMarketLiveGame() {
                   }`}
                 >
                   <Play className="h-4 w-4 fill-current" />
-                  <span>
+                  <span className="truncate">
                     {isLive
-                      ? 'Candle Ticking Live…'
-                      : `Run Next Candle · ${direction === 'UP' ? 'BULL ▲' : 'BEAR ▼'}`}
+                      ? isLiveFeedMode
+                        ? `Live ${roundRemainingSec.toFixed(1)}s…`
+                        : 'Candle Ticking Live…'
+                      : `Run ${isLiveFeedMode ? '15s Live' : 'Next'} Candle · ${direction === 'UP' ? 'BULL ▲' : 'BEAR ▼'}`}
                   </span>
+                  {!isLive && (
+                    <kbd className="hidden rounded bg-black/20 px-1.5 py-0.5 font-mono text-[9.5px] font-black uppercase sm:inline">
+                      Space
+                    </kbd>
+                  )}
                 </motion.button>
               ) : (
                 <motion.button
@@ -1546,46 +2009,60 @@ export function StockMarketLiveGame() {
                   }`}
                 >
                   <Zap className="h-4 w-4 fill-current" />
-                  <span>
+                  <span className="truncate">
                     {isLive
-                      ? 'Candle Ticking Live…'
-                      : `1-Click ${direction === 'UP' ? 'UP ▲' : 'DOWN ▼'} Trade · ${formatCompactGc(safeStake)}`}
+                      ? isLiveFeedMode
+                        ? `Live ${roundRemainingSec.toFixed(1)}s…`
+                        : 'Candle Ticking Live…'
+                      : `1-Click ${direction === 'UP' ? 'UP ▲' : 'DOWN ▼'} · ${formatCompactGc(safeStake)}`}
                   </span>
+                  {!isLive && (
+                    <kbd className="hidden rounded bg-black/20 px-1.5 py-0.5 font-mono text-[9.5px] font-black uppercase sm:inline">
+                      Space
+                    </kbd>
+                  )}
                 </motion.button>
               )}
 
-              {/* Speed Mode (Normal 5s / Turbo 1.5s) + Auto-Ride Toggle */}
+              {/* Speed Mode (Live 15s Vol Info OR 5s Normal / 1.5s Turbo) + Auto-Ride Toggle */}
               <div className="grid grid-cols-2 gap-1.5">
-                <div className="grid grid-cols-2 rounded-lg border border-[var(--border)] bg-[var(--bg-input)] p-0.5 text-[10px]">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      playSound('click')
-                      setSpeedMode('normal')
-                    }}
-                    className={`rounded-md py-1.5 font-extrabold transition ${
-                      !isTurbo
-                        ? 'bg-[var(--bg-surface-hover)] text-white'
-                        : 'text-[var(--text-muted)] hover:text-white'
-                    }`}
-                  >
-                    5s Normal
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      playSound('click')
-                      setSpeedMode('turbo')
-                    }}
-                    className={`rounded-md py-1.5 font-extrabold transition ${
-                      isTurbo
-                        ? 'bg-[#fde047]/20 text-[#fef08a]'
-                        : 'text-[var(--text-muted)] hover:text-white'
-                    }`}
-                  >
-                    1.5s Turbo
-                  </button>
-                </div>
+                {isLiveFeedMode ? (
+                  <div className="flex items-center justify-center gap-1 rounded-lg border border-[#10e87b]/35 bg-[#071f16] px-2 py-1.5 text-[10px] font-extrabold text-[#6ee7b7] tabular-nums">
+                    <Radio className="h-3 w-3 shrink-0" />
+                    <span className="truncate">15s · {liveVolAmp}× Scale</span>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 rounded-lg border border-[var(--border)] bg-[var(--bg-input)] p-0.5 text-[10px]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playSound('click')
+                        setSpeedMode('normal')
+                      }}
+                      className={`rounded-md py-1.5 font-extrabold transition ${
+                        !isTurbo
+                          ? 'bg-[var(--bg-surface-hover)] text-white'
+                          : 'text-[var(--text-muted)] hover:text-white'
+                      }`}
+                    >
+                      5s Normal
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playSound('click')
+                        setSpeedMode('turbo')
+                      }}
+                      className={`rounded-md py-1.5 font-extrabold transition ${
+                        isTurbo
+                          ? 'bg-[#fde047]/20 text-[#fef08a]'
+                          : 'text-[var(--text-muted)] hover:text-white'
+                      }`}
+                    >
+                      1.5s Turbo
+                    </button>
+                  </div>
+                )}
 
                 <button
                   type="button"
@@ -1617,7 +2094,9 @@ export function StockMarketLiveGame() {
             <div className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)]/80 px-2.5 py-1.5 text-[10px] font-bold">
               <span className="inline-flex items-center gap-1.5 text-[var(--text-muted)]">
                 <ShieldCheck className="h-3.5 w-3.5 text-[#10e87b]" />
-                {oddsCfg.shortLabel} · -100% to +100%
+                {isLiveFeedMode
+                  ? `${activeAsset.pairLabel} · ${liveVolAmp}× Vol Scale`
+                  : `${oddsCfg.shortLabel} · -100% to +100%`}
               </span>
               <span className="tabular-nums" style={{ color: oddsCfg.accentHex }}>
                 {effectiveRtpPct.toFixed(1)}% RTP
@@ -1634,8 +2113,13 @@ export function StockMarketLiveGame() {
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
                   <span className="inline-flex items-center gap-1.5 text-xs font-black tracking-tight text-white">
                     <Activity className="h-4 w-4 text-[#38bdf8]" />
-                    GMPO-LIVE INDEX
+                    {isLiveFeedMode ? `${activeAsset.pairLabel} LIVE` : 'GMPO-LIVE SIM INDEX'}
                   </span>
+                  {isLiveFeedMode && (
+                    <span className="font-mono text-xs font-black text-cyan-200 tabular-nums">
+                      {formatUsdQuote(liveFeed.price, activeAsset.decimals)}
+                    </span>
+                  )}
                   <span
                     className={`inline-flex items-center gap-0.5 rounded-lg border px-2.5 py-0.5 font-mono text-sm font-black tabular-nums ${
                       livePctDisplay >= 0
@@ -1663,7 +2147,15 @@ export function StockMarketLiveGame() {
                     {direction === 'UP' ? 'BULL ▲' : 'BEAR ▼'}
                   </span>
                   <div className="flex items-center gap-1.5 text-[10px] font-bold text-[#94a3b8] tabular-nums">
-                    <span>{isTurbo ? '1.5s' : '5.0s'}</span>
+                    <span>
+                      {isLiveFeedMode
+                        ? isLive
+                          ? `${roundRemainingSec.toFixed(1)}s`
+                          : '15.0s'
+                        : isTurbo
+                          ? '1.5s'
+                          : '5.0s'}
+                    </span>
                     <div className="h-1.5 w-14 overflow-hidden rounded-full bg-white/10">
                       <div
                         className="h-full rounded-full bg-gradient-to-r from-[#38bdf8] to-[#10e87b] transition-all duration-75"
@@ -1673,6 +2165,53 @@ export function StockMarketLiveGame() {
                   </div>
                 </div>
               </div>
+
+              {/* Real Live Market Open -> Live Tick -> Scaled % Return Telemetry Bar */}
+              {isLiveFeedMode && (
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#07111e]/95 px-3.5 py-1.5 font-mono text-[10.5px] text-slate-300 tabular-nums">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span className="text-slate-400">
+                      Open{' '}
+                      <strong className="text-cyan-300">
+                        {formatUsdQuote(
+                          roundOpenPrice ?? liveFeed.price,
+                          activeAsset.decimals,
+                        )}
+                      </strong>
+                    </span>
+                    <span className="text-slate-500">→</span>
+                    <span className="text-slate-400">
+                      Live Tick{' '}
+                      <strong className="text-white">
+                        {formatUsdQuote(liveFeed.price, activeAsset.decimals)}
+                      </strong>
+                      {roundOpenPrice !== null && (
+                        <span
+                          className={`ml-1 ${
+                            roundRawDeltaPct >= 0 ? 'text-[#6ee7b7]' : 'text-[#fda4af]'
+                          }`}
+                        >
+                          ({roundRawDeltaPct >= 0 ? '+' : ''}
+                          {roundRawDeltaPct.toFixed(4)}%)
+                        </span>
+                      )}
+                    </span>
+                    <span className="text-slate-500">→</span>
+                    <span className="text-slate-400">
+                      Scaled{' '}
+                      <strong
+                        className={livePctDisplay >= 0 ? 'text-[#10e87b]' : 'text-[#fb5672]'}
+                      >
+                        {formatSignedPct(livePctDisplay, 1)}
+                      </strong>{' '}
+                      <span className="text-[9.5px] text-slate-400">({liveVolAmp}×)</span>
+                    </span>
+                  </div>
+                  <span className="text-[9.5px] font-bold uppercase tracking-wider text-slate-400">
+                    {liveFeed.sourceLabel} · Ticks #{liveFeed.tickCount}
+                  </span>
+                </div>
+              )}
 
               {/* 60fps Canvas 2D Stage */}
               <div
@@ -1684,6 +2223,14 @@ export function StockMarketLiveGame() {
                   aria-label="Stock Market Live 60fps candlestick chart showing last 20 candles and live ticking candle"
                   className="block h-full w-full"
                 />
+
+                {/* Offline Fallback Notice in Live Feed Mode */}
+                {isLiveFeedMode && liveFeed.status === 'sim-fallback' && (
+                  <div className="pointer-events-none absolute bottom-6 left-3 inline-flex items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-950/85 px-2.5 py-1 text-[10px] font-bold text-amber-200 backdrop-blur-sm">
+                    <WifiOff className="h-3 w-3" />
+                    <span>Offline · deterministic Practice Sim ticks active</span>
+                  </div>
+                )}
 
                 {/* Live Active Portfolio Floating Pill inside Stage */}
                 <AnimatePresence>
@@ -1759,10 +2306,30 @@ export function StockMarketLiveGame() {
                 {selectedCandle && (
                   <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-1.5 text-[10.5px] text-[#94a3b8] tabular-nums">
                     <span>
-                      Candle #{selectedCandle.roundNumber}:{' '}
-                      <strong className={selectedCandle.closePct >= 0 ? 'text-[#6ee7b7]' : 'text-[#fda4af]'}>
+                      Candle #{selectedCandle.roundNumber}
+                      {selectedCandle.assetId ? ` (${selectedCandle.assetId})` : ''}:{' '}
+                      <strong
+                        className={
+                          selectedCandle.closePct >= 0 ? 'text-[#6ee7b7]' : 'text-[#fda4af]'
+                        }
+                      >
                         {formatSignedPct(selectedCandle.closePct, 1)}
                       </strong>
+                      {selectedCandle.openPrice !== undefined &&
+                        selectedCandle.closePrice !== undefined &&
+                        selectedCandle.assetId && (
+                          <span className="ml-1.5 font-mono text-[9.5px] text-slate-400">
+                            {formatUsdQuote(
+                              selectedCandle.openPrice,
+                              LIVE_ASSET_MAP[selectedCandle.assetId].decimals,
+                            )}{' '}
+                            →{' '}
+                            {formatUsdQuote(
+                              selectedCandle.closePrice,
+                              LIVE_ASSET_MAP[selectedCandle.assetId].decimals,
+                            )}
+                          </span>
+                        )}
                     </span>
                     <span>
                       High {formatSignedPct(selectedCandle.highPct, 1)} · Low{' '}

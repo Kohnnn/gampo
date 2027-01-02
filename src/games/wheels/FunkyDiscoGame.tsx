@@ -26,6 +26,7 @@ import { formatCompactGc } from '../../core/progressionStore'
 import { nextFloat, nextRoll } from '../../core/rng'
 import type { BetResult, GameSlug } from '../../core/types'
 import { useWalletStore, walletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { Live2DTableHost, type TableHostMood } from '../../ui/Live2DTableHost'
 
@@ -478,6 +479,7 @@ function drawDigiWheelCanvas(
   centerTitle: string,
   centerSub: string,
   isSpinning: boolean,
+  strobeFlash = false,
 ) {
   const ctx = canvas.getContext('2d')
   if (!ctx) return
@@ -502,11 +504,18 @@ function drawDigiWheelCanvas(
   const hubR = cssSize * 0.145
   const sliceAngle = (Math.PI * 2) / WHEEL_SEGMENTS.length
 
-  // Outer Disco Club Halo
-  const haloGrad = ctx.createRadialGradient(cx, cy, wheelR * 0.85, cx, cy, outerR)
-  haloGrad.addColorStop(0, 'rgba(232, 121, 249, 0.28)')
-  haloGrad.addColorStop(0.55, 'rgba(34, 211, 238, 0.16)')
-  haloGrad.addColorStop(1, 'rgba(10, 8, 28, 0)')
+  // Outer Disco Club Halo (vivid neon strobe boost during multiplier drop ignition!)
+  const haloGrad = ctx.createRadialGradient(cx, cy, wheelR * 0.82, cx, cy, outerR)
+  if (strobeFlash) {
+    haloGrad.addColorStop(0, 'rgba(254, 240, 138, 0.72)')
+    haloGrad.addColorStop(0.45, 'rgba(232, 121, 249, 0.52)')
+    haloGrad.addColorStop(0.78, 'rgba(34, 211, 238, 0.34)')
+    haloGrad.addColorStop(1, 'rgba(10, 8, 28, 0)')
+  } else {
+    haloGrad.addColorStop(0, 'rgba(232, 121, 249, 0.28)')
+    haloGrad.addColorStop(0.55, 'rgba(34, 211, 238, 0.16)')
+    haloGrad.addColorStop(1, 'rgba(10, 8, 28, 0)')
+  }
   ctx.beginPath()
   ctx.arc(cx, cy, outerR, 0, Math.PI * 2)
   ctx.fillStyle = haloGrad
@@ -515,15 +524,15 @@ function drawDigiWheelCanvas(
   // Dark Chrome LED Bezel Ring
   const rimGrad = ctx.createRadialGradient(cx, cy, wheelR, cx, cy, bezelR)
   rimGrad.addColorStop(0, '#0f172a')
-  rimGrad.addColorStop(0.5, '#3b0764')
-  rimGrad.addColorStop(0.82, '#1e1b4b')
+  rimGrad.addColorStop(0.5, strobeFlash ? '#86198f' : '#3b0764')
+  rimGrad.addColorStop(0.82, strobeFlash ? '#0e7490' : '#1e1b4b')
   rimGrad.addColorStop(1, '#09071a')
   ctx.beginPath()
   ctx.arc(cx, cy, bezelR, 0, Math.PI * 2)
   ctx.fillStyle = rimGrad
   ctx.fill()
-  ctx.lineWidth = 2.2
-  ctx.strokeStyle = isSpinning ? '#22d3ee' : '#e879f9'
+  ctx.lineWidth = strobeFlash ? 3.8 : 2.2
+  ctx.strokeStyle = strobeFlash ? '#fef08a' : isSpinning ? '#22d3ee' : '#e879f9'
   ctx.stroke()
 
   // 32 Chasing Neon Disco Bulbs on Bezel
@@ -742,6 +751,8 @@ export function FunkyDiscoGame() {
   const [results, setResults] = useState<BetResult[]>([])
   const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [activeBonus, setActiveBonus] = useState<ActiveBonusState | null>(null)
+  const [dropStrobeSeq, setDropStrobeSeq] = useState(0)
+  const [dropStrobeColor, setDropStrobeColor] = useState<string>('#e879f9')
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const wheelRotRef = useRef(0)
@@ -819,6 +830,7 @@ export function FunkyDiscoGame() {
         landedSegment ? landedSegment.glyph : '64',
         landedSegment ? SPOT_BY_ID[landedSegment.spotId].short : 'DIGIWHEEL',
         phase === 'spinning',
+        phase === 'dropping' && activeDrops.length > 0,
       )
     }
     redraw()
@@ -1177,6 +1189,9 @@ export function FunkyDiscoGame() {
     drops.forEach((drop, i) => {
       scheduleTimeout(() => {
         playSound('slotSpotDouble', { step: i, volumeScale: 0.6 })
+        ledPhaseRef.current = (ledPhaseRef.current + 1) % 4
+        setDropStrobeColor(SPOT_BY_ID[drop.spotId].color)
+        setDropStrobeSeq((prev) => prev + 1)
         setActiveDrops((prev) => [...prev, drop])
       }, i * stepDelay)
     })
@@ -1244,7 +1259,7 @@ export function FunkyDiscoGame() {
           rafRef.current = null
           flapperAngleRef.current = 0
           setLandedSegment(targetSegment)
-          playSound('slotWheelLand')
+          playSound('wheelLand')
 
           const spec = SPOT_BY_ID[targetSegment.spotId]
           const stakeOnSpot = bets[targetSegment.spotId] ?? 0
@@ -1526,6 +1541,25 @@ export function FunkyDiscoGame() {
     [scheduleTimeout, settleRound, turboMode],
   )
 
+  // Universal Spacebar = Spin DigiWheel / Launch Active Bonus Stage (never scrolls page down)
+  useGameSpacebar(() => {
+    if (bigWin) return
+    if (phase === 'bonus' && activeBonus) {
+      if (activeBonus.kind === 'stayin-alive' && activeBonus.stage === 'pick-team') {
+        runStayinAliveLoop(activeBonus.chosenTeam, activeBonus.dropMult)
+      } else if (
+        (activeBonus.kind === 'disco' || activeBonus.kind === 'vip-disco') &&
+        activeBonus.stage === 'ready'
+      ) {
+        runDanceFloorLoop(activeBonus)
+      }
+      return
+    }
+    if (canBet && totalStake > 0 && totalStake <= balance) {
+      handleSpinWheel()
+    }
+  }, true)
+
   return (
     <GameWorkspace
       game={GAME_SLUG}
@@ -1610,7 +1644,13 @@ export function FunkyDiscoGame() {
         {/* Main Stage: Left 64-Segment DigiWheel | Right Betting Grid or Interactive Bonus Arena */}
         <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
           {/* Left: 64-Segment Neon DigiWheel + Pre-Spin Multiplier Drop Strip (5 cols) */}
-          <div className="relative flex flex-col items-center justify-between gap-3 rounded-2xl border border-fuchsia-400/25 bg-[radial-gradient(circle_at_50%_28%,rgba(232,121,249,0.16),transparent_60%),radial-gradient(circle_at_50%_80%,rgba(34,211,238,0.12),transparent_55%),linear-gradient(180deg,#180c30_0%,#080b18_100%)] p-3.5 shadow-2xl lg:col-span-5">
+          <div
+            className={`relative flex flex-col items-center justify-between gap-3 rounded-2xl border p-3.5 transition-all duration-200 lg:col-span-5 ${
+              phase === 'dropping' && activeDrops.length > 0
+                ? 'border-amber-300/90 bg-[radial-gradient(circle_at_50%_28%,rgba(232,121,249,0.28),transparent_58%),radial-gradient(circle_at_50%_80%,rgba(34,211,238,0.22),transparent_55%),linear-gradient(180deg,#220d42_0%,#080b18_100%)] shadow-[0_0_46px_rgba(232,121,249,0.48),inset_0_0_32px_rgba(34,211,238,0.24)]'
+                : 'border-fuchsia-400/25 bg-[radial-gradient(circle_at_50%_28%,rgba(232,121,249,0.16),transparent_60%),radial-gradient(circle_at_50%_80%,rgba(34,211,238,0.12),transparent_55%),linear-gradient(180deg,#180c30_0%,#080b18_100%)] shadow-2xl'
+            }`}
+          >
             {/* Pre-Spin DigiWheel Multiplier Drop Banner */}
             <div className="w-full rounded-xl border border-cyan-400/40 bg-slate-950/85 p-2.5 shadow-[0_0_20px_rgba(34,211,238,0.14)]">
               <div className="mb-1.5 flex items-center justify-between gap-2">
@@ -1654,10 +1694,27 @@ export function FunkyDiscoGame() {
 
             {/* 64-Segment High-DPI Canvas 2D Neon DigiWheel */}
             <div className="relative flex w-full max-w-[368px] items-center justify-center">
+              <AnimatePresence>
+                {phase === 'dropping' && dropStrobeSeq > 0 && (
+                  <motion.div
+                    key={`disco-strobe-${dropStrobeSeq}`}
+                    aria-hidden="true"
+                    initial={{ opacity: 0.95, scale: 0.92 }}
+                    animate={{ opacity: 0, scale: 1.07 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.42, ease: 'easeOut' }}
+                    className="pointer-events-none absolute inset-1 rounded-full border-[3px]"
+                    style={{
+                      borderColor: dropStrobeColor,
+                      boxShadow: `0 0 38px ${dropStrobeColor}, inset 0 0 28px ${dropStrobeColor}`,
+                    }}
+                  />
+                )}
+              </AnimatePresence>
               <canvas
                 ref={canvasRef}
                 aria-label="64-segment Funky Disco Neon DigiWheel"
-                className="aspect-square w-full max-w-[356px] select-none"
+                className="relative z-10 aspect-square w-full max-w-[356px] select-none"
               />
             </div>
 
@@ -1931,7 +1988,10 @@ export function FunkyDiscoGame() {
                           className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-rose-500 via-fuchsia-500 to-cyan-400 px-5 py-2.5 text-xs font-black text-slate-950 shadow-lg transition hover:brightness-110"
                         >
                           <Disc3 className="h-4 w-4" />
-                          Start Ball Draw (Team {activeBonus.chosenTeam.toUpperCase()})
+                          <span>Start Ball Draw (Team {activeBonus.chosenTeam.toUpperCase()})</span>
+                          <kbd className="hidden sm:inline-flex items-center rounded border border-slate-950/25 bg-slate-950/15 px-1.5 py-0.5 font-mono text-[10px] font-black uppercase tracking-wide text-slate-950/85">
+                            Space
+                          </kbd>
                         </button>
                       )}
                     </div>
@@ -2046,7 +2106,10 @@ export function FunkyDiscoGame() {
                               className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-300 via-fuchsia-400 to-cyan-400 px-3 py-2 text-xs font-black text-slate-950 shadow-lg transition hover:brightness-110"
                             >
                               <Disc3 className="h-3.5 w-3.5" />
-                              Spin Vinyl DJ!
+                              <span>Spin Vinyl DJ!</span>
+                              <kbd className="hidden sm:inline-flex items-center rounded border border-slate-950/25 bg-slate-950/15 px-1.5 py-0.5 font-mono text-[9.5px] font-black uppercase tracking-wide text-slate-950/85">
+                                Space
+                              </kbd>
                             </button>
                           )}
                         </div>
@@ -2259,13 +2322,18 @@ export function FunkyDiscoGame() {
                       className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#00e701] via-[#22d3ee] to-[#e879f9] px-6 py-3 text-sm font-black text-slate-950 shadow-[0_0_28px_rgba(232,121,249,0.35)] transition hover:brightness-110 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45 sm:w-auto"
                     >
                       <Trophy className="h-4 w-4" />
-                      {!canBet
-                        ? phase === 'dropping'
-                          ? 'Dropping Multipliers...'
-                          : 'DigiWheel Spinning...'
-                        : totalStake > 0
-                          ? `Spin DigiWheel (${formatCompactGc(totalStake)})`
-                          : 'Place Practice Chips to Spin'}
+                      <span>
+                        {!canBet
+                          ? phase === 'dropping'
+                            ? 'Dropping Multipliers...'
+                            : 'DigiWheel Spinning...'
+                          : totalStake > 0
+                            ? `Spin DigiWheel (${formatCompactGc(totalStake)})`
+                            : 'Place Practice Chips to Spin'}
+                      </span>
+                      <kbd className="hidden sm:inline-flex items-center rounded border border-slate-950/25 bg-slate-950/15 px-1.5 py-0.5 font-mono text-[10px] font-black uppercase tracking-wide text-slate-950/85">
+                        Space
+                      </kbd>
                     </button>
                   </div>
                 </motion.div>

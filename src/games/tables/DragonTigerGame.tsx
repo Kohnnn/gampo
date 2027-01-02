@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   Crown,
+  Eye,
   Flame,
   RotateCcw,
   Shield,
@@ -24,6 +25,7 @@ import { formatCompactGc } from '../../core/progressionStore'
 import { nextFloat } from '../../core/rng'
 import type { BetResult, GameSlug } from '../../core/types'
 import { useWalletStore, walletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { ChipStack, chipDenominationForAmount } from '../../engines/table/ChipStack'
 
 const GAME_SLUG = 'dragon-tiger' as GameSlug
@@ -296,6 +298,7 @@ interface ObsidianLuxuryCardProps {
   card: DtCard | null
   side: 'dragon' | 'tiger'
   faceUp: boolean
+  peeling?: boolean
   isWinner: boolean
   isTie: boolean
   isSuitedTie: boolean
@@ -308,6 +311,7 @@ function ObsidianLuxuryCard({
   card,
   side,
   faceUp,
+  peeling = false,
   isWinner,
   isTie,
   isSuitedTie,
@@ -315,9 +319,16 @@ function ObsidianLuxuryCard({
   fast,
   reducedMotion,
 }: ObsidianLuxuryCardProps) {
+  const [peelBoost, setPeelBoost] = useState(false)
+  useEffect(() => {
+    if (!peeling || faceUp) setPeelBoost(false)
+  }, [faceUp, peeling])
+
   const isCrimsonSuit = card ? card.suit === 'hearts' || card.suit === 'diamonds' : false
   const glyph = card ? SUIT_GLYPH[card.suit] : '✦'
   const isDragon = side === 'dragon'
+  const isActivelyPeeling = Boolean(peeling && !faceUp && card)
+  const peelPx = peelBoost ? 68 : 54
 
   if (!card) {
     return (
@@ -360,19 +371,39 @@ function ObsidianLuxuryCard({
             ? { opacity: 0, y: -16, scale: 0.92 }
             : { opacity: 0, x: isDragon ? 90 : -90, y: -88, rotateZ: isDragon ? -10 : 10, scale: 0.72 }
       }
-      animate={{ opacity: 1, x: 0, y: 0, rotateZ: 0, scale: isWinner && faceUp ? 1.04 : 1 }}
+      animate={{
+        opacity: 1,
+        x: 0,
+        y: isActivelyPeeling && !reducedMotion ? -6 : 0,
+        rotateZ: isActivelyPeeling && !reducedMotion ? (isDragon ? -2.5 : 2.5) : 0,
+        scale: isActivelyPeeling ? 1.06 : isWinner && faceUp ? 1.04 : 1,
+      }}
       transition={
         reducedMotion || fast
           ? { duration: 0.14 }
           : { type: 'spring', stiffness: 260, damping: 22 }
       }
-      className="relative h-[142px] w-[100px] shrink-0 select-none [perspective:1200px] sm:h-[168px] sm:w-[118px]"
+      onClick={() => {
+        if (isActivelyPeeling) {
+          playSound('card')
+          setPeelBoost(true)
+        }
+      }}
+      onMouseEnter={() => {
+        if (isActivelyPeeling) setPeelBoost(true)
+      }}
+      className={`relative h-[142px] w-[100px] shrink-0 select-none [perspective:1200px] sm:h-[168px] sm:w-[118px] ${
+        isActivelyPeeling ? 'cursor-pointer' : ''
+      }`}
       aria-label={faceUp ? `${side} card: ${card.rank} of ${card.suit} (strength ${card.strength})` : `${side} facedown card`}
     >
       <motion.div
         className="relative h-full w-full [transform-style:preserve-3d]"
         initial={false}
-        animate={{ rotateY: faceUp ? 0 : 180 }}
+        animate={{
+          rotateY: faceUp ? 0 : isActivelyPeeling && !reducedMotion ? (isDragon ? 168 : 192) : 180,
+          rotateX: isActivelyPeeling && !reducedMotion ? 8 : 0,
+        }}
         transition={
           reducedMotion
             ? { duration: 0.08 }
@@ -443,7 +474,13 @@ function ObsidianLuxuryCard({
         </div>
 
         {/* Imperial Obsidian-Gold Embossed Back Face */}
-        <div className="absolute inset-0 flex items-center justify-center overflow-hidden rounded-[14px] border border-[#e5c158]/90 bg-gradient-to-br from-[#231018] via-[#101c1a] to-[#081210] p-1.5 shadow-[0_16px_32px_rgba(0,0,0,0.62)] [backface-visibility:hidden] [transform:rotateY(180deg)]">
+        <div
+          className={`absolute inset-0 flex items-center justify-center overflow-hidden rounded-[14px] border bg-gradient-to-br from-[#231018] via-[#101c1a] to-[#081210] p-1.5 [backface-visibility:hidden] [transform:rotateY(180deg)] ${
+            isActivelyPeeling
+              ? 'border-[#fde047] shadow-[0_0_32px_rgba(253,224,71,0.55),0_18px_36px_rgba(0,0,0,0.72)]'
+              : 'border-[#e5c158]/90 shadow-[0_16px_32px_rgba(0,0,0,0.62)]'
+          }`}
+        >
           <div className="relative flex h-full w-full items-center justify-center rounded-[10px] border border-[#e5c158]/55 bg-[#0a1614]">
             <svg viewBox="0 0 64 92" className="h-full w-full opacity-90" aria-hidden="true">
               <defs>
@@ -463,6 +500,64 @@ function ObsidianLuxuryCard({
               <circle cx="32" cy="46" r="2.6" fill="#fde68a" />
             </svg>
           </div>
+
+          {/* Interactive VIP Card-Squeeze Corner Peel Flourish */}
+          <AnimatePresence>
+            {isActivelyPeeling && (
+              <>
+                <motion.span
+                  initial={{ opacity: 0, y: -4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0 }}
+                  className="pointer-events-none absolute top-2 rounded-full border border-[#fde047]/80 bg-[#071410]/90 px-2 py-0.5 text-[8px] font-black uppercase tracking-[0.18em] text-[#fef08a] shadow"
+                >
+                  Squeeze Peel
+                </motion.span>
+
+                {/* Revealed Suit Corner Peeking Beneath Curled Card Edge */}
+                <motion.div
+                  initial={{ width: 6, height: 6, opacity: 0.7 }}
+                  animate={{ width: peelPx, height: peelPx, opacity: 1 }}
+                  exit={{ width: 0, height: 0, opacity: 0 }}
+                  transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
+                  className={`pointer-events-none absolute bottom-0 overflow-hidden ${
+                    isDragon ? 'left-0' : 'right-0'
+                  }`}
+                >
+                  {/* Under-corner revealing true obsidian card front + real suit pip */}
+                  <div
+                    className="absolute inset-0 flex items-end bg-gradient-to-br from-[#1b222e] to-[#0a0e14] p-1.5"
+                    style={{
+                      clipPath: isDragon
+                        ? 'polygon(0 0, 100% 100%, 0 100%)'
+                        : 'polygon(100% 0, 100% 100%, 0 100%)',
+                    }}
+                  >
+                    <span
+                      className={`text-lg font-black leading-none drop-shadow-[0_0_8px_rgba(253,224,71,0.55)] sm:text-xl ${
+                        isDragon ? 'ml-0.5' : 'ml-auto mr-0.5'
+                      } ${isCrimsonSuit ? 'text-[#fb7185]' : 'text-[#fef08a]'}`}
+                    >
+                      {glyph}
+                    </span>
+                  </div>
+
+                  {/* Curled Metallic Gold-Linen Fold Flap Casting Diagonal Crease */}
+                  <div
+                    className="absolute inset-0 shadow-[-4px_-4px_12px_rgba(0,0,0,0.75)]"
+                    style={{
+                      clipPath: isDragon
+                        ? 'polygon(0 0, 100% 0, 100% 100%)'
+                        : 'polygon(0 0, 100% 0, 0 100%)',
+                      background: isDragon
+                        ? 'linear-gradient(225deg, #fef08a 0%, #c89b3c 32%, #23141b 78%)'
+                        : 'linear-gradient(135deg, #fef08a 0%, #c89b3c 32%, #0c2620 78%)',
+                    }}
+                  />
+                </motion.div>
+              </>
+            )}
+          </AnimatePresence>
         </div>
       </motion.div>
     </motion.div>
@@ -486,10 +581,12 @@ export function DragonTigerGame() {
   const shoeRef = useRef<DtCard[]>(shoe)
 
   const [turboDeal, setTurboDeal] = useState<boolean>(() => storeTurbo)
+  const [squeezeMode, setSqueezeMode] = useState<boolean>(false)
   useEffect(() => {
     setTurboDeal(storeTurbo)
+    if (storeTurbo) setSqueezeMode(false)
   }, [storeTurbo])
-  const isFast = turboDeal
+  const isFast = turboDeal && !squeezeMode
 
   const quickStakes = useMemo(() => getAdaptiveQuickStakes(balance), [balance])
   const [selectedChip, setSelectedChip] = useState<number>(() => (balance >= 1_000_000 ? 10_000 : 10))
@@ -503,6 +600,8 @@ export function DragonTigerGame() {
   const [tigerCard, setTigerCard] = useState<DtCard | null>(null)
   const [dragonRevealed, setDragonRevealed] = useState(false)
   const [tigerRevealed, setTigerRevealed] = useState(false)
+  const [dragonPeeling, setDragonPeeling] = useState(false)
+  const [tigerPeeling, setTigerPeeling] = useState(false)
   const [settledOutcome, setSettledOutcome] = useState<DtOutcome | null>(null)
   const [lastPayoutDelta, setLastPayoutDelta] = useState<{ totalReturn: number; net: number; halfBack: boolean } | null>(null)
 
@@ -715,9 +814,13 @@ export function DragonTigerGame() {
       setTigerCard(nextTiger)
       setDragonRevealed(false)
       setTigerRevealed(false)
+      setDragonPeeling(false)
+      setTigerPeeling(false)
       playSound('deal')
 
       const finalize = () => {
+        setDragonPeeling(false)
+        setTigerPeeling(false)
         setDragonRevealed(true)
         setTigerRevealed(true)
         setSettledOutcome(outcome)
@@ -801,6 +904,34 @@ export function DragonTigerGame() {
           finalize()
         }, 165)
         timersRef.current = [t1, t2]
+      } else if (squeezeMode) {
+        setMessage('VIP Squeeze · Peeling Dragon card corner…')
+        const t0 = window.setTimeout(() => {
+          setDragonPeeling(true)
+          playSound('card')
+        }, 110)
+        const t1 = window.setTimeout(() => {
+          setDragonPeeling(false)
+          setDragonRevealed(true)
+          playSound('flip')
+          setMessage(
+            `Dragon reveals ${nextDragon.rank}${SUIT_GLYPH[nextDragon.suit]} (${nextDragon.strength}) · Peeling Tiger corner…`,
+          )
+        }, 660)
+        const t2 = window.setTimeout(() => {
+          setTigerPeeling(true)
+          playSound('card')
+          playSound('tick')
+        }, 900)
+        const t3 = window.setTimeout(() => {
+          setTigerPeeling(false)
+          setTigerRevealed(true)
+          playSound('flip')
+        }, 1560)
+        const t4 = window.setTimeout(() => {
+          finalize()
+        }, 1820)
+        timersRef.current = [t0, t1, t2, t3, t4]
       } else {
         setMessage('Dragon card peeling…')
         const t1 = window.setTimeout(() => {
@@ -821,7 +952,17 @@ export function DragonTigerGame() {
         timersRef.current = [t1, t2, t3, t4]
       }
     },
-    [clearTimers, creditReturn, isFast, mainMult, placeStake, reducedMotion, suitedTieMult, tieMult],
+    [
+      clearTimers,
+      creditReturn,
+      isFast,
+      mainMult,
+      placeStake,
+      reducedMotion,
+      squeezeMode,
+      suitedTieMult,
+      tieMult,
+    ],
   )
 
   const handleDeal = useCallback(() => {
@@ -848,21 +989,13 @@ export function DragonTigerGame() {
     setMessage('Tap Dragon, Tiger, Tie, or Suited Tie to stack a Practice GC stake')
   }, [bets, executeDeal, lastBets, totalStaged])
 
-  // Keyboard Spacebar shortcut for fast Deal / Rebet & Deal
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.code !== 'Space' || event.repeat || event.metaKey || event.ctrlKey || event.altKey) return
-      const target = event.target as HTMLElement | null
-      if (target && ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(target.tagName)) return
-      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
-      if ((totalStaged >= 1 || lastBets !== null) && !dealingRef.current) {
-        event.preventDefault()
-        handleDeal()
-      }
+  // Universal Spacebar = Deal / Rebet & Deal (zero duplicate events, never scrolls page down)
+  useGameSpacebar(() => {
+    if (bigWin || dealingRef.current) return
+    if (totalStaged >= 1 || lastBets !== null) {
+      handleDeal()
     }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [handleDeal, lastBets, totalStaged])
+  }, true)
 
   // Display active locked chips during showdown, or newly staged chips between rounds
   const displayedBets = dealing && lockedRoundBets ? lockedRoundBets : bets
@@ -955,6 +1088,12 @@ export function DragonTigerGame() {
     hostCallout: string | null
   }>(() => {
     if (dealing) {
+      if (tigerPeeling) {
+        return { hostMood: 'tension', hostCallout: 'VIP SQUEEZE · TIGER…' }
+      }
+      if (dragonPeeling) {
+        return { hostMood: 'tension', hostCallout: 'VIP SQUEEZE · DRAGON…' }
+      }
       if (dragonRevealed && !tigerRevealed) {
         return { hostMood: 'tension', hostCallout: 'TIGER CARD PEELING…' }
       }
@@ -977,7 +1116,16 @@ export function DragonTigerGame() {
       return { hostMood: 'bust', hostCallout: `${sideLabel} TAKES HAND` }
     }
     return { hostMood: 'idle', hostCallout: null }
-  }, [dealing, dragonRevealed, isFast, lastPayoutDelta, settledOutcome, tigerRevealed])
+  }, [
+    dealing,
+    dragonPeeling,
+    dragonRevealed,
+    isFast,
+    lastPayoutDelta,
+    settledOutcome,
+    tigerPeeling,
+    tigerRevealed,
+  ])
 
   const shoePct = Math.max(0, Math.min(100, Math.round((shoe.length / SHOE_TOTAL_CARDS) * 100)))
 
@@ -1025,10 +1173,35 @@ export function DragonTigerGame() {
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  aria-pressed={turboDeal}
+                  aria-pressed={squeezeMode}
                   onClick={() => {
                     playSound('click')
-                    setTurboDeal((prev) => !prev)
+                    setSqueezeMode((prev) => {
+                      const next = !prev
+                      if (next) setTurboDeal(false)
+                      return next
+                    })
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-black tracking-wide transition ${
+                    squeezeMode
+                      ? 'border-[#fb7185] bg-[#e11d48]/22 text-[#ffe4e6] shadow-[0_0_16px_rgba(244,63,94,0.34)]'
+                      : 'border-[#e5c158]/35 bg-[#071612]/85 text-[#cbd5e1] hover:text-white'
+                  }`}
+                >
+                  <Eye className="h-3.5 w-3.5" />
+                  <span>Squeeze: {squeezeMode ? 'ON' : 'OFF'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  aria-pressed={isFast}
+                  onClick={() => {
+                    playSound('click')
+                    setTurboDeal((prev) => {
+                      const next = !prev
+                      if (next) setSqueezeMode(false)
+                      return next
+                    })
                   }}
                   className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-black tracking-wide transition ${
                     isFast
@@ -1117,6 +1290,7 @@ export function DragonTigerGame() {
                     card={dragonCard}
                     side="dragon"
                     faceUp={dragonRevealed}
+                    peeling={dragonPeeling}
                     isWinner={settledOutcome === 'dragon'}
                     isTie={settledOutcome === 'tie'}
                     isSuitedTie={settledOutcome === 'suitedTie'}
@@ -1250,6 +1424,7 @@ export function DragonTigerGame() {
                     card={tigerCard}
                     side="tiger"
                     faceUp={tigerRevealed}
+                    peeling={tigerPeeling}
                     isWinner={settledOutcome === 'tiger'}
                     isTie={settledOutcome === 'tie'}
                     isSuitedTie={settledOutcome === 'suitedTie'}
@@ -1554,6 +1729,9 @@ export function DragonTigerGame() {
                           ? `Rebet & Deal · ${formatCompactGc(Math.min(balance, lastBetsTotal))}`
                           : 'Tap Felt to Bet'}
                   </span>
+                  <kbd className="hidden sm:inline-flex items-center rounded border border-[#1a1002]/25 bg-[#1a1002]/15 px-1.5 py-0.5 font-mono text-[10px] font-black uppercase tracking-wide text-[#1a1002]/85">
+                    Space
+                  </kbd>
                 </motion.button>
               </div>
             </div>

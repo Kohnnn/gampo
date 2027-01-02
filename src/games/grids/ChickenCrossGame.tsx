@@ -9,7 +9,15 @@ import { playSound } from '../../core/audio'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { oddsModeStore, oddsPayoutMultiplier, oddsWinChance } from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
+
+function readDockStake(fallback: number): number {
+  if (typeof document === 'undefined') return fallback
+  const el = document.getElementById('stake-chickencross') as HTMLInputElement | null
+  const val = Number(el?.value)
+  return Number.isFinite(val) && val > 0 ? val : fallback
+}
 import { LaneBoard, type Lane } from '../../engines/grid'
 
 type Difficulty = 'Easy' | 'Medium' | 'Hard' | 'Expert'
@@ -195,6 +203,30 @@ export function ChickenCrossGame() {
   const safePct = Math.round((1 - effectiveHazard) * 100)
   const hazardPct = Math.round(effectiveHazard * 100)
   const liveCollectPayout = round2(stake * multiplier)
+
+  useGameSpacebar(
+    () => {
+      if (bigWin) {
+        setBigWin(null)
+        return
+      }
+      if (canCashOut) {
+        cashOut()
+        return
+      }
+      if (active) {
+        hop()
+        return
+      }
+      start(readDockStake(stake))
+    },
+    true,
+    {
+      onShiftTrigger: () => {
+        if (active) hop()
+      },
+    },
+  )
 
   return (
     <GameWorkspace

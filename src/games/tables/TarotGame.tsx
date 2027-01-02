@@ -22,9 +22,17 @@ import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { oddsModeStore, oddsPayoutMultiplier, type OddsMode } from '../../core/oddsModeStore'
 import { formatCredits, round2 } from '../../core/format'
 import { useWalletStore } from '../../core/walletStore'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
 import type { BetResult, GameSlug } from '../../core/types'
 
 const GAME: GameSlug = 'tarot'
+
+function readDockStake(fallback: number): number {
+  if (typeof document === 'undefined') return fallback
+  const el = document.getElementById('stake-tarot') as HTMLInputElement | null
+  const val = Number(el?.value)
+  return Number.isFinite(val) && val > 0 ? val : fallback
+}
 
 interface ArcanaCard {
   name: string
@@ -190,6 +198,20 @@ export function TarotGame() {
 
   const displaySlots: Array<ArcanaCard | null> =
     cards.length > 0 ? cards : Array.from({ length: count }, () => null)
+
+  useGameSpacebar(() => {
+    if (bigWin) {
+      setBigWin(null)
+      return
+    }
+    if (roundActive && cards.length > 0) {
+      revealAll()
+      return
+    }
+    if (!roundActive) {
+      draw(readDockStake(stake))
+    }
+  }, true)
 
   return (
     <GameWorkspace
