@@ -24,6 +24,7 @@ import {
   evaluateBadgeProgress,
   evaluateMissionProgress,
   formatCompactGc,
+  formatPracticeRainCountdown,
   getIsoWeekKey,
   getMissionScaleForVolume,
   getMonthlyBoostRemainingMs,
@@ -259,7 +260,12 @@ describe('core/progressionStore', () => {
     expect(walletStore.getState().balance).toBe(STARTING_BALANCE + 600)
   })
 
-  it('gates Practice GC Rain (+250 GC) with a strict 5-minute cooldown', () => {
+  it('gates Practice Vault Drop (+250 GC) with a strict 10-minute cooldown and formats mm:ss countdown', () => {
+    expect(PRACTICE_RAIN_COOLDOWN_MS).toBe(10 * 60 * 1000)
+    expect(formatPracticeRainCountdown(0)).toBe('00:00')
+    expect(formatPracticeRainCountdown(582_000)).toBe('09:42')
+    expect(formatPracticeRainCountdown(600_000)).toBe('10:00')
+
     const t0 = 1_700_000_000_000
     const first = progressionStore.getState().claimPracticeRain(t0)
     expect(first.ok).toBe(true)

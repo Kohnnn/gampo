@@ -656,6 +656,13 @@ export function SkinInspectModal({
   if (!drop || !liveDrop) return null
 
   const info = parseCaseDrop(liveDrop)
+  const effectivePatternSeed = !info.isSticker
+    ? (info.patternSeed ??
+        Math.floor(
+          deterministicUnitFloat(`seed|${liveDrop.id}|${liveDrop.caseId}|${liveDrop.label ?? ''}`) *
+            1000,
+        ) % 1000)
+    : undefined
   const effectiveFloatValue = !info.isSticker
     ? (info.floatValue ?? deriveDeterministicFloatForDrop(liveDrop, info.wearInfo?.wearShort))
     : null
@@ -870,9 +877,9 @@ export function SkinInspectModal({
                   </span>
                 )}
 
-                {info.patternSeed !== undefined && (
+                {effectivePatternSeed !== undefined && (
                   <span className="rounded-md border border-[var(--border)] bg-[var(--bg-surface)] px-2 py-0.5 font-mono text-[10px] font-bold text-[var(--text-secondary)] tabular-nums">
-                    Seed #{info.patternSeed}
+                    Seed #{effectivePatternSeed}
                   </span>
                 )}
 

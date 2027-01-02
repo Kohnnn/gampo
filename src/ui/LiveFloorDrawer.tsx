@@ -408,7 +408,7 @@ export function LiveFloorDrawer({ open, onClose }: LiveFloorDrawerProps) {
                         )}
                       </div>
                       <p className="text-[10px] text-[var(--text-muted)]">
-                        Free +{PRACTICE_RAIN_GC} GC virtual drop every 5 min
+                        Free +{PRACTICE_RAIN_GC} GC virtual drop every 10 min
                       </p>
                     </div>
                   </div>

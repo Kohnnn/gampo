@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Crown, Flame, ShieldAlert, Sparkles } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace, AutoStrategyPanel } from '../../ui'
 import { TowerBoard, type TowerFloor, type TowerTileState } from '../../engines/grid'
-import { shuffle } from '../../core/rng'
+import { nextInt, shuffle } from '../../core/rng'
 import { useWalletStore } from '../../core/walletStore'
 import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { playSound } from '../../core/audio'
@@ -252,6 +252,33 @@ export function TowerGame() {
   const [winBanner, setWinBanner] = useState<{ multiplier: number; profit: number; payout: number } | null>(null)
   const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [results, setResults] = useState<BetResult[]>([])
+  const [strategyStake, setStrategyStake] = useState(10)
+  const [lastOutcome, setLastOutcome] = useState<{ id: number; won: boolean; profit: number } | null>(null)
+  const strategyStakeRef = useRef(10)
+  const outcomeSeqRef = useRef(0)
+  const strategyStepTimerRef = useRef<number | null>(null)
+
+  const handleApplyStrategyStake = useCallback((nextStake: number) => {
+    const safe = round2(Math.max(1, nextStake))
+    strategyStakeRef.current = safe
+    setStrategyStake(safe)
+  }, [])
+
+  const handleStopStrategyAuto = useCallback(() => {
+    if (strategyStepTimerRef.current !== null) {
+      window.clearTimeout(strategyStepTimerRef.current)
+      strategyStepTimerRef.current = null
+    }
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      if (strategyStepTimerRef.current !== null) {
+        window.clearTimeout(strategyStepTimerRef.current)
+        strategyStepTimerRef.current = null
+      }
+    }
+  }, [])
 
   useEffect(() => {
     if (!bigWin) return undefined
@@ -298,8 +325,10 @@ export function TowerGame() {
     playSound('click')
   }
 
-  const startRound = (stake: number) => {
-    if (inRound || !placeStake(stake, 'tower')) return
+  const startRound = (stake: number): Set<number>[] | null => {
+    if (inRound || !placeStake(stake, 'tower')) return null
+    strategyStakeRef.current = stake
+    setStrategyStake(stake)
     setBigWin(null)
     setCollapsed(false)
     setClimbBurst(null)
@@ -320,25 +349,99 @@ export function TowerGame() {
     setWinBanner(null)
     setInRound(true)
     playSound('deal')
+    return generatedHazards
   }
 
-  const settle = (payout: number, won: boolean, meta?: Record<string, unknown>) => {
-    const mult = payout > 0 ? round2(payout / Math.max(1, roundStake)) : 0
+  const settle = (
+    payout: number,
+    won: boolean,
+    meta?: Record<string, unknown>,
+    stakeOverride?: number,
+  ) => {
+    const stakeUsed = stakeOverride ?? roundStake
+    const mult = payout > 0 ? round2(payout / Math.max(1, stakeUsed)) : 0
+    const net = round2(payout - stakeUsed)
     const result: BetResult = {
       id: `tower-${Date.now()}-${results.length}`,
       game: 'tower',
-      stake: roundStake,
+      stake: stakeUsed,
       payout,
-      net: round2(payout - roundStake),
+      net,
       multiplier: mult,
       won,
       createdAt: Date.now(),
       meta,
     }
     setResults((current) => [result, ...current].slice(0, 10))
+    outcomeSeqRef.current += 1
+    setLastOutcome({ id: outcomeSeqRef.current, won, profit: net })
     if (won && mult >= getBigWinThreshold('tower')) {
       setBigWin({ amount: payout, multiplier: mult })
     }
+  }
+
+  const triggerStrategyRound = () => {
+    if (inRound) return true
+    const stake = strategyStakeRef.current
+    const generatedHazards = startRound(stake)
+    if (!generatedHazards) return false
+
+    const cfg = MODES[mode]
+    const floorHazards = generatedHazards[0] ?? new Set<number>()
+    const chosenTile = nextInt(`tower:strategy:${Date.now()}:${outcomeSeqRef.current}`, cfg.tiles)
+    strategyStepTimerRef.current = window.setTimeout(() => {
+      strategyStepTimerRef.current = null
+      const hitHazard = floorHazards.has(chosenTile)
+
+      if (hitHazard) {
+        setRows(
+          buildRows(mode, oddsMode).map((row, idx) => ({
+            ...row,
+            pickedTile: idx === 0 ? chosenTile : undefined,
+            tiles: revealRow(cfg.tiles, generatedHazards[idx] ?? new Set(), idx === 0 ? chosenTile : undefined),
+          })),
+        )
+        settle(0, false, { mode, floor: 1, strategyAuto: true }, stake)
+        setWinBanner(null)
+        setInRound(false)
+        setClimbBurst(null)
+        setTrapImpact({
+          seq: Date.now(),
+          floorIndex: 0,
+          tileIndex: chosenTile,
+          cols: cfg.tiles,
+        })
+        setCollapsed(true)
+        setCollapseCount((c) => c + 1)
+        playSound('explode')
+        return
+      }
+
+      const floorMult = effectiveMultipliers[0] ?? 1.31
+      const payout = round2(stake * floorMult)
+      const collectedProfit = round2(payout - stake)
+      creditReturn(payout, 'tower', { mode, floor: 1, multiplier: floorMult, strategyAuto: true })
+      setClimbBurst({
+        seq: Date.now(),
+        floorIndex: 0,
+        tileIndex: chosenTile,
+        cols: cfg.tiles,
+        multiplier: floorMult,
+      })
+      playEscalatingChime(0, soundMuted, volume)
+      playSound('cashout')
+      setRows(
+        buildRows(mode, oddsMode).map((row, idx) => ({
+          ...row,
+          pickedTile: idx === 0 ? chosenTile : undefined,
+          tiles: revealRow(cfg.tiles, generatedHazards[idx] ?? new Set(), idx === 0 ? chosenTile : undefined),
+        })),
+      )
+      setActiveFloor(1)
+      setWinBanner({ multiplier: floorMult, profit: collectedProfit, payout })
+      settle(payout, true, { mode, floor: 1, multiplier: floorMult, strategyAuto: true }, stake)
+      setInRound(false)
+    }, turboMode ? 120 : 260)
   }
 
   const cashOut = () => {
@@ -474,12 +577,14 @@ export function TowerGame() {
   return (
     <GameWorkspace
       game="tower"
-      onPlay={startRound}
+      onPlay={(stake) => { startRound(stake) }}
       activeRound={inRound}
       onCashOut={canCashOut ? cashOut : undefined}
       supportsAuto={false}
       expectedMultiplier={nextMultiplier}
       results={results}
+      stake={strategyStake}
+      onStakeChange={handleApplyStrategyStake}
       betDockChildren={
         <div className="space-y-3">
           <div>
@@ -896,7 +1001,16 @@ export function TowerGame() {
         </div>
       </motion.div>
 
-      <AutoStrategyPanel game="tower" />
+      <AutoStrategyPanel
+        game="tower"
+        currentStake={strategyStake}
+        onApplyStake={handleApplyStrategyStake}
+        lastOutcome={lastOutcome}
+        onTriggerRound={triggerStrategyRound}
+        isBusy={inRound}
+        onStopAuto={handleStopStrategyAuto}
+        autoRunHint="Auto-Run sweeps Floor 1; manual climbs also update stake & P&L"
+      />
 
       <BigWinOverlay
         open={Boolean(bigWin)}

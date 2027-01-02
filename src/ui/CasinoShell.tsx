@@ -103,16 +103,51 @@ export function CasinoShell({ children, skin: skinProp }: CasinoShellProps) {
 
           <div className="min-w-0 flex-1">
             {(recentlyPlayed.length > 0 || favorites.length > 0) && (
-              <div className="mx-auto flex max-w-[1440px] items-center gap-2 overflow-x-auto border-b border-[var(--border)]/50 bg-[var(--bg-panel)]/60 px-3 py-2 sm:px-5" aria-label="Recently played and favorite games">
-                <span className="shrink-0 text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">Quick dock</span>
+              <div
+                className="mx-auto flex max-w-[1440px] items-center gap-2 overflow-x-auto border-b border-[var(--border)]/50 bg-[var(--bg-panel)]/60 px-3 py-2 sm:px-5"
+                aria-label="Recently played and favorite games"
+              >
+                <span className="shrink-0 text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+                  Quick dock
+                </span>
                 {[...new Set([...favorites, ...recentlyPlayed])].slice(0, 8).map((slug) => {
                   const game = getGame(slug)
                   if (!game) return null
                   const active = location.pathname === game.route
-                  return <button key={slug} type="button" onClick={() => navigate(game.route)} className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold transition ${active ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/15 text-[var(--text-primary)]' : 'border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}`} title={favorites.includes(slug) ? 'Favorite · Open game' : 'Recently played · Open game'}>
-                    {favorites.includes(slug) ? '★' : '◷'} {game.title}
-                    {favorites.includes(slug) && <span onClick={(e) => { e.stopPropagation(); toggleFavorite(slug) }} role="button" aria-label={`Unfavorite ${game.title}`} className="ml-0.5 text-amber-300">×</span>}
-                  </button>
+                  const isFav = favorites.includes(slug)
+                  return (
+                    <div
+                      key={slug}
+                      className={`inline-flex shrink-0 items-center rounded-full border transition ${
+                        active
+                          ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/15 text-[var(--text-primary)]'
+                          : 'border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => navigate(game.route)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold"
+                        title={isFav ? 'Favorite · Open game' : 'Recently played · Open game'}
+                      >
+                        <span aria-hidden="true" className={isFav ? 'text-amber-300' : 'text-[var(--text-muted)]'}>
+                          {isFav ? '★' : '◷'}
+                        </span>
+                        <span>{game.title}</span>
+                      </button>
+                      {isFav && (
+                        <button
+                          type="button"
+                          onClick={() => toggleFavorite(slug)}
+                          aria-label={`Unfavorite ${game.title}`}
+                          title={`Unfavorite ${game.title}`}
+                          className="pr-2 text-[11px] font-black text-amber-300/80 transition hover:text-amber-200"
+                        >
+                          ×
+                        </button>
+                      )}
+                    </div>
+                  )
                 })}
               </div>
             )}

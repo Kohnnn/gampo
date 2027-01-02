@@ -1354,6 +1354,13 @@ export function isPracticeRainReady(
   return getPracticeRainRemainingMs(lastPracticeRainAt, now) <= 0
 }
 
+export function formatPracticeRainCountdown(remainingMs: number): string {
+  const totalSec = Math.max(0, Math.ceil(remainingMs / 1000))
+  const mins = String(Math.floor(totalSec / 60)).padStart(2, '0')
+  const secs = String(totalSec % 60).padStart(2, '0')
+  return `${mins}:${secs}`
+}
+
 interface AggregatedRoundStats {
   slotSpins: number
   tableWins: number
@@ -2504,7 +2511,7 @@ export const progressionStore = create<ProgressionState>((set, get) => ({
       practiceRainCount: state.practiceRainCount + 1,
       totalRewardsClaimedGc: round2(state.totalRewardsClaimedGc + PRACTICE_RAIN_GC),
     })
-    pushRewardToast('Practice GC Rain', PRACTICE_RAIN_GC, now)
+    pushRewardToast('Practice Vault Drop', PRACTICE_RAIN_GC, now)
     return {
       ok: true,
       amountGc: PRACTICE_RAIN_GC,

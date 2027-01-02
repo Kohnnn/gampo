@@ -22,7 +22,10 @@ import { GAME_CATALOG, getGame } from '../core/catalog'
 import { formatCredits } from '../core/format'
 import { STARTING_BALANCE, walletStore, type AppSkin } from '../core/walletStore'
 import {
+  PRACTICE_RAIN_GC,
   formatCompactGc,
+  formatPracticeRainCountdown,
+  getPracticeRainRemainingMs,
   getVipTierForWagered,
   isPracticeRainReady,
   progressionStore,
@@ -106,9 +109,12 @@ export function Header({
   const lastPracticeRainAt = progressionStore((s) => s.lastPracticeRainAt)
   const bonusVipXp = progressionStore((s) => s.bonusVipXp)
   const [rainClockMs, setRainClockMs] = useState(() => Date.now())
+  const rainRemainingMs = getPracticeRainRemainingMs(lastPracticeRainAt, rainClockMs)
   const rainReady = isPracticeRainReady(lastPracticeRainAt, rainClockMs)
+  const rainCountdown = formatPracticeRainCountdown(rainRemainingMs)
   const activeVipTier = getVipTierForWagered(totalWagered, bonusVipXp)
   const claimPracticeRain = progressionStore((s) => s.claimPracticeRain)
+  const pushToast = walletStore((s) => s.pushToast)
 
   const oddsMode = oddsModeStore((s) => s.mode)
   const setOddsMode = oddsModeStore((s) => s.setMode)
@@ -679,12 +685,57 @@ export function Header({
             )}
           </div>
 
-          {/* Practice Vault Drop and Live Floor */}
-          {rainReady && (
-            <button type="button" onClick={() => { const result = claimPracticeRain(); if (result.ok) { playSound('chip'); setRainClockMs(Date.now()) } }} className="hidden items-center gap-1 rounded-lg border border-emerald-400/50 bg-emerald-500/15 px-2 py-1.5 text-[10px] font-black text-emerald-300 transition hover:bg-emerald-500/25 sm:inline-flex" title="Claim your virtual Practice Vault Drop">
-              🎁 Vault Drop +250 GC
-            </button>
-          )}
+          {/* Always-Visible 10-Min Practice Vault Drop Pill */}
+          <button
+            type="button"
+            onClick={() => {
+              if (rainReady) {
+                const now = Date.now()
+                const result = claimPracticeRain(now)
+                if (result.ok) {
+                  playSound('chip')
+                  setRainClockMs(now)
+                }
+              } else {
+                playSound('click')
+                pushToast({
+                  id: `vault-drop-cd-${Date.now()}`,
+                  title: 'Practice Vault Drop Recharging',
+                  message: `Next +${PRACTICE_RAIN_GC} GC virtual practice drop ready in ${rainCountdown}.`,
+                  tone: 'info',
+                  durationMs: 2800,
+                })
+              }
+            }}
+            aria-label={
+              rainReady
+                ? `Claim 10-minute Practice Vault Drop +${PRACTICE_RAIN_GC} GC`
+                : `10-minute Practice Vault Drop ready in ${rainCountdown}`
+            }
+            title={
+              rainReady
+                ? `Claim your 10-minute virtual Practice Vault Drop (+${PRACTICE_RAIN_GC} GC)`
+                : `10-minute Practice Vault Drop recharging · ready in ${rainCountdown}`
+            }
+            className={`inline-flex h-9 shrink-0 items-center gap-1 rounded-lg border px-2 text-[11px] font-black transition tabular-nums sm:px-2.5 ${
+              rainReady
+                ? 'border-emerald-400/70 bg-emerald-500/18 text-emerald-200 shadow-[0_0_16px_rgba(0,231,1,0.28)] hover:bg-emerald-500/28 active:scale-[0.98]'
+                : 'border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-white/25 hover:text-[var(--text-primary)]'
+            }`}
+          >
+            {rainReady ? (
+              <>
+                <span aria-hidden="true">🎁</span>
+                <span className="hidden sm:inline">Vault Drop +{PRACTICE_RAIN_GC} GC</span>
+                <span className="sm:hidden">+{PRACTICE_RAIN_GC}</span>
+              </>
+            ) : (
+              <>
+                <span aria-hidden="true">⏱</span>
+                <span>{rainCountdown}</span>
+              </>
+            )}
+          </button>
           {/* Live Floor & Practice Rain Drawer toggle */}
           {onToggleChat && (
             <button

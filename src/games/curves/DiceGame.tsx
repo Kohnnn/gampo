@@ -124,7 +124,18 @@ export function DiceGame() {
   const [winStreak, setWinStreak] = useState(0)
   const [profitHistory, setProfitHistory] = useState<number[]>([0])
   const [results, setResults] = useState<BetResult[]>([])
+  const [strategyStake, setStrategyStake] = useState(10)
+  const [lastOutcome, setLastOutcome] = useState<{ id: number; won: boolean; profit: number } | null>(null)
   const lastStakeRef = useRef(10)
+  const strategyStakeRef = useRef(10)
+  const outcomeSeqRef = useRef(0)
+
+  const handleApplyStrategyStake = useCallback((nextStake: number) => {
+    const safe = round2(Math.max(1, nextStake))
+    strategyStakeRef.current = safe
+    lastStakeRef.current = safe
+    setStrategyStake(safe)
+  }, [])
 
   const chance = useMemo(
     () => Number(clamp(direction === 'over' ? 100 - threshold : threshold, 2, 98).toFixed(2)),
@@ -161,6 +172,8 @@ export function DiceGame() {
     (stake: number): { profit: number; won: boolean } | null => {
       if (!placeStake(stake, 'dice')) return null
       lastStakeRef.current = stake
+      strategyStakeRef.current = stake
+      setStrategyStake(stake)
       playSound('diceRoll', { volumeScale: 0.55 })
       const receipt = nextRoll('dice')
       const generated = Number((receipt.roll * 100).toFixed(2))
@@ -204,6 +217,8 @@ export function DiceGame() {
         meta: { direction, threshold, generated, chance },
       }
       setResults((current) => [result, ...current].slice(0, 14))
+      outcomeSeqRef.current += 1
+      setLastOutcome({ id: outcomeSeqRef.current, won, profit: net })
       return { profit: net, won }
     },
     [chance, creditReturn, direction, multiplier, placeStake, threshold],
@@ -221,6 +236,10 @@ export function DiceGame() {
     const outcome = runRoll(stake)
     if (!outcome) return { profit: 0, won: false }
     return outcome
+  }, [runRoll])
+
+  const triggerStrategyRound = useCallback(() => {
+    return Boolean(runRoll(strategyStakeRef.current))
   }, [runRoll])
 
   useGameSpacebar(() => {
@@ -243,6 +262,8 @@ export function DiceGame() {
       onAutoTick={handleAutoTick}
       expectedMultiplier={multiplier}
       results={results}
+      stake={strategyStake}
+      onStakeChange={handleApplyStrategyStake}
       betDockChildren={
         <div className="space-y-1.5">
           <div className="flex items-center justify-between text-[11px]">
@@ -610,7 +631,14 @@ export function DiceGame() {
         </div>
       </div>
 
-      <AutoStrategyPanel game="dice" />
+      <AutoStrategyPanel
+        game="dice"
+        currentStake={strategyStake}
+        onApplyStake={handleApplyStrategyStake}
+        lastOutcome={lastOutcome}
+        onTriggerRound={triggerStrategyRound}
+        isBusy={false}
+      />
 
       <BigWinOverlay
         open={Boolean(bigWin)}

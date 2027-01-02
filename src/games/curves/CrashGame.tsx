@@ -94,9 +94,20 @@ export function CrashGame() {
   const [feed, setFeed] = useState<FeedEntry[]>([])
   const [popBadges, setPopBadges] = useState<CrashPopBadge[]>([])
   const [cashoutCallout, setCashoutCallout] = useState<CashoutCallout | null>(null)
+  const [strategyStake, setStrategyStake] = useState(10)
+  const [lastOutcome, setLastOutcome] = useState<{ id: number; won: boolean; profit: number } | null>(null)
 
   const lastStakeRef = useRef(10)
+  const strategyStakeRef = useRef(10)
+  const outcomeSeqRef = useRef(0)
   const flightStartRef = useRef(0)
+
+  const handleApplyStrategyStake = useCallback((nextStake: number) => {
+    const safe = round2(Math.max(1, nextStake))
+    strategyStakeRef.current = safe
+    lastStakeRef.current = safe
+    setStrategyStake(safe)
+  }, [])
   const triggeredBotsRef = useRef<Set<string>>(new Set())
   const badgeTimersRef = useRef<number[]>([])
   const cashoutCalloutTimerRef = useRef<number | null>(null)
@@ -241,6 +252,8 @@ export function CrashGame() {
       autoResolveRef.current = null
       resolve({ profit: round2(totalPayout - totalStake), won: true })
     }
+    outcomeSeqRef.current += 1
+    setLastOutcome({ id: outcomeSeqRef.current, won: true, profit: totalProfit })
   }, [active, crashAt, crashed, creditReturn, multiplier, pushPopBadge, roundStake, secondRoundStake, turboMode])
 
   // Crash bust trigger
@@ -265,12 +278,14 @@ export function CrashGame() {
     setResults((current) => [...losses, ...current].slice(0, 10))
     setHistoryPills((current) => [{ id: `pill-${now}`, value: crashAt }, ...current].slice(0, 14))
 
+    const totalLost = round2(stakes.reduce((sum, s) => sum + s, 0))
     const resolve = autoResolveRef.current
     if (resolve) {
       autoResolveRef.current = null
-      const totalLost = stakes.reduce((sum, s) => sum + s, 0)
       resolve({ profit: -totalLost, won: false })
     }
+    outcomeSeqRef.current += 1
+    setLastOutcome({ id: outcomeSeqRef.current, won: false, profit: -totalLost })
   }, [active, crashed, multiplier, crashAt, roundStake, secondRoundStake])
 
   // Auto Target collect trigger
@@ -289,6 +304,8 @@ export function CrashGame() {
         return false
       }
       lastStakeRef.current = stake
+      strategyStakeRef.current = stake
+      setStrategyStake(stake)
       const stopRoll = nextRoll('crash:stop')
       const rtpLift = effectiveRtpPct / 97
       const rawStop = 1.05 + Math.pow(Math.max(0.015, 1 - stopRoll.roll), -0.45) * 0.62
@@ -335,6 +352,10 @@ export function CrashGame() {
     })
   }, [startRound])
 
+  const triggerStrategyRound = useCallback(() => {
+    return startRound(strategyStakeRef.current)
+  }, [startRound])
+
   useGameSpacebar(() => {
     if (bigWin) {
       setBigWin(null)
@@ -359,6 +380,8 @@ export function CrashGame() {
       onAutoTick={handleAutoTick}
       expectedMultiplier={active ? multiplier : autoTarget}
       results={results}
+      stake={strategyStake}
+      onStakeChange={handleApplyStrategyStake}
       betDockChildren={
         <div className="space-y-2.5">
           <div>
@@ -608,7 +631,15 @@ export function CrashGame() {
         )}
       </div>
 
-      <AutoStrategyPanel game="crash" />
+      <AutoStrategyPanel
+        game="crash"
+        currentStake={strategyStake}
+        onApplyStake={handleApplyStrategyStake}
+        lastOutcome={lastOutcome}
+        onTriggerRound={triggerStrategyRound}
+        isBusy={active}
+        autoRunHint={`Auto-collects at ${autoTarget.toFixed(2)}×`}
+      />
 
       <BigWinOverlay
         open={Boolean(bigWin)}

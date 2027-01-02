@@ -140,6 +140,8 @@ export interface GameWorkspaceProps {
   expectedMultiplier?: number
   turboMode?: boolean
   skin?: AppSkin
+  stake?: number
+  onStakeChange?: (stake: number) => void
 }
 
 export function GameWorkspace({
@@ -159,6 +161,8 @@ export function GameWorkspace({
   expectedMultiplier,
   turboMode: turboModeProp,
   skin: skinProp,
+  stake,
+  onStakeChange,
 }: GameWorkspaceProps) {
   void results
   const info = useMemo(() => getGame(game), [game])
@@ -347,6 +351,8 @@ export function GameWorkspace({
                   hotkeyEnabled={hotkeyEnabled}
                   expectedMultiplier={expectedMultiplier}
                   turboMode={effectiveTurbo}
+                  stake={stake}
+                  onStakeChange={onStakeChange}
                   embedded
                 >
                   {betDockChildren}

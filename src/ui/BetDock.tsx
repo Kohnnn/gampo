@@ -20,6 +20,8 @@ export interface BetDockProps {
   expectedMultiplier?: number
   turboMode?: boolean
   embedded?: boolean
+  stake?: number
+  onStakeChange?: (stake: number) => void
 }
 
 type AutoActionMode = 'reset' | 'increase'
@@ -91,6 +93,8 @@ export function BetDock({
   expectedMultiplier,
   turboMode,
   embedded = false,
+  stake: controlledStake,
+  onStakeChange,
 }: BetDockProps) {
   const balance = walletStore((s) => s.balance)
   const storeTurboMode = walletStore((s) => s.turboMode)
@@ -99,7 +103,11 @@ export function BetDock({
   const effectiveTurbo = turboMode ?? storeTurboMode
 
   const [mode, setMode] = useState<'manual' | 'auto'>('manual')
-  const [stake, setStake] = useState(() => Math.max(10, minStake))
+  const [stake, setStake] = useState(() =>
+    controlledStake !== undefined && Number.isFinite(controlledStake)
+      ? Math.max(minStake, controlledStake)
+      : Math.max(10, minStake),
+  )
 
   // Auto-bet configuration state
   const [autoRounds, setAutoRounds] = useState<number>(10) // 0 = unlimited
@@ -152,14 +160,24 @@ export function BetDock({
     (nextValue: number) => {
       if (!Number.isFinite(nextValue)) {
         setStake(minStake)
+        currentStakeRef.current = minStake
+        onStakeChange?.(minStake)
         return
       }
       const clamped = round2(Math.min(Math.max(minStake, nextValue), cap))
       setStake(clamped)
       currentStakeRef.current = clamped
+      onStakeChange?.(clamped)
     },
-    [minStake, cap],
+    [minStake, cap, onStakeChange],
   )
+
+  useEffect(() => {
+    if (controlledStake === undefined || !Number.isFinite(controlledStake)) return
+    const clamped = round2(Math.min(Math.max(minStake, controlledStake), cap))
+    setStake((prev) => (Math.abs(prev - clamped) < 0.001 ? prev : clamped))
+    currentStakeRef.current = clamped
+  }, [controlledStake, minStake, cap])
 
   const stopAuto = useCallback((reason = '') => {
     autoRunningRef.current = false

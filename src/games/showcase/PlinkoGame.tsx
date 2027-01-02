@@ -56,10 +56,24 @@ export function PlinkoGame() {
   const [inFlight, setInFlight] = useState(0)
   const [results, setResults] = useState<BetResult[]>([])
   const [recentPills, setRecentPills] = useState<RecentPill[]>([])
+  const [strategyStake, setStrategyStake] = useState(10)
+  const [lastOutcome, setLastOutcome] = useState<{ id: number; won: boolean; profit: number } | null>(null)
 
   const lastStakeRef = useRef(10)
+  const strategyStakeRef = useRef(10)
+  const outcomeSeqRef = useRef(0)
   const dropSeqRef = useRef(0)
+  const dropBatchesRef = useRef<
+    Map<string, { remaining: number; stake: number; payout: number }>
+  >(new Map())
   const burstTimersRef = useRef<number[]>([])
+
+  const handleApplyStrategyStake = useCallback((nextStake: number) => {
+    const safe = round2(Math.max(1, nextStake))
+    strategyStakeRef.current = safe
+    lastStakeRef.current = safe
+    setStrategyStake(safe)
+  }, [])
   const autoPendingRef = useRef<{
     ids: Set<string>
     stake: number
@@ -94,11 +108,14 @@ export function PlinkoGame() {
       if (!placeStake(totalStake, 'plinko')) return null
 
       lastStakeRef.current = amount
+      strategyStakeRef.current = amount
+      setStrategyStake(amount)
       const currentMults = getPlinkoMultipliers(rows, risk).map((m) =>
         oddsPayoutMultiplier(m, 0.97, oddsMode),
       )
       const droppedIds: string[] = []
       const staggerMs = turboMode ? 45 : 95
+      const batch = { remaining: balls, stake: totalStake, payout: 0 }
 
       setInFlight((count) => count + balls)
       playSound('chip')
@@ -107,6 +124,7 @@ export function PlinkoGame() {
         const seq = ++dropSeqRef.current
         const id = `plinko-ball-${Date.now()}-${seq}`
         droppedIds.push(id)
+        dropBatchesRef.current.set(id, batch)
 
         // True unbiased binomial left/right path (every peg is 50/50)
         const directions: Array<0 | 1> = Array.from({ length: rows }, (_, r) =>
@@ -239,9 +257,29 @@ export function PlinkoGame() {
           pending.resolve({ profit: net, won: net >= 0 })
         }
       }
+
+      const batch = dropBatchesRef.current.get(payload.id)
+      if (batch) {
+        dropBatchesRef.current.delete(payload.id)
+        batch.payout = round2(batch.payout + payout)
+        batch.remaining -= 1
+        if (batch.remaining <= 0) {
+          const batchNet = round2(batch.payout - batch.stake)
+          outcomeSeqRef.current += 1
+          setLastOutcome({
+            id: outcomeSeqRef.current,
+            won: batchNet >= 0,
+            profit: batchNet,
+          })
+        }
+      }
     },
     [creditReturn, risk, rows],
   )
+
+  const triggerStrategyRound = useCallback(() => {
+    return Boolean(launchDrop(strategyStakeRef.current, false))
+  }, [launchDrop])
 
   const lockBoardConfig = inFlight > 0
 
@@ -363,6 +401,8 @@ export function PlinkoGame() {
       expectedMultiplier={maxMultiplier}
       results={results}
       activeRound={false}
+      stake={strategyStake}
+      onStakeChange={handleApplyStrategyStake}
       betDockChildren={dockChildren}
     >
       <div className="relative flex min-h-[470px] w-full items-center justify-center sm:min-h-[500px]">
@@ -408,7 +448,14 @@ export function PlinkoGame() {
         )}
       </div>
 
-      <AutoStrategyPanel game="plinko" />
+      <AutoStrategyPanel
+        game="plinko"
+        currentStake={strategyStake}
+        onApplyStake={handleApplyStrategyStake}
+        lastOutcome={lastOutcome}
+        onTriggerRound={triggerStrategyRound}
+        isBusy={inFlight > 0}
+      />
 
       <BigWinOverlay
         open={Boolean(bigWin)}

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Flame, Shuffle, Sparkles } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace, AutoStrategyPanel } from '../../ui'
@@ -297,7 +297,34 @@ export function MinesGame() {
   const [winBanner, setWinBanner] = useState<WinBannerState | null>(null)
   const [detonationSeq, setDetonationSeq] = useState(0)
   const [detonatedOrigin, setDetonatedOrigin] = useState<{ xPct: number; yPct: number }>({ xPct: 50, yPct: 50 })
+  const [strategyStake, setStrategyStake] = useState(10)
+  const [lastOutcome, setLastOutcome] = useState<{ id: number; won: boolean; profit: number } | null>(null)
+  const strategyStakeRef = useRef(10)
+  const outcomeSeqRef = useRef(0)
+  const strategyStepTimerRef = useRef<number | null>(null)
   const backdropRef = useRef<PixiGridBackdropHandle>(null)
+
+  const handleApplyStrategyStake = useCallback((nextStake: number) => {
+    const safe = round2(Math.max(1, nextStake))
+    strategyStakeRef.current = safe
+    setStrategyStake(safe)
+  }, [])
+
+  const handleStopStrategyAuto = useCallback(() => {
+    if (strategyStepTimerRef.current !== null) {
+      window.clearTimeout(strategyStepTimerRef.current)
+      strategyStepTimerRef.current = null
+    }
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      if (strategyStepTimerRef.current !== null) {
+        window.clearTimeout(strategyStepTimerRef.current)
+        strategyStepTimerRef.current = null
+      }
+    }
+  }, [])
 
   const safeTotal = TOTAL_TILES - bombCount
   const multiplier = useMemo(() => minesMultiplier(picks, bombCount, effectiveRtp), [picks, bombCount, effectiveRtp])
@@ -316,34 +343,134 @@ export function MinesGame() {
     ? Math.min(1, (picks / Math.max(1, Math.min(10, safeTotal))) * (0.72 + bombCount / 36))
     : 0
 
-  const finish = (payout: number, won: boolean, meta?: Record<string, unknown>) => {
+  const finish = (
+    payout: number,
+    won: boolean,
+    meta?: Record<string, unknown>,
+    stakeOverride?: number,
+  ) => {
+    const stakeUsed = stakeOverride ?? roundStake
+    const net = round2(payout - stakeUsed)
     const result: BetResult = {
       id: `mines-${Date.now()}-${results.length}`,
       game: 'mines',
-      stake: roundStake,
+      stake: stakeUsed,
       payout,
-      net: round2(payout - roundStake),
-      multiplier: payout > 0 ? round2(payout / Math.max(1, roundStake)) : 0,
+      net,
+      multiplier: payout > 0 ? round2(payout / Math.max(1, stakeUsed)) : 0,
       won,
       createdAt: Date.now(),
       meta,
     }
     setResults((current) => [result, ...current].slice(0, 8))
+    outcomeSeqRef.current += 1
+    setLastOutcome({ id: outcomeSeqRef.current, won, profit: net })
   }
 
-  const startRound = (amount: number) => {
-    if (inRound || !placeStake(amount, 'mines')) return
+  const startRound = (amount: number): Set<number> | null => {
+    if (inRound || !placeStake(amount, 'mines')) return null
+    strategyStakeRef.current = amount
+    setStrategyStake(amount)
     const positions = shuffle('mines:bombs', Array.from({ length: TOTAL_TILES }, (_, index) => index)).slice(
       0,
       bombCount,
     )
-    setBombs(new Set(positions))
+    const nextBombs = new Set(positions)
+    setBombs(nextBombs)
     setCells(makeInitialTiles())
     setRoundStake(amount)
     setPicks(0)
     setWinBanner(null)
     setInRound(true)
     playSound('deal')
+    return nextBombs
+  }
+
+  const triggerStrategyRound = () => {
+    if (inRound) return true
+    const stake = strategyStakeRef.current
+    const placedBombs = startRound(stake)
+    if (!placedBombs) return false
+
+    const chosen = nextInt(`mines:strategy:${Date.now()}:${outcomeSeqRef.current}`, TOTAL_TILES)
+    strategyStepTimerRef.current = window.setTimeout(() => {
+      strategyStepTimerRef.current = null
+      const isBomb = placedBombs.has(chosen)
+      const nx = ((chosen % 5) + 0.5) / 5
+      const ny = (Math.floor(chosen / 5) + 0.5) / 5
+      backdropRef.current?.triggerBurst(
+        nx,
+        ny,
+        isBomb ? '#ff2e55' : '#00e701',
+        isBomb ? 'bomb' : 'gem',
+      )
+
+      if (isBomb) {
+        playSound('explode')
+        setDetonatedOrigin({ xPct: nx * 100, yPct: ny * 100 })
+        setDetonationSeq((seq) => seq + 1)
+        setCells(
+          makeInitialTiles().map((tile, idx) =>
+            idx === chosen
+              ? { ...tile, revealed: true, kind: 'bomb', detonated: true }
+              : {
+                  ...tile,
+                  revealed: true,
+                  kind: placedBombs.has(idx) ? 'bomb' : 'gem',
+                  missed: true,
+                },
+          ),
+        )
+        finish(0, false, { picks: 0, bombs: bombCount, strategyAuto: true }, stake)
+        setWinBanner(null)
+        setInRound(false)
+        setPicks(0)
+        setBombs(new Set())
+        return
+      }
+
+      const sweepMultiplier = minesMultiplier(1, bombCount, effectiveRtp)
+      const payout = round2(stake * sweepMultiplier)
+      const collectedProfit = round2(payout - stake)
+      creditReturn(payout, 'mines', {
+        picks: 1,
+        mines: bombCount,
+        multiplier: sweepMultiplier,
+        strategyAuto: true,
+      })
+      if (sweepMultiplier >= getBigWinThreshold('mines')) {
+        setBigWin({ amount: payout, multiplier: sweepMultiplier })
+        playSound('bigwin')
+      } else {
+        playSound('cashout')
+      }
+      setCells(
+        makeInitialTiles().map((tile, idx) =>
+          idx === chosen
+            ? { ...tile, revealed: true, kind: 'gem' }
+            : {
+                ...tile,
+                revealed: true,
+                kind: placedBombs.has(idx) ? 'bomb' : 'gem',
+                missed: true,
+              },
+        ),
+      )
+      setPicks(1)
+      setWinBanner({
+        multiplier: sweepMultiplier,
+        profit: collectedProfit,
+        payout,
+      })
+      finish(
+        payout,
+        true,
+        { picks: 1, mines: bombCount, multiplier: sweepMultiplier, strategyAuto: true },
+        stake,
+      )
+      setInRound(false)
+      setBombs(new Set())
+    }, turboMode ? 120 : 260)
   }
 
   const cashOut = (picksOverride = picks) => {
@@ -461,12 +588,14 @@ export function MinesGame() {
   return (
     <GameWorkspace
       game="mines"
-      onPlay={startRound}
+      onPlay={(amount) => { startRound(amount) }}
       activeRound={inRound}
       onCashOut={canCashOut ? () => cashOut() : undefined}
       supportsAuto={false}
       expectedMultiplier={inRound ? nextTileMultiplier : minesMultiplier(1, bombCount, effectiveRtp)}
       results={results}
+      stake={strategyStake}
+      onStakeChange={handleApplyStrategyStake}
       betDockChildren={
         <div className="space-y-3">
           {/* Mines Dropdown + Read-Only Gems Counter */}
@@ -825,7 +954,16 @@ export function MinesGame() {
         </div>
       </div>
 
-      <AutoStrategyPanel game="mines" />
+      <AutoStrategyPanel
+        game="mines"
+        currentStake={strategyStake}
+        onApplyStake={handleApplyStrategyStake}
+        lastOutcome={lastOutcome}
+        onTriggerRound={triggerStrategyRound}
+        isBusy={inRound}
+        onStopAuto={handleStopStrategyAuto}
+        autoRunHint="Auto-Run plays 1-gem sweeps; manual rounds also update stake & P&L"
+      />
 
       <BigWinOverlay
         open={Boolean(bigWin)}

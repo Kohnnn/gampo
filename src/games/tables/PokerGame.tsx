@@ -29,9 +29,11 @@ import { useWalletStore } from '../../core/walletStore'
 import { useGameSpacebar } from '../../core/useGameSpacebar'
 import type { BetResult } from '../../core/types'
 import {
+  ALL_169_HANDS,
   buildRangeMatrix,
   calculateIcm,
   canonicalizeHand,
+  combosForHandCode,
   computeEquityVsRange,
   EXPLOIT_MODES,
   formatScenarioLabel,
@@ -223,37 +225,89 @@ function formatCodeBadge(code: string): { text: string; isRed: boolean } {
   return { text: `${rank}${symbol}`, isRed: suit === 'h' || suit === 'd' }
 }
 
-function CrispPokerCard({
+const VILLAIN_RANGE_PRESETS: ReadonlyArray<{
+  id: 'utg-open' | 'btn-open' | '3bet-polar' | 'all-hands' | 'clear'
+  label: string
+  hands: readonly string[]
+}> = [
+  {
+    id: 'utg-open',
+    label: 'UTG Open',
+    hands: [
+      'AA', 'KK', 'QQ', 'JJ', 'TT', '99', '88', '77', '66', '55',
+      'AKs', 'AQs', 'AJs', 'ATs', 'A5s', 'A4s',
+      'KQs', 'KJs', 'KTs', 'QJs', 'QTs', 'JTs', 'T9s', '98s',
+      'AKo', 'AQo', 'AJo', 'ATo', 'KQo',
+    ],
+  },
+  {
+    id: 'btn-open',
+    label: 'BTN Open',
+    hands: [
+      'AA', 'KK', 'QQ', 'JJ', 'TT', '99', '88', '77', '66', '55', '44', '33', '22',
+      'AKs', 'AQs', 'AJs', 'ATs', 'A9s', 'A8s', 'A7s', 'A6s', 'A5s', 'A4s', 'A3s', 'A2s',
+      'KQs', 'KJs', 'KTs', 'K9s', 'K8s', 'K7s', 'K6s', 'K5s',
+      'QJs', 'QTs', 'Q9s', 'Q8s', 'JTs', 'J9s', 'J8s',
+      'T9s', 'T8s', '98s', '97s', '87s', '86s', '76s', '65s', '54s',
+      'AKo', 'AQo', 'AJo', 'ATo', 'A9o', 'A8o',
+      'KQo', 'KJo', 'KTo', 'K9o', 'QJo', 'QTo', 'JTo', 'T9o',
+    ],
+  },
+  {
+    id: '3bet-polar',
+    label: '3-Bet Polar',
+    hands: [
+      'AA', 'KK', 'QQ', 'JJ', 'AKs', 'AQs', 'AKo',
+      'A5s', 'A4s', 'A3s', 'A2s', 'K9s', 'Q9s', 'J9s', 'T9s', '76s', '65s',
+    ],
+  },
+  {
+    id: 'all-hands',
+    label: 'All Hands',
+    hands: ALL_169_HANDS,
+  },
+  {
+    id: 'clear',
+    label: 'Clear',
+    hands: [],
+  },
+]
+
+function PokerCardFace({
   card,
   hidden = false,
   size = 'md',
   index = 0,
   turbo = false,
+  activeGlow = false,
 }: {
   card: PokerCard
   hidden?: boolean
-  size?: 'xs' | 'sm' | 'md'
+  size?: 'xs' | 'sm' | 'md' | 'lg'
   index?: number
   turbo?: boolean
+  activeGlow?: boolean
 }) {
   const displayRank = card.rank === 'T' ? '10' : card.rank
   const red = card.suit === 'hearts' || card.suit === 'diamonds'
   const symbol = SUIT_SYMBOL[card.suit]
-  const toneClass = red ? 'text-[#dc2626]' : 'text-[#0f172a]'
+  const toneClass = red ? 'text-[#cc1628]' : 'text-[#0b1220]'
   const dims =
     size === 'xs'
-      ? 'h-[44px] w-[32px] rounded-[5px] p-0.5'
+      ? 'h-[48px] w-[35px] rounded-[6px] p-0.5 sm:h-[54px] sm:w-[39px] sm:p-1'
       : size === 'sm'
-        ? 'h-[58px] w-[42px] rounded-[6px] p-1'
-        : 'h-[78px] w-[56px] rounded-[8px] p-1 sm:h-[88px] sm:w-[64px] sm:p-1.5'
+        ? 'h-[66px] w-[48px] rounded-[8px] p-1 sm:h-[74px] sm:w-[54px]'
+        : size === 'lg'
+          ? 'h-[96px] w-[68px] rounded-[11px] p-1.5 sm:h-[118px] sm:w-[84px] sm:p-2'
+          : 'h-[82px] w-[56px] rounded-[9px] p-1 sm:h-[106px] sm:w-[76px] sm:rounded-[11px] sm:p-1.5'
 
   if (hidden) {
     return (
       <div
         aria-label="Facedown card"
-        className={`flex shrink-0 items-center justify-center border border-[#d6b25e]/70 bg-gradient-to-br from-[#173042] via-[#0f212e] to-[#0a1620] shadow-md ${dims}`}
+        className={`flex shrink-0 items-center justify-center border border-[#d6b25e]/75 bg-gradient-to-br from-[#193549] via-[#0f212e] to-[#08131d] shadow-[0_6px_14px_rgba(0,0,0,0.45)] ${dims}`}
       >
-        <div className="h-full w-full rounded-[3px] border border-[#d6b25e]/40 bg-[#122634]" />
+        <div className="h-full w-full rounded-[4px] border border-[#e3be61]/45 bg-[repeating-linear-gradient(45deg,rgba(227,190,97,0.08)_0px,rgba(227,190,97,0.08)_3px,transparent_3px,transparent_7px)]" />
       </div>
     )
   }
@@ -268,16 +322,29 @@ function CrispPokerCard({
           : { type: 'spring', stiffness: 260, damping: 20, delay: index * 0.07 }
       }
       aria-label={`${displayRank} of ${card.suit}`}
-      className={`relative flex shrink-0 select-none flex-col justify-between overflow-hidden border border-[#dce3eb] bg-gradient-to-b from-[#ffffff] to-[#f4f7fa] shadow-[0_8px_16px_rgba(0,0,0,0.42),inset_0_1px_0_#ffffff] ${dims} ${toneClass}`}
+      className={`relative flex shrink-0 select-none flex-col justify-between overflow-hidden bg-gradient-to-b from-[#fffef9] via-[#fdfaf1] to-[#f1ebe0] ${
+        activeGlow
+          ? 'border-[1.5px] border-[#e3be61] ring-1 ring-[#f5c451]/60 shadow-[0_12px_26px_rgba(0,0,0,0.52),0_0_20px_rgba(245,196,81,0.34),inset_0_1px_0_#ffffff]'
+          : 'border-[1.5px] border-[#e5dfd3] shadow-[0_10px_22px_rgba(0,0,0,0.48),inset_0_1px_0_#ffffff]'
+      } ${dims} ${toneClass}`}
     >
-      <div className="flex flex-col items-start leading-none">
+      {/* Crisp subtle inner ivory frame */}
+      <span
+        aria-hidden="true"
+        className={`pointer-events-none absolute inset-[2px] rounded-[7px] border ${
+          activeGlow ? 'border-[#d4af37]/30' : 'border-black/[0.04]'
+        }`}
+      />
+      <div className="relative z-10 flex flex-col items-start leading-none">
         <span
           className={
             size === 'xs'
-              ? 'text-[9px] font-black'
+              ? 'text-[10px] font-black tracking-tight'
               : size === 'sm'
-                ? 'text-[10px] font-black'
-                : 'text-[12px] font-black sm:text-[14px]'
+                ? 'text-[12px] font-black tracking-tight'
+                : size === 'lg'
+                  ? 'text-[16px] font-black tracking-tight sm:text-[19px]'
+                  : 'text-[13px] font-black tracking-tight sm:text-[17px]'
           }
         >
           {displayRank}
@@ -285,10 +352,12 @@ function CrispPokerCard({
         <span
           className={
             size === 'xs'
-              ? 'text-[8px] leading-none'
+              ? 'text-[9px] leading-none'
               : size === 'sm'
-                ? 'text-[9px] leading-none'
-                : 'text-[10px] leading-none sm:text-[11px]'
+                ? 'text-[10px] leading-none'
+                : size === 'lg'
+                  ? 'text-[13px] leading-none sm:text-[15px]'
+                  : 'text-[11px] leading-none sm:text-[13px]'
           }
         >
           {symbol}
@@ -298,19 +367,37 @@ function CrispPokerCard({
         <span
           className={
             size === 'xs'
-              ? 'text-[14px] leading-none opacity-90'
+              ? 'text-[16px] leading-none opacity-95'
               : size === 'sm'
-                ? 'text-[18px] leading-none opacity-90'
-                : 'text-[24px] leading-none opacity-95 sm:text-[28px]'
+                ? 'text-[22px] leading-none opacity-95'
+                : size === 'lg'
+                  ? 'text-[34px] leading-none opacity-95 drop-shadow-[0_1px_0_rgba(255,255,255,0.85)] sm:text-[42px]'
+                  : 'text-[26px] leading-none opacity-95 drop-shadow-[0_1px_0_rgba(255,255,255,0.85)] sm:text-[36px]'
           }
         >
           {symbol}
         </span>
       </div>
-      {size === 'md' && (
-        <div className="flex rotate-180 flex-col items-start self-end leading-none">
-          <span className="text-[12px] font-black sm:text-[14px]">{displayRank}</span>
-          <span className="text-[10px] leading-none sm:text-[11px]">{symbol}</span>
+      {(size === 'md' || size === 'lg') && (
+        <div className="relative z-10 flex rotate-180 flex-col items-start self-end leading-none">
+          <span
+            className={
+              size === 'lg'
+                ? 'text-[16px] font-black tracking-tight sm:text-[19px]'
+                : 'text-[13px] font-black tracking-tight sm:text-[17px]'
+            }
+          >
+            {displayRank}
+          </span>
+          <span
+            className={
+              size === 'lg'
+                ? 'text-[13px] leading-none sm:text-[15px]'
+                : 'text-[11px] leading-none sm:text-[13px]'
+            }
+          >
+            {symbol}
+          </span>
         </div>
       )}
     </motion.div>
@@ -322,22 +409,29 @@ function CardRow({
   hidden = false,
   size = 'md',
   turbo = false,
+  activeGlow = false,
 }: {
   cards: PokerCard[]
   hidden?: boolean
-  size?: 'xs' | 'sm' | 'md'
+  size?: 'xs' | 'sm' | 'md' | 'lg'
   turbo?: boolean
+  activeGlow?: boolean
 }) {
   return (
-    <div className={`flex justify-center [perspective:900px] ${size === 'xs' ? 'gap-0.5' : 'gap-1.5'}`}>
+    <div
+      className={`flex justify-center [perspective:900px] ${
+        size === 'xs' ? 'gap-1' : size === 'lg' ? 'gap-2 sm:gap-2.5' : 'gap-1 sm:gap-2'
+      }`}
+    >
       {cards.map((card, i) => (
-        <CrispPokerCard
+        <PokerCardFace
           key={`${card.rank}-${card.suit}-${i}`}
           card={card}
           hidden={hidden}
           size={size}
           index={i}
           turbo={turbo}
+          activeGlow={activeGlow}
         />
       ))}
     </div>
@@ -470,6 +564,7 @@ export function PokerGame() {
   const [replayExpanded, setReplayExpanded] = useState(false)
   const [villainRange, setVillainRange] = useState<Set<string>>(() => new Set(['AA','KK','QQ','JJ','TT','AKs','AQs','AJs','KQs','AKo']))
   const [showEquity, setShowEquity] = useState(true)
+  const [tableRangeOpen, setTableRangeOpen] = useState(false)
 
   // --- Mode 2: Interactive Postflop Solver Explorer State ---
   const [solverSubView, setSolverSubView] = useState<SolverSubView>('both')
@@ -644,6 +739,20 @@ export function PokerGame() {
     iterations: 420,
     seed: handCounter + 90210,
   }), [hero, community, villainRange, handCounter])
+
+  const villainRangeStats = useMemo(() => {
+    let combos = 0
+    for (const hand of villainRange) combos += combosForHandCode(hand)
+    return {
+      combos,
+      pct: Number(((combos / 1326) * 100).toFixed(1)),
+    }
+  }, [villainRange])
+
+  const applyVillainPreset = (hands: readonly string[]) => {
+    playSound('click')
+    setVillainRange(new Set(hands))
+  }
 
   const inspectedCell: RangeMatrixCell = useMemo(() => {
     return rangeMatrix.cells.find((c) => c.hand === inspectedHand) ?? rangeMatrix.cells[0]
@@ -1527,9 +1636,30 @@ export function PokerGame() {
             })}
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             {studioMode === 'table' && (
               <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    playSound('click')
+                    setTableRangeOpen((prev) => !prev)
+                  }}
+                  aria-pressed={tableRangeOpen}
+                  className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-[11px] font-extrabold transition ${
+                    tableRangeOpen
+                      ? 'border-[var(--accent-gold)]/70 bg-[var(--accent-gold)]/16 text-[var(--accent-gold)] shadow-[0_0_14px_rgba(255,206,0,0.18)]'
+                      : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-[var(--accent-gold)]/50 hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <Grid3X3 className="h-3.5 w-3.5" />
+                  <span>Range &amp; Equity</span>
+                  {hero.length >= 2 && villainRange.size > 0 && (
+                    <span className="rounded bg-black/35 px-1.5 py-0.5 font-mono text-[10px] font-black text-[var(--accent-gold)] tabular-nums">
+                      {equityResult.equityPct.toFixed(0)}%
+                    </span>
+                  )}
+                </button>
                 <button
                   type="button"
                   onClick={() => setGtoEnabled((prev) => !prev)}
@@ -1624,6 +1754,123 @@ export function PokerGame() {
                 {street === 'idle' ? `Deal Hand · ${stake} GC` : `New Hand · ${stake} GC`}
               </button>
             </div>
+
+            {/* INLINE LIVE RANGE & EQUITY DRAWER ON TABLE VIEW (NO TAB SWITCH NEEDED) */}
+            {tableRangeOpen && (
+              <section
+                aria-label="Table Live Villain Range and Equity Inspector"
+                className="overflow-hidden rounded-2xl border border-[var(--accent-gold)]/40 bg-[var(--bg-panel)] p-3.5 shadow-[0_14px_34px_rgba(0,0,0,0.36)] sm:p-4"
+              >
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)]/70 pb-2.5">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-xs font-black uppercase tracking-wider text-[var(--accent-gold)] sm:text-sm">
+                        Live Equity vs Villain Range
+                      </h2>
+                      <span className="rounded-full border border-sky-400/45 bg-sky-500/12 px-2 py-0.5 font-mono text-[10px] font-black text-sky-200 tabular-nums">
+                        {villainRangeStats.combos} combos · {villainRangeStats.pct.toFixed(1)}%
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                      Paint Villain&apos;s range or apply a 1-click GTO preset right beside your live table hand.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setTableRangeOpen(false)}
+                    aria-label="Close live range and equity panel"
+                    className="grid h-7 w-7 place-items-center rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-muted)] hover:text-white"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                {/* Preset Pills + Live Win/Tie/Equity Meter */}
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/75 p-2.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {VILLAIN_RANGE_PRESETS.map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => applyVillainPreset(preset.hands)}
+                        className={`rounded-lg border px-2.5 py-1 text-[10px] font-black transition ${
+                          preset.id === 'clear'
+                            ? 'border-rose-400/40 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20'
+                            : 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:border-[var(--accent-gold)]/60 hover:text-[var(--accent-gold)]'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {hero.length >= 2 && villainRange.size > 0 ? (
+                    <div className="flex min-w-[210px] flex-col gap-1">
+                      <div className="flex items-center justify-between gap-3 text-[11px] font-black tabular-nums">
+                        <span className="text-[#00e701]">Win {equityResult.winPct.toFixed(1)}%</span>
+                        <span className="text-[#7cc4ff]">Tie {equityResult.tiePct.toFixed(1)}%</span>
+                        <strong className="text-[var(--accent-gold)]">
+                          Equity {equityResult.equityPct.toFixed(1)}%
+                        </strong>
+                      </div>
+                      <div className="flex h-2 w-full overflow-hidden rounded-full bg-[#132230]">
+                        <div
+                          className="h-full bg-[#00e701] transition-all duration-300"
+                          style={{ width: `${Math.min(100, equityResult.winPct)}%` }}
+                        />
+                        <div
+                          className="h-full bg-[#38bdf8] transition-all duration-300"
+                          style={{ width: `${Math.min(100, equityResult.tiePct)}%` }}
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <span className="text-[11px] font-bold text-[var(--text-muted)]">
+                      {hero.length < 2
+                        ? 'Deal a hand to calculate live Hero equity'
+                        : 'Select Villain combos to evaluate equity'}
+                    </span>
+                  )}
+                </div>
+
+                {/* Interactive 13x13 Table Villain Range Grid */}
+                <div className="overflow-x-auto">
+                  <div className="grid min-w-[340px] max-w-[540px] grid-cols-[repeat(13,minmax(0,1fr))] gap-0.5 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] p-1.5">
+                    {rangeMatrix.cells.map((cell) => {
+                      const isHeroCell = heroHandCode === cell.hand
+                      const isVillain = villainRange.has(cell.hand)
+                      return (
+                        <button
+                          key={`table-range-${cell.hand}`}
+                          type="button"
+                          onClick={() => {
+                            setInspectedHand(cell.hand)
+                            setVillainRange((prev) => {
+                              const next = new Set(prev)
+                              if (next.has(cell.hand)) next.delete(cell.hand)
+                              else next.add(cell.hand)
+                              return next
+                            })
+                          }}
+                          title={`${cell.hand} (${cell.combos} combos) — Click to toggle in Villain range`}
+                          className={`relative flex aspect-square items-center justify-center rounded-[4px] text-[8px] font-black leading-none transition sm:text-[10px] ${
+                            isVillain
+                              ? 'bg-gradient-to-br from-sky-500/80 to-indigo-600/85 text-white shadow-inner'
+                              : 'bg-[#12212e] text-[var(--text-muted)]/75 hover:bg-[#1a2f42] hover:text-white'
+                          } ${
+                            isHeroCell
+                              ? 'z-10 ring-2 ring-[var(--accent-gold)] ring-offset-1 ring-offset-[var(--bg-canvas)]'
+                              : ''
+                          }`}
+                        >
+                          {cell.hand}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              </section>
+            )}
 
             {/* CINEMA SPLIT: SPACIOUS OVAL EMERALD FELT (64% or 100%) + GTO COACH (36% desktop) */}
             <div className="flex flex-col gap-3.5 lg:flex-row lg:items-stretch">
@@ -1792,14 +2039,19 @@ export function PokerGame() {
                       </div>
 
                       {/* Community Board Slots / Large High-Contrast Cards */}
-                      <div className="flex min-h-[82px] items-center justify-center gap-1.5 sm:min-h-[92px] sm:gap-2">
+                      <div className="flex min-h-[88px] items-center justify-center gap-1 sm:min-h-[112px] sm:gap-2">
                         {community.length > 0 ? (
-                          <CardRow cards={community} size="md" turbo={turboMode} />
+                          <CardRow
+                            cards={community}
+                            size="md"
+                            turbo={turboMode}
+                            activeGlow={roundActive || street === 'showdown'}
+                          />
                         ) : (
                           Array.from({ length: 5 }, (_, slot) => (
                             <div
                               key={slot}
-                              className="grid h-[76px] w-[52px] place-items-center rounded-[8px] border border-dashed border-[#f5c451]/35 bg-[#041b12]/65 text-[9px] font-black tracking-wider text-[#8cc7ab] sm:h-[88px] sm:w-[64px] sm:text-[10px]"
+                              className="grid h-[82px] w-[56px] place-items-center rounded-[9px] border border-dashed border-[#f5c451]/35 bg-[#041b12]/65 text-[9px] font-black tracking-wider text-[#8cc7ab] sm:h-[106px] sm:w-[76px] sm:rounded-[11px] sm:text-[10px]"
                             >
                               {slot < 3 ? 'FLOP' : slot === 3 ? 'TURN' : 'RIVER'}
                             </div>
@@ -1855,13 +2107,18 @@ export function PokerGame() {
                         </div>
 
                         {hero.length > 0 ? (
-                          <CardRow cards={hero} size="md" turbo={turboMode} />
+                          <CardRow
+                            cards={hero}
+                            size="lg"
+                            turbo={turboMode}
+                            activeGlow={roundActive || heroWonShowdown}
+                          />
                         ) : (
                           <div className="flex gap-2">
                             {[0, 1].map((i) => (
                               <div
                                 key={i}
-                                className="grid h-[78px] w-[56px] place-items-center rounded-[8px] border border-dashed border-[#f5c451]/40 bg-[#051822]/70 text-[9px] font-extrabold text-[#8ea8c2] sm:h-[88px] sm:w-[64px]"
+                                className="grid h-[96px] w-[68px] place-items-center rounded-[11px] border border-dashed border-[#f5c451]/40 bg-[#051822]/70 text-[10px] font-extrabold text-[#8ea8c2] sm:h-[118px] sm:w-[84px]"
                               >
                                 HERO
                               </div>
@@ -2638,12 +2895,81 @@ export function PokerGame() {
                   </div>
                 </div>
 
-                <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/70 p-2.5">
-                  <div className="flex items-center gap-2 text-[11px] font-bold text-[var(--text-secondary)]">
-                    <button type="button" onClick={() => setShowEquity((v) => !v)} className={`rounded-lg border px-2.5 py-1 font-extrabold ${showEquity ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/15 text-[var(--accent-gold)]' : 'border-[var(--border)] text-[var(--text-muted)]'}`}>Live Equity</button>
-                    <span>Click cells to paint Villain range</span>
+                <div className="mb-3 space-y-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/75 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="mr-1 text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">
+                        Villain Presets
+                      </span>
+                      {VILLAIN_RANGE_PRESETS.map((preset) => (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => applyVillainPreset(preset.hands)}
+                          className={`rounded-lg border px-2.5 py-1 text-[10px] font-black transition ${
+                            preset.id === 'clear'
+                              ? 'border-rose-400/45 bg-rose-500/12 text-rose-200 hover:bg-rose-500/22'
+                              : 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:border-[var(--accent-gold)]/60 hover:text-[var(--accent-gold)]'
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
+                      <span className="rounded-full border border-sky-400/45 bg-sky-500/15 px-2.5 py-0.5 font-mono text-[10px] font-black text-sky-200 tabular-nums">
+                        {villainRangeStats.combos} combos · {villainRangeStats.pct.toFixed(1)}%
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowEquity((v) => !v)}
+                        className={`rounded-lg border px-2.5 py-1 text-[10px] font-extrabold transition ${
+                          showEquity
+                            ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/15 text-[var(--accent-gold)]'
+                            : 'border-[var(--border)] text-[var(--text-muted)]'
+                        }`}
+                      >
+                        Live Equity: {showEquity ? 'ON' : 'OFF'}
+                      </button>
+                    </div>
                   </div>
-                  {showEquity && hero.length >= 2 && <div className="flex items-center gap-3 tabular-nums"><span className="text-[#00e701]">Win {equityResult.winPct}%</span><span className="text-[#7cc4ff]">Tie {equityResult.tiePct}%</span><strong className="text-[var(--accent-gold)]">Equity {equityResult.equityPct}%</strong></div>}
+
+                  {showEquity && (
+                    <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-[var(--border)]/60 pt-2">
+                      <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                        Click cells below to paint Villain&apos;s range
+                        {heroHandCode ? ` · Hero ${heroHandCode}` : ''}
+                      </span>
+                      {hero.length >= 2 && villainRange.size > 0 ? (
+                        <div className="flex min-w-[220px] flex-1 flex-col gap-1 sm:max-w-[320px]">
+                          <div className="flex items-center justify-between gap-3 text-[11px] font-black tabular-nums">
+                            <span className="text-[#00e701]">Win {equityResult.winPct.toFixed(1)}%</span>
+                            <span className="text-[#7cc4ff]">Tie {equityResult.tiePct.toFixed(1)}%</span>
+                            <strong className="text-[var(--accent-gold)]">
+                              Equity {equityResult.equityPct.toFixed(1)}%
+                            </strong>
+                          </div>
+                          <div className="flex h-2 w-full overflow-hidden rounded-full bg-[#132230]">
+                            <div
+                              className="h-full bg-[#00e701] transition-all duration-300"
+                              style={{ width: `${Math.min(100, equityResult.winPct)}%` }}
+                            />
+                            <div
+                              className="h-full bg-[#38bdf8] transition-all duration-300"
+                              style={{ width: `${Math.min(100, equityResult.tiePct)}%` }}
+                            />
+                          </div>
+                        </div>
+                      ) : (
+                        <span className="text-[11px] font-bold text-[var(--text-muted)]">
+                          {hero.length < 2
+                            ? 'Deal a hand on the Table tab to evaluate live Hero equity'
+                            : 'Select at least one Villain hand combo'}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_250px]">
@@ -2685,6 +3011,12 @@ export function PokerGame() {
                             }`}
                           >
                             {cell.hand}
+                            {isVillain && (
+                              <span
+                                aria-hidden="true"
+                                className="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-cyan-300 shadow-[0_0_5px_#67e8f9]"
+                              />
+                            )}
                           </button>
                         )
                       })}
