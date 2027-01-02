@@ -10,8 +10,14 @@ const UPSTREAM_HEADERS = {
     'user-agent': 'Mozilla/5.0 (compatible; GampoCaseArt/1.0; +https://github.com/Kohnnn/gampo)',
 }
 
-const ALLOWED_HOSTS = new Set([
+const STEAM_ECONOMY_HOSTS = new Set([
+    'steamcommunity-a.akamaihd.net',
+    'community.fastly.steamstatic.com',
     'community.akamai.steamstatic.com',
+])
+
+const ALLOWED_HOSTS = new Set([
+    ...STEAM_ECONOMY_HOSTS,
     'steamcdn-a.akamaihd.net',
     'raw.githubusercontent.com',
 ])
@@ -35,25 +41,31 @@ function isAllowedUrl(value) {
     } catch {
         return null
     }
-    if (parsed.protocol !== 'https:' || !ALLOWED_HOSTS.has(parsed.hostname.toLowerCase()) || parsed.username || parsed.password) return null
+    const host = parsed.hostname.toLowerCase()
+    if (parsed.protocol !== 'https:' || !ALLOWED_HOSTS.has(host) || parsed.username || parsed.password) return null
     const pathname = parsed.pathname
-    const allowedPath = parsed.hostname === 'community.akamai.steamstatic.com'
+    const allowedPath = STEAM_ECONOMY_HOSTS.has(host)
         ? pathname.startsWith('/economy/image/')
-        : parsed.hostname === 'steamcdn-a.akamaihd.net'
+        : host === 'steamcdn-a.akamaihd.net'
             ? pathname.startsWith('/apps/730/')
             : pathname.startsWith('/ByMykel/')
     return allowedPath ? parsed : null
 }
 
 function economyCandidates(parsed) {
-    if (parsed.hostname !== 'community.akamai.steamstatic.com') return [parsed.toString()]
+    const host = parsed.hostname.toLowerCase()
+    if (!STEAM_ECONOMY_HOSTS.has(host)) return [parsed.toString()]
+    const normalized = new URL(parsed.toString())
+    if (host === 'community.akamai.steamstatic.com') {
+        normalized.hostname = 'steamcommunity-a.akamaihd.net'
+    }
     // Steam's economy endpoint accepts this thumbnail suffix. Preserve URLs
     // which already request a size, and keep the original as a 404 fallback.
-    const hasSizeSuffix = /\/\d+(?:fx|x)\d+f?(?:\/)?$/i.test(parsed.pathname)
-    if (hasSizeSuffix) return [parsed.toString()]
-    const sized = new URL(parsed.toString())
+    const hasSizeSuffix = /\/\d+(?:fx|x)\d+f?(?:\/)?$/i.test(normalized.pathname)
+    if (hasSizeSuffix) return [normalized.toString()]
+    const sized = new URL(normalized.toString())
     sized.pathname = `${sized.pathname.replace(/\/$/, '')}/360fx360f`
-    return [sized.toString(), parsed.toString()]
+    return [sized.toString(), normalized.toString()]
 }
 
 function sleep(milliseconds) {
