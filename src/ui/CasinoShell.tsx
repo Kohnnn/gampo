@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { readStorage, writeStorage } from '../utils/storage.js'
 import { applySkinToDocument, walletStore, type AppSkin } from '../core/walletStore'
 import { Header } from './Header'
@@ -9,6 +10,7 @@ import { ToastRail } from './ToastRail'
 import { FairnessModal } from './FairnessModal'
 import { MissionAchievementToast } from './MissionAchievementToast'
 import { RewardChestModal } from './RewardChestModal'
+import { getGame } from '../core/catalog'
 
 const UI_PREFS_KEY = 'gampo_v2_shell_prefs'
 
@@ -38,6 +40,11 @@ export interface CasinoShellProps {
 
 export function CasinoShell({ children, skin: skinProp }: CasinoShellProps) {
   const storeSkin = walletStore((s) => s.skin)
+  const favorites = walletStore((s) => s.favorites)
+  const recentlyPlayed = walletStore((s) => s.recentlyPlayed)
+  const toggleFavorite = walletStore((s) => s.toggleFavorite)
+  const navigate = useNavigate()
+  const location = useLocation()
   const activeSkin = skinProp ?? storeSkin
 
   const [prefs, setPrefs] = useState<ShellPrefs>(loadShellPrefs)
@@ -94,7 +101,23 @@ export function CasinoShell({ children, skin: skinProp }: CasinoShellProps) {
             skin={activeSkin}
           />
 
-          <div className="min-w-0 flex-1">{children}</div>
+          <div className="min-w-0 flex-1">
+            {(recentlyPlayed.length > 0 || favorites.length > 0) && (
+              <div className="mx-auto flex max-w-[1440px] items-center gap-2 overflow-x-auto border-b border-[var(--border)]/50 bg-[var(--bg-panel)]/60 px-3 py-2 sm:px-5" aria-label="Recently played and favorite games">
+                <span className="shrink-0 text-[10px] font-black uppercase tracking-wider text-[var(--text-muted)]">Quick dock</span>
+                {[...new Set([...favorites, ...recentlyPlayed])].slice(0, 8).map((slug) => {
+                  const game = getGame(slug)
+                  if (!game) return null
+                  const active = location.pathname === game.route
+                  return <button key={slug} type="button" onClick={() => navigate(game.route)} className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold transition ${active ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/15 text-[var(--text-primary)]' : 'border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}`} title={favorites.includes(slug) ? 'Favorite · Open game' : 'Recently played · Open game'}>
+                    {favorites.includes(slug) ? '★' : '◷'} {game.title}
+                    {favorites.includes(slug) && <span onClick={(e) => { e.stopPropagation(); toggleFavorite(slug) }} role="button" aria-label={`Unfavorite ${game.title}`} className="ml-0.5 text-amber-300">×</span>}
+                  </button>
+                })}
+              </div>
+            )}
+            {children}
+          </div>
 
           <footer className="border-t border-[var(--border)]/70 bg-[var(--bg-panel)]/60 px-6 py-5 text-center text-xs text-[var(--text-muted)]">
             GamPo is a virtual-credit educational simulator. No real money, accounts, or payouts.

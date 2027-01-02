@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Flame, Shuffle, Sparkles } from 'lucide-react'
-import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { BigWinOverlay, GameWorkspace, AutoStrategyPanel } from '../../ui'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { PixiGridBackdrop, type PixiGridBackdropHandle } from '../../engines/grid'
 import { nextInt, shuffle } from '../../core/rng'
@@ -824,6 +824,8 @@ export function MinesGame() {
           </motion.div>
         </div>
       </div>
+
+      <AutoStrategyPanel game="mines" />
 
       <BigWinOverlay
         open={Boolean(bigWin)}

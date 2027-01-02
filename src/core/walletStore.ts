@@ -64,6 +64,8 @@ export interface WalletState {
     turboMode: boolean
     favorites: GameSlug[]
     pinnedGames: GameSlug[]
+    recentlyPlayed: GameSlug[]
+    bestMultiplierByGame: Record<string, number>
     claimedMilestones: string[]
     sessionStatsStartedAt: number
     sessionPnlPoints: SessionPnlPoint[]
@@ -86,6 +88,7 @@ export interface WalletState {
     dismissToast: (id: string) => void
     toggleFavorite: (slug: GameSlug) => void
     togglePinnedGame: (slug: GameSlug) => void
+    recordGameVisit: (slug: GameSlug) => void
     claimMilestone: (milestoneId: string, reward: number, title?: string) => boolean
     resetSessionStats: () => void
     setAudioPrefs: (prefs: Partial<AudioPrefs>) => void
@@ -117,6 +120,7 @@ type PersistedWallet = Omit<WalletState,
     | 'dismissToast'
     | 'toggleFavorite'
     | 'togglePinnedGame'
+    | 'recordGameVisit'
     | 'claimMilestone'
     | 'resetSessionStats'
     | 'setAudioPrefs'
@@ -159,6 +163,8 @@ const defaultWallet: PersistedWallet = {
     turboMode: false,
     favorites: [],
     pinnedGames: [...DEFAULT_PINNED_GAMES],
+    recentlyPlayed: [],
+    bestMultiplierByGame: {},
     claimedMilestones: [],
     sessionStatsStartedAt: 0,
     sessionPnlPoints: [],
@@ -335,6 +341,8 @@ function loadWallet(): PersistedWallet {
         achievements: Array.isArray(stored.achievements) ? stored.achievements : [],
         favorites: Array.isArray(stored.favorites) ? stored.favorites : [],
         pinnedGames: Array.isArray(stored.pinnedGames) ? stored.pinnedGames : [...DEFAULT_PINNED_GAMES],
+        recentlyPlayed: Array.isArray(stored.recentlyPlayed) ? stored.recentlyPlayed.slice(0, 12) : [],
+        bestMultiplierByGame: stored.bestMultiplierByGame && typeof stored.bestMultiplierByGame === 'object' ? Object.fromEntries(Object.entries(stored.bestMultiplierByGame as Record<string, unknown>).filter(([,v]) => Number.isFinite(Number(v))).map(([k,v]) => [k, Number(v)])) : {},
         claimedMilestones: Array.isArray(stored.claimedMilestones) ? stored.claimedMilestones : [],
         sessionStatsStartedAt: finiteNonNegative(Number(stored.sessionStatsStartedAt))
             ? Number(stored.sessionStatsStartedAt)
@@ -435,8 +443,13 @@ export const walletStore = create<WalletState>((set, get) => ({
             ].slice(-MAX_SESSION_PNL_POINTS)
         }
 
+        const settledMultiplier = pending && pending.amount > 0 ? amount / pending.amount : Number(meta?.multiplier)
+        const bestMultiplierByGame = Number.isFinite(settledMultiplier) && settledMultiplier > 0 && game
+            ? { ...state.bestMultiplierByGame, [game]: Math.max(state.bestMultiplierByGame[game] ?? 0, roundCents(settledMultiplier)) }
+            : state.bestMultiplierByGame
         set({
             balance,
+            bestMultiplierByGame,
             totalWon: state.totalWon + amount,
             history: [...state.history, ledgerEntry('return', amount, game, balance, meta)].slice(-MAX_HISTORY_ENTRIES),
             sessionProfit: nextSessionProfit,
@@ -505,6 +518,10 @@ export const walletStore = create<WalletState>((set, get) => ({
                 ? state.pinnedGames.filter((item) => item !== slug)
                 : [slug, ...state.pinnedGames].slice(0, 16),
         }))
+    },
+
+    recordGameVisit(slug) {
+        set((state) => ({ recentlyPlayed: [slug, ...state.recentlyPlayed.filter((item) => item !== slug)].slice(0, 12) }))
     },
 
     claimMilestone(milestoneId, reward, title) {
@@ -814,6 +831,7 @@ walletStore.subscribe((state) => {
         dismissToast: _dismissToast,
         toggleFavorite: _toggleFavorite,
         togglePinnedGame: _togglePinnedGame,
+        recordGameVisit: _recordGameVisit,
         claimMilestone: _claimMilestone,
         resetSessionStats: _resetSessionStats,
         setAudioPrefs: _setAudioPrefs,
@@ -842,6 +860,7 @@ walletStore.subscribe((state) => {
     void _dismissToast
     void _toggleFavorite
     void _togglePinnedGame
+    void _recordGameVisit
     void _claimMilestone
     void _resetSessionStats
     void _setAudioPrefs

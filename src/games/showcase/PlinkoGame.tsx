@@ -8,7 +8,7 @@ import {
   type PlinkoRisk,
   type PlinkoRows,
 } from '../../engines/showcase/PixiPlinkoBoard'
-import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { BigWinOverlay, GameWorkspace, AutoStrategyPanel } from '../../ui'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { nextFloat, nextRoll } from '../../core/rng'
 import { round2 } from '../../core/format'
@@ -407,6 +407,8 @@ export function PlinkoGame() {
           </div>
         )}
       </div>
+
+      <AutoStrategyPanel game="plinko" />
 
       <BigWinOverlay
         open={Boolean(bigWin)}

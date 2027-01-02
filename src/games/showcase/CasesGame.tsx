@@ -51,6 +51,7 @@ import {
 import { useWalletStore } from '../../core/walletStore'
 import {
   buildCodexSummary,
+  buildCustomPracticeCase,
   buildDailyFreeCaseDef,
   CAPSULE_RARITY_ODDS,
   classifyItemRarityTier,
@@ -1627,6 +1628,11 @@ export function CasesGame() {
   } | null>(null)
   const [battleResolution, setBattleResolution] = useState<CaseBattleV2Resolution | null>(null)
   const [battlePotSold, setBattlePotSold] = useState(false)
+  const [replayOpen, setReplayOpen] = useState(false)
+  const [replayRound, setReplayRound] = useState(0)
+  const [builderName, setBuilderName] = useState('My Practice Case')
+  const [builderWeights, setBuilderWeights] = useState<Record<string, number>>({})
+  const [builderCase, setBuilderCase] = useState<CsCaseDef | null>(null)
 
   // Authentic CS2 Trade-Up Simulator State (10-Skin Standard + 5-Covert Knife/Glove)
   const [tradeMode, setTradeMode] = useState<TradeUpMode>('standard10')
@@ -2146,6 +2152,8 @@ export function CasesGame() {
       const applySettlement = () => {
         setBattleResolution(resolution)
         setBattleActive(false)
+        setReplayRound(0)
+        setReplayOpen(true)
         const mult = totalEntry > 0 ? round2(resolution.humanPayout / totalEntry) : 0
         const humanSeat = finalSeats.find((s) => s.isHuman)
         const humanDrops = humanSeat?.drops ?? []
@@ -2606,6 +2614,40 @@ export function CasesGame() {
             )
           })}
         </div>
+
+        {unboxCategory === 'custom' && (
+          <div className="rounded-2xl border border-fuchsia-400/35 bg-fuchsia-500/5 p-4">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-black text-white">Custom Practice Case Builder</h3>
+                <p className="text-[11px] text-slate-400">Choose 3–10 catalog skins and assign weights. All values use virtual GC credits.</p>
+              </div>
+              <span className="rounded-full bg-fuchsia-500/15 px-2 py-1 text-[10px] font-black text-fuchsia-200">{Object.keys(builderWeights).length}/10 selected</span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <input value={builderName} onChange={(e) => setBuilderName(e.target.value)} className="min-w-[180px] flex-1 rounded-lg border border-[#2f4553] bg-[#0b1822] px-2.5 py-2 text-xs text-white" placeholder="Case name" />
+              <button type="button" disabled={Object.keys(builderWeights).length < 3} onClick={() => {
+                const catalog = containersBundle.all.flatMap((c) => c.items)
+                const selected = Object.entries(builderWeights).map(([id, weight]) => ({ item: catalog.find((item) => item.id === id)!, weight })).filter((entry) => entry.item)
+                const next = buildCustomPracticeCase(builderName, selected)
+                setBuilderCase(next)
+                setSelectedByCat((prev) => ({ ...prev, custom: next.id }))
+                setContainersBundle((prev) => ({ ...prev, custom: [next, ...prev.custom], all: [...prev.all, next] }))
+                playSound('click')
+              }} className="rounded-lg bg-fuchsia-500 px-3 py-2 text-xs font-black text-white disabled:opacity-40">Build Case</button>
+            </div>
+            <div className="mt-3 grid max-h-56 grid-cols-1 gap-2 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">
+              {Array.from(new Map(containersBundle.all.flatMap((c) => c.items).map((item) => [item.id, item])).values()).slice(0, 30).map((item) => {
+                const selected = typeof builderWeights[item.id] === 'number'
+                return <div key={item.id} className={`flex items-center gap-2 rounded-lg border p-2 ${selected ? 'border-fuchsia-400/70 bg-fuchsia-500/10' : 'border-white/10 bg-black/10'}`}>
+                  <button type="button" onClick={() => setBuilderWeights((prev) => { const next = { ...prev }; if (selected) delete next[item.id]; else if (Object.keys(next).length < 10) next[item.id] = 10; return next })} className="min-w-0 flex-1 truncate text-left text-[11px] font-bold text-white">{item.name}</button>
+                  {selected && <input type="number" min="1" max="100" value={builderWeights[item.id]} onChange={(e) => setBuilderWeights((prev) => ({ ...prev, [item.id]: Math.max(1, Number(e.target.value) || 1) }))} className="w-14 rounded border border-white/15 bg-[#0b1822] px-1.5 py-1 text-right text-[11px] text-white" aria-label={`${item.name} weight`} />}
+                </div>
+              })}
+            </div>
+            {builderCase && <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-emerald-400/30 bg-emerald-500/5 p-2 text-xs"><span className="font-bold text-emerald-200">{builderCase.name}</span><span className="text-slate-300">EV {formatCredits(builderCase.evGc ?? 0)} · Fair open {formatCredits(builderCase.openPriceGc)}</span><button type="button" onClick={() => handleUnboxCase(builderCase)} className="rounded bg-[#00e701] px-2 py-1 font-black text-[#04180b]">Open now</button><button type="button" onClick={() => { setBattleQueue([builderCase]); setTab('battles') }} className="rounded border border-cyan-400/50 px-2 py-1 font-black text-cyan-200">Launch Battle</button></div>}
+          </div>
+        )}
 
         {/* Active Container Unbox Theater */}
         {activeCase && (
@@ -3211,6 +3253,16 @@ export function CasesGame() {
 
     return (
       <div className="space-y-4">
+        {replayOpen && battleResolution && !battleActive && (
+          <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-4" role="dialog" aria-label="Battle Replay Theater">
+            <div className="w-full max-w-2xl rounded-2xl border border-cyan-400/40 bg-[#0b1822] p-4 shadow-2xl">
+              <div className="flex items-center justify-between gap-2"><div><h3 className="text-base font-black text-white">Battle Replay Theater</h3><p className="text-[11px] text-slate-400">Replay each round and review the biggest swings.</p></div><button type="button" onClick={() => setReplayOpen(false)} className="rounded-lg p-1 text-slate-400 hover:text-white"><X className="h-5 w-5" /></button></div>
+              <div className="mt-3 flex flex-wrap gap-1.5">{Array.from({ length: Math.max(1, battleQueue.length) }, (_, index) => <button type="button" key={index} onClick={() => setReplayRound(index)} className={`rounded-lg px-2.5 py-1.5 text-xs font-black ${replayRound === index ? 'bg-cyan-400 text-[#06131c]' : 'bg-white/10 text-slate-300'}`}>Round {index + 1}</button>)}</div>
+              <div className="mt-3 space-y-2">{battleSeats.map((seat) => { const drop = seat.drops?.[replayRound]; if (!drop) return null; const value = Number(drop.value ?? 0); const max = Math.max(...battleSeats.map((s) => Number(s.drops?.[replayRound]?.value ?? 0))); return <div key={seat.id} className="flex items-center gap-3 rounded-xl border border-white/10 bg-black/15 p-2.5"><SkinThumb src={String(drop.meta?.image ?? '')} alt={drop.label} rarity={rarityName(drop.rarity)} accentHex={extractDropColor(drop)} size={48} /><div className="min-w-0 flex-1"><p className="truncate text-xs font-black text-white">{seat.name} · {extractDropName(drop)}</p><div className="mt-1 flex flex-wrap gap-1">{value === max && <span className="rounded bg-amber-400/20 px-1.5 py-0.5 text-[10px] font-black text-amber-200">MVP Pull</span>}{replayRound === battleQueue.length - 1 && <span className="rounded bg-fuchsia-400/20 px-1.5 py-0.5 text-[10px] font-black text-fuchsia-200">Clutch Final Round</span>}{value >= (Number(seat.drops?.[Math.max(0, replayRound - 1)]?.value ?? 0) * 2) && <span className="rounded bg-cyan-400/20 px-1.5 py-0.5 text-[10px] font-black text-cyan-200">Biggest Swing</span>}</div></div><span className="font-mono text-sm font-black text-[#00e701]">{formatCredits(value)}</span></div>})}</div>
+              <div className="mt-3 flex justify-end gap-2"><button type="button" disabled={replayRound <= 0} onClick={() => setReplayRound((r) => Math.max(0, r - 1))} className="rounded-lg border border-white/15 px-3 py-1.5 text-xs font-bold text-slate-200 disabled:opacity-40">Previous</button><button type="button" disabled={replayRound >= battleQueue.length - 1} onClick={() => setReplayRound((r) => Math.min(battleQueue.length - 1, r + 1))} className="rounded-lg bg-cyan-400 px-3 py-1.5 text-xs font-black text-[#06131c] disabled:opacity-40">Next round</button></div>
+            </div>
+          </div>
+        )}
         <div className="space-y-4 rounded-2xl border border-[#2f4553] bg-[#0e1d29] p-3.5 sm:p-4">
           <div className="flex flex-wrap items-start justify-between gap-2.5">
             <div>

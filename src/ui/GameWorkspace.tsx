@@ -164,6 +164,8 @@ export function GameWorkspace({
   const info = useMemo(() => getGame(game), [game])
   const pinned = walletStore((s) => s.pinnedGames.includes(game))
   const togglePinnedGame = walletStore((s) => s.togglePinnedGame)
+  const recordGameVisit = walletStore((s) => s.recordGameVisit)
+  const bestMultiplier = walletStore((s) => s.bestMultiplierByGame[game] ?? 0)
   const soundMuted = walletStore((s) => s.soundMuted)
   const bgmEnabled = walletStore((s) => s.bgmEnabled)
   const toggleBgm = walletStore((s) => s.toggleBgm)
@@ -183,6 +185,8 @@ export function GameWorkspace({
 
   const effectiveTurbo = turboModeProp ?? storeTurboMode
   const activeSkin = skinProp ?? storeSkin
+
+  useEffect(() => { recordGameVisit(game) }, [game, recordGameVisit])
 
   const [fairness, setFairness] = useState(false)
   const [infoOpen, setInfoOpen] = useState(false)
@@ -379,6 +383,12 @@ export function GameWorkspace({
               <h1 className="truncate text-sm font-extrabold tracking-tight text-[var(--text-primary)]">
                 {info.title}
               </h1>
+
+              {bestMultiplier > 0 && (
+                <span title={`Personal best ${bestMultiplier.toFixed(2)}×`} className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-400/45 bg-amber-500/12 px-2 py-0.5 text-[10px] font-black text-amber-300">
+                  🏆 PB {bestMultiplier.toFixed(1)}×
+                </span>
+              )}
 
               <span
                 title={`Practice Odds: ${oddsCfg.label} (Base ${info.rtpPct.toFixed(1)}% → Effective ${effectiveRtpPct.toFixed(1)}% RTP)`}

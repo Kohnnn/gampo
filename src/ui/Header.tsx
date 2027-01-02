@@ -108,6 +108,7 @@ export function Header({
   const [rainClockMs, setRainClockMs] = useState(() => Date.now())
   const rainReady = isPracticeRainReady(lastPracticeRainAt, rainClockMs)
   const activeVipTier = getVipTierForWagered(totalWagered, bonusVipXp)
+  const claimPracticeRain = progressionStore((s) => s.claimPracticeRain)
 
   const oddsMode = oddsModeStore((s) => s.mode)
   const setOddsMode = oddsModeStore((s) => s.setMode)
@@ -678,6 +679,12 @@ export function Header({
             )}
           </div>
 
+          {/* Practice Vault Drop and Live Floor */}
+          {rainReady && (
+            <button type="button" onClick={() => { const result = claimPracticeRain(); if (result.ok) { playSound('chip'); setRainClockMs(Date.now()) } }} className="hidden items-center gap-1 rounded-lg border border-emerald-400/50 bg-emerald-500/15 px-2 py-1.5 text-[10px] font-black text-emerald-300 transition hover:bg-emerald-500/25 sm:inline-flex" title="Claim your virtual Practice Vault Drop">
+              🎁 Vault Drop +250 GC
+            </button>
+          )}
           {/* Live Floor & Practice Rain Drawer toggle */}
           {onToggleChat && (
             <button

@@ -32,6 +32,7 @@ import {
   buildRangeMatrix,
   calculateIcm,
   canonicalizeHand,
+  computeEquityVsRange,
   EXPLOIT_MODES,
   formatScenarioLabel,
   generateTrainingSpot,
@@ -467,6 +468,8 @@ export function PokerGame() {
   const [inspectedHand, setInspectedHand] = useState<string>('AKs')
   const [miniMatrixHover, setMiniMatrixHover] = useState<string | null>(null)
   const [replayExpanded, setReplayExpanded] = useState(false)
+  const [villainRange, setVillainRange] = useState<Set<string>>(() => new Set(['AA','KK','QQ','JJ','TT','AKs','AQs','AJs','KQs','AKo']))
+  const [showEquity, setShowEquity] = useState(true)
 
   // --- Mode 2: Interactive Postflop Solver Explorer State ---
   const [solverSubView, setSolverSubView] = useState<SolverSubView>('both')
@@ -633,6 +636,14 @@ export function PokerGame() {
     () => dockMiniMatrix.cells.find((c) => c.hand === dockActiveHand) ?? dockMiniMatrix.cells[0],
     [dockMiniMatrix.cells, dockActiveHand],
   )
+
+  const equityResult = useMemo(() => computeEquityVsRange({
+    hero: hero.slice(0, 2),
+    board: community,
+    villainRange: [...villainRange],
+    iterations: 420,
+    seed: handCounter + 90210,
+  }), [hero, community, villainRange, handCounter])
 
   const inspectedCell: RangeMatrixCell = useMemo(() => {
     return rangeMatrix.cells.find((c) => c.hand === inspectedHand) ?? rangeMatrix.cells[0]
@@ -2627,6 +2638,14 @@ export function PokerGame() {
                   </div>
                 </div>
 
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/70 p-2.5">
+                  <div className="flex items-center gap-2 text-[11px] font-bold text-[var(--text-secondary)]">
+                    <button type="button" onClick={() => setShowEquity((v) => !v)} className={`rounded-lg border px-2.5 py-1 font-extrabold ${showEquity ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/15 text-[var(--accent-gold)]' : 'border-[var(--border)] text-[var(--text-muted)]'}`}>Live Equity</button>
+                    <span>Click cells to paint Villain range</span>
+                  </div>
+                  {showEquity && hero.length >= 2 && <div className="flex items-center gap-3 tabular-nums"><span className="text-[#00e701]">Win {equityResult.winPct}%</span><span className="text-[#7cc4ff]">Tie {equityResult.tiePct}%</span><strong className="text-[var(--accent-gold)]">Equity {equityResult.equityPct}%</strong></div>}
+                </div>
+
                 <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_250px]">
                   {/* 13x13 Interactive Grid */}
                   <div className="overflow-x-auto">
@@ -2634,6 +2653,7 @@ export function PokerGame() {
                       {rangeMatrix.cells.map((cell) => {
                         const isHeroCell = heroHandCode === cell.hand
                         const isSelected = inspectedCell.hand === cell.hand
+                        const isVillain = villainRange.has(cell.hand)
                         const raisePct = Math.round(cell.raise * 100)
                         const callPct = Math.round(cell.call * 100)
                         const bgStyle =
@@ -2647,7 +2667,7 @@ export function PokerGame() {
                             key={cell.hand}
                             type="button"
                             onMouseEnter={() => setInspectedHand(cell.hand)}
-                            onClick={() => setInspectedHand(cell.hand)}
+                            onClick={() => { setInspectedHand(cell.hand); setVillainRange((prev) => { const next = new Set(prev); if (next.has(cell.hand)) next.delete(cell.hand); else next.add(cell.hand); return next }) }}
                             style={bgStyle}
                             title={`${cell.hand}: Raise ${raisePct}% / Call ${callPct}% / Fold ${Math.round(cell.fold * 100)}%`}
                             className={`relative flex aspect-square items-center justify-center rounded-[4px] text-[9px] font-black leading-none transition sm:text-[10px] ${
@@ -2659,6 +2679,8 @@ export function PokerGame() {
                                 ? 'z-10 ring-2 ring-[var(--accent-gold)] ring-offset-1 ring-offset-[var(--bg-canvas)]'
                                 : isSelected
                                   ? 'z-10 ring-1 ring-white'
+                                  : isVillain
+                                    ? 'ring-1 ring-[var(--accent-secondary)]/70'
                                   : 'hover:brightness-110'
                             }`}
                           >

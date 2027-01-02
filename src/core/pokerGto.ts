@@ -2968,3 +2968,102 @@ export function gradeTrainingAnswer(
     explanation,
   }
 }
+
+// ---------------------------------------------------------------------------
+// Deterministic live equity versus a canonical villain range
+// ---------------------------------------------------------------------------
+export interface EquityVsRangeResult {
+  wins: number
+  ties: number
+  losses: number
+  samples: number
+  winPct: number
+  tiePct: number
+  equityPct: number
+}
+
+function mulberry32(seed: number): () => number {
+  let t = seed >>> 0
+  return () => {
+    t += 0x6d2b79f5
+    let x = Math.imul(t ^ (t >>> 15), 1 | t)
+    x ^= x + Math.imul(x ^ (x >>> 7), 61 | x)
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+function rank5(cards: string[]): number[] {
+  const vals = cards.map((c) => RANK_TO_VAL[c[0]]).sort((a, b) => b - a)
+  const counts = new Map<number, number>()
+  vals.forEach((v) => counts.set(v, (counts.get(v) ?? 0) + 1))
+  const groups = [...counts.entries()].sort((a, b) => b[1] - a[1] || b[0] - a[0])
+  const flush = cards.every((c) => c[1] === cards[0][1])
+  const uniq = [...new Set(vals)]
+  let straight = 0
+  if (uniq.includes(14) && uniq.includes(2) && uniq.includes(3) && uniq.includes(4) && uniq.includes(5)) straight = 5
+  else if (uniq.length === 5 && uniq[0] - uniq[4] === 4) straight = uniq[0]
+  if (flush && straight) return [8, straight]
+  if (groups[0][1] === 4) return [7, groups[0][0], groups[1][0]]
+  if (groups[0][1] === 3 && groups[1]?.[1] === 2) return [6, groups[0][0], groups[1][0]]
+  if (flush) return [5, ...vals]
+  if (straight) return [4, straight]
+  if (groups[0][1] === 3) return [3, groups[0][0], ...groups.slice(1).map((g) => g[0]).sort((a, b) => b - a)]
+  if (groups[0][1] === 2 && groups[1]?.[1] === 2) return [2, Math.max(groups[0][0], groups[1][0]), Math.min(groups[0][0], groups[1][0]), groups[2][0]]
+  if (groups[0][1] === 2) return [1, groups[0][0], ...groups.slice(1).map((g) => g[0]).sort((a, b) => b - a)]
+  return [0, ...vals]
+}
+
+function bestRank(cards: string[]): number[] {
+  let best: number[] = []
+  for (let a = 0; a < cards.length - 4; a++) for (let b = a + 1; b < cards.length - 3; b++) for (let c = b + 1; c < cards.length - 2; c++) for (let d = c + 1; d < cards.length - 1; d++) for (let e = d + 1; e < cards.length; e++) {
+    const score = rank5([cards[a], cards[b], cards[c], cards[d], cards[e]])
+    if (score.some((v, i) => v !== (best[i] ?? -1) ? v > (best[i] ?? -1) : false)) {
+      let greater = false
+      for (let i = 0; i < score.length; i++) { if (score[i] !== (best[i] ?? -1)) { greater = score[i] > (best[i] ?? -1); break } }
+      if (greater) best = score
+    }
+  }
+  return best
+}
+function compareRanks(a: number[], b: number[]): number {
+  for (let i = 0; i < Math.max(a.length, b.length); i++) { const d = (a[i] ?? 0) - (b[i] ?? 0); if (d) return d > 0 ? 1 : -1 }
+  return 0
+}
+function combosForCanonical(code: string): string[][] {
+  const r1 = code[0], r2 = code[1], suffix = code[2]
+  const suits: PokerSuitShort[] = ['c', 'd', 'h', 's']
+  if (r1 === r2) return suits.flatMap((s1, i) => suits.slice(i + 1).map((s2) => [`${r1}${s1}`, `${r2}${s2}`]))
+  if (suffix === 's') return suits.map((s) => [`${r1}${s}`, `${r2}${s}`])
+  return suits.flatMap((s1) => suits.filter((s2) => s2 !== s1).map((s2) => [`${r1}${s1}`, `${r2}${s2}`]))
+}
+
+export function computeEquityVsRange(options: {
+  hero: readonly CardInput[]
+  board?: readonly CardInput[]
+  villainRange: readonly string[] | Record<string, number>
+  iterations?: number
+  seed?: number
+}): EquityVsRangeResult {
+  const hero = options.hero.map(normalizeCardCode).filter((c): c is string => !!c).slice(0, 2)
+  const board = (options.board ?? []).map(normalizeCardCode).filter((c): c is string => !!c).slice(0, 5)
+  if (hero.length !== 2) return { wins: 0, ties: 0, losses: 0, samples: 0, winPct: 0, tiePct: 0, equityPct: 0 }
+  const blocked = new Set([...hero, ...board])
+  const weights = typeof options.villainRange === 'object' && !Array.isArray(options.villainRange) ? options.villainRange : Object.fromEntries((options.villainRange as readonly string[]).map((h) => [h, 1]))
+  const combos: { cards: string[]; weight: number }[] = []
+  for (const [code, weight] of Object.entries(weights)) for (const cards of combosForCanonical(code)) if (!cards.some((c) => blocked.has(c))) combos.push({ cards, weight: Math.max(0, weight) })
+  if (!combos.length) return { wins: 0, ties: 0, losses: 0, samples: 0, winPct: 0, tiePct: 0, equityPct: 0 }
+  const deck = SUIT_TO_INT ? ['c', 'd', 'h', 's'].flatMap((s) => Object.keys(RANK_TO_VAL).map((r) => `${r}${s}`)) : []
+  const rng = mulberry32(options.seed ?? 1337)
+  const iterations = Math.max(1, Math.min(10000, options.iterations ?? 500))
+  let wins = 0, ties = 0, losses = 0
+  for (let i = 0; i < iterations; i++) {
+    const pick = combos[Math.floor(rng() * combos.length)]
+    const used = new Set([...blocked, ...pick.cards])
+    const avail = deck.filter((c) => !used.has(c))
+    const runout = [...board]
+    while (runout.length < 5) runout.push(avail[Math.floor(rng() * avail.length)])
+    const h = bestRank([...hero, ...runout]), v = bestRank([...pick.cards, ...runout]), cmp = compareRanks(h, v)
+    if (cmp > 0) wins++; else if (cmp < 0) losses++; else ties++
+  }
+  return { wins, ties, losses, samples: iterations, winPct: round2((wins / iterations) * 100), tiePct: round2((ties / iterations) * 100), equityPct: round2(((wins + ties / 2) / iterations) * 100) }
+}

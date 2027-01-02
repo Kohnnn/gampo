@@ -5,6 +5,7 @@ import {
   ALL_169_HANDS,
   buildRangeMatrix,
   calculateIcm,
+  computeEquityVsRange,
   canonicalizeHand,
   classifyBoardTexture,
   estimateMonteCarloEquity,
@@ -511,5 +512,17 @@ describe('core/pokerGto — deterministic GTO spot trainer & grader', () => {
       bestAction: 'call' as const,
     }
     expect(gradeTrainingAnswer(freeCheckSpot, 'fold').grade).toBe('Blunder')
+  })
+})
+
+describe('computeEquityVsRange', () => {
+  it('is deterministic for identical seed and inputs', () => {
+    const input = { hero: ['As', 'Ah'], board: [], villainRange: ['KK', 'QQ', 'AKs'], iterations: 120, seed: 7 }
+    expect(computeEquityVsRange(input)).toEqual(computeEquityVsRange(input))
+  })
+  it('returns a strong equity for aces versus a narrow range', () => {
+    const result = computeEquityVsRange({ hero: ['As', 'Ah'], villainRange: ['KK'], iterations: 80, seed: 12 })
+    expect(result.samples).toBe(80)
+    expect(result.equityPct).toBeGreaterThan(70)
   })
 })

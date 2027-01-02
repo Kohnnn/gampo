@@ -90,6 +90,33 @@ export interface CsCaseDef {
   items: CsCaseItem[]
 }
 
+/** Build a deterministic practice case from a selected catalog subset. */
+export function buildCustomPracticeCase(
+  name: string,
+  items: Array<{ item: CsCaseItem; weight: number }>,
+): CsCaseDef {
+  const safe = items.filter((entry) => entry.item && Number.isFinite(entry.weight) && entry.weight > 0).slice(0, 10)
+  const total = safe.reduce((sum, entry) => sum + entry.weight, 0) || 1
+  const normalized = safe.map(({ item, weight }) => ({ ...item, dropPct: round2((weight / total) * 100) }))
+  const evGc = normalized.reduce((sum, item) => sum + (item.valueGc * (item.dropPct ?? 0)) / 100, 0)
+  return {
+    id: `custom-practice-${Date.now()}`,
+    name: name.trim() || 'Practice Builder Case',
+    image: normalized[0]?.image ?? '',
+    description: 'Player-built virtual-credit practice case',
+    mode: 'custom',
+    category: 'custom',
+    containerCategory: 'custom',
+    tier: 'custom',
+    casePriceGc: round2(evGc / 0.95),
+    openPriceGc: round2(evGc / 0.95),
+    evGc: round2(evGc),
+    rtpPct: 95,
+    priceSource: 'practice-builder',
+    items: normalized,
+  }
+}
+
 export interface AllContainersBundle {
   cases: CsCaseDef[]
   souvenirs: CsCaseDef[]

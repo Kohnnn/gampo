@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { ArrowLeftRight, Flame, Percent, Shield, TrendingDown, TrendingUp, X } from 'lucide-react'
-import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { BigWinOverlay, GameWorkspace, AutoStrategyPanel } from '../../ui'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { round2 } from '../../core/format'
 import { nextRoll } from '../../core/rng'
@@ -609,6 +609,8 @@ export function DiceGame() {
           </div>
         </div>
       </div>
+
+      <AutoStrategyPanel game="dice" />
 
       <BigWinOverlay
         open={Boolean(bigWin)}

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Rocket, Sparkles } from 'lucide-react'
-import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { BigWinOverlay, GameWorkspace, AutoStrategyPanel } from '../../ui'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import {
   CRASH_REGIMES,
@@ -607,6 +607,8 @@ export function CrashGame() {
           </div>
         )}
       </div>
+
+      <AutoStrategyPanel game="crash" />
 
       <BigWinOverlay
         open={Boolean(bigWin)}

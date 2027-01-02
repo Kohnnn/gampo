@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Crown, Flame, ShieldAlert, Sparkles } from 'lucide-react'
-import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { BigWinOverlay, GameWorkspace, AutoStrategyPanel } from '../../ui'
 import { TowerBoard, type TowerFloor, type TowerTileState } from '../../engines/grid'
 import { shuffle } from '../../core/rng'
 import { useWalletStore } from '../../core/walletStore'
@@ -895,6 +895,8 @@ export function TowerGame() {
           </div>
         </div>
       </motion.div>
+
+      <AutoStrategyPanel game="tower" />
 
       <BigWinOverlay
         open={Boolean(bigWin)}
