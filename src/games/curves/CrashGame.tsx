@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Flame, Rocket, Sparkles, Ticket, Users } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace, AutoStrategyPanel } from '../../ui'
+import { Live2DTableHost, type TableHostMood } from '../../ui/Live2DTableHost'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import {
   CRASH_REGIMES,
@@ -980,6 +981,69 @@ export function CrashGame() {
     [multiplier, active, crashed],
   )
 
+  const crashWinStreak = useMemo(() => {
+    let streak = 0
+    for (const item of results) {
+      if (item.won && item.net > 0) streak += 1
+      else break
+    }
+    return streak
+  }, [results])
+
+  const { hostMood, hostCallout } = useMemo<{ hostMood: TableHostMood; hostCallout: string }>(() => {
+    if (active && !crashed) {
+      if (multiplier >= 3.0) {
+        return {
+          hostMood: 'tension',
+          hostCallout: `CLIMBING ${multiplier.toFixed(2)}× — HOLD OR CASH!`,
+        }
+      }
+      return {
+        hostMood: 'deal',
+        hostCallout: `FLIGHT LIVE · ${multiplier.toFixed(2)}×`,
+      }
+    }
+
+    const collectedTickets = tickets.filter((t) => t.status === 'collected')
+    const bestExitMult = collectedTickets.reduce(
+      (max, t) => Math.max(max, t.exitMultiplier ?? 0),
+      0,
+    )
+
+    if (lastOutcome?.won && bestExitMult > 0) {
+      const streakTag = crashWinStreak >= 2 ? ` · ${crashWinStreak} STREAK!` : ''
+      if (bestExitMult >= 10) {
+        return {
+          hostMood: 'bigwin',
+          hostCallout: `MOON EJECT ${bestExitMult.toFixed(2)}×${streakTag}`,
+        }
+      }
+      return {
+        hostMood: 'win',
+        hostCallout: `CASHED ${bestExitMult.toFixed(2)}×${streakTag}`,
+      }
+    }
+
+    if (crashed && collectedTickets.length === 0) {
+      return {
+        hostMood: 'bust',
+        hostCallout: `BUSTED AT ${crashAt.toFixed(2)}× — NEXT FLIGHT!`,
+      }
+    }
+
+    if (lastOutcome && !lastOutcome.won) {
+      return {
+        hostMood: 'bust',
+        hostCallout: `BUSTED AT ${crashAt.toFixed(2)}× — NEXT FLIGHT!`,
+      }
+    }
+
+    return {
+      hostMood: 'idle',
+      hostCallout: 'MULTIPLIER JET READY!',
+    }
+  }, [active, crashAt, crashWinStreak, crashed, lastOutcome, multiplier, tickets])
+
   // Subtle GPU-composited thruster camera shake above 5x
   const thrusterShakeAmp =
     active && !crashed && !reducedMotion && multiplier >= 5
@@ -1238,35 +1302,33 @@ export function CrashGame() {
         </div>
       }
     >
-      <div className="mx-auto flex w-full max-w-4xl min-w-0 flex-col gap-3">
-        {/* Top Crash Distribution Pill Strip (Cold <2x | Hot 2x-10x | Moon 10x+) */}
+      <div className="mx-auto flex w-full max-w-4xl min-w-0 flex-col gap-3 overflow-x-clip">
+        {/* Top Nova Show Host + Crash Distribution Pill Strip */}
         <div
-          aria-label="Crash distribution summary"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)]/85 px-3 py-2"
+          aria-label="Crash show host and distribution summary"
+          className="flex min-w-0 max-w-full flex-wrap items-center justify-between gap-2 overflow-x-clip rounded-2xl border border-fuchsia-400/25 bg-gradient-to-r from-[#140c24]/95 via-[var(--bg-panel)]/95 to-[#0b1320]/95 px-2.5 py-2 shadow-[0_10px_26px_rgba(0,0,0,0.42)]"
         >
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/35 bg-rose-500/12 px-2.5 py-0.5 text-[10.5px] font-extrabold text-rose-200 tabular-nums">
+          <div className="min-w-0 flex-1">
+            <Live2DTableHost hostId="gameshow" mood={hostMood} callout={hostCallout} compact />
+          </div>
+
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/35 bg-rose-500/12 px-2 py-0.5 text-[10px] font-extrabold text-rose-200 tabular-nums">
               <span className="h-1.5 w-1.5 rounded-full bg-rose-400" />
               <span>Cold &lt;2×</span>
               <strong className="ml-0.5 text-white">{distribution.cold}</strong>
             </span>
-            <span className="inline-flex items-center gap-1 rounded-full border border-[#00e701]/40 bg-[#00e701]/12 px-2.5 py-0.5 text-[10.5px] font-extrabold text-[#86efac] tabular-nums">
+            <span className="inline-flex items-center gap-1 rounded-full border border-[#00e701]/40 bg-[#00e701]/12 px-2 py-0.5 text-[10px] font-extrabold text-[#86efac] tabular-nums">
               <span className="h-1.5 w-1.5 rounded-full bg-[#00e701]" />
               <span>Hot 2×–10×</span>
               <strong className="ml-0.5 text-white">{distribution.hot}</strong>
             </span>
-            <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/50 bg-amber-400/15 px-2.5 py-0.5 text-[10.5px] font-extrabold text-amber-200 tabular-nums">
+            <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/50 bg-amber-400/15 px-2 py-0.5 text-[10px] font-extrabold text-amber-200 tabular-nums">
               <Flame className="h-3 w-3 text-amber-300" />
               <span>Moon 10×+</span>
               <strong className="ml-0.5 text-white">{distribution.moon}</strong>
             </span>
           </div>
-
-          <span className="text-[10.5px] font-bold text-[var(--text-muted)] tabular-nums">
-            {distribution.total > 0
-              ? `Last ${distribution.total} flights`
-              : 'Launch to track flight streak'}
-          </span>
         </div>
 
         {/* Live Regime Tier Progression Pill + Recent Crash Multipliers Strip */}

@@ -19,6 +19,7 @@ import {
   Zap,
 } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { Live2DTableHost, type TableHostMood } from '../../ui/Live2DTableHost'
 import { playSound } from '../../core/audio'
 import { triggerHaptic } from '../../core/haptics'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
@@ -2280,6 +2281,55 @@ export function PulseMarketsGame() {
   )
 
   const hasOpenPositions = activeTickets.length > 0 || activeParlays.length > 0
+  const openTicketCount = activeTickets.length + activeParlays.length
+
+  const { hostMood, hostCallout } = useMemo<{ hostMood: TableHostMood; hostCallout: string }>(() => {
+    if (openTicketCount > 0) {
+      const secondsLeft = Math.max(1, Math.ceil(remainingSec))
+      if (remainingSec <= 10) {
+        return {
+          hostMood: 'tension',
+          hostCallout: `FINAL ${secondsLeft}S — LOCK IN!`,
+        }
+      }
+      return {
+        hostMood: 'deal',
+        hostCallout: `${openTicketCount} PULSE TICKET${openTicketCount > 1 ? 'S' : ''} LIVE!`,
+      }
+    }
+
+    const latestResult = results[0]
+    if (latestResult) {
+      if (latestResult.won) {
+        const winMult =
+          latestResult.multiplier > 0
+            ? latestResult.multiplier
+            : latestResult.stake > 0
+              ? round2(latestResult.payout / latestResult.stake)
+              : 1
+        const streakTag = winStreak >= 2 ? ` · ${winStreak} STREAK!` : ''
+        if (winMult >= 2.5) {
+          return {
+            hostMood: 'bigwin',
+            hostCallout: `LIGHTNING HIT ${winMult.toFixed(2)}×${streakTag}`,
+          }
+        }
+        return {
+          hostMood: 'win',
+          hostCallout: `PULSE WON ${winMult.toFixed(2)}×${streakTag}`,
+        }
+      }
+      return {
+        hostMood: 'bust',
+        hostCallout: 'BUZZER MISSED — CALL THE NEXT PULSE!',
+      }
+    }
+
+    return {
+      hostMood: 'idle',
+      hostCallout: 'CALL THE NEXT PULSE!',
+    }
+  }, [openTicketCount, remainingSec, results, winStreak])
 
   const progressPct = Math.max(
     0,
@@ -2296,7 +2346,7 @@ export function PulseMarketsGame() {
       results={results}
       turboMode={turboMode}
     >
-      <div className="mx-auto flex w-full max-w-[1380px] min-w-0 flex-col gap-2 lg:gap-2.5">
+      <div className="mx-auto flex w-full max-w-[1380px] min-w-0 flex-col gap-2 overflow-x-clip lg:gap-2.5">
         {/* MOBILE (< lg) COMPACT HORIZONTAL ASSET CHIPS STRIP */}
         <div
           role="tablist"
@@ -2455,7 +2505,24 @@ export function PulseMarketsGame() {
         {/* MAIN 2-COLUMN TRADING + ARENA */}
         <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-[minmax(0,1fr)_356px]">
           {/* LEFT COLUMN: LIVE PULSE MARKETS CHART + CROWD POOL + ACTIVE TICKETS */}
-          <div className="flex min-w-0 flex-col gap-2.5">
+          <div className="flex min-w-0 max-w-full flex-col gap-2.5 overflow-x-clip">
+            {/* Compact Nova Show Host Stage Bar */}
+            <div className="flex min-w-0 max-w-full flex-wrap items-center justify-between gap-2 overflow-x-clip rounded-2xl border border-fuchsia-400/25 bg-gradient-to-r from-[#170c26]/95 via-[var(--bg-panel)]/95 to-[#0b1322]/95 px-2.5 py-1.5 shadow-[0_10px_24px_rgba(0,0,0,0.38)]">
+              <div className="min-w-0 flex-1">
+                <Live2DTableHost hostId="gameshow" mood={hostMood} callout={hostCallout} compact />
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5 text-[10px] font-black uppercase tracking-wider tabular-nums">
+                <span className="rounded-full border border-fuchsia-400/35 bg-fuchsia-500/15 px-2 py-0.5 text-fuchsia-200">
+                  {assetMeta.shortLabel} · {windowSpec.label}
+                </span>
+                {winStreak >= 2 && (
+                  <span className="rounded-full border border-amber-400/45 bg-amber-500/15 px-2 py-0.5 text-amber-200">
+                    {winStreak}🔥
+                  </span>
+                )}
+              </div>
+            </div>
+
             {/* LIVE CHART CARD */}
             <div className="relative overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] shadow-xl">
               {/* Top Telemetry Header */}

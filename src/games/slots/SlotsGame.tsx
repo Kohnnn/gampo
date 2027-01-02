@@ -2917,23 +2917,23 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
             <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
             <Link
               to="/slots-lobby"
-              className="text-xs font-bold text-[var(--text-secondary)] transition hover:text-[var(--accent-gold)]"
+              className="shrink-0 whitespace-nowrap text-xs font-bold text-[var(--text-secondary)] transition hover:text-[var(--accent-gold)]"
             >
               Slots
             </Link>
             <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
-            <h1 className="truncate text-sm font-black text-[var(--text-primary)] sm:text-base">
+            <h1 className="shrink-0 whitespace-nowrap text-sm font-black text-[var(--text-primary)] sm:text-base">
               {template.title}
             </h1>
             <span
-              className="rounded-md bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider"
+              className="shrink-0 whitespace-nowrap rounded-md bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider"
               style={{ color: template.atmosphere.accentHex }}
             >
               {template.mechanicBadge}
             </span>
             <span
               title={template.uniqueTwistDesc}
-              className="rounded-md border px-2 py-0.5 text-[10px] font-black uppercase tracking-wider"
+              className="shrink-0 whitespace-nowrap rounded-md border px-2 py-0.5 text-[10px] font-black uppercase tracking-wider"
               style={{
                 borderColor: `${template.atmosphere.accentHex}55`,
                 background: `${template.atmosphere.accentHex}16`,
@@ -2942,14 +2942,14 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
             >
               ✦ {template.uniqueTwistBadge}
             </span>
-            <span className="hidden rounded-full border border-[var(--border)] bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)] md:inline">
+            <span className="hidden shrink-0 whitespace-nowrap rounded-full border border-[var(--border)] bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)] md:inline">
               {template.mechanicFamily === 'megaways' ? `${template.reels}×(2–6)+Top` : `${template.reels}×${template.rows}`} · {template.volatility}
             </span>
-            <span className="rounded-full border border-[var(--border)] bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent-gold)]">
+            <span className="shrink-0 whitespace-nowrap rounded-full border border-[var(--border)] bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent-gold)]">
               Max {template.maxWin}
             </span>
             <span
-              className="hidden rounded-md border px-2 py-0.5 text-[10px] font-bold tabular-nums sm:inline"
+              className="hidden shrink-0 whitespace-nowrap rounded-md border px-2 py-0.5 text-[10px] font-bold tabular-nums sm:inline"
               style={{
                 borderColor: `${oddsCfg.accentHex}55`,
                 background: `${oddsCfg.accentHex}18`,
@@ -2968,7 +2968,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
                   setTemplateId(e.target.value as SlotTemplateId)
                   resetTemplateSession()
                 }}
-                className="ml-1 rounded-lg border border-[var(--border)] bg-[var(--bg-input)] px-2 py-1 text-xs font-semibold text-[var(--text-primary)] disabled:opacity-40"
+                className="ml-1 shrink-0 rounded-lg border border-[var(--border)] bg-[var(--bg-input)] px-2 py-1 text-xs font-semibold text-[var(--text-primary)] disabled:opacity-40"
               >
                 {studioTemplateIds.map((id) => (
                   <option key={id} value={id}>
@@ -2982,7 +2982,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
           <div className="no-scrollbar flex shrink-0 flex-nowrap items-center gap-1.5 overflow-x-auto">
             {templateId === 'iron-fist' && (
               <span
-                className="inline-flex items-center gap-1 rounded-full border border-orange-400/60 bg-orange-500/20 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-orange-200 tabular-nums"
+                className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded-full border border-orange-400/60 bg-orange-500/20 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-orange-200 tabular-nums"
                 title={template.uniqueTwistDesc}
               >
                 🥊 KO R{koComboRound}/3
@@ -2991,7 +2991,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
 
             {winStreak >= 2 && (
               <span
-                className="inline-flex items-center gap-1 rounded-full border border-orange-400/65 bg-gradient-to-r from-orange-500/25 via-amber-500/20 to-rose-500/25 px-2.5 py-1 text-[11px] font-black text-amber-200 shadow-[0_0_16px_rgba(251,146,60,0.35)] tabular-nums"
+                className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded-full border border-orange-400/65 bg-gradient-to-r from-orange-500/25 via-amber-500/20 to-rose-500/25 px-2.5 py-1 text-[11px] font-black text-amber-200 shadow-[0_0_16px_rgba(251,146,60,0.35)] tabular-nums"
                 aria-label={`${winStreak} winning spin streak`}
               >
                 🔥 {winStreak}× STREAK
@@ -3002,7 +3002,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
               <button
                 type="button"
                 onClick={() => setBonusHuntOpen(true)}
-                className="inline-flex items-center gap-1 rounded-full border border-amber-400/55 bg-amber-500/15 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-amber-200"
+                className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded-full border border-amber-400/55 bg-amber-500/15 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-amber-200"
               >
                 <BookmarkCheck className="h-3 w-3 text-amber-300" />
                 Collect On
@@ -3010,7 +3010,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
             )}
 
             {freeSpins > 0 && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-violet-300/50 bg-violet-500/20 px-2.5 py-1 text-[11px] font-bold text-violet-100 tabular-nums">
+              <span className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded-full border border-violet-300/50 bg-violet-500/20 px-2.5 py-1 text-[11px] font-bold text-violet-100 tabular-nums">
                 <Flame className="h-3.5 w-3.5 text-fuchsia-300" />
                 FS {freeSpins} · {globalMult}×
                 {freeSpinLevelProgress && (
@@ -3025,7 +3025,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
             )}
 
             {holdAndWinLive && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/60 bg-amber-500/20 px-2.5 py-1 text-[11px] font-bold text-amber-100 tabular-nums">
+              <span className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded-full border border-amber-300/60 bg-amber-500/20 px-2.5 py-1 text-[11px] font-bold text-amber-100 tabular-nums">
                 <Coins className="h-3.5 w-3.5 text-amber-300" />
                 VAULT {holdAndWinLive.respinsLeft}/3 · {formatCredits(holdAndWinLive.totalValue)}
               </span>
@@ -3039,7 +3039,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
               }}
               aria-label={pinned ? `Unpin ${template.title}` : `Pin ${template.title}`}
               aria-pressed={pinned}
-              className={`grid h-8 w-8 place-items-center rounded-lg border border-[var(--border)] transition ${
+              className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-[var(--border)] transition ${
                 pinned
                   ? 'bg-[var(--accent-gold)]/15 text-[var(--accent-gold)]'
                   : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--accent-gold)]'
@@ -3055,7 +3055,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
                 setFairnessOpen(true)
               }}
               aria-label="Verify provable fairness"
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-2.5 text-xs font-bold text-[var(--text-secondary)] transition hover:border-[var(--accent-primary)]/50 hover:text-[var(--accent-primary)]"
+              className="inline-flex h-8 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-2.5 text-xs font-bold text-[var(--text-secondary)] transition hover:border-[var(--accent-primary)]/50 hover:text-[var(--accent-primary)]"
             >
               <ShieldCheck className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Fairness</span>

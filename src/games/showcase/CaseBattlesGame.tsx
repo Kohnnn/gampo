@@ -43,6 +43,7 @@ import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { useWalletStore, walletStore } from '../../core/walletStore'
 import { PixiCaseReel, resolveCaseImageUrl, type CaseReelItem } from '../../engines/showcase/PixiCaseReel'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { Live2DTableHost, type TableHostMood } from '../../ui/Live2DTableHost'
 
 // ---------------------------------------------------------------------------
 // Constants & Types
@@ -1109,18 +1110,48 @@ export function CaseBattlesGame() {
   const activeRoundCase = cart[activeRoundIdx] ?? cart[0] ?? FALLBACK_CASES[0]
   const spinDurationMs = reducedMotion ? 360 : turboMode ? 1150 : 2350
 
+  const isFinalRoundActive = isRunning && cart.length > 0 && activeRoundIdx >= cart.length - 1
+
+  const hostMood: TableHostMood = useMemo(() => {
+    if (isFinalRoundActive) return 'tension'
+    if (isRunning) return 'deal'
+    if (phase === 'finished' && settlement) {
+      if (settlement.humanWon) {
+        const mult = entryCostGc > 0 ? settlement.humanPayoutGc / entryCostGc : 0
+        return mult >= 3 ? 'bigwin' : 'win'
+      }
+      return 'bust'
+    }
+    return 'idle'
+  }, [entryCostGc, isFinalRoundActive, isRunning, phase, settlement])
+
+  const hostCallout = useMemo(() => {
+    if (isFinalRoundActive) return 'FINAL CASE DECIDER!'
+    if (isRunning) return 'UNBOXING POT LIVE!'
+    if (phase === 'finished' && settlement) {
+      if (settlement.humanWon) {
+        const mult = entryCostGc > 0 ? settlement.humanPayoutGc / entryCostGc : 0
+        return mult >= 3
+          ? `VAULT JACKPOT! SWEPT ${formatCredits(settlement.totalPotGc)} POT!`
+          : `ARENA WIN! CLAIMED ${formatCredits(settlement.humanPayoutGc)} POT!`
+      }
+      return 'OPPONENT SWEPT — REMATCH!'
+    }
+    return 'LOAD CASES & CHALLENGE!'
+  }, [entryCostGc, isFinalRoundActive, isRunning, phase, settlement])
+
   return (
     <GameWorkspace game={GAME_SLUG} hideBetDock results={results}>
-      <div className="relative flex w-full flex-col gap-3 overflow-x-clip text-slate-100">
+      <div className="relative flex w-full min-w-0 max-w-full flex-col gap-3 overflow-x-clip text-slate-100">
         {/* TOP ARENA HEADER BAR */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-400/25 bg-gradient-to-r from-[#0b1322] via-[#101829] to-[#1c1020] p-3 shadow-[0_12px_32px_rgba(0,0,0,0.45)]">
-          <div className="flex items-center gap-2.5">
+        <div className="flex w-full min-w-0 max-w-full flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-400/25 bg-gradient-to-r from-[#0b1322] via-[#101829] to-[#1c1020] p-3 shadow-[0_12px_32px_rgba(0,0,0,0.45)]">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
             <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-amber-400/45 bg-gradient-to-br from-amber-500/25 to-rose-500/25 text-amber-300 shadow-[0_0_16px_rgba(245,158,11,0.28)]">
               <Swords className="h-5 w-5" />
             </div>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5">
-                <h2 className="text-sm font-black tracking-tight text-white sm:text-base">
+                <h2 className="truncate text-sm font-black tracking-tight text-white sm:text-base">
                   CS2 Case Battles Arena
                 </h2>
                 <span className="rounded-full border border-emerald-400/45 bg-emerald-500/15 px-2 py-0.5 text-[9.5px] font-black uppercase tracking-wider text-emerald-300">
@@ -1133,18 +1164,28 @@ export function CaseBattlesGame() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 text-xs font-black tabular-nums">
-            <div className="rounded-xl border border-white/10 bg-slate-950/70 px-3 py-1.5">
-              <span className="block text-[9px] uppercase tracking-wider text-slate-400">Entry</span>
-              <span className="text-white">{formatCredits(entryCostGc)}</span>
-            </div>
-            <div className="rounded-xl border border-amber-400/35 bg-amber-500/12 px-3 py-1.5">
-              <span className="block text-[9px] uppercase tracking-wider text-amber-300">
-                {phase === 'lobby' ? 'Est. Pot' : 'Live Pot'}
-              </span>
-              <span className="text-amber-200">
-                {formatCredits(phase === 'lobby' ? estimatedPotGc : liveTotalPotGc)}
-              </span>
+          <div className="flex w-full min-w-0 max-w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-end">
+            <Live2DTableHost
+              hostId="vault"
+              mood={hostMood}
+              callout={hostCallout}
+              compact
+              className="w-full min-w-0 max-w-full sm:w-auto sm:max-w-[290px]"
+            />
+
+            <div className="flex flex-wrap items-center gap-2 text-xs font-black tabular-nums">
+              <div className="rounded-xl border border-white/10 bg-slate-950/70 px-3 py-1.5">
+                <span className="block text-[9px] uppercase tracking-wider text-slate-400">Entry</span>
+                <span className="text-white">{formatCredits(entryCostGc)}</span>
+              </div>
+              <div className="rounded-xl border border-amber-400/35 bg-amber-500/12 px-3 py-1.5">
+                <span className="block text-[9px] uppercase tracking-wider text-amber-300">
+                  {phase === 'lobby' ? 'Est. Pot' : 'Live Pot'}
+                </span>
+                <span className="text-amber-200">
+                  {formatCredits(phase === 'lobby' ? estimatedPotGc : liveTotalPotGc)}
+                </span>
+              </div>
             </div>
           </div>
         </div>

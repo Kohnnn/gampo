@@ -24,6 +24,7 @@ import {
   Zap,
 } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { Live2DTableHost, type TableHostMood } from '../../ui/Live2DTableHost'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { getGame } from '../../core/catalog'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
@@ -2014,6 +2015,63 @@ export function LeverageArenaGame() {
     }
   }, [positionSnapshots])
 
+  const { hostMood, hostCallout } = useMemo<{ hostMood: TableHostMood; hostCallout: string }>(() => {
+    if (positions.length > 0) {
+      const underMarginPressure =
+        positionSnapshots.some(
+          ({ pos, metrics }) => pos.margin > 0 && metrics.unrealizedPnl <= -0.4 * pos.margin,
+        ) ||
+        (aggregateStats.totalMargin > 0 &&
+          aggregateStats.totalPnl <= -0.4 * aggregateStats.totalMargin)
+
+      if (underMarginPressure) {
+        return {
+          hostMood: 'tension',
+          hostCallout: 'MARGIN PRESSURE — WATCH LIQ!',
+        }
+      }
+      return {
+        hostMood: 'deal',
+        hostCallout: `${positions.length} LIVE POS · ${asset.shortLabel}`,
+      }
+    }
+
+    const latestTrade = tradeTape[0]
+    if (latestTrade) {
+      if (latestTrade.margin > 0 && latestTrade.pnl >= latestTrade.margin * 2) {
+        return {
+          hostMood: 'bigwin',
+          hostCallout: `MEGA +${Math.round(latestTrade.roiPct)}% · ${latestTrade.leverage}× ${latestTrade.assetId}!`,
+        }
+      }
+      if (latestTrade.pnl > 0) {
+        return {
+          hostMood: 'win',
+          hostCallout: `LOCKED +${Math.round(latestTrade.roiPct)}% · ${latestTrade.assetId}!`,
+        }
+      }
+      return {
+        hostMood: 'bust',
+        hostCallout:
+          latestTrade.reason === 'liquidated'
+            ? `LIQUIDATED ON ${latestTrade.assetId} — RELOAD!`
+            : `STOPPED OUT ON ${latestTrade.assetId} — NEXT SETUP!`,
+      }
+    }
+
+    return {
+      hostMood: 'idle',
+      hostCallout: 'UP TO 1000× LIVE HYBRID DESK!',
+    }
+  }, [
+    aggregateStats.totalMargin,
+    aggregateStats.totalPnl,
+    asset.shortLabel,
+    positionSnapshots,
+    positions.length,
+    tradeTape,
+  ])
+
   const changeMargin = useCallback(
     (nextVal: number) => {
       if (!Number.isFinite(nextVal)) {
@@ -2412,7 +2470,7 @@ export function LeverageArenaGame() {
       results={results}
       turboMode={turboMode}
     >
-      <div className="mx-auto flex w-full max-w-[1380px] min-w-0 flex-col gap-2 lg:gap-2.5">
+      <div className="mx-auto flex w-full max-w-[1380px] min-w-0 flex-col gap-2 overflow-x-clip lg:gap-2.5">
         {/* Mobile (< lg) Compact Horizontal Asset Chips Strip */}
         <div
           role="tablist"
@@ -3073,7 +3131,31 @@ export function LeverageArenaGame() {
           </section>
 
           {/* RIGHT: Live 60fps Canvas Price Arena + Multi-Position Strip + Closed Trade Tape */}
-          <div className="order-1 flex min-w-0 flex-col gap-2 lg:order-2 lg:gap-2.5">
+          <div className="order-1 flex min-w-0 max-w-full flex-col gap-2 overflow-x-clip lg:order-2 lg:gap-2.5">
+            {/* Compact Aurelia Vault Host Stage Bar */}
+            <div className="order-1 flex min-w-0 max-w-full flex-wrap items-center justify-between gap-2 overflow-x-clip rounded-2xl border border-amber-400/25 bg-gradient-to-r from-[#1a1408]/95 via-[var(--bg-panel)]/95 to-[#0b1320]/95 px-2.5 py-1.5 shadow-[0_10px_24px_rgba(0,0,0,0.38)]">
+              <div className="min-w-0 flex-1">
+                <Live2DTableHost hostId="vault" mood={hostMood} callout={hostCallout} compact />
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5 text-[10px] font-black uppercase tracking-wider tabular-nums">
+                <span className="rounded-full border border-amber-400/35 bg-amber-400/12 px-2 py-0.5 text-amber-200">
+                  {leverage}× {asset.shortLabel}
+                </span>
+                {positions.length > 0 && (
+                  <span
+                    className={`rounded-full border px-2 py-0.5 ${
+                      aggregateStats.totalPnl >= 0
+                        ? 'border-[#00e701]/45 bg-[#00e701]/15 text-[#86efac]'
+                        : 'border-rose-400/45 bg-rose-500/15 text-rose-200'
+                    }`}
+                  >
+                    {aggregateStats.roiPct >= 0 ? '+' : ''}
+                    {aggregateStats.roiPct.toFixed(0)}%
+                  </span>
+                )}
+              </div>
+            </div>
+
             {/* Price Ticker & Chart Display Controls */}
             <div className="order-1 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-2">
               <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">

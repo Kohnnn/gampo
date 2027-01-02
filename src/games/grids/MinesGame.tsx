@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Crosshair, Flame, Grid2x2, Orbit, Plus, Shuffle, Sparkles } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace, AutoStrategyPanel } from '../../ui'
+import { Live2DTableHost, type TableHostMood } from '../../ui/Live2DTableHost'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { PixiGridBackdrop, type PixiGridBackdropHandle } from '../../engines/grid'
 import { nextInt, shuffle } from '../../core/rng'
@@ -926,6 +927,56 @@ export function MinesGame() {
         ? 'border-amber-400/55 bg-amber-500/18 text-amber-200'
         : 'border-rose-500/55 bg-rose-500/20 text-rose-200'
 
+  const minesWinStreak = useMemo(() => {
+    let streak = 0
+    for (const item of results) {
+      if (item.won) streak += 1
+      else break
+    }
+    return streak
+  }, [results])
+
+  const { hostMood, hostCallout } = useMemo<{ hostMood: TableHostMood; hostCallout: string }>(() => {
+    if (inRound) {
+      if (picks >= 4) {
+        return {
+          hostMood: 'tension',
+          hostCallout: `${picks} GEMS DEEP · ${multiplier.toFixed(2)}×!`,
+        }
+      }
+      return {
+        hostMood: 'deal',
+        hostCallout: `VAULT OPEN · ${picks} GEMS`,
+      }
+    }
+
+    if (lastOutcome) {
+      if (lastOutcome.won) {
+        const cashedMult = winBanner?.multiplier ?? results[0]?.multiplier ?? 1
+        const streakTag = minesWinStreak >= 2 ? ` · ${minesWinStreak} STREAK!` : ''
+        if (cashedMult >= 5) {
+          return {
+            hostMood: 'bigwin',
+            hostCallout: `VAULT CRACKED ${cashedMult.toFixed(2)}×${streakTag}`,
+          }
+        }
+        return {
+          hostMood: 'win',
+          hostCallout: `CASHED ${cashedMult.toFixed(2)}×${streakTag}`,
+        }
+      }
+      return {
+        hostMood: 'bust',
+        hostCallout: 'MINE DETONATED — FRESH BOARD!',
+      }
+    }
+
+    return {
+      hostMood: 'idle',
+      hostCallout: 'PICK YOUR SAFE TILES!',
+    }
+  }, [inRound, lastOutcome, minesWinStreak, multiplier, picks, results, winBanner])
+
   return (
     <GameWorkspace
       game="mines"
@@ -1111,6 +1162,18 @@ export function MinesGame() {
       }
     >
       <div className="relative mx-auto flex w-full min-w-0 max-w-[520px] flex-col items-center justify-center gap-2.5 overflow-x-clip py-1">
+        {/* Compact Aurelia Vault Host Top Bar */}
+        <div className="relative z-20 flex w-full min-w-0 max-w-[476px] flex-wrap items-center justify-between gap-2 overflow-x-clip rounded-2xl border border-amber-400/30 bg-gradient-to-r from-[#1a1409]/95 via-[#131924]/95 to-[#1a1409]/95 px-2.5 py-1.5 shadow-[0_8px_22px_rgba(0,0,0,0.4)]">
+          <div className="min-w-0 flex-1">
+            <Live2DTableHost hostId="vault" mood={hostMood} callout={hostCallout} compact />
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5 text-[10px] font-black uppercase tracking-wider tabular-nums">
+            <span className="rounded-full border border-amber-400/35 bg-amber-400/12 px-2 py-0.5 text-amber-200">
+              {gridConfig.label} · {bombCount}M
+            </span>
+          </div>
+        </div>
+
         {/* High-Visibility NEXT Multiplier, Grid Selector & Safe % HUD Pill directly above the vault */}
         <div
           aria-live="polite"

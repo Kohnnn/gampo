@@ -7164,6 +7164,357 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       }
     }
 
+    const triggerMascotReaction = (state: 'attack' | MascotMood, durationMs = 650) => {
+      if (state === 'attack') {
+        triggerMascotAttackUi(false, undefined, durationMs)
+      } else {
+        pushMascotMood(state, durationMs)
+      }
+    }
+
+    /**
+     * Bespoke PixiJS Heroine-to-Reel Synergy Attack VFX sweeping from the right-wing
+     * Live2D heroine anchor onto active cascade and feature cells on `particles`.
+     */
+    const spawnHeroineSynergyAttack = (
+      kind: 'jade-fan-sweep' | 'prism-laser-cascade' | 'obsidian-crystal-shockwave',
+      targetCells: Array<[number, number]>,
+      heights: number[],
+    ) => {
+      if (targetCells.length === 0) return
+      const isReduced = reducedMotionRef.current
+      const pScale = perfProfileRef.current.particleScale * (isReduced ? 0.4 : 1)
+      const originX = frameX + frameW + 18
+      const originY = frameY + frameH * 0.42
+
+      const deduped: Array<[number, number]> = []
+      const seen = new Set<string>()
+      const maxTargets = isReduced ? 4 : 8
+      for (const [rawCol, rawRow] of targetCells) {
+        const col = Math.max(0, Math.min(template.reels - 1, rawCol))
+        const maxRow = Math.max(0, (heights[col] ?? template.rows) - 1)
+        const row = Math.max(0, Math.min(maxRow, rawRow))
+        const key = `${col}:${row}`
+        if (seen.has(key)) continue
+        seen.add(key)
+        deduped.push([col, row])
+        if (deduped.length >= maxTargets) break
+      }
+      if (deduped.length === 0) return
+
+      const avgCol = deduped.reduce((sum, [c]) => sum + c, 0) / deduped.length
+      const avgRow = deduped.reduce((sum, [, r]) => sum + r, 0) / deduped.length
+      aimMascotAtCellRef.current(avgCol, avgRow, heights[Math.round(avgCol)] ?? template.rows, 860)
+
+      const flarePrimary =
+        kind === 'jade-fan-sweep'
+          ? 0x34d399
+          : kind === 'prism-laser-cascade'
+            ? 0x38bdf8
+            : 0xf97316
+      const flareSecondary =
+        kind === 'jade-fan-sweep'
+          ? 0xffd43b
+          : kind === 'prism-laser-cascade'
+            ? 0xe879f9
+            : 0xfbbf24
+
+      // Heroine anchor energy release flare
+      const originFlare = new Graphics()
+      originFlare.circle(0, 0, 18)
+      originFlare.fill({ color: flarePrimary, alpha: 0.34 })
+      originFlare.circle(0, 0, 11)
+      originFlare.stroke({ color: flareSecondary, width: 2.6, alpha: 0.95 })
+      originFlare.position.set(originX, originY)
+      particles.addChild(originFlare)
+      pushBurstParticle({
+        gfx: originFlare,
+        vx: 0,
+        vy: 0,
+        life: 0,
+        maxLife: 0.34,
+        gravity: 0,
+        isRing: true,
+      })
+
+      if (kind === 'jade-fan-sweep') {
+        // 5 curved emerald & 24K gold silk fan energy ribbons sweeping from heroine anchor to targets
+        const ribbonCount = 5
+        for (let r = 0; r < ribbonCount; r += 1) {
+          const [col, row] = deduped[r % deduped.length]
+          const { cx, cy } = getCellCenter(col, row, heights)
+          const fanOffset = (r - 2) * 34
+          const ctrlX = (originX + cx) * 0.5 + (r - 2) * 14
+          const ctrlY = (originY + cy) * 0.5 + fanOffset - 26
+          const ribbonColor = r % 2 === 0 ? 0x34d399 : 0xffd43b
+          const accentColor = r % 2 === 0 ? 0xffd43b : 0x34d399
+
+          const ribbon = new Graphics()
+          ribbon.moveTo(originX, originY + (r - 2) * 4)
+          ribbon.quadraticCurveTo(ctrlX, ctrlY, cx, cy)
+          ribbon.stroke({ color: ribbonColor, width: 10.5, alpha: 0.34, cap: 'round' })
+          ribbon.moveTo(originX, originY + (r - 2) * 4)
+          ribbon.quadraticCurveTo(ctrlX, ctrlY, cx, cy)
+          ribbon.stroke({ color: accentColor, width: 4.2, alpha: 0.88, cap: 'round' })
+          ribbon.moveTo(originX, originY + (r - 2) * 4)
+          ribbon.quadraticCurveTo(ctrlX, ctrlY, cx, cy)
+          ribbon.stroke({ color: 0xfffbeb, width: 1.6, alpha: 0.96, cap: 'round' })
+          particles.addChild(ribbon)
+          pushBurstParticle({
+            gfx: ribbon,
+            vx: isReduced ? 0 : -18,
+            vy: isReduced ? 0 : (r - 2) * 7,
+            life: 0,
+            maxLife: 0.44 + r * 0.025,
+            gravity: 0,
+          })
+        }
+
+        // Floating jade-gold lotus petals sweeping along trajectories + emerald-gold impact rings at every target cell
+        const petalsPerTarget = isReduced ? 2 : Math.max(3, Math.round(5 * pScale))
+        for (let tIdx = 0; tIdx < deduped.length; tIdx += 1) {
+          const [col, row] = deduped[tIdx]
+          const { cx, cy, dynH } = getCellCenter(col, row, heights)
+          const dx = cx - originX
+          const dy = cy - originY
+
+          const impactRing = new Graphics()
+          const ringR = Math.min(cellW, dynH) * 0.32
+          impactRing.circle(0, 0, ringR)
+          impactRing.stroke({ color: 0xffd43b, width: 3.6, alpha: 0.98 })
+          impactRing.circle(0, 0, ringR * 0.64)
+          impactRing.stroke({ color: 0x34d399, width: 2.4, alpha: 0.94 })
+          impactRing.position.set(cx, cy)
+          particles.addChild(impactRing)
+          pushBurstParticle({
+            gfx: impactRing,
+            vx: 0,
+            vy: 0,
+            life: 0,
+            maxLife: 0.38,
+            gravity: 0,
+            isRing: true,
+          })
+
+          for (let i = 0; i < petalsPerTarget; i += 1) {
+            const u1 = deterministicUnit(col * 31 + row * 19 + tIdx * 13 + i * 7 + 3)
+            const u2 = deterministicUnit(col * 17 + row * 29 + tIdx * 11 + i * 23 + 9)
+            const tPos = 0.25 + u1 * 0.65
+            const px = originX + dx * tPos + (u2 - 0.5) * 26
+            const py = originY + dy * tPos - Math.sin(tPos * Math.PI) * 28 + (u1 - 0.5) * 18
+            const petal = new Graphics()
+            const pw = 5.2 + (i % 3) * 1.4
+            const ph = 2.8 + (i % 2) * 1.1
+            petal.poly([0, -ph, pw, 0, 0, ph, -pw * 0.72, 0])
+            petal.fill({ color: i % 3 === 0 ? 0xffd43b : i % 2 === 0 ? 0x34d399 : 0xfffbeb, alpha: 0.96 })
+            petal.stroke({ color: 0xfffbeb, width: 0.7, alpha: 0.85 })
+            petal.position.set(px, py)
+            petal.rotation = Math.atan2(dy, dx) + (u2 - 0.5) * 0.9
+            particles.addChild(petal)
+            pushBurstParticle({
+              gfx: petal,
+              vx: dx * (0.42 + u1 * 0.35),
+              vy: dy * (0.42 + u1 * 0.35) - 24 + (u2 - 0.5) * 32,
+              life: 0,
+              maxLife: 0.44 + u2 * 0.16,
+              gravity: 85,
+              rotSpeed: (i % 2 === 0 ? 1 : -1) * (5.5 + u1 * 5),
+            })
+          }
+        }
+        return
+      }
+
+      if (kind === 'prism-laser-cascade') {
+        // Multi-spectral neon cyan, magenta & gold prismatic laser beams + holographic star sparks + diamond pulse rings
+        const sparksPerTarget = isReduced ? 2 : Math.max(4, Math.round(7 * pScale))
+        for (let tIdx = 0; tIdx < deduped.length; tIdx += 1) {
+          const [col, row] = deduped[tIdx]
+          const { cx, cy, dynH } = getCellCenter(col, row, heights)
+          const dx = cx - originX
+          const dy = cy - originY
+          const dist = Math.max(1, Math.hypot(dx, dy))
+          const nx = -dy / dist
+          const ny = dx / dist
+
+          // Chromatic split prismatic laser beam
+          const beam = new Graphics()
+          beam.moveTo(originX, originY)
+          beam.lineTo(cx, cy)
+          beam.stroke({ color: 0x38bdf8, width: 9.5, alpha: 0.28, cap: 'round' })
+          beam.moveTo(originX + nx * 2.4, originY + ny * 2.4)
+          beam.lineTo(cx + nx * 2.4, cy + ny * 2.4)
+          beam.stroke({ color: 0x38bdf8, width: 3.1, alpha: 0.92, cap: 'round' })
+          beam.moveTo(originX - nx * 2.4, originY - ny * 2.4)
+          beam.lineTo(cx - nx * 2.4, cy - ny * 2.4)
+          beam.stroke({ color: 0xe879f9, width: 3.1, alpha: 0.92, cap: 'round' })
+          beam.moveTo(originX, originY)
+          beam.lineTo(cx, cy)
+          beam.stroke({ color: 0xfef08a, width: 1.9, alpha: 0.98, cap: 'round' })
+          particles.addChild(beam)
+          pushBurstParticle({
+            gfx: beam,
+            vx: 0,
+            vy: 0,
+            life: 0,
+            maxLife: 0.36 + (tIdx % 3) * 0.04,
+            gravity: 0,
+          })
+
+          // Diamond pulse ring at target cell
+          const diamond = new Graphics()
+          const dR = Math.min(cellW, dynH) * 0.36
+          diamond.poly([0, -dR, dR, 0, 0, dR, -dR, 0])
+          diamond.stroke({ color: 0x38bdf8, width: 3.4, alpha: 0.98 })
+          diamond.poly([0, -dR * 0.62, dR * 0.62, 0, 0, dR * 0.62, -dR * 0.62, 0])
+          diamond.stroke({ color: 0xe879f9, width: 2.2, alpha: 0.94 })
+          diamond.circle(0, 0, dR * 0.22)
+          diamond.fill({ color: 0xfef08a, alpha: 0.85 })
+          diamond.position.set(cx, cy)
+          particles.addChild(diamond)
+          pushBurstParticle({
+            gfx: diamond,
+            vx: 0,
+            vy: 0,
+            life: 0,
+            maxLife: 0.38,
+            gravity: 0,
+            isRing: true,
+          })
+
+          // Holographic 4-point star refraction sparks
+          for (let i = 0; i < sparksPerTarget; i += 1) {
+            const u1 = deterministicUnit(col * 37 + row * 13 + tIdx * 17 + i * 11 + 5)
+            const u2 = deterministicUnit(col * 19 + row * 23 + tIdx * 7 + i * 29 + 1)
+            const angle = (Math.PI * 2 * i) / sparksPerTarget + (u1 - 0.5) * 0.35
+            const spd = 82 + u2 * 124
+            const star = new Graphics()
+            const sr = 3.4 + (i % 3) * 1.4
+            star.poly([
+              0, -sr,
+              sr * 0.32, -sr * 0.32,
+              sr, 0,
+              sr * 0.32, sr * 0.32,
+              0, sr,
+              -sr * 0.32, sr * 0.32,
+              -sr, 0,
+              -sr * 0.32, -sr * 0.32,
+            ])
+            const starColor = i % 3 === 0 ? 0x38bdf8 : i % 3 === 1 ? 0xe879f9 : 0xfef08a
+            star.fill({ color: starColor, alpha: 0.98 })
+            star.stroke({ color: 0xffffff, width: 0.7, alpha: 0.85 })
+            star.position.set(cx, cy)
+            particles.addChild(star)
+            pushBurstParticle({
+              gfx: star,
+              vx: Math.cos(angle) * spd,
+              vy: Math.sin(angle) * spd - 26,
+              life: 0,
+              maxLife: 0.38 + u1 * 0.16,
+              gravity: 130,
+              rotSpeed: (i % 2 === 0 ? 1 : -1) * (8 + u2 * 8),
+            })
+          }
+        }
+        return
+      }
+
+      // 'obsidian-crystal-shockwave': molten-orange, amber & dark obsidian crystal lances + volcanic shockwaves + ember sparks
+      const embersPerTarget = isReduced ? 2 : Math.max(4, Math.round(7 * pScale))
+      for (let tIdx = 0; tIdx < deduped.length; tIdx += 1) {
+        const [col, row] = deduped[tIdx]
+        const { cx, cy, dynH } = getCellCenter(col, row, heights)
+        const dx = cx - originX
+        const dy = cy - originY
+        const angle = Math.atan2(dy, dx)
+
+        // Molten crystal lance trajectory trail
+        const trail = new Graphics()
+        trail.moveTo(originX, originY)
+        trail.lineTo(cx, cy)
+        trail.stroke({ color: 0xf97316, width: 10, alpha: 0.32, cap: 'round' })
+        trail.moveTo(originX, originY)
+        trail.lineTo(cx, cy)
+        trail.stroke({ color: 0xfbbf24, width: 3.2, alpha: 0.92, cap: 'round' })
+        particles.addChild(trail)
+        pushBurstParticle({
+          gfx: trail,
+          vx: 0,
+          vy: 0,
+          life: 0,
+          maxLife: 0.38 + (tIdx % 3) * 0.04,
+          gravity: 0,
+        })
+
+        // Flying dark obsidian crystal lance edged in molten amber
+        const lance = new Graphics()
+        lance.poly([14, 0, -4, -5.2, -14, 0, -4, 5.2])
+        lance.fill({ color: 0x1c1917, alpha: 0.98 })
+        lance.stroke({ color: 0xfbbf24, width: 1.8, alpha: 0.98 })
+        lance.position.set(originX + dx * 0.35, originY + dy * 0.35)
+        lance.rotation = angle
+        particles.addChild(lance)
+        pushBurstParticle({
+          gfx: lance,
+          vx: dx * 1.45,
+          vy: dy * 1.45,
+          life: 0,
+          maxLife: 0.34,
+          gravity: 0,
+        })
+
+        // Expanding volcanic shockwave ring at target cell
+        const shockwave = new Graphics()
+        const sR = Math.min(cellW, dynH) * 0.38
+        shockwave.circle(0, 0, sR)
+        shockwave.fill({ color: 0x1c1917, alpha: 0.28 })
+        shockwave.stroke({ color: 0xf97316, width: 4.4, alpha: 0.98 })
+        shockwave.circle(0, 0, sR * 0.64)
+        shockwave.stroke({ color: 0xfbbf24, width: 2.6, alpha: 0.96 })
+        shockwave.position.set(cx, cy)
+        particles.addChild(shockwave)
+        pushBurstParticle({
+          gfx: shockwave,
+          vx: 0,
+          vy: 0,
+          life: 0,
+          maxLife: 0.42,
+          gravity: 0,
+          isRing: true,
+        })
+
+        // Volcanic ember & obsidian shard sparks
+        for (let i = 0; i < embersPerTarget; i += 1) {
+          const u1 = deterministicUnit(col * 41 + row * 17 + tIdx * 19 + i * 13 + 7)
+          const u2 = deterministicUnit(col * 23 + row * 31 + tIdx * 11 + i * 7 + 2)
+          const eAngle = (Math.PI * 2 * i) / embersPerTarget + (u1 - 0.5) * 0.4
+          const spd = 95 + u2 * 140
+          const ember = new Graphics()
+          const ew = 3.2 + (i % 3) * 1.5
+          const eh = 2.4 + (i % 2) * 1.2
+          if (i % 3 === 0) {
+            ember.poly([-ew, -eh * 0.6, ew * 0.8, -eh, ew, eh * 0.7, -ew * 0.5, eh])
+            ember.fill({ color: 0x27272a, alpha: 0.98 })
+            ember.stroke({ color: 0xf97316, width: 1.1, alpha: 0.95 })
+          } else {
+            ember.circle(0, 0, 2.2 + (i % 3) * 0.9)
+            ember.fill({ color: i % 2 === 0 ? 0xf97316 : 0xfbbf24, alpha: 0.98 })
+          }
+          ember.position.set(cx, cy)
+          particles.addChild(ember)
+          pushBurstParticle({
+            gfx: ember,
+            vx: Math.cos(eAngle) * spd,
+            vy: Math.sin(eAngle) * spd - 52,
+            life: 0,
+            maxLife: 0.44 + u1 * 0.18,
+            gravity: 310,
+            rotSpeed: (i % 2 === 0 ? 1 : -1) * (9 + u2 * 7),
+          })
+        }
+      }
+    }
+
     // Part 2: Floating `+{payout} GC` payline showcase pill directly over the center cell of the active payline
     const updateLinePayoutPill = (
       win: SlotEvaluation['wins'][number] | null,
@@ -7492,20 +7843,32 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         let extraLaunched = 0
         const stagger = speed === 'turbo' ? 0.08 : 0.14
         if (result.jumpingWilds && result.jumpingWilds.length > 0 && result.totalPayout > 0) {
+          const prismTargets: Array<[number, number]> = []
           for (const jw of result.jumpingWilds) {
             if (jw.multiplier < 2 && jw.hops === 0) continue
             const { cx, cy } = getCellCenter(jw.col, jw.row, heights)
             spawnWingedOrb(cx, cy, jw.multiplier, 0x38bdf8, extraLaunched * stagger, speed === 'turbo' ? 0.38 : 0.58, extraLaunched)
             spawnRadialSparks(cx, cy, 8, 0x38bdf8, 0xe879f9)
+            prismTargets.push([jw.col, jw.row])
             extraLaunched += 1
+          }
+          if (template.id === 'prism-pop' && prismTargets.length > 0) {
+            spawnHeroineSynergyAttack('prism-laser-cascade', prismTargets, heights)
+            triggerMascotReaction('attack', 660)
           }
         }
         if (result.xbombDetonations && result.xbombDetonations.length > 0) {
+          const xbombTargets: Array<[number, number]> = []
           for (const det of result.xbombDetonations) {
             const { cx, cy } = getCellCenter(det.col, det.row, heights)
             spawnWingedOrb(cx, cy, det.multAfter, 0xf97316, extraLaunched * stagger, speed === 'turbo' ? 0.38 : 0.58, extraLaunched)
             spawnRadialSparks(cx, cy, 10, 0xf97316, 0xfbbf24)
+            xbombTargets.push([det.col, det.row])
             extraLaunched += 1
+          }
+          if (template.id === 'obsidian-shatter' && xbombTargets.length > 0) {
+            spawnHeroineSynergyAttack('obsidian-crystal-shockwave', xbombTargets, heights)
+            triggerMascotReaction('attack', 680)
           }
         }
         if (result.goldWildFlips && result.goldWildFlips.length > 0 && result.lanternTrail) {
@@ -7522,6 +7885,11 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           )
           spawnRadialSparks(cx, cy, 10, 0xffd43b, 0x34d399)
           extraLaunched += 1
+          if (template.id === 'jade-qipao-ways') {
+            const flipTargets = result.goldWildFlips.map((f) => [f.col, f.row] as [number, number])
+            spawnHeroineSynergyAttack('jade-fan-sweep', flipTargets, heights)
+            triggerMascotReaction('attack', 660)
+          }
         }
         if (result.duelMultipliers && result.duelMultipliers.length > 0 && result.totalPayout > 0) {
           for (const dm of result.duelMultipliers) {
@@ -11768,11 +12136,27 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
               active.cascadeBurstPlayed.add(activeStepIdx)
               spawnCascadeShatterBurst(step.winningCells, heights)
               if (template.signatureMechanic === 'xbomb-row-shatter') {
-                const detRow = active.result.xbombDetonations?.[activeStepIdx]?.shatteredRow
+                const det = active.result.xbombDetonations?.[activeStepIdx]
+                const detRow = det?.shatteredRow
                 const targetRow =
                   detRow ?? Math.min((template.maxRows ?? 6) - 1, (template.minRows ?? 3) + activeStepIdx)
-                if (targetRow >= (template.minRows ?? 3) && targetRow < (active.result.unlockedRows ?? 6)) {
+                const rowShattered =
+                  targetRow >= (template.minRows ?? 3) && targetRow < (active.result.unlockedRows ?? 6)
+                if (rowShattered) {
                   spawnRowUnlockShatterBurst(targetRow)
+                }
+                if (template.id === 'obsidian-shatter' && (det || rowShattered)) {
+                  const shockTargets: Array<[number, number]> = []
+                  if (det) shockTargets.push([det.col, det.row])
+                  if (rowShattered) {
+                    for (let c = 0; c < template.reels; c += 2) {
+                      shockTargets.push([c, targetRow])
+                    }
+                  }
+                  if (shockTargets.length > 0) {
+                    spawnHeroineSynergyAttack('obsidian-crystal-shockwave', shockTargets, heights)
+                    triggerMascotReaction('attack', 680)
+                  }
                 }
               }
               if (template.signatureMechanic === 'gold-plated-ways' && active.result.goldWildFlips?.length) {
@@ -11781,6 +12165,23 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
                   .map((f) => [f.col, f.row] as [number, number])
                 if (stepFlips.length > 0) {
                   spawnGoldWildFlipBurst(stepFlips, heights)
+                  if (template.id === 'jade-qipao-ways') {
+                    spawnHeroineSynergyAttack('jade-fan-sweep', stepFlips, heights)
+                    triggerMascotReaction('attack', 660)
+                  }
+                }
+              }
+              if (
+                template.id === 'prism-pop' &&
+                (activeStepIdx >= 1 || (active.result.jumpingWilds?.length ?? 0) > 0)
+              ) {
+                const jwTargets: Array<[number, number]> =
+                  active.result.jumpingWilds?.map((jw) => [jw.col, jw.row] as [number, number]) ?? []
+                const prismCascadeTargets =
+                  jwTargets.length > 0 ? jwTargets : step.winningCells.slice(0, 6)
+                if (prismCascadeTargets.length > 0) {
+                  spawnHeroineSynergyAttack('prism-laser-cascade', prismCascadeTargets, heights)
+                  triggerMascotReaction('attack', 640)
                 }
               }
               if (step.stepPayout > 0 && step.winningCells.length > 0) {
@@ -13609,7 +14010,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             }}
           />
 
-          {/* Deterministic Floating Sparks behind Mascot (ZERO Math.random()) */}
+          {/* Deterministic Floating Sparks behind Mascot (seeded deterministicUnit) */}
           <div aria-hidden="true" className="pointer-events-none absolute inset-x-2 bottom-6 top-16 overflow-hidden">
             {MASCOT_IDLE_SPARKS.map((spark, idx) => (
               <span
@@ -13819,28 +14220,50 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           )}
 
           {beat4Skin.id === 'olympus-thunder' && (
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 600 320"
-              className="pointer-events-none absolute inset-0 h-full w-full opacity-70"
-            >
-              <path
-                d="M78 12 L52 108 L86 108 L44 238"
-                fill="none"
-                stroke="#38bdf8"
-                strokeWidth="3.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
+            <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden opacity-75">
+              {/* Subtle high-voltage ambient flash glow */}
+              <div
+                className="absolute inset-0"
+                style={{
+                  background:
+                    'radial-gradient(circle at 14% 38%, rgba(56, 189, 248, 0.24), transparent 38%), radial-gradient(circle at 86% 38%, rgba(251, 205, 91, 0.24), transparent 38%)',
+                }}
               />
-              <path
-                d="M522 14 L548 112 L514 112 L556 242"
-                fill="none"
-                stroke="#fbcd5b"
-                strokeWidth="3.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
+              {/* Left high-voltage cyan jagged lightning bolt */}
+              <div
+                className="absolute left-[7%] top-[4%] h-[76%] w-[12%] min-w-[44px] max-w-[78px]"
+                style={{
+                  filter:
+                    'drop-shadow(0 0 10px rgba(56, 189, 248, 0.92)) drop-shadow(0 0 22px rgba(56, 189, 248, 0.55))',
+                }}
+              >
+                <div
+                  className="h-full w-full"
+                  style={{
+                    background: 'linear-gradient(180deg, #e0f2fe 0%, #38bdf8 48%, rgba(56, 189, 248, 0.15) 100%)',
+                    clipPath:
+                      'polygon(58% 0%, 72% 0%, 40% 36%, 78% 36%, 22% 100%, 50% 46%, 20% 46%)',
+                  }}
+                />
+              </div>
+              {/* Right high-voltage gold jagged lightning bolt */}
+              <div
+                className="absolute right-[7%] top-[4%] h-[76%] w-[12%] min-w-[44px] max-w-[78px]"
+                style={{
+                  filter:
+                    'drop-shadow(0 0 10px rgba(251, 205, 91, 0.92)) drop-shadow(0 0 22px rgba(251, 205, 91, 0.55))',
+                }}
+              >
+                <div
+                  className="h-full w-full"
+                  style={{
+                    background: 'linear-gradient(180deg, #fffbeb 0%, #fbcd5b 48%, rgba(251, 205, 91, 0.15) 100%)',
+                    clipPath:
+                      'polygon(42% 0%, 28% 0%, 60% 36%, 22% 36%, 78% 100%, 50% 46%, 80% 46%)',
+                  }}
+                />
+              </div>
+            </div>
           )}
 
           {/* Rotating Radial Sunbeams behind Banner (Theme-tinted) */}

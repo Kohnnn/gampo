@@ -10,6 +10,7 @@ import {
   type PlinkoRows,
 } from '../../engines/showcase/PixiPlinkoBoard'
 import { BigWinOverlay, GameWorkspace, AutoStrategyPanel } from '../../ui'
+import { Live2DTableHost, type TableHostMood } from '../../ui/Live2DTableHost'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { nextFloat, nextRoll } from '../../core/rng'
 import { formatCredits, round2 } from '../../core/format'
@@ -760,6 +761,25 @@ export function PlinkoGame() {
     [bucketHits],
   )
 
+  const inFlightCount = inFlight
+  const lastMult = lastLanded?.multiplier ?? null
+
+  const hostMood: TableHostMood = useMemo(() => {
+    if (lastMult !== null && lastMult >= 10) return 'bigwin'
+    if (inFlightCount > 0) return 'deal'
+    if (lastMult !== null && lastMult >= 1.5) return 'win'
+    if (lastMult !== null && lastMult < 1) return 'bust'
+    return 'idle'
+  }, [inFlightCount, lastMult])
+
+  const hostCallout = useMemo(() => {
+    if (lastMult !== null && lastMult >= 10) return `EDGE JACKPOT ${lastMult}×!`
+    if (inFlightCount > 0) return `${inFlightCount} BALL${inFlightCount > 1 ? 'S' : ''} IN FLIGHT!`
+    if (lastMult !== null && lastMult >= 1.5) return `CLEAN ${lastMult}× DROP!`
+    if (lastMult !== null && lastMult < 1) return 'CENTER POCKET — DROP AGAIN!'
+    return 'AIM FOR THE OUTER EDGE!'
+  }, [inFlightCount, lastMult])
+
   const dockChildren = (
     <div className="space-y-3">
       {/* Risk Segmented Control */}
@@ -936,11 +956,11 @@ export function PlinkoGame() {
       betDockChildren={dockChildren}
     >
       <div className="mx-auto flex w-full max-w-4xl min-w-0 flex-col gap-2.5 overflow-x-clip">
-        {/* Top Harmonic Scale + In-Flight Barrage Telemetry Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)]/80 px-3 py-1.5">
-          <div className="flex items-center gap-2 text-[11px] font-extrabold text-[var(--text-secondary)]">
+        {/* Top Stage Header: Live2D Show Host + Harmonic Scale + In-Flight Barrage Telemetry Strip */}
+        <div className="flex w-full min-w-0 max-w-full flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)]/80 px-3 py-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 text-[11px] font-extrabold text-[var(--text-secondary)]">
             <Music2
-              className={`h-3.5 w-3.5 transition-colors ${
+              className={`h-3.5 w-3.5 shrink-0 transition-colors ${
                 activePegRow !== null ? 'text-[#00e701]' : 'text-[var(--text-muted)]'
               }`}
             />
@@ -970,74 +990,84 @@ export function PlinkoGame() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-black tabular-nums">
-            {/* Compact Multi-Ball Turbo Rain Pill (1× | 5× | 10×) */}
-            <div
-              data-plinko-turbo-rain="true"
-              role="group"
-              aria-label="Turbo Rain ball burst"
-              className="inline-flex items-center gap-0.5 rounded-full border border-amber-400/35 bg-[var(--bg-canvas)]/85 p-0.5"
-            >
-              <span className="hidden items-center gap-1 pl-2 pr-1 text-[9.5px] font-black uppercase tracking-wider text-amber-300 sm:inline-flex">
-                <Zap className="h-3 w-3" />
-                Rain
-              </span>
-              {BALL_BURSTS.map((burst) => {
-                const stakeNow = readDockStake('plinko', strategyStake)
-                const affordable = round2(stakeNow * burst) <= balance
-                const selected = balls === burst
-                return (
-                  <button
-                    key={`top-rain-${burst}`}
-                    type="button"
-                    aria-pressed={selected}
-                    disabled={!affordable}
-                    onClick={() => {
-                      playSound('click')
-                      triggerHaptic('tap')
-                      setBalls(burst)
-                      if (selected) {
-                        launchDrop(stakeNow, false, burst)
-                      }
-                    }}
-                    title={selected ? `Tap again to drop ${burst}× Turbo Rain` : `Select ${burst}× Turbo Rain`}
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-black transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 ${
-                      selected
-                        ? 'bg-amber-400 text-slate-950 shadow-[0_0_10px_rgba(251,191,36,0.45)]'
-                        : 'text-slate-300 hover:text-white'
-                    }`}
-                  >
-                    {burst}×
-                  </button>
-                )
-              })}
-            </div>
+          <div className="flex w-full min-w-0 max-w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-end">
+            <Live2DTableHost
+              hostId="gameshow"
+              mood={hostMood}
+              callout={hostCallout}
+              compact
+              className="w-full min-w-0 max-w-full sm:w-auto sm:max-w-[290px]"
+            />
 
-            {burstTelemetry && (
-              <span
-                data-plinko-burst-readout="true"
-                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10.5px] font-black tabular-nums ${
-                  burstTelemetry.totalReturn >= burstTelemetry.totalStake
-                    ? 'border-[#00e701]/50 bg-[#00e701]/14 text-[#86efac]'
-                    : 'border-cyan-400/40 bg-cyan-500/12 text-cyan-200'
-                }`}
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-black tabular-nums">
+              {/* Compact Multi-Ball Turbo Rain Pill (1× | 5× | 10×) */}
+              <div
+                data-plinko-turbo-rain="true"
+                role="group"
+                aria-label="Turbo Rain ball burst"
+                className="inline-flex items-center gap-0.5 rounded-full border border-amber-400/35 bg-[var(--bg-canvas)]/85 p-0.5"
               >
-                <span>
-                  {burstTelemetry.landedBalls}/{burstTelemetry.totalBalls}
+                <span className="hidden items-center gap-1 pl-2 pr-1 text-[9.5px] font-black uppercase tracking-wider text-amber-300 sm:inline-flex">
+                  <Zap className="h-3 w-3" />
+                  Rain
                 </span>
-                <span className="opacity-60">·</span>
-                <span>Ret {formatCredits(burstTelemetry.totalReturn)}</span>
+                {BALL_BURSTS.map((burst) => {
+                  const stakeNow = readDockStake('plinko', strategyStake)
+                  const affordable = round2(stakeNow * burst) <= balance
+                  const selected = balls === burst
+                  return (
+                    <button
+                      key={`top-rain-${burst}`}
+                      type="button"
+                      aria-pressed={selected}
+                      disabled={!affordable}
+                      onClick={() => {
+                        playSound('click')
+                        triggerHaptic('tap')
+                        setBalls(burst)
+                        if (selected) {
+                          launchDrop(stakeNow, false, burst)
+                        }
+                      }}
+                      title={selected ? `Tap again to drop ${burst}× Turbo Rain` : `Select ${burst}× Turbo Rain`}
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-black transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 ${
+                        selected
+                          ? 'bg-amber-400 text-slate-950 shadow-[0_0_10px_rgba(251,191,36,0.45)]'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      {burst}×
+                    </button>
+                  )
+                })}
+              </div>
+
+              {burstTelemetry && (
+                <span
+                  data-plinko-burst-readout="true"
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10.5px] font-black tabular-nums ${
+                    burstTelemetry.totalReturn >= burstTelemetry.totalStake
+                      ? 'border-[#00e701]/50 bg-[#00e701]/14 text-[#86efac]'
+                      : 'border-cyan-400/40 bg-cyan-500/12 text-cyan-200'
+                  }`}
+                >
+                  <span>
+                    {burstTelemetry.landedBalls}/{burstTelemetry.totalBalls}
+                  </span>
+                  <span className="opacity-60">·</span>
+                  <span>Ret {formatCredits(burstTelemetry.totalReturn)}</span>
+                </span>
+              )}
+              {inFlight > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/50 bg-amber-400/15 px-2.5 py-0.5 text-amber-200">
+                  <Zap className={`h-3 w-3 ${reducedMotion ? '' : 'animate-pulse'}`} />
+                  <span>{inFlight} Live</span>
+                </span>
+              )}
+              <span className="rounded-full border border-white/10 bg-[var(--bg-canvas)]/70 px-2.5 py-0.5 text-[var(--text-muted)]">
+                {totalBucketDrops} Drops
               </span>
-            )}
-            {inFlight > 0 && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/50 bg-amber-400/15 px-2.5 py-0.5 text-amber-200">
-                <Zap className={`h-3 w-3 ${reducedMotion ? '' : 'animate-pulse'}`} />
-                <span>{inFlight} Live</span>
-              </span>
-            )}
-            <span className="rounded-full border border-white/10 bg-[var(--bg-canvas)]/70 px-2.5 py-0.5 text-[var(--text-muted)]">
-              {totalBucketDrops} Drops
-            </span>
+            </div>
           </div>
         </div>
 

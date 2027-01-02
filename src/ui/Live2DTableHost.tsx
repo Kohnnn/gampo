@@ -107,8 +107,8 @@ const HOST_PROFILES: Record<TableHostId, HostProfile> = {
   mahjong: {
     name: 'Mei-Ling',
     title: 'Jade Qipao Host',
-    mascotSrc: '/assets/games/hosts/host-mahjong-idle.webp?v=2160',
-    winPoseSrc: '/assets/games/hosts/host-mahjong-win.webp?v=2160',
+    mascotSrc: '/assets/games/hosts/host-mahjong-idle.webp?v=2180',
+    winPoseSrc: '/assets/games/hosts/host-mahjong-win.webp?v=2180',
     accentHex: '#34d399',
     secondaryHex: '#f5cf6b',
     surfaceBg:

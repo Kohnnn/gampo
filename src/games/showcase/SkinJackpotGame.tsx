@@ -41,6 +41,7 @@ import type { BetResult, CaseDrop, FairnessReceipt, GameSlug } from '../../core/
 import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { useWalletStore } from '../../core/walletStore'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { Live2DTableHost, type TableHostMood } from '../../ui/Live2DTableHost'
 
 // ---------------------------------------------------------------------------
 // Constants & Exported Types
@@ -820,6 +821,7 @@ export function SkinJackpotGame() {
     generateJackpotRivals(100, [], 'skin-jackpot:init:1'),
   )
   const [spinning, setSpinning] = useState(false)
+  const [spinNearEnd, setSpinNearEnd] = useState(false)
   const [wheelAngleRad, setWheelAngleRad] = useState(0)
   const [pointerKickRad, setPointerKickRad] = useState(0)
   const [settlement, setSettlement] = useState<JackpotSettlementState | null>(null)
@@ -1071,6 +1073,7 @@ export function SkinJackpotGame() {
 
     setSettlement(null)
     setBigWin(null)
+    setSpinNearEnd(false)
     spinningRef.current = true
     setSpinning(true)
     playSound('caseOpen')
@@ -1089,9 +1092,14 @@ export function SkinJackpotGame() {
 
     let lastCrossedSegmentId = activeSegment?.contenderId ?? ''
     let tickCount = 0
+    let tensionTriggered = false
 
     const animate = (now: number) => {
       const progress = Math.min(1, (now - startTs) / durationMs)
+      if (!tensionTriggered && progress >= 0.65) {
+        tensionTriggered = true
+        setSpinNearEnd(true)
+      }
       const eased = easeOutJackpot(progress)
       const currentAngle = startAngle + totalDeltaRad * eased
       wheelAngleRef.current = currentAngle
@@ -1203,6 +1211,7 @@ export function SkinJackpotGame() {
       setResults((prev) => [betResult, ...prev].slice(0, 15))
 
       spinningRef.current = false
+      setSpinNearEnd(false)
       setSpinning(false)
     }
 
@@ -1247,12 +1256,36 @@ export function SkinJackpotGame() {
     if (canSpin) runJackpotSpin()
   }, Boolean(bigWin) || canSpin || Boolean(settlement && !spinning))
 
+  const hostMood: TableHostMood = useMemo(() => {
+    if (spinning) return spinNearEnd ? 'tension' : 'deal'
+    if (settlement) {
+      if (settlement.won) {
+        const mult =
+          settlement.playerStakeGc > 0 ? settlement.totalPotGc / settlement.playerStakeGc : 0
+        return mult >= 3 ? 'bigwin' : 'win'
+      }
+      return 'bust'
+    }
+    return 'idle'
+  }, [settlement, spinNearEnd, spinning])
+
+  const hostCallout = useMemo(() => {
+    if (spinning) return 'JACKPOT WHEEL SPINNING!'
+    if (settlement?.won) {
+      return `POT SWEPT! ${formatCredits(settlement.totalPotGc)} CLAIMED!`
+    }
+    if (settlement && !settlement.won) {
+      return 'RIVAL TOOK THE POT — NEXT SPIN!'
+    }
+    return 'DEPOSIT SKINS TO CLAIM THE WHEEL!'
+  }, [settlement, spinning])
+
   return (
     <GameWorkspace game={GAME_SLUG} hideBetDock activeRound={spinning} results={results}>
-      <div className="flex w-full min-w-0 flex-col gap-3 overflow-x-clip text-slate-100">
+      <div className="flex w-full min-w-0 max-w-full flex-col gap-3 overflow-x-clip text-slate-100">
         {/* TOP JACKPOT TELEMETRY HEADER */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#00e701]/25 bg-gradient-to-r from-[#0b131d] via-[#101824] to-[#0d1c16] p-3 shadow-[0_12px_32px_rgba(0,0,0,0.45)]">
-          <div className="flex min-w-0 items-center gap-2.5">
+        <div className="flex w-full min-w-0 max-w-full flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#00e701]/25 bg-gradient-to-r from-[#0b131d] via-[#101824] to-[#0d1c16] p-3 shadow-[0_12px_32px_rgba(0,0,0,0.45)]">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
             <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-[#00e701]/45 bg-[#00e701]/15 text-[#00e701] shadow-[0_0_16px_rgba(0,231,1,0.25)]">
               <Crown className="h-5 w-5" />
             </div>
@@ -1271,24 +1304,34 @@ export function SkinJackpotGame() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 text-xs font-black tabular-nums">
-            <div className="rounded-xl border border-white/10 bg-[#0a1018] px-3 py-1.5">
-              <span className="block text-[9px] uppercase tracking-wider text-slate-400">Pot Value</span>
-              <span className="text-[#f5c451]">{formatCredits(totalPotGc)}</span>
+          <div className="flex w-full min-w-0 max-w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-end">
+            <Live2DTableHost
+              hostId="vault"
+              mood={hostMood}
+              callout={hostCallout}
+              compact
+              className="w-full min-w-0 max-w-full sm:w-auto sm:max-w-[290px]"
+            />
+
+            <div className="flex flex-wrap items-center gap-2 text-xs font-black tabular-nums">
+              <div className="rounded-xl border border-white/10 bg-[#0a1018] px-3 py-1.5">
+                <span className="block text-[9px] uppercase tracking-wider text-slate-400">Pot Value</span>
+                <span className="text-[#f5c451]">{formatCredits(totalPotGc)}</span>
+              </div>
+              <div className="rounded-xl border border-[#00e701]/35 bg-[#00e701]/10 px-3 py-1.5">
+                <span className="block text-[9px] uppercase tracking-wider text-[#00e701]">Your Odds</span>
+                <span className="text-[#00e701]">{playerWinPct.toFixed(2)}%</span>
+              </div>
+              <button
+                type="button"
+                disabled={spinning}
+                onClick={handleRefreshPot}
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-white/12 bg-[#121a26] px-3 text-xs font-extrabold text-slate-200 transition hover:border-[#00e701]/50 hover:text-white disabled:opacity-45"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${loadingCatalog ? 'animate-spin text-[#00e701]' : ''}`} />
+                <span>New Pot</span>
+              </button>
             </div>
-            <div className="rounded-xl border border-[#00e701]/35 bg-[#00e701]/10 px-3 py-1.5">
-              <span className="block text-[9px] uppercase tracking-wider text-[#00e701]">Your Odds</span>
-              <span className="text-[#00e701]">{playerWinPct.toFixed(2)}%</span>
-            </div>
-            <button
-              type="button"
-              disabled={spinning}
-              onClick={handleRefreshPot}
-              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-white/12 bg-[#121a26] px-3 text-xs font-extrabold text-slate-200 transition hover:border-[#00e701]/50 hover:text-white disabled:opacity-45"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${loadingCatalog ? 'animate-spin text-[#00e701]' : ''}`} />
-              <span>New Pot</span>
-            </button>
           </div>
         </div>
 
