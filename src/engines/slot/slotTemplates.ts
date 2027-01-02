@@ -625,6 +625,7 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     mechanicLabel: 'Hold & Win Collector',
     signatureMechanic: 'hold-and-win',
     engineStyle: 'fortune-3x3',
+    expandedWildAsset: '/assets/games/slots/mascots/vault-rush-wild-splash.webp',
     mascotName: 'Nyx',
     mascotTitle: 'Obsidian Phantom Thief',
     mascotDialogue: [
@@ -662,6 +663,7 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     mechanicFamily: 'collector',
     mechanicLabel: 'Fisherman Collector',
     signatureMechanic: 'collector-trail',
+    expandedWildAsset: '/assets/games/slots/mascots/river-catcher-wild-splash.webp',
     mascotName: 'Marina',
     mascotTitle: 'Emerald River Angler',
     mascotDialogue: [
@@ -699,6 +701,7 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     mechanicFamily: 'expanding-wilds',
     mechanicLabel: 'Sticky Wild Re-Spins',
     signatureMechanic: 'xnudge-express',
+    expandedWildAsset: '/assets/games/slots/mascots/dust-rail-wild-splash.webp',
     mascotName: 'Vesper',
     mascotTitle: 'Steampunk Rail Engineer',
     mascotDialogue: [
@@ -736,6 +739,7 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     mechanicFamily: 'expanding-wilds',
     mechanicLabel: 'Lightning Wild Reels',
     signatureMechanic: 'thunder-sync',
+    expandedWildAsset: '/assets/games/slots/mascots/storm-banner-wild-splash.webp',
     mascotName: 'Freya',
     mascotTitle: 'Tempest Thunder Valkyrie',
     mascotDialogue: [
@@ -811,6 +815,7 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     mechanicFamily: 'classic',
     mechanicLabel: 'Book Scatter Expand',
     signatureMechanic: 'book-expand',
+    expandedWildAsset: '/assets/games/slots/mascots/scarab-spin-wild-splash.webp',
     mascotName: 'Neferu',
     mascotTitle: 'Golden Nile Empress',
     mascotDialogue: [
@@ -847,6 +852,7 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     mechanicFamily: 'classic',
     mechanicLabel: 'Classic Bar Respins',
     signatureMechanic: 'vegas-wheel',
+    expandedWildAsset: '/assets/games/slots/mascots/bars-wild-splash.webp',
     mascotName: 'Celeste',
     mascotTitle: 'Velvet Vegas Showgirl',
     mascotDialogue: [
@@ -921,6 +927,7 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     mechanicFamily: 'expanding-wilds',
     mechanicLabel: 'Duel Multipliers 100×',
     signatureMechanic: 'duel-vs',
+    expandedWildAsset: '/assets/games/slots/mascots/wanted-revelation-wild-splash.webp',
     mascotName: 'Scarlett',
     mascotTitle: 'Crimson Outlaw Cowgirl',
     mascotDialogue: [
@@ -998,6 +1005,7 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     mechanicFamily: 'collector',
     mechanicLabel: 'Money Collector',
     signatureMechanic: 'collector-trail',
+    expandedWildAsset: '/assets/games/slots/mascots/bass-bayou-wild-splash.webp',
     mascotName: 'Savannah',
     mascotTitle: 'Lantern Bayou Siren',
     mascotDialogue: [
@@ -1035,6 +1043,7 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     mechanicFamily: 'tumble',
     mechanicLabel: 'Tumble Cascade',
     signatureMechanic: 'sandstorm-chain',
+    expandedWildAsset: '/assets/games/slots/mascots/mummy-cascade-wild-splash.webp',
     mascotName: 'Ankhara',
     mascotTitle: 'Sun-Tomb Desert Princess',
     mascotDialogue: [
@@ -1071,6 +1080,7 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     mechanicFamily: 'megaways',
     mechanicLabel: 'Megaways Cascade',
     signatureMechanic: 'megaways-tracker',
+    expandedWildAsset: '/assets/games/slots/mascots/phoenix-megaways-wild-splash.webp',
     mascotName: 'Ignis',
     mascotTitle: 'Blazing Phoenix Empress',
     mascotDialogue: [
@@ -1110,6 +1120,7 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     mechanicLabel: 'Megaways Mystery',
     signatureMechanic: 'megaways-tracker',
     engineStyle: 'megaways-6r',
+    expandedWildAsset: '/assets/games/slots/mascots/mansion-megaways-wild-splash.webp',
     mascotName: 'Carmilla',
     mascotTitle: 'Velvet Vampire Countess',
     mascotDialogue: [
@@ -1186,6 +1197,7 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     mechanicFamily: 'expanding-wilds',
     mechanicLabel: 'Knockout Wild Reels',
     signatureMechanic: 'duel-vs',
+    expandedWildAsset: '/assets/games/slots/mascots/iron-fist-wild-splash.webp',
     mascotName: 'Valkyra',
     mascotTitle: 'Crimson Arena Champion',
     mascotDialogue: [
@@ -1224,6 +1236,7 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     mechanicLabel: 'Golden Egg Cascade',
     signatureMechanic: 'multiplier-spots',
     engineStyle: 'fortune-3x3',
+    expandedWildAsset: '/assets/games/slots/mascots/coop-cluck-wild-splash.webp',
     mascotName: 'Sunny',
     mascotTitle: 'Golden Harvest Farmhand',
     mascotDialogue: [
@@ -1299,6 +1312,7 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     mechanicFamily: 'tumble',
     mechanicLabel: 'Forge Multiplier Tumble',
     signatureMechanic: 'charge-meter',
+    expandedWildAsset: '/assets/games/slots/mascots/forge-anvil-wild-splash.webp',
     mascotName: 'Ember',
     mascotTitle: 'Masterwork Forge Smith',
     mascotDialogue: [
@@ -1335,6 +1349,7 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     mechanicFamily: 'tumble',
     mechanicLabel: 'Cluster Candy Bombs',
     signatureMechanic: 'multiplier-spots',
+    expandedWildAsset: '/assets/games/slots/mascots/gummy-drops-wild-splash.webp',
     mascotName: 'Mochi',
     mascotTitle: 'Sweet Candy Fairy',
     mascotDialogue: [
@@ -1371,6 +1386,7 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     mechanicFamily: 'classic',
     mechanicLabel: 'Chapter Wild Expand',
     signatureMechanic: 'book-expand',
+    expandedWildAsset: '/assets/games/slots/mascots/tome-of-life-wild-splash.webp',
     mascotName: 'Lyra',
     mascotTitle: 'Arcane Starlight Enchantress',
     mascotDialogue: [
