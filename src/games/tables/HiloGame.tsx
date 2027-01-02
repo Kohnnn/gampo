@@ -397,12 +397,36 @@ export function HiloGame() {
         </div>
       }
     >
-      {/* Premium Dark-Slate Felt Stage */}
-      <div className="relative flex min-h-[520px] w-full flex-col justify-between gap-4 overflow-hidden rounded-2xl border border-[var(--border)] bg-[radial-gradient(ellipse_at_50%_28%,#172a3a_0%,#0c1722_64%,#081018_100%)] p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_22px_54px_rgba(0,0,0,0.5)] sm:p-6">
+      {/* Premium Neon Dark-Slate Felt Cabinet */}
+      <div className="relative flex min-h-[520px] w-full flex-col justify-between gap-4 overflow-x-clip overflow-y-hidden rounded-3xl border-2 border-emerald-400/30 bg-[radial-gradient(ellipse_at_50%_22%,#172a3a_0%,#0c1722_60%,#070e16_100%)] p-3.5 shadow-[inset_0_1px_0_rgba(74,222,128,0.22),0_24px_60px_rgba(0,0,0,0.58)] sm:p-6">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_45%,rgba(16,185,129,0.06),transparent_60%)]"
+          className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-emerald-400 via-amber-300 to-sky-400"
         />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_45%,rgba(16,185,129,0.08),transparent_60%)]"
+        />
+        {/* Animated Hit / Bust Edge Pulse */}
+        <AnimatePresence>
+          {(outcomeTone === 'win' || outcomeTone === 'bust' || outcomeTone === 'cashout') && !reducedMotion && (
+            <motion.div
+              key={`hilo-pulse-${current.id}-${outcomeTone}`}
+              aria-hidden="true"
+              initial={{ opacity: 0.7 }}
+              animate={{ opacity: 0 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.5 }}
+              className="pointer-events-none absolute inset-0"
+              style={{
+                background:
+                  outcomeTone === 'bust'
+                    ? 'radial-gradient(circle at 50% 45%, rgba(237,65,99,0.26), transparent 72%)'
+                    : 'radial-gradient(circle at 50% 45%, rgba(0,231,1,0.22), transparent 72%)',
+              }}
+            />
+          )}
+        </AnimatePresence>
 
         {/* Top Row: Live Escalating Streak Flame Pill + Animated Streak Multiplier Ladder Pills */}
         <div className="relative z-10 flex flex-wrap items-center justify-between gap-3">
@@ -478,24 +502,42 @@ export function HiloGame() {
             )}
           </motion.div>
 
-          {/* Animated Streak Multiplier Ladder Pills */}
-          <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
-            {streakLadder.map((rung) => (
-              <motion.span
-                key={`rung-${rung.step}`}
-                layout={!reducedMotion}
-                animate={rung.current && !reducedMotion ? { scale: [1, 1.08, 1] } : { scale: 1 }}
-                className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-extrabold tabular-nums transition ${
-                  rung.current
-                    ? 'border-emerald-400 bg-emerald-400/20 text-emerald-300 shadow-[0_0_14px_rgba(16,185,129,0.4)]'
-                    : rung.reached
-                      ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
-                      : 'border-white/10 bg-white/[0.04] text-slate-400'
-                }`}
-              >
-                #{rung.step} · {rung.mult.toFixed(2)}×
-              </motion.span>
-            ))}
+          {/* Animated Streak Multiplier Ladder Pills + Recent Results Ribbon */}
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <div className="no-scrollbar flex max-w-full items-center gap-1.5 overflow-x-auto">
+              {streakLadder.map((rung) => (
+                <motion.span
+                  key={`rung-${rung.step}`}
+                  layout={!reducedMotion}
+                  animate={rung.current && !reducedMotion ? { scale: [1, 1.08, 1] } : { scale: 1 }}
+                  className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-extrabold tabular-nums transition ${
+                    rung.current
+                      ? 'border-emerald-400 bg-emerald-400/20 text-emerald-300 shadow-[0_0_14px_rgba(16,185,129,0.4)]'
+                      : rung.reached
+                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
+                        : 'border-white/10 bg-white/[0.04] text-slate-400'
+                  }`}
+                >
+                  #{rung.step} · {rung.mult.toFixed(2)}×
+                </motion.span>
+              ))}
+            </div>
+            {results.length > 0 && (
+              <div className="no-scrollbar hidden items-center gap-1 overflow-x-auto sm:flex">
+                {results.slice(0, 5).map((item) => (
+                  <span
+                    key={item.id}
+                    className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-extrabold tabular-nums ${
+                      item.won
+                        ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)]'
+                        : 'border border-white/15 bg-black/40 text-slate-400'
+                    }`}
+                  >
+                    {item.multiplier.toFixed(2)}×
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 

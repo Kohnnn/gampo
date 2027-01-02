@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Sparkles, Eye, Layers, Zap } from 'lucide-react'
+import { Sparkles, Eye, Flame, Layers, Zap } from 'lucide-react'
 import confetti from 'canvas-confetti'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { nextFloat, nextInt, nextRoll } from '../../core/rng'
 import { playSound } from '../../core/audio'
+import { triggerHaptic } from '../../core/haptics'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { oddsModeStore, oddsPayoutMultiplier, type OddsMode } from '../../core/oddsModeStore'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
@@ -259,10 +260,13 @@ export function PacksGame() {
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
   const turboMode = useWalletStore((state) => state.turboMode)
+  const reducedMotion = useWalletStore((state) => state.reducedMotion)
   const oddsMode = oddsModeStore((state) => state.mode)
 
   const [kind, setKind] = useState<PackKind>('rare')
   const [packSize, setPackSize] = useState<PackSize>(5)
+  const [dockStake, setDockStake] = useState(10)
+  const [winStreak, setWinStreak] = useState(0)
   const [phase, setPhase] = useState<'sealed' | 'tearing' | 'fanning' | 'complete'>('sealed')
   const [cards, setCards] = useState<FoilCard[]>([])
   const [roundStake, setRoundStake] = useState(0)
@@ -291,11 +295,18 @@ export function PacksGame() {
         creditReturn(payout, 'packs', { pack: kind, totalMult, cards: finalCards.map((c) => c.rarity) })
       }
       const hasHigh = finalCards.some((c) => c.rarity === 'legendary' || c.rarity === 'mythic')
+      setWinStreak((prev) => (won ? prev + 1 : 0))
       playSound(hasHigh || totalMult >= 2.5 ? 'bigwin' : won ? 'win' : 'drop')
       if (totalMult >= getBigWinThreshold('packs')) {
         setBigWin({ amount: payout, multiplier: totalMult })
+        triggerHaptic('bigWin')
       } else if (hasHigh || totalMult >= 2) {
-        confetti({ particleCount: 95, spread: 75, origin: { y: 0.56 } })
+        triggerHaptic('win')
+        if (!reducedMotion) {
+          confetti({ particleCount: 95, spread: 75, origin: { y: 0.56 } })
+        }
+      } else {
+        triggerHaptic(won ? 'win' : 'tap')
       }
       const receipt = nextRoll('packs')
       const result: BetResult = {
@@ -316,7 +327,7 @@ export function PacksGame() {
       setPhase('complete')
       return { profit: net, won }
     },
-    [creditReturn, kind],
+    [creditReturn, kind, reducedMotion],
   )
 
   const openPack = useCallback(
@@ -325,6 +336,7 @@ export function PacksGame() {
       if (!placeStake(stake, 'packs')) return null
       setBigWin(null)
       lastStakeRef.current = stake
+      setDockStake(stake)
       settledRef.current = false
       setRoundStake(stake)
 
@@ -343,6 +355,7 @@ export function PacksGame() {
       })
 
       playSound('spin')
+      triggerHaptic('spinKick')
 
       if (instantReveal) {
         setCards(generated)
@@ -380,7 +393,8 @@ export function PacksGame() {
       const next = prev.map((c, i) => (i === index ? { ...c, revealed: true } : c))
       const flipped = next[index]
       playSound(flipped.rarity === 'mythic' || flipped.rarity === 'legendary' ? 'bigwin' : 'flip')
-      if (flipped.rarity === 'mythic' || flipped.rarity === 'legendary') {
+      triggerHaptic(flipped.rarity === 'mythic' || flipped.rarity === 'legendary' ? 'scatter' : 'tap')
+      if ((flipped.rarity === 'mythic' || flipped.rarity === 'legendary') && !reducedMotion) {
         confetti({ particleCount: 45, spread: 55, origin: { y: 0.6 } })
       }
       if (next.every((c) => c.revealed)) {
@@ -427,6 +441,11 @@ export function PacksGame() {
       activeRound={isRoundBusy}
       expectedMultiplier={oddsPayoutMultiplier(pack.expectedMult, 0.96, oddsMode)}
       results={results}
+      stake={dockStake}
+      onStakeChange={(val) => {
+        lastStakeRef.current = val
+        setDockStake(val)
+      }}
       betDockChildren={
         <div className="space-y-3">
           <div>
@@ -439,6 +458,7 @@ export function PacksGame() {
                   disabled={isRoundBusy}
                   onClick={() => {
                     playSound('click')
+                    triggerHaptic('tap')
                     setKind(item)
                     setPhase('sealed')
                     setCards([])
@@ -465,6 +485,7 @@ export function PacksGame() {
                   disabled={isRoundBusy}
                   onClick={() => {
                     playSound('click')
+                    triggerHaptic('tap')
                     setPackSize(sz)
                     setPhase('sealed')
                     setCards([])
@@ -483,14 +504,26 @@ export function PacksGame() {
         </div>
       }
     >
-      <div className="mx-auto max-w-4xl space-y-4">
-        {/* Top Bar: Pack Total + Recent Outcomes Pill Strip */}
+      {/* Neon Holo-Vault Booster Cabinet */}
+      <div className="relative mx-auto w-full max-w-4xl space-y-4 overflow-x-clip rounded-3xl border-2 border-amber-400/35 bg-[radial-gradient(ellipse_at_50%_0%,rgba(255,206,0,0.16)_0%,rgba(12,16,30,0.97)_48%,rgba(6,9,18,0.99)_100%)] p-3.5 shadow-[0_24px_60px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(251,191,36,0.26)] sm:p-5">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-sky-400 via-purple-400 to-amber-300"
+        />
+
+        {/* Top Bar: Pack Total + Streak + Recent Outcomes Pill Strip */}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg-panel)] px-3.5 py-1 text-xs font-extrabold text-[var(--text-primary)]">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/45 bg-black/45 px-3 py-1 text-xs font-extrabold text-[var(--text-primary)]">
               <Layers className="h-3.5 w-3.5 text-[var(--accent-gold)]" />
               {pack.title} · <strong className="text-[var(--accent-primary)] tabular-nums">{formatMultiplier(revealedSumMult)}</strong>
             </span>
+            {winStreak > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/75 bg-amber-400/20 px-2.5 py-1 text-[11px] font-black text-amber-200 tabular-nums">
+                <Flame className="h-3 w-3 text-amber-300" />
+                {winStreak}×
+              </span>
+            )}
             {phase === 'fanning' && (
               <button
                 type="button"
@@ -503,7 +536,7 @@ export function PacksGame() {
             )}
           </div>
 
-          <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
+          <div className="no-scrollbar flex max-w-full items-center gap-1.5 overflow-x-auto">
             {results.slice(0, 7).map((item) => (
               <span
                 key={item.id}
@@ -650,19 +683,73 @@ export function PacksGame() {
         </div>
 
         {/* Rarity Legend */}
-        <div className="grid grid-cols-5 gap-1.5 text-center text-[10px]">
+        <div className="grid grid-cols-5 gap-1 text-center text-[9px] sm:gap-1.5 sm:text-[10px]">
           {RARITY_KEYS.map((rk) => (
             <div
               key={rk}
-              className="rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] px-2 py-1.5"
+              className="rounded-xl border border-white/10 bg-black/35 px-1 py-1.5 sm:px-2"
             >
-              <span className="block font-extrabold uppercase" style={{ color: RARITY_META[rk].color }}>
+              <span className="block truncate font-extrabold uppercase" style={{ color: RARITY_META[rk].color }}>
                 {RARITY_META[rk].label}
               </span>
               <span className="font-bold text-white tabular-nums">{RARITY_META[rk].mult.toFixed(2)}×</span>
             </div>
           ))}
         </div>
+      </div>
+
+      {/* Sticky Mobile Thumb Action Bar (< md): Booster Edition + Rip / Reveal All CTA */}
+      <div
+        data-mobile-thumb-bar="packs-actions"
+        className="sticky bottom-0 z-30 mt-2.5 flex flex-col gap-1.5 rounded-2xl border-t border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.65)] backdrop-blur-md md:hidden"
+      >
+        {phase === 'fanning' ? (
+          <button
+            type="button"
+            onClick={revealAll}
+            className="gampo-cta-primary flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-black uppercase tracking-wider active:scale-[0.98]"
+          >
+            <Eye className="h-4 w-4 shrink-0" />
+            <span>Reveal All ({cards.length - revealedCount})</span>
+          </button>
+        ) : (
+          <>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(Object.keys(PACK_CONFIG) as PackKind[]).map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  disabled={isRoundBusy}
+                  onClick={() => {
+                    playSound('click')
+                    triggerHaptic('tap')
+                    setKind(item)
+                    setPhase('sealed')
+                    setCards([])
+                  }}
+                  className={`min-h-[34px] rounded-xl border px-2 py-1 text-[11px] font-black capitalize transition active:scale-[0.97] disabled:opacity-45 ${
+                    kind === item
+                      ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/20 text-[var(--accent-gold)]'
+                      : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  {item}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              disabled={isRoundBusy}
+              onClick={() => handlePlay(dockStake)}
+              className="gampo-cta-primary flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-black uppercase tracking-wider active:scale-[0.98] disabled:opacity-45"
+            >
+              <Sparkles className="h-4 w-4 shrink-0" />
+              <span className="truncate">
+                {phase === 'tearing' ? 'Ripping Seal…' : `Rip ${kind} (${packSize}) · ${formatCredits(dockStake)}`}
+              </span>
+            </button>
+          </>
+        )}
       </div>
 
       <BigWinOverlay

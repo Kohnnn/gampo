@@ -25,6 +25,8 @@ export const STANDALONE_SLOT_IDS = [
   'zeus-vs-hades',
   'cyber-kitsune',
   'valkyrie-frost',
+  'crimson-empress',
+  'neon-siren-2099',
 ] as const
 
 export type StandaloneSlotId = (typeof STANDALONE_SLOT_IDS)[number]
@@ -160,6 +162,8 @@ export type SlotUniqueTwistId =
   | 'olympus-hades-realm'
   | 'kitsune-nine-tail-slash'
   | 'frost-walking-vault'
+  | 'empress-dragon-hold'
+  | 'siren-overdrive-ways'
 
 export interface SlotUniqueEvent {
   twistId: SlotUniqueTwistId
@@ -288,12 +292,7 @@ interface TemplateConfig {
   premiumWeights?: readonly [number, number, number]
 }
 
-const CLIPPED_TEN_PREFIXES = new Set([
-  'vault-rush',
-  'phoenix-megaways',
-  'gummy-drops',
-  'bars',
-])
+const CLIPPED_TEN_PREFIXES = new Set<string>()
 
 const SLOT_BGM_THEMES: Record<SlotTemplateId, string> = {
   'vault-rush': 'vault',
@@ -320,6 +319,8 @@ const SLOT_BGM_THEMES: Record<SlotTemplateId, string> = {
   'zeus-vs-hades': 'olympus',
   'cyber-kitsune': 'cyber',
   'valkyrie-frost': 'mythic',
+  'crimson-empress': 'phoenix',
+  'neon-siren-2099': 'cyber',
   'tome-of-life': 'mummy',
 }
 
@@ -348,6 +349,8 @@ const SLOT_MECHANIC_SHORT_BADGES: Record<SlotTemplateId, string> = {
   'zeus-vs-hades': 'VS REALM',
   'cyber-kitsune': '9-TAIL SLASH',
   'valkyrie-frost': 'FROST VAULT',
+  'crimson-empress': 'DRAGON ORBS',
+  'neon-siren-2099': 'OVERDRIVE WAYS',
   'tome-of-life': 'BOOK EXPAND',
 }
 
@@ -376,6 +379,8 @@ const SLOT_ENGINE_STYLES: Record<SlotTemplateId, SlotEngineStyle> = {
   'zeus-vs-hades': 'trinity-5x5',
   'cyber-kitsune': 'slasher-5x4',
   'valkyrie-frost': 'slasher-5x4',
+  'crimson-empress': 'fortune-3x3',
+  'neon-siren-2099': 'megaways-6r',
   'tome-of-life': 'standard-5x3',
 }
 
@@ -508,6 +513,16 @@ const SLOT_UNIQUE_TWISTS: Record<
     badge: 'FROST WALKING VAULT',
     desc: 'Glacial Valkyrie wilds glide across the 5×4 frozen citadel between spins, forging Frost Vault multipliers that fuse on collision and empower crystalline expansion sweeps up to 12,500×!',
   },
+  'crimson-empress': {
+    id: 'empress-dragon-hold',
+    badge: 'DRAGON ORBS HOLD',
+    desc: 'Lock 3+ Crimson Dragon Orbs to unleash 3 Hold & Spin respins with Collector, Doubler ×2, Payer, and Mini-to-Grand imperial jackpots — fill the center 3×3 positions for a 10× Full-Board Empress sweep up to 10,000×!',
+  },
+  'neon-siren-2099': {
+    id: 'siren-overdrive-ways',
+    badge: 'OVERDRIVE WAYS',
+    desc: 'Cybernetic 6-reel Megaways paired with a 4-cell Overdrive Top Tracker unleash escalating neon cascades and synchronized multiplier surges up to 15,000×!',
+  },
 }
 
 function specialVisualSpec(cfg: TemplateConfig): {
@@ -537,7 +552,9 @@ function specialVisualSpec(cfg: TemplateConfig): {
         : { badgeText: 'SCATTER', glowColor: 0xf43f5e, glowHex: '#f43f5e' }
 
   const bonusSpec =
-    cfg.id === 'dragons-fortune'
+    cfg.id === 'crimson-empress'
+      ? { badgeText: 'DRAGON ORB', glowColor: 0xf43f5e, glowHex: '#f43f5e' }
+      : cfg.id === 'dragons-fortune'
       ? { badgeText: 'PEARL COIN', glowColor: 0xf59e0b, glowHex: '#f59e0b' }
       : cfg.signatureMechanic === 'hold-and-win'
         ? { badgeText: 'VAULT COIN', glowColor: 0x10b981, glowHex: '#10b981' }
@@ -1815,6 +1832,128 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     wildWeight: 1.04,
     premiumLabels: ['VALKYRIE', 'FROST SPEAR', 'ICE CROWN'],
     atmosphere: { surface: 0x102236, surfaceDeep: 0x060d18, rim: 0x38bdf8, glow: 0x7dd3fc, highlight: 0xe0f2fe, accentHex: '#38bdf8' },
+  }),
+  'crimson-empress': createTemplate({
+    id: 'crimson-empress',
+    title: 'Crimson Empress',
+    subtitle: 'Dragon Hold & Spin',
+    mechanicFamily: 'collector',
+    mechanicLabel: 'Dragon Hold & Spin',
+    signatureMechanic: 'hold-and-win',
+    engineStyle: 'fortune-3x3',
+    mascotAsset: '/assets/games/slots/mascots/crimson-empress.webp',
+    mascotWinAsset: '/assets/games/slots/mascots/crimson-empress-win.webp',
+    expandedWildAsset: '/assets/games/slots/mascots/crimson-empress-wild-splash.webp',
+    backdropAsset: '/assets/games/slots/backdrops/crimson-empress.webp',
+    featureVignetteAsset: '/assets/games/slots/vignettes/crimson-empress-feature.webp',
+    mascotName: 'Mei-Lin',
+    mascotTitle: 'Crimson Dragon Empress',
+    mascotDialogue: [
+      'Three Crimson Dragon Orbs awaken the imperial vault!',
+      'Hold & Spin flames lock every golden tribute!',
+      'Collector fire sweeps the throne room clean!',
+      'Fill the center palace grid for a 10× Empress sweep!',
+    ],
+    mascotCelebrateCallout: 'Crimson Dragon Dominion! Imperial Triumph!',
+    cabinetTheme: 'phoenix-flame',
+    ambientParticle: 'gold-dust',
+    mechanicBadge: 'DRAGON ORBS HOLD & SPIN',
+    mechanicShortBadge: 'DRAGON ORBS',
+    bgmTheme: 'phoenix',
+    mechanicDescription: 'Lock 3+ Crimson Dragon Orbs to trigger a 3-respin Hold & Spin grid with Collector, Doubler, Payer, Mini-to-Grand imperial orbs, and a 10× Full-Board Fortune Bonus up to 10,000×.',
+    featureBuyTiers: [
+      { id: 'boost', label: 'Empress Ante', subtitle: 'Elevated Dragon Orb & scatter drop frequency', costMultiplier: 1.5, badge: '1.5× BOOST' },
+      { id: 'standard', label: 'Dragon Orbs Hold & Spin', subtitle: 'Guaranteed 3 scatters & imperial respin entry', costMultiplier: 80, guaranteedScatters: 3, badge: '80× BONUS' },
+      { id: 'super', label: 'Crimson Sovereign Super', subtitle: '4 scatters + guaranteed Collector/Doubler Dragon Orb', costMultiplier: 220, guaranteedScatters: 4, startMultiplier: 2, badge: '220× SUPER' },
+    ],
+    volatility: 'High',
+    maxWin: '10,000×',
+    nominalRtpPct: 96.4,
+    directory: 'empress',
+    prefix: 'crimson-empress',
+    rankDirectory: 'vault',
+    rankPrefix: 'vault-rush',
+    symbolAssets: {
+      hero: '/assets/games/slots/empress/crimson-empress-hero.webp',
+      wild: '/assets/games/slots/empress/crimson-empress-wild.webp',
+      mid1: '/assets/games/slots/empress/crimson-empress-mid1.webp',
+      multiplier: '/assets/games/slots/empress/crimson-empress-mid1.webp',
+      mid2: '/assets/games/slots/empress/crimson-empress-mid2.webp',
+      scatter: '/assets/games/slots/empress/crimson-empress-bonus.webp',
+      bonus: '/assets/games/slots/empress/crimson-empress-bonus.webp',
+    },
+    reels: 5,
+    rows: 3,
+    freeSpinCount: 8,
+    collectorValues: [0.5, 1, 2, 5, 10, 25],
+    paytableScale: 2.75,
+    wildWeight: 1.6,
+    scatterWeight: 2.8,
+    bonusWeight: 1.7,
+    multWeight: 1.5,
+    premiumLabels: ['EMPRESS', 'DRAGON ORB', 'LOTUS'],
+    atmosphere: { surface: 0x2e0f18, surfaceDeep: 0x13050a, rim: 0xf43f5e, glow: 0xfbbf24, highlight: 0xfef08a, accentHex: '#f43f5e' },
+  }),
+  'neon-siren-2099': createTemplate({
+    id: 'neon-siren-2099',
+    title: 'Neon Siren 2099',
+    subtitle: 'Cyber Overdrive Megaways',
+    mechanicFamily: 'megaways',
+    mechanicLabel: 'Cyber Overdrive Megaways',
+    signatureMechanic: 'megaways-tracker',
+    engineStyle: 'megaways-6r',
+    mascotAsset: '/assets/games/slots/mascots/neon-siren-2099.webp',
+    mascotWinAsset: '/assets/games/slots/mascots/neon-siren-2099-win.webp',
+    expandedWildAsset: '/assets/games/slots/mascots/neon-siren-2099-wild-splash.webp',
+    backdropAsset: '/assets/games/slots/backdrops/neon-siren-2099.webp',
+    featureVignetteAsset: '/assets/games/slots/vignettes/neon-siren-2099-feature.webp',
+    mascotName: 'Sora-99',
+    mascotTitle: 'Neon Cyber Siren',
+    mascotDialogue: [
+      'Signal locked — welcome to Sector 2099!',
+      'Every cascade overclocks the Megaways amplifier!',
+      'Cyan-magenta synths surging toward 15,000×!',
+      'Top tracker engaged — unleash Overdrive Ways!',
+    ],
+    mascotCelebrateCallout: 'Overdrive Signal Maxed! 2099 Encore!',
+    cabinetTheme: 'cyber-katana',
+    ambientParticle: 'neon-grid',
+    mechanicBadge: 'CYBER OVERDRIVE MEGAWAYS',
+    mechanicShortBadge: 'OVERDRIVE WAYS',
+    bgmTheme: 'cyber',
+    mechanicDescription: 'Dynamic 6×4 Cyber Overdrive Megaways paired with a 4-cell Top Tracker reel ignite escalating neon cascade multipliers up to 15,000×.',
+    featureBuyTiers: [
+      { id: 'boost', label: 'Signal Boost Ante', subtitle: 'Elevated scatter & top-tracker overdrive wilds', costMultiplier: 1.5, badge: '1.5× BOOST' },
+      { id: 'standard', label: 'Overdrive Free Spins', subtitle: '3 scatters starting at 3× Overdrive multiplier', costMultiplier: 80, guaranteedScatters: 3, startMultiplier: 3, badge: '80× BONUS' },
+      { id: 'super', label: 'Siren 2099 Hyperdrive', subtitle: '4 scatters starting at 5× Overdrive multiplier', costMultiplier: 200, guaranteedScatters: 4, startMultiplier: 5, badge: '200× SUPER' },
+    ],
+    volatility: 'Very High',
+    maxWin: '15,000×',
+    nominalRtpPct: 96.5,
+    directory: 'siren',
+    prefix: 'neon-siren-2099',
+    rankDirectory: 'cyber',
+    rankPrefix: 'blue-samurai',
+    symbolAssets: {
+      hero: '/assets/games/slots/siren/neon-siren-2099-hero.webp',
+      wild: '/assets/games/slots/siren/neon-siren-2099-wild.webp',
+      mid1: '/assets/games/slots/siren/neon-siren-2099-mid1.webp',
+      multiplier: '/assets/games/slots/siren/neon-siren-2099-mid1.webp',
+      mid2: '/assets/games/slots/siren/neon-siren-2099-mid2.webp',
+      scatter: '/assets/games/slots/siren/neon-siren-2099-bonus.webp',
+      bonus: '/assets/games/slots/siren/neon-siren-2099-bonus.webp',
+    },
+    reels: 6,
+    rows: 4,
+    minRows: 2,
+    maxRows: 4,
+    freeSpinCount: 12,
+    paytableScale: 4.3,
+    wildWeight: 1.4,
+    rankWeights: [18, 18.5, 19.5, 20.5, 21.5],
+    premiumWeights: [15, 17, 11.5],
+    premiumLabels: ['SIREN', 'CYBER VISOR', 'SYNTH CORE'],
+    atmosphere: { surface: 0x101c34, surfaceDeep: 0x060a16, rim: 0x22d3ee, glow: 0xe879f9, highlight: 0xf5d0fe, accentHex: '#22d3ee' },
   }),
   'tome-of-life': createTemplate({
     id: 'tome-of-life',

@@ -50,6 +50,9 @@ const BacBoLiveGame = lazy(() =>
 const CrapsLiveGame = lazy(() =>
   import('./games/tables/CrapsLiveGame').then((m) => ({ default: m.CrapsLiveGame })),
 )
+const SpeedBlackjackGame = lazy(() =>
+  import('./games/tables/SpeedBlackjackGame').then((m) => ({ default: m.SpeedBlackjackGame })),
+)
 
 // 9 Wheel & Ribbon Games (PixiWheelEngine + 15-Tile Roll + Crazy Showdown + Lightning Roulette + Wave 6 Live Wheels)
 const loadWheels = () => import('./games/wheels')
@@ -137,6 +140,9 @@ const MegaBallGame = lazy(() =>
 const SkinRouletteGame = lazy(() =>
   import('./games/showcase/SkinRouletteGame').then((m) => ({ default: m.SkinRouletteGame })),
 )
+const LightningPlinkoGame = lazy(() =>
+  import('./games/showcase/LightningPlinkoGame').then((m) => ({ default: m.LightningPlinkoGame })),
+)
 
 const STANDALONE_SLOT_ROUTES: ReadonlyArray<{ id: StandaloneSlotId; path: string }> = [
   { id: 'vault-rush', path: '/vault-rush' },
@@ -163,6 +169,8 @@ const STANDALONE_SLOT_ROUTES: ReadonlyArray<{ id: StandaloneSlotId; path: string
   { id: 'zeus-vs-hades', path: '/zeus-vs-hades' },
   { id: 'cyber-kitsune' as StandaloneSlotId, path: '/cyber-kitsune' },
   { id: 'valkyrie-frost' as StandaloneSlotId, path: '/valkyrie-frost' },
+  { id: 'crimson-empress' as StandaloneSlotId, path: '/crimson-empress' },
+  { id: 'neon-siren-2099' as StandaloneSlotId, path: '/neon-siren-2099' },
 ]
 
 const SLOT_ROUTE_ALIASES: ReadonlyArray<{ path: string; target: string }> = [
@@ -179,6 +187,10 @@ const SLOT_ROUTE_ALIASES: ReadonlyArray<{ path: string; target: string }> = [
   { path: '/zeus-hades', target: '/zeus-vs-hades' },
   { path: '/cyberkitsune', target: '/cyber-kitsune' },
   { path: '/valkyriefrost', target: '/valkyrie-frost' },
+  { path: '/crimsonempress', target: '/crimson-empress' },
+  { path: '/empress', target: '/crimson-empress' },
+  { path: '/neonsiren', target: '/neon-siren-2099' },
+  { path: '/siren-2099', target: '/neon-siren-2099' },
 ]
 
 export default function App() {
@@ -211,6 +223,9 @@ export default function App() {
           <Route path="/bac-bo-live" element={<Navigate replace to="/bac-bo" />} />
           <Route path="/craps-live" element={<CrapsLiveGame />} />
           <Route path="/craps" element={<Navigate replace to="/craps-live" />} />
+          <Route path="/speed-blackjack" element={<SpeedBlackjackGame />} />
+          <Route path="/speedblackjack" element={<Navigate replace to="/speed-blackjack" />} />
+          <Route path="/vip-blackjack" element={<Navigate replace to="/speed-blackjack" />} />
 
           {/* 9 Wheel & Ribbon Games */}
           <Route path="/roulette" element={<RouletteGame />} />
@@ -317,6 +332,9 @@ export default function App() {
           <Route path="/skin-roulette" element={<SkinRouletteGame />} />
           <Route path="/cs2-roulette" element={<Navigate replace to="/skin-roulette" />} />
           <Route path="/x14-roulette" element={<Navigate replace to="/skin-roulette" />} />
+          <Route path="/lightning-plinko" element={<LightningPlinkoGame />} />
+          <Route path="/lightningplinko" element={<Navigate replace to="/lightning-plinko" />} />
+          <Route path="/plinko-live" element={<Navigate replace to="/lightning-plinko" />} />
 
           {/* 12 Meta / Analytics / Utility Pages */}
           <Route path="/missions" element={<MissionsPage />} />

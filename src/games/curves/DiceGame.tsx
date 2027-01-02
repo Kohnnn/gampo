@@ -1,11 +1,12 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { ArrowLeftRight, Flame, Percent, Shield, TrendingDown, TrendingUp, X } from 'lucide-react'
+import { ArrowLeftRight, Dices, Flame, Percent, Shield, TrendingDown, TrendingUp, X } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace, AutoStrategyPanel } from '../../ui'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
-import { round2 } from '../../core/format'
+import { formatCredits, round2 } from '../../core/format'
 import { nextRoll } from '../../core/rng'
 import { playSound } from '../../core/audio'
+import { triggerHaptic } from '../../core/haptics'
 import { getOddsModeConfig, oddsBoostedRtp, oddsModeStore } from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
 import { useGameSpacebar } from '../../core/useGameSpacebar'
@@ -110,6 +111,7 @@ export function DiceGame() {
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
   const turboMode = useWalletStore((state) => state.turboMode)
+  const reducedMotion = useWalletStore((state) => state.reducedMotion)
   const oddsMode = oddsModeStore((state) => state.mode)
   const oddsCfg = getOddsModeConfig(oddsMode)
   const effectiveRtpPct = oddsBoostedRtp(BASE_RTP_PCT, oddsMode)
@@ -161,6 +163,7 @@ export function DiceGame() {
 
   const toggleDirection = () => {
     playSound('click')
+    triggerHaptic('tap')
     setDirection((prev) => {
       const next = prev === 'over' ? 'under' : 'over'
       setThreshold((curr) => Number(clamp(100 - curr, 2, 98).toFixed(2)))
@@ -175,6 +178,7 @@ export function DiceGame() {
       strategyStakeRef.current = stake
       setStrategyStake(stake)
       playSound('diceRoll', { volumeScale: 0.55 })
+      triggerHaptic('spinKick')
       const receipt = nextRoll('dice')
       const generated = Number((receipt.roll * 100).toFixed(2))
       const won = direction === 'over' ? generated > threshold : generated < threshold
@@ -195,11 +199,14 @@ export function DiceGame() {
         if (multiplier >= getBigWinThreshold('dice')) {
           setBigWin({ amount: payout, multiplier })
           playSound('bigwin')
+          triggerHaptic('bigWin')
         } else {
           playSound('win')
+          triggerHaptic('win')
         }
       } else {
         playSound('lose')
+        triggerHaptic('tap')
       }
 
       const result: BetResult = {
@@ -277,6 +284,7 @@ export function DiceGame() {
                 type="button"
                 onClick={() => {
                   playSound('click')
+                  triggerHaptic('tap')
                   updateFromChance(presetChance)
                 }}
                 className={`rounded-md border py-1.5 text-[11px] font-bold tabular-nums transition ${
@@ -292,10 +300,16 @@ export function DiceGame() {
         </div>
       }
     >
-      <div className="mx-auto flex w-full max-w-3xl flex-col justify-between gap-5 py-1">
+      {/* Neon Telemetry Dice Cabinet */}
+      <div className="relative mx-auto flex w-full max-w-3xl flex-col justify-between gap-4 overflow-x-clip rounded-3xl border-2 border-sky-400/30 bg-[radial-gradient(ellipse_at_50%_0%,rgba(56,189,248,0.16)_0%,rgba(9,17,28,0.97)_48%,rgba(5,9,16,0.99)_100%)] p-3.5 shadow-[0_24px_60px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(125,211,252,0.22)] sm:gap-5 sm:p-5">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-rose-500 via-sky-400 to-[#00e701]"
+        />
+
         {/* Telemetry Header: Hot-Streak Flame Counter + Live Session Profit Sparkline + Recent Rolls */}
         <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex shrink-0 flex-wrap items-center gap-2 sm:min-w-[276px]">
+          <div className="flex flex-wrap items-center gap-2">
             {/* Hot-Streak Flame Counter */}
             <motion.div
               key={`dice-streak-${winStreak}`}
@@ -363,36 +377,36 @@ export function DiceGame() {
         </div>
 
         {/* Live Win Chance / Multiplier / Edge Metallic HUD Cards */}
-        <div className="grid grid-cols-3 gap-2.5">
-          <div className="rounded-xl border border-slate-400/20 bg-gradient-to-b from-[#1e2c3b] via-[#131e2a] to-[#0d1620] px-3.5 py-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_6px_16px_rgba(0,0,0,0.3)]">
-            <span className="block text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">
+        <div className="grid grid-cols-3 gap-1.5 sm:gap-2.5">
+          <div className="rounded-xl border border-slate-400/20 bg-gradient-to-b from-[#1e2c3b] via-[#131e2a] to-[#0d1620] px-2.5 py-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_6px_16px_rgba(0,0,0,0.3)] sm:px-3.5 sm:py-2.5">
+            <span className="block text-[9px] font-bold uppercase tracking-[0.12em] text-slate-400 sm:text-[10px]">
               Win Chance
             </span>
-            <strong className="mt-0.5 block text-lg font-black tracking-tight text-emerald-300 tabular-nums">
+            <strong className="mt-0.5 block text-sm font-black tracking-tight text-emerald-300 tabular-nums sm:text-lg">
               {chance.toFixed(2)}%
             </strong>
           </div>
-          <div className="rounded-xl border border-amber-300/25 bg-gradient-to-b from-[#242b38] via-[#151c27] to-[#0e141d] px-3.5 py-2.5 shadow-[inset_0_1px_0_rgba(255,230,150,0.18),0_6px_16px_rgba(0,0,0,0.3)]">
-            <span className="block text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">
+          <div className="rounded-xl border border-amber-300/25 bg-gradient-to-b from-[#242b38] via-[#151c27] to-[#0e141d] px-2.5 py-2 shadow-[inset_0_1px_0_rgba(255,230,150,0.18),0_6px_16px_rgba(0,0,0,0.3)] sm:px-3.5 sm:py-2.5">
+            <span className="block text-[9px] font-bold uppercase tracking-[0.12em] text-slate-400 sm:text-[10px]">
               Multiplier
             </span>
-            <strong className="mt-0.5 block text-lg font-black tracking-tight text-amber-300 tabular-nums">
-              {multiplier.toFixed(4)}×
+            <strong className="mt-0.5 block text-sm font-black tracking-tight text-amber-300 tabular-nums sm:text-lg">
+              {multiplier.toFixed(2)}×
             </strong>
           </div>
-          <div className="rounded-xl border border-sky-300/20 bg-gradient-to-b from-[#1c2a3a] via-[#131d29] to-[#0c141d] px-3.5 py-2.5 shadow-[inset_0_1px_0_rgba(186,230,253,0.16),0_6px_16px_rgba(0,0,0,0.3)]">
-            <span className="flex items-center justify-between gap-1 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">
+          <div className="rounded-xl border border-sky-300/20 bg-gradient-to-b from-[#1c2a3a] via-[#131d29] to-[#0c141d] px-2.5 py-2 shadow-[inset_0_1px_0_rgba(186,230,253,0.16),0_6px_16px_rgba(0,0,0,0.3)] sm:px-3.5 sm:py-2.5">
+            <span className="flex items-center justify-between gap-1 text-[9px] font-bold uppercase tracking-[0.12em] text-slate-400 sm:text-[10px]">
               <span className="inline-flex items-center gap-1">
-                <Shield className="h-3 w-3 text-sky-400" />
+                <Shield className="h-3 w-3 shrink-0 text-sky-400" />
                 Edge
               </span>
-              <span className="font-black" style={{ color: oddsCfg.accentHex }}>
+              <span className="hidden font-black sm:inline" style={{ color: oddsCfg.accentHex }}>
                 {oddsCfg.shortLabel}
               </span>
             </span>
-            <strong className="mt-0.5 block text-lg font-black tracking-tight text-sky-200 tabular-nums">
+            <strong className="mt-0.5 block text-sm font-black tracking-tight text-sky-200 tabular-nums sm:text-lg">
               {effectiveEdgePct.toFixed(2)}%
-              <span className="ml-1.5 text-[10px] font-bold text-slate-400">
+              <span className="ml-1 hidden text-[10px] font-bold text-slate-400 sm:inline">
                 ({effectiveRtpPct.toFixed(1)}% RTP)
               </span>
             </strong>
@@ -400,7 +414,18 @@ export function DiceGame() {
         </div>
 
         {/* Center 3D Chrome Telemetry Slider & Animated Rolling Indicator Badge */}
-        <div className="relative px-2 py-12 sm:px-5 sm:py-14">
+        <motion.div
+          key={`dice-track-pulse-${rollSeq}`}
+          animate={
+            rollSeq > 0 && !reducedMotion
+              ? lastWon
+                ? { scale: [1, 1.01, 1] }
+                : { x: [0, -4, 4, -2, 0] }
+              : { scale: 1, x: 0 }
+          }
+          transition={{ duration: 0.28 }}
+          className="relative px-1 py-12 sm:px-5 sm:py-14"
+        >
           {/* Numeric Scale Ticks */}
           <div className="relative mb-6 flex justify-between px-3 text-xs font-extrabold text-[var(--text-secondary)] tabular-nums">
             {[0, 25, 50, 75, 100].map((tick) => (
@@ -565,7 +590,7 @@ export function DiceGame() {
               </strong>
             </span>
           </div>
-        </div>
+        </motion.div>
 
         {/* Bottom Synchronized 3-Field Bar (Multiplier | Roll Over/Under | Win Chance %) */}
         <div className="grid gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-4 sm:grid-cols-3">
@@ -633,6 +658,31 @@ export function DiceGame() {
             </div>
           </div>
         </div>
+      </div>
+
+      {/* Sticky Mobile Thumb Action Bar (< md): Over/Under Toggle + Roll Dice CTA */}
+      <div
+        data-mobile-thumb-bar="dice-actions"
+        className="sticky bottom-0 z-30 mt-2.5 flex items-center gap-2 rounded-2xl border-t border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.65)] backdrop-blur-md md:hidden"
+      >
+        <button
+          type="button"
+          onClick={toggleDirection}
+          className="flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] px-3 py-2 text-xs font-extrabold text-[var(--text-primary)] active:scale-[0.97]"
+        >
+          <ArrowLeftRight className="h-3.5 w-3.5 text-sky-400" />
+          <span className="tabular-nums">{direction === 'over' ? `>${threshold.toFixed(0)}` : `<${threshold.toFixed(0)}`}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => handlePlay(strategyStake)}
+          className="gampo-cta-primary flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-black uppercase tracking-wider active:scale-[0.98]"
+        >
+          <Dices className="h-4 w-4 shrink-0" />
+          <span className="truncate">
+            Roll ({multiplier.toFixed(2)}×) · {formatCredits(strategyStake)}
+          </span>
+        </button>
       </div>
 
       <AutoStrategyPanel

@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { motion } from 'framer-motion'
-import { Crosshair, Flame, Snowflake, Target } from 'lucide-react'
+import { Crosshair, Flame, Snowflake, Sparkles, Target } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { nextInt } from '../../core/rng'
 import { playSound } from '../../core/audio'
+import { triggerHaptic } from '../../core/haptics'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { oddsBoostedRtp, oddsModeStore } from '../../core/oddsModeStore'
+import { formatCredits } from '../../core/format'
 import { useWalletStore } from '../../core/walletStore'
 import { useGameSpacebar } from '../../core/useGameSpacebar'
 import type { BetResult, GameSlug } from '../../core/types'
@@ -81,7 +83,10 @@ function readDockStake(fallback: number): number {
 export function GuessGame() {
   const [range, setRange] = useState(50)
   const [guess, setGuess] = useState(25)
+  const [dockStake, setDockStake] = useState(10)
   const [target, setTarget] = useState<number | null>(null)
+  const [winStreak, setWinStreak] = useState(0)
+  const [drawSeq, setDrawSeq] = useState(0)
   const [hint, setHint] = useState('Click the range bar or enter a number, then lock your guess')
   const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [results, setResults] = useState<BetResult[]>([])
@@ -95,6 +100,7 @@ export function GuessGame() {
 
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
+  const reducedMotion = useWalletStore((state) => state.reducedMotion)
   const oddsMode = oddsModeStore((state) => state.mode)
   const effectiveRtp = oddsBoostedRtp(0.97, oddsMode)
 
@@ -113,12 +119,16 @@ export function GuessGame() {
       if (!placeStake(stake, GAME)) return null
       setBigWin(null)
       lastStakeRef.current = stake
+      setDockStake(stake)
+      triggerHaptic('spinKick')
       const hidden = nextInt(`guess:${range}:target`, range) + 1
       const won = hidden === guess
       const payout = won ? Math.round((stake * multiplier + Number.EPSILON) * 100) / 100 : 0
       const net = Math.round((payout - stake + Number.EPSILON) * 100) / 100
       if (payout > 0) creditReturn(payout, GAME, { range, guess, hidden })
       setTarget(hidden)
+      setDrawSeq((s) => s + 1)
+      setWinStreak((prev) => (won ? prev + 1 : 0))
       setHint(
         won
           ? `Bullseye! Exact match on ${hidden} · ${multiplier.toFixed(2)}× (${payout.toFixed(2)} GC)`
@@ -129,8 +139,10 @@ export function GuessGame() {
       if (won && multiplier >= getBigWinThreshold('guess')) {
         setBigWin({ amount: payout, multiplier })
         playSound('bigwin')
+        triggerHaptic('bigWin')
       } else {
         playSound(won ? 'win' : 'lose')
+        triggerHaptic(won ? 'win' : 'tap')
       }
       const result: BetResult = {
         id: `guess-${Date.now()}-${nextInt('guess:id', 9999)}`,
@@ -177,6 +189,7 @@ export function GuessGame() {
     setGuess(picked)
     setTarget(null)
     playSound('click')
+    triggerHaptic('tap')
   }
 
   const deltaLeft = targetPct !== null ? Math.min(guessPct, targetPct) : guessPct
@@ -190,6 +203,11 @@ export function GuessGame() {
       onAutoTick={handleAutoTick}
       expectedMultiplier={multiplier}
       results={results}
+      stake={dockStake}
+      onStakeChange={(val) => {
+        lastStakeRef.current = val
+        setDockStake(val)
+      }}
       betDockChildren={
         <div className="space-y-2">
           <div className="flex items-center justify-between text-[11px]">
@@ -203,6 +221,7 @@ export function GuessGame() {
                 type="button"
                 onClick={() => {
                   playSound('click')
+                  triggerHaptic('tap')
                   changeRange(preset)
                 }}
                 className={`rounded-md border py-1.5 text-[11px] font-extrabold tabular-nums transition ${
@@ -218,19 +237,42 @@ export function GuessGame() {
         </div>
       }
     >
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 p-2 sm:p-3">
-        {/* Top Row: Recent Draws Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-extrabold tracking-wider ${proximity.tone}`}>
-            {target !== null && Math.abs(target - guess) / range > 0.25 ? (
-              <Snowflake className="h-3.5 w-3.5" />
-            ) : (
-              <Flame className="h-3.5 w-3.5" />
-            )}
-            {proximity.label}
-          </span>
+      {/* Neon Precision Target Radar Cabinet */}
+      <div className="relative mx-auto flex w-full max-w-3xl flex-col gap-4 overflow-x-clip rounded-3xl border-2 border-cyan-400/35 bg-[radial-gradient(ellipse_at_50%_0%,rgba(56,189,248,0.16)_0%,rgba(9,16,28,0.97)_48%,rgba(5,9,16,0.99)_100%)] p-3.5 shadow-[0_24px_60px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(125,211,252,0.24)] sm:p-5">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-cyan-400 via-[#00e701] to-amber-400"
+        />
 
-          <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
+        {/* Top Row: Cabinet Badge + Proximity Pill + Streak + Recent Draws Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-400/45 bg-cyan-500/12 px-3 py-1 text-[10px] font-black uppercase tracking-[0.18em] text-cyan-200">
+              <Sparkles className="h-3 w-3 text-cyan-300" />
+              Precision Radar
+            </span>
+            <motion.span
+              key={`guess-prox-${drawSeq}`}
+              initial={drawSeq > 0 && !reducedMotion ? { scale: 0.9 } : false}
+              animate={{ scale: 1 }}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-extrabold tracking-wider ${proximity.tone}`}
+            >
+              {target !== null && Math.abs(target - guess) / range > 0.25 ? (
+                <Snowflake className="h-3.5 w-3.5" />
+              ) : (
+                <Flame className="h-3.5 w-3.5" />
+              )}
+              {proximity.label}
+            </motion.span>
+            {winStreak > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/70 bg-amber-400/20 px-2.5 py-1 text-[11px] font-black text-amber-200 tabular-nums">
+                <Flame className="h-3 w-3 text-amber-300" />
+                {winStreak}×
+              </span>
+            )}
+          </div>
+
+          <div className="no-scrollbar flex max-w-full items-center gap-1.5 overflow-x-auto">
             {results.slice(0, 7).map((item) => (
               <span
                 key={item.id}
@@ -246,9 +288,22 @@ export function GuessGame() {
           </div>
         </div>
 
-        {/* Hero Readout with Dynamic Proximity Glow */}
-        <div
-          className="relative overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-5 shadow-xl transition-all duration-500"
+        {/* Hero Readout with Dynamic Proximity Glow & Hit/Miss Pulse */}
+        <motion.div
+          key={`guess-hero-${drawSeq}`}
+          animate={
+            drawSeq > 0 && !reducedMotion
+              ? target === guess
+                ? { scale: [1, 1.02, 1] }
+                : { x: [0, -4, 4, -2, 0] }
+              : { scale: 1, x: 0 }
+          }
+          transition={{ duration: 0.32 }}
+          className={`relative overflow-hidden rounded-2xl border bg-[#09121e]/90 p-4 shadow-xl transition-all duration-300 sm:p-5 ${
+            target !== null && target === guess
+              ? 'border-[#00e701]/75 shadow-[0_0_28px_rgba(0,231,1,0.3)]'
+              : 'border-white/10'
+          }`}
           style={{
             backgroundImage: `radial-gradient(circle at 50% 0%, ${proximity.glow}, transparent 68%)`,
           }}
@@ -358,10 +413,10 @@ export function GuessGame() {
               <span>{range}</span>
             </div>
           </div>
-        </div>
+        </motion.div>
 
         {/* Bottom Synchronized 2-Column Range & Guess Controls */}
-        <div className="grid gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-4 sm:grid-cols-2">
+        <div className="grid gap-3 rounded-xl border border-white/10 bg-black/35 p-4 sm:grid-cols-2">
           <div className="space-y-2">
             <label htmlFor="guess-range-slider" className="block text-[11px] font-bold text-[var(--text-secondary)]">
               Search Window: 1–{range}
@@ -396,6 +451,49 @@ export function GuessGame() {
             />
           </div>
         </div>
+      </div>
+
+      {/* Sticky Mobile Thumb Action Bar (< md): -1 / +1 Pin Nudgers + Lock Guess CTA */}
+      <div
+        data-mobile-thumb-bar="guess-actions"
+        className="sticky bottom-0 z-30 mt-2.5 flex items-center gap-1.5 rounded-2xl border-t border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.65)] backdrop-blur-md md:hidden"
+      >
+        <button
+          type="button"
+          onClick={() => {
+            setGuess((v) => Math.max(1, v - 1))
+            setTarget(null)
+            playSound('click')
+            triggerHaptic('tap')
+          }}
+          aria-label="Decrease guess pin"
+          className="min-h-[44px] shrink-0 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] px-3 text-sm font-black text-[var(--text-primary)] active:scale-[0.96]"
+        >
+          −
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setGuess((v) => Math.min(range, v + 1))
+            setTarget(null)
+            playSound('click')
+            triggerHaptic('tap')
+          }}
+          aria-label="Increase guess pin"
+          className="min-h-[44px] shrink-0 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] px-3 text-sm font-black text-[var(--text-primary)] active:scale-[0.96]"
+        >
+          +
+        </button>
+        <button
+          type="button"
+          onClick={() => onPlay(dockStake)}
+          className="gampo-cta-primary flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-black uppercase tracking-wider active:scale-[0.98]"
+        >
+          <Target className="h-4 w-4 shrink-0" />
+          <span className="truncate">
+            Pin #{guess} ({multiplier.toFixed(1)}×) · {formatCredits(dockStake)}
+          </span>
+        </button>
       </div>
 
       <BigWinOverlay

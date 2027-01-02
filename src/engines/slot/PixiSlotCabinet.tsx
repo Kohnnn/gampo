@@ -4635,8 +4635,14 @@ function drawMascotAttackFx(
 }
 
 function defaultTelemetryForTemplate(template: SlotTemplate): CinemaHudTelemetry {
+  const defaultWays =
+    template.mechanicFamily === 'megaways'
+      ? template.maxRows && template.maxRows < 6
+        ? Math.pow(template.maxRows, template.reels)
+        : 46656
+      : 0
   return {
-    waysToWin: template.mechanicFamily === 'megaways' ? 46656 : 0,
+    waysToWin: defaultWays,
     splitCount: 0,
     maxSplitFactor: 1,
     splitDirection: 'diagonal',
@@ -5716,8 +5722,12 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
 
     const leftBadgeGlow = new Graphics()
     const leftBadgeBg = new Graphics()
+    const initialWaysLabel =
+      template.mechanicFamily === 'megaways'
+        ? `WAYS: ${(template.maxRows && template.maxRows < 6 ? Math.pow(template.maxRows, template.reels) : 46656).toLocaleString()}`
+        : template.mechanicShortBadge
     const leftBadgeText = new Text({
-      text: template.mechanicFamily === 'megaways' ? 'WAYS: 46,656' : template.mechanicShortBadge,
+      text: initialWaysLabel,
       style: new TextStyle({
         fontFamily: '"Arial Black", Arial, sans-serif',
         fontSize: 9.5,
@@ -11855,11 +11865,16 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
 
     if (sig === 'hold-and-win') {
       const maxCells = template.reels * template.rows
+      const isCrimsonEmpress = template.id === 'crimson-empress'
       return (
         <div className="space-y-1.5">
-          <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-amber-200">
-            <span>HOLD & WIN</span>
-            <span>{liveHwRespins}/3</span>
+          <div
+            className={`flex items-center justify-between text-[10px] font-black uppercase tracking-wider ${
+              isCrimsonEmpress ? 'text-rose-200' : 'text-amber-200'
+            }`}
+          >
+            <span>{isCrimsonEmpress ? 'DRAGON ORBS' : 'HOLD & WIN'}</span>
+            <span className={isCrimsonEmpress ? 'text-amber-300' : undefined}>{liveHwRespins}/3</span>
           </div>
           <div className="flex items-center justify-center gap-2 py-0.5">
             {[0, 1, 2].map((i) => (
@@ -11867,18 +11882,34 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
                 key={i}
                 className="h-3.5 w-3.5 rounded-full border transition-all"
                 style={{
-                  borderColor: '#fff3bf',
-                  background: i < liveHwRespins ? '#f5c84b' : 'rgba(30,41,59,0.75)',
-                  boxShadow: i < liveHwRespins ? '0 0 10px rgba(245,200,75,0.85)' : 'none',
+                  borderColor: isCrimsonEmpress ? '#fde68a' : '#fff3bf',
+                  background:
+                    i < liveHwRespins
+                      ? isCrimsonEmpress
+                        ? 'radial-gradient(circle at 35% 35%, #fef08a 0%, #f43f5e 70%)'
+                        : '#f5c84b'
+                      : 'rgba(30,41,59,0.75)',
+                  boxShadow:
+                    i < liveHwRespins
+                      ? isCrimsonEmpress
+                        ? '0 0 10px rgba(244,63,94,0.85), 0 0 6px rgba(251,191,36,0.75)'
+                        : '0 0 10px rgba(245,200,75,0.85)'
+                      : 'none',
                 }}
               />
             ))}
           </div>
-          <div className="rounded-lg border border-amber-400/25 bg-slate-950/65 px-2 py-1 text-center">
+          <div
+            className={`rounded-lg border ${
+              isCrimsonEmpress ? 'border-rose-400/35' : 'border-amber-400/25'
+            } bg-slate-950/65 px-2 py-1 text-center`}
+          >
             <div className="text-[9px] font-bold uppercase text-slate-400">
-              Coins {liveHwLocked}/{maxCells}
+              {isCrimsonEmpress ? 'Orbs' : 'Coins'} {liveHwLocked}/{maxCells}
             </div>
-            <div className="text-xs font-black text-amber-300">{formatGc(liveHwTotal)}</div>
+            <div className={`text-xs font-black ${isCrimsonEmpress ? 'text-amber-300' : 'text-amber-300'}`}>
+              {formatGc(liveHwTotal)}
+            </div>
           </div>
         </div>
       )
@@ -11956,19 +11987,37 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     }
 
     if (sig === 'megaways-tracker') {
+      const isNeonSiren = template.id === 'neon-siren-2099'
+      const maxWaysCap =
+        template.maxRows && template.maxRows < 6 ? Math.pow(template.maxRows, template.reels) : 117649
       return (
         <div className="space-y-1.5 text-center">
-          <div className="text-[10px] font-black uppercase tracking-wider text-amber-200">ACTIVE WAYS</div>
           <div
-            className="rounded-lg border bg-slate-950/75 px-2 py-1.5 font-black text-amber-300"
-            style={{ borderColor: `${accentHex}66` }}
+            className={`text-[10px] font-black uppercase tracking-wider ${
+              isNeonSiren ? 'text-cyan-200' : 'text-amber-200'
+            }`}
+          >
+            {isNeonSiren ? 'OVERDRIVE WAYS' : 'ACTIVE WAYS'}
+          </div>
+          <div
+            className={`rounded-lg border bg-slate-950/75 px-2 py-1.5 font-black ${
+              isNeonSiren ? 'text-cyan-300' : 'text-amber-300'
+            }`}
+            style={{
+              borderColor: isNeonSiren ? 'rgba(232,121,249,0.45)' : `${accentHex}66`,
+              boxShadow: isNeonSiren ? '0 0 14px rgba(34,211,238,0.22)' : undefined,
+            }}
           >
             <div className="text-base leading-tight">{Math.max(64, hudTelemetry.waysToWin).toLocaleString()}</div>
-            <div className="text-[9px] font-bold uppercase text-slate-400">Up to 117,649</div>
+            <div className={`text-[9px] font-bold uppercase ${isNeonSiren ? 'text-fuchsia-300/85' : 'text-slate-400'}`}>
+              Up to {maxWaysCap.toLocaleString()}
+            </div>
           </div>
           <div className="flex items-center justify-between text-[10px] font-bold text-slate-300">
-            <span>Cascade</span>
-            <span className="font-black text-white">{Math.max(1, hudTelemetry.cascadeMult)}×</span>
+            <span>{isNeonSiren ? 'Overdrive' : 'Cascade'}</span>
+            <span className={`font-black ${isNeonSiren ? 'text-fuchsia-300' : 'text-white'}`}>
+              {Math.max(1, hudTelemetry.cascadeMult)}×
+            </span>
           </div>
         </div>
       )

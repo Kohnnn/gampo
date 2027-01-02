@@ -177,7 +177,7 @@ export function CasinoShell({ children, skin: skinProp }: CasinoShellProps) {
           </div>
 
           <footer className="border-t border-[var(--border)]/70 bg-[var(--bg-panel)]/60 px-6 py-5 text-center text-xs text-[var(--text-muted)]">
-            GamPo is a virtual-credit educational simulator. No real money, accounts, or payouts.
+            GamPo is a Virtual GC entertainment floor. No real money, accounts, or payouts.
           </footer>
         </div>
 

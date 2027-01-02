@@ -1,4 +1,5 @@
 export { BlackjackGame } from './BlackjackGame'
+export { SpeedBlackjackGame } from './SpeedBlackjackGame'
 export { BaccaratGame } from './BaccaratGame'
 export { PokerGame } from './PokerGame'
 export { CasinoWarGame } from './CasinoWarGame'

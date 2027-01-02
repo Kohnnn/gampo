@@ -47,6 +47,8 @@ const FLAGSHIP_VIGNETTE_SLUGS = [
   'zeus-vs-hades',
   'cyber-kitsune',
   'valkyrie-frost',
+  'crimson-empress',
+  'neon-siren-2099',
   'tome-of-life',
 ] as const
 
@@ -58,11 +60,11 @@ const FORBIDDEN_BRAND_PATTERNS: ReadonlyArray<RegExp> = [
 ]
 
 describe('core/gameGuides', () => {
-  it('covers all 83 games in GAME_CATALOG with 3 rich pillars, valid volatility, paytables, and controls', () => {
-    expect(GAME_CATALOG).toHaveLength(83)
+  it('covers all 87 games in GAME_CATALOG with 3 rich pillars, valid volatility, paytables, and controls', () => {
+    expect(GAME_CATALOG).toHaveLength(87)
     const allGuides = getAllGameGuides()
-    expect(allGuides).toHaveLength(83)
-    expect(Object.keys(GAME_GUIDES)).toHaveLength(83)
+    expect(allGuides).toHaveLength(87)
+    expect(Object.keys(GAME_GUIDES)).toHaveLength(87)
 
     for (const entry of GAME_CATALOG) {
       const guide = getGameGuide(entry.slug)
@@ -105,9 +107,9 @@ describe('core/gameGuides', () => {
     }
   })
 
-  it('wires all 25 SLOT_TEMPLATES with real backdrops, mascots, expanded wild art, and template paytables', () => {
+  it('wires all 27 SLOT_TEMPLATES with real backdrops, mascots, expanded wild art, and template paytables', () => {
     const templateIds = Object.keys(SLOT_TEMPLATES) as SlotTemplateId[]
-    expect(templateIds).toHaveLength(25)
+    expect(templateIds).toHaveLength(27)
 
     for (const templateId of templateIds) {
       const lookupSlug = templateId === 'tome-of-life' ? 'tomeoflife' : templateId
@@ -224,9 +226,35 @@ describe('core/gameGuides', () => {
     expect(skinRoulette.studioSubtitle).toBe('GAMPO ORIGINALS')
     expect(skinRoulette.pillars[2].visualUrl).toBe('/assets/games/hosts/host-vault-win.webp')
     expect(skinRoulette.paytableRows.length).toBeGreaterThanOrEqual(3)
+
+    const crimsonEmpress = getGameGuide('crimson-empress')
+    expect(crimsonEmpress.pillars[0].visualUrl).toBe('/assets/games/slots/vignettes/crimson-empress-feature.webp')
+    expect(crimsonEmpress.pillars[2].visualUrl).toBe('/assets/games/slots/mascots/crimson-empress.webp')
+    expect(crimsonEmpress.pillars[2].isMascotPortrait).toBe(true)
+    expect(crimsonEmpress.maxWin).toBe('10,000×')
+
+    const neonSiren = getGameGuide('neon-siren-2099')
+    expect(neonSiren.pillars[0].visualUrl).toBe('/assets/games/slots/vignettes/neon-siren-2099-feature.webp')
+    expect(neonSiren.pillars[2].visualUrl).toBe('/assets/games/slots/mascots/neon-siren-2099.webp')
+    expect(neonSiren.pillars[2].isMascotPortrait).toBe(true)
+    expect(neonSiren.maxWin).toBe('15,000×')
+
+    const lightningPlinko = getGameGuide('lightning-plinko')
+    expect(lightningPlinko.title).toBe('Lightning Plinko Live')
+    expect(lightningPlinko.maxWin).toBe('2,500×')
+    expect(lightningPlinko.studioSubtitle).toBe('GAMPO LIVE SHOWS')
+    expect(lightningPlinko.pillars[2].visualUrl).toBe('/assets/games/hosts/host-gameshow-win.webp')
+    expect(lightningPlinko.paytableRows.length).toBeGreaterThanOrEqual(4)
+
+    const speedBlackjack = getGameGuide('speed-blackjack')
+    expect(speedBlackjack.title).toBe('Speed Blackjack VIP')
+    expect(speedBlackjack.maxWin).toBe('101×')
+    expect(speedBlackjack.studioSubtitle).toBe('GAMPO VIP TABLES')
+    expect(speedBlackjack.pillars[2].visualUrl).toBe('/assets/games/hosts/host-blackjack-win.webp')
+    expect(speedBlackjack.paytableRows.length).toBeGreaterThanOrEqual(4)
   })
 
-  it('enforces strict GamPo brand hygiene with zero third-party casino names across all 83 guides', () => {
+  it('enforces strict GamPo brand hygiene with zero third-party casino names across all 87 guides', () => {
     const violations: string[] = []
 
     for (const guide of getAllGameGuides()) {

@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Bomb, Flame, ShieldCheck, Shuffle, Sparkles } from 'lucide-react'
 import type { BetResult } from '../../core/types'
 import { nextInt, shuffle } from '../../core/rng'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
 import { playSound } from '../../core/audio'
+import { triggerHaptic } from '../../core/haptics'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { oddsBoostedRtp, oddsModeStore } from '../../core/oddsModeStore'
 import { useWalletStore, walletStore } from '../../core/walletStore'
@@ -200,11 +201,14 @@ export function CluckNBoomGame() {
   const placeStake = useWalletStore((s) => s.placeStake)
   const creditReturn = useWalletStore((s) => s.creditReturn)
   const turboMode = useWalletStore((s) => s.turboMode)
+  const reducedMotion = useWalletStore((s) => s.reducedMotion)
   const oddsMode = oddsModeStore((s) => s.mode)
   const effectiveRtp = oddsBoostedRtp(0.97, oddsMode)
 
   const [gridSize, setGridSize] = useState<GridSize>(5)
   const [c4Count, setC4Count] = useState<number>(3)
+  const [dockStake, setDockStake] = useState<number>(10)
+  const [winStreak, setWinStreak] = useState<number>(0)
   const [inRound, setInRound] = useState(false)
   const [picks, setPicks] = useState(0)
   const [tiles, setTiles] = useState<CluckTile[]>(() => makeTiles(25))
@@ -213,6 +217,12 @@ export function CluckNBoomGame() {
   const [results, setResults] = useState<BetResult[]>([])
   const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [statusMessage, setStatusMessage] = useState<string>('Configure grid & C4 charges, then deploy.')
+
+  useEffect(() => {
+    if (!bigWin) return undefined
+    const timer = window.setTimeout(() => setBigWin(null), 2600)
+    return () => window.clearTimeout(timer)
+  }, [bigWin])
 
   const totalTiles = gridSize * gridSize
   const maxC4 = totalTiles - 2
@@ -244,6 +254,7 @@ export function CluckNBoomGame() {
   const handleGridChange = (nextSize: GridSize) => {
     if (inRound) return
     playSound('click')
+    triggerHaptic('tap')
     const nextTotal = nextSize * nextSize
     const nextMaxC4 = nextTotal - 2
     setGridSize(nextSize)
@@ -254,6 +265,7 @@ export function CluckNBoomGame() {
   }
 
   const recordResult = (payout: number, won: boolean, meta?: Record<string, unknown>) => {
+    setWinStreak((prev) => (won ? prev + 1 : 0))
     const result: BetResult = {
       id: `clucknboom-${Date.now()}-${results.length}`,
       game: 'clucknboom',
@@ -278,11 +290,13 @@ export function CluckNBoomGame() {
     setC4Set(new Set(armed))
     setTiles(makeTiles(totalTiles))
     setRoundStake(amount)
+    setDockStake(amount)
     setPicks(0)
     setBigWin(null)
     setInRound(true)
     setStatusMessage(`Sector live: ${c4Count} armed C4 hidden across ${totalTiles} tiles.`)
     playSound('c4Beep', { step: 0, volumeScale: 0.9 })
+    triggerHaptic('spinKick')
   }
 
   const cashOut = (picksOverride = picks) => {
@@ -314,8 +328,10 @@ export function CluckNBoomGame() {
     if (mult >= getBigWinThreshold('clucknboom')) {
       setBigWin({ amount: payout, multiplier: mult })
       playSound('bigwin')
+      triggerHaptic('bigWin')
     } else {
       playSound('cashout')
+      triggerHaptic('cashout')
     }
   }
 
@@ -325,6 +341,7 @@ export function CluckNBoomGame() {
 
     if (isC4) {
       playSound('c4Boom')
+      triggerHaptic('mineBoom')
       setTiles((curr) =>
         curr.map((tile, idx) => {
           if (idx === index) {
@@ -349,6 +366,7 @@ export function CluckNBoomGame() {
     const nextPicks = picks + 1
     playSafeCluckChime(nextPicks)
     playSound('c4Beep', { step: Math.min(8, nextPicks), volumeScale: 0.55 })
+    triggerHaptic('win')
     setTiles((curr) =>
       curr.map((tile, idx) =>
         idx === index ? { ...tile, revealed: true, kind: 'chicken' } : tile,
@@ -403,6 +421,8 @@ export function CluckNBoomGame() {
       supportsAuto={false}
       expectedMultiplier={inRound ? nextMultiplier : cluckMultiplier(1, totalTiles, c4Count, effectiveRtp)}
       results={results}
+      stake={dockStake}
+      onStakeChange={setDockStake}
       betDockChildren={
         <div className="space-y-3">
           {/* Grid Size Selector */}
@@ -487,7 +507,7 @@ export function CluckNBoomGame() {
             </div>
           </div>
 
-          {/* Random Safe Pick & Cash Out Practice Controls (always rendered in fixed 2-col row for 0px dock shift) */}
+          {/* Random Safe Pick & Cash Out Tactical Controls (always rendered in fixed 2-col row for 0px dock shift) */}
           <div className="grid grid-cols-2 gap-1.5">
             <button
               type="button"
@@ -517,9 +537,50 @@ export function CluckNBoomGame() {
         </div>
       }
     >
-      <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
+      {/* Tactical Neon C4 Arcade Cabinet */}
+      <div className="relative mx-auto flex w-full max-w-2xl flex-col gap-3.5 overflow-x-clip rounded-3xl border-2 border-emerald-400/35 bg-[radial-gradient(ellipse_at_50%_0%,rgba(0,231,1,0.16)_0%,rgba(10,17,24,0.97)_48%,rgba(5,9,14,0.99)_100%)] p-3.5 shadow-[0_24px_60px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(74,222,128,0.24)] sm:p-5">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-[#00e701] via-amber-400 to-rose-500"
+        />
+
+        {/* Top Telemetry & Recent Rounds Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#00e701]/45 bg-[#00e701]/12 px-3 py-1 text-[10px] font-black uppercase tracking-[0.18em] text-[#00e701]">
+              <Bomb className="h-3 w-3 text-amber-300" />
+              Tactical Sector
+            </span>
+            {winStreak > 0 && (
+              <motion.span
+                key={`cluck-streak-${winStreak}`}
+                initial={reducedMotion ? false : { scale: 0.85 }}
+                animate={{ scale: 1 }}
+                className="inline-flex items-center gap-1 rounded-full border border-amber-300/70 bg-amber-400/20 px-2.5 py-1 text-[11px] font-black text-amber-200 tabular-nums"
+              >
+                <Flame className="h-3 w-3 text-amber-300" />
+                {winStreak}× Streak
+              </motion.span>
+            )}
+          </div>
+          <div className="no-scrollbar flex max-w-full items-center gap-1.5 overflow-x-auto">
+            {results.slice(0, 7).map((item) => (
+              <span
+                key={item.id}
+                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums ${
+                  item.won
+                    ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)]'
+                    : 'border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                }`}
+              >
+                {item.multiplier.toFixed(2)}×
+              </span>
+            ))}
+          </div>
+        </div>
+
         {/* Live Step-by-Step Multiplier Ladder */}
-        <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] p-3">
+        <div className="rounded-xl border border-white/10 bg-black/40 p-3">
           <div className="mb-2 flex items-center justify-between text-[11px]">
             <span className="inline-flex items-center gap-1.5 font-bold uppercase tracking-wider text-[var(--text-muted)]">
               <Flame className="h-3.5 w-3.5 text-[#f5a623]" />
@@ -684,6 +745,53 @@ export function CluckNBoomGame() {
             </button>
           </div>
         </div>
+      </div>
+
+      {/* Sticky Mobile Thumb Action Bar (< md): Random Pick + Collect / Deploy CTA */}
+      <div
+        data-mobile-thumb-bar="clucknboom-actions"
+        className="sticky bottom-0 z-30 mt-2.5 flex items-center gap-2 rounded-2xl border-t border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.65)] backdrop-blur-md md:hidden"
+      >
+        {inRound ? (
+          <>
+            <button
+              type="button"
+              onClick={pickRandomSafe}
+              className="flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-[var(--bg-canvas)] px-3 py-2 text-xs font-extrabold text-white active:scale-[0.97]"
+            >
+              <Shuffle className="h-3.5 w-3.5 text-[#00e701]" />
+              <span>Random</span>
+            </button>
+            <button
+              type="button"
+              disabled={!canCashOut}
+              onClick={() => cashOut()}
+              className={`flex min-h-[44px] min-w-0 flex-1 items-center justify-between gap-2 rounded-xl px-3.5 py-2 text-xs font-black uppercase tracking-wider active:scale-[0.98] disabled:opacity-45 ${
+                canCashOut
+                  ? 'border border-amber-300/80 bg-gradient-to-r from-[#00e701] via-[#22c55e] to-[#facc15] text-[#041407]'
+                  : 'border border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-muted)]'
+              }`}
+            >
+              <span className="truncate">{canCashOut ? `Collect ${formatMultiplier(currentMultiplier)}` : 'Tap a Safe Tile'}</span>
+              {canCashOut && (
+                <span className="shrink-0 rounded-md bg-black/20 px-2 py-0.5 tabular-nums">
+                  {formatCredits(liveReturn)}
+                </span>
+              )}
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            onClick={() => startRound(dockStake)}
+            className="gampo-cta-primary flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-black uppercase tracking-wider active:scale-[0.98]"
+          >
+            <Bomb className="h-4 w-4 shrink-0" />
+            <span className="truncate">
+              Deploy ({gridSize}×{gridSize} · {c4Count} C4) · {formatCredits(dockStake)}
+            </span>
+          </button>
+        )}
       </div>
 
       <BigWinOverlay

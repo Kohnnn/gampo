@@ -3,9 +3,10 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { CheckCircle2, Flame, Percent, Rocket, TrendingDown, TrendingUp, X, XCircle, Zap } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
-import { formatMultiplier, round2 } from '../../core/format'
+import { formatCredits, formatMultiplier, round2 } from '../../core/format'
 import { nextRoll } from '../../core/rng'
 import { playSound } from '../../core/audio'
+import { triggerHaptic } from '../../core/haptics'
 import { getOddsModeConfig, oddsBoostedRtp, oddsModeStore } from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
 import { useGameSpacebar } from '../../core/useGameSpacebar'
@@ -154,6 +155,7 @@ export function LimboGame() {
   const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
 
   const [target, setTarget] = useState(2)
+  const [dockStake, setDockStake] = useState(10)
   const [displayValue, setDisplayValue] = useState(1.0)
   const [lastOutcome, setLastOutcome] = useState<'idle' | 'win' | 'lose'>('idle')
   const [lastSummary, setLastSummary] = useState<LimboOutcomeReadout | null>(null)
@@ -193,10 +195,12 @@ export function LimboGame() {
         return Promise.resolve({ profit: 0, won: false })
       }
       lastStakeRef.current = stake
+      setDockStake(stake)
       rollingRef.current = true
       setRolling(true)
       setLastOutcome('idle')
       playSound('spin')
+      triggerHaptic('spinKick')
 
       const receipt = nextRoll('limbo')
       const generated = Number(
@@ -238,11 +242,14 @@ export function LimboGame() {
           if (target >= getBigWinThreshold('limbo')) {
             setBigWin({ amount: payout, multiplier: target })
             playSound('bigwin')
+            triggerHaptic('bigWin')
           } else {
             playSound('win')
+            triggerHaptic('win')
           }
         } else {
           playSound('lose')
+          triggerHaptic('tap')
         }
 
         const result: BetResult = {
@@ -364,6 +371,11 @@ export function LimboGame() {
       activeRound={rolling}
       expectedMultiplier={target}
       results={results}
+      stake={dockStake}
+      onStakeChange={(val) => {
+        lastStakeRef.current = val
+        setDockStake(val)
+      }}
       betDockChildren={
         <div className="space-y-2">
           <div className="flex items-center justify-between text-[11px]">
@@ -380,6 +392,7 @@ export function LimboGame() {
                 disabled={rolling}
                 onClick={() => {
                   playSound('click')
+                  triggerHaptic('tap')
                   setTarget(preset)
                 }}
                 className={`rounded-md border py-1.5 text-[11px] font-bold tabular-nums transition ${
@@ -400,6 +413,7 @@ export function LimboGame() {
                 disabled={rolling}
                 onClick={() => {
                   playSound('click')
+                  triggerHaptic('tap')
                   setTarget(preset)
                 }}
                 className={`rounded-md border py-1.5 text-[11px] font-bold tabular-nums transition ${
@@ -424,7 +438,12 @@ export function LimboGame() {
         </div>
       }
     >
-      <div className="mx-auto flex min-h-[460px] w-full max-w-3xl flex-col justify-between gap-4 py-1">
+      {/* Neon Rocket Pressure Gauge Cabinet */}
+      <div className="relative mx-auto flex min-h-[460px] w-full max-w-3xl flex-col justify-between gap-4 overflow-x-clip rounded-3xl border-2 border-sky-400/30 bg-[radial-gradient(ellipse_at_50%_0%,rgba(56,189,248,0.16)_0%,rgba(9,17,28,0.97)_48%,rgba(5,9,16,0.99)_100%)] p-3.5 shadow-[0_24px_60px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(125,211,252,0.22)] sm:p-5">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-sky-400 via-amber-300 to-[#00e701]"
+        />
         {/* Telemetry Header: Hot-Streak Flame Counter + Live Session Profit Sparkline + Recent Multipliers */}
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-2">
@@ -902,6 +921,45 @@ export function LimboGame() {
             </div>
           </div>
         </div>
+      </div>
+
+      {/* Sticky Mobile Thumb Action Bar (< md): Quick Target Presets + Launch CTA */}
+      <div
+        data-mobile-thumb-bar="limbo-actions"
+        className="sticky bottom-0 z-30 mt-2.5 flex flex-col gap-1.5 rounded-2xl border-t border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.65)] backdrop-blur-md md:hidden"
+      >
+        <div className="grid grid-cols-4 gap-1">
+          {([1.5, 2, 5, 10] as const).map((preset) => (
+            <button
+              key={preset}
+              type="button"
+              disabled={rolling}
+              onClick={() => {
+                playSound('click')
+                triggerHaptic('tap')
+                setTarget(preset)
+              }}
+              className={`min-h-[34px] rounded-xl border px-1.5 py-1 text-[11px] font-black tabular-nums transition active:scale-[0.97] disabled:opacity-45 ${
+                target === preset
+                  ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/20 text-[var(--accent-primary)]'
+                  : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
+              }`}
+            >
+              {preset}×
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          disabled={rolling}
+          onClick={() => handlePlay(dockStake)}
+          className="gampo-cta-primary flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-black uppercase tracking-wider active:scale-[0.98] disabled:opacity-45"
+        >
+          <Rocket className="h-4 w-4 shrink-0" />
+          <span className="truncate">
+            {rolling ? 'Launching…' : `Target ${target.toFixed(2)}× · ${formatCredits(dockStake)}`}
+          </span>
+        </button>
       </div>
 
       <BigWinOverlay

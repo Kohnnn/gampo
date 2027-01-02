@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Sparkles } from 'lucide-react'
+import { Flame, Sparkles } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { nextRoll } from '../../core/rng'
 import { playSound } from '../../core/audio'
+import { triggerHaptic } from '../../core/haptics'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { oddsModeStore, oddsPayoutMultiplier } from '../../core/oddsModeStore'
 import { formatCredits, round2 } from '../../core/format'
@@ -53,10 +54,14 @@ export function ColorPickGame() {
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
   const turboMode = useWalletStore((state) => state.turboMode)
+  const reducedMotion = useWalletStore((state) => state.reducedMotion)
   const oddsMode = oddsModeStore((state) => state.mode)
 
   const [predicted, setPredicted] = useState<ColorChoice>('Emerald')
+  const [dockStake, setDockStake] = useState(10)
   const [spinning, setSpinning] = useState(false)
+  const [winStreak, setWinStreak] = useState(0)
+  const [spinSeq, setSpinSeq] = useState(0)
   const [trackOffset, setTrackOffset] = useState(PATTERN.length * STRIDE)
   const [spinDurationSec, setSpinDurationSec] = useState(2.2)
   const [lastLanded, setLastLanded] = useState<{ color: ColorChoice; won: boolean; payout: number } | null>(null)
@@ -119,7 +124,9 @@ export function ColorPickGame() {
       setLastLanded(null)
       setSpinDurationSec(0)
       setTrackOffset(startX)
+      setDockStake(stake)
       playSound('spin')
+      triggerHaptic('spinKick')
 
       window.requestAnimationFrame(() => {
         window.requestAnimationFrame(() => {
@@ -130,17 +137,22 @@ export function ColorPickGame() {
 
       timerRef.current = window.setTimeout(() => {
         setSpinning(false)
+        setSpinSeq((s) => s + 1)
         setLastLanded({ color: landedColor, won, payout })
+        setWinStreak((prev) => (won ? prev + 1 : 0))
         setHistory((prev) => [landedColor, ...prev].slice(0, 14))
+        playSound('wheelLand', { volumeScale: 0.7 })
         if (won && payout > 0) {
           creditReturn(payout, 'color', { color: landedColor, multiplier: mult, nonce: receipt.nonce })
           const bigWinThreshold = getBigWinThreshold('color')
           playSound(mult >= bigWinThreshold ? 'bigwin' : 'win')
+          triggerHaptic(mult >= bigWinThreshold ? 'bigWin' : 'win')
           if (mult >= bigWinThreshold) {
             setBigWin({ amount: payout, multiplier: mult })
           }
         } else {
           playSound('lose')
+          triggerHaptic('tap')
         }
 
         const result: BetResult = {
@@ -206,6 +218,11 @@ export function ColorPickGame() {
       activeRound={spinning}
       expectedMultiplier={currentChoice.multiplier}
       results={results}
+      stake={dockStake}
+      onStakeChange={(val) => {
+        lastStakeRef.current = val
+        setDockStake(val)
+      }}
       betDockChildren={
         <div className="space-y-2">
           <span className="block text-[11px] font-semibold text-[var(--text-secondary)]">Quick Color Pick</span>
@@ -220,6 +237,7 @@ export function ColorPickGame() {
                   onClick={() => {
                     setPredicted(choice)
                     playSound('click')
+                    triggerHaptic('tap')
                   }}
                   className={`flex items-center justify-between rounded-lg border px-2.5 py-2 text-xs font-extrabold transition ${
                     predicted === choice
@@ -233,7 +251,7 @@ export function ColorPickGame() {
                   }
                 >
                   <span>{choice}</span>
-                  <span style={{ color: cfg.hex }}>{effectiveMultiplier(choice)}×</span>
+                  <span className="tabular-nums" style={{ color: cfg.hex }}>{effectiveMultiplier(choice)}×</span>
                 </button>
               )
             })}
@@ -241,19 +259,46 @@ export function ColorPickGame() {
         </div>
       }
     >
-      <div className="mx-auto flex max-w-4xl flex-col gap-5">
-        {/* Streak History Pill Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="rounded-full border border-[var(--border)] bg-[var(--bg-panel)] px-3.5 py-1 text-xs font-extrabold text-[var(--text-primary)]">
-            Pick: <strong style={{ color: currentChoice.hex }}>{predicted} ({currentChoice.multiplier}×)</strong>
-          </span>
+      {/* Neon Prism Color Wheel Cabinet */}
+      <div className="relative mx-auto flex w-full max-w-4xl flex-col gap-4 overflow-x-clip rounded-3xl border-2 border-amber-400/35 bg-[radial-gradient(ellipse_at_50%_0%,rgba(255,206,0,0.16)_0%,rgba(10,18,30,0.97)_48%,rgba(5,9,16,0.99)_100%)] p-3.5 shadow-[0_24px_60px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(251,191,36,0.3)] sm:p-5">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-emerald-400 via-amber-300 to-rose-500"
+        />
 
-          <div className="flex items-center gap-1.5 overflow-hidden">
+        {/* Cabinet Marquee Header: Active Pick + Hot Streak + Recent Rolls Ribbon */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/45 bg-amber-400/12 px-3 py-1 text-[10px] font-black uppercase tracking-[0.18em] text-amber-200">
+              <Sparkles className="h-3 w-3 text-amber-300" />
+              Prism Wheel
+            </span>
+            <span className="rounded-full border border-[var(--border)] bg-black/45 px-3 py-1 text-xs font-extrabold text-[var(--text-primary)] tabular-nums">
+              Pick: <strong style={{ color: currentChoice.hex }}>{predicted} ({currentChoice.multiplier}×)</strong>
+            </span>
+            {winStreak > 0 && (
+              <motion.span
+                key={`color-streak-${winStreak}`}
+                initial={reducedMotion ? false : { scale: 0.85 }}
+                animate={{ scale: 1 }}
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-black tabular-nums ${
+                  winStreak >= 3
+                    ? 'border-amber-300/80 bg-amber-400/20 text-amber-200 shadow-[0_0_16px_rgba(251,191,36,0.35)]'
+                    : 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300'
+                }`}
+              >
+                <Flame className="h-3 w-3 text-amber-300" />
+                {winStreak}× Streak
+              </motion.span>
+            )}
+          </div>
+
+          <div className="no-scrollbar flex max-w-full items-center gap-1.5 overflow-x-auto">
             {history.slice(0, 10).map((item, idx) => (
               <span
                 key={`${item}-${idx}`}
                 title={item}
-                className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-[10px] font-black text-slate-950 shadow-md"
+                className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-[10px] font-black text-slate-950 shadow-md tabular-nums"
                 style={{
                   backgroundColor: COLORS[item].hex,
                   opacity: idx === 0 ? 1 : Math.max(0.45, 1 - idx * 0.06),
@@ -266,10 +311,47 @@ export function ColorPickGame() {
         </div>
 
         {/* Kinetic Neon Tile Carousel with Center Glowing Laser Pointer */}
-        <div className="relative overflow-hidden rounded-3xl border border-[var(--border)] bg-[var(--bg-canvas)] py-8 shadow-[inset_0_4px_24px_rgba(0,0,0,0.65)]">
+        <motion.div
+          key={`color-carousel-pulse-${spinSeq}`}
+          animate={
+            lastLanded && !spinning && !reducedMotion
+              ? lastLanded.won
+                ? { scale: [1, 1.015, 1] }
+                : { x: [0, -4, 4, -2, 0] }
+              : { scale: 1, x: 0 }
+          }
+          transition={{ duration: 0.34 }}
+          className={`relative overflow-hidden rounded-2xl border bg-[#060c14] py-7 shadow-[inset_0_4px_24px_rgba(0,0,0,0.75)] transition-colors ${
+            lastLanded && !spinning
+              ? lastLanded.won
+                ? 'border-[#00e701]/70 shadow-[0_0_30px_rgba(0,231,1,0.28),inset_0_4px_24px_rgba(0,0,0,0.75)]'
+                : 'border-rose-500/45 shadow-[0_0_24px_rgba(237,65,99,0.22),inset_0_4px_24px_rgba(0,0,0,0.75)]'
+              : 'border-white/10'
+          }`}
+        >
+          {/* Hit/Miss Ambient Flash */}
+          <AnimatePresence>
+            {lastLanded && !spinning && !reducedMotion && (
+              <motion.div
+                key={`color-flash-${spinSeq}`}
+                aria-hidden="true"
+                initial={{ opacity: 0.7 }}
+                animate={{ opacity: 0 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.55 }}
+                className="pointer-events-none absolute inset-0 z-10"
+                style={{
+                  background: lastLanded.won
+                    ? 'radial-gradient(circle at 50% 50%, rgba(0,231,1,0.34), transparent 72%)'
+                    : 'radial-gradient(circle at 50% 50%, rgba(237,65,99,0.26), transparent 72%)',
+                }}
+              />
+            )}
+          </AnimatePresence>
+
           {/* Side Vignette Masks */}
-          <div className="pointer-events-none absolute inset-y-0 left-0 z-20 w-20 bg-gradient-to-r from-[var(--bg-canvas)] to-transparent" />
-          <div className="pointer-events-none absolute inset-y-0 right-0 z-20 w-20 bg-gradient-to-l from-[var(--bg-canvas)] to-transparent" />
+          <div className="pointer-events-none absolute inset-y-0 left-0 z-20 w-14 bg-gradient-to-r from-[#060c14] to-transparent sm:w-20" />
+          <div className="pointer-events-none absolute inset-y-0 right-0 z-20 w-14 bg-gradient-to-l from-[#060c14] to-transparent sm:w-20" />
 
           {/* Glowing Vertical Center Laser Pointer */}
           <div className="pointer-events-none absolute inset-y-2 left-1/2 z-30 flex -translate-x-1/2 flex-col items-center justify-between">
@@ -304,7 +386,7 @@ export function ColorPickGame() {
                     }}
                     className={`flex flex-col items-center justify-center rounded-2xl border border-white/25 bg-gradient-to-b ${cfg.bg} text-white`}
                   >
-                    <span className="text-lg font-black drop-shadow">{cfg.multiplier}×</span>
+                    <span className="text-lg font-black tabular-nums drop-shadow">{cfg.multiplier}×</span>
                     <span className="text-[10px] font-extrabold uppercase tracking-widest opacity-90">
                       {cfg.short}
                     </span>
@@ -313,7 +395,7 @@ export function ColorPickGame() {
               })}
             </div>
           </div>
-        </div>
+        </motion.div>
 
         {/* Interactive Color Tier Selector Cards */}
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
@@ -328,21 +410,22 @@ export function ColorPickGame() {
                 onClick={() => {
                   setPredicted(choice)
                   playSound('click')
+                  triggerHaptic('tap')
                 }}
                 aria-pressed={active}
-                className={`relative overflow-hidden rounded-2xl border p-3.5 text-left transition ${
+                className={`relative overflow-hidden rounded-2xl border p-3 text-left transition sm:p-3.5 ${
                   active ? 'scale-[1.02] ring-2 ring-white/80' : 'opacity-80 hover:opacity-100'
                 } disabled:cursor-not-allowed disabled:opacity-45`}
                 style={{
                   borderColor: active ? cfg.hex : 'var(--border)',
-                  background: active ? `${cfg.hex}24` : 'var(--bg-panel)',
+                  background: active ? `${cfg.hex}24` : 'rgba(13,20,30,0.85)',
                   boxShadow: active ? `0 0 22px ${cfg.glow}` : undefined,
                 }}
               >
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-black text-white">{choice}</span>
+                <div className="flex items-center justify-between gap-1">
+                  <span className="truncate text-sm font-black text-white">{choice}</span>
                   <span
-                    className="rounded-md px-2 py-0.5 text-xs font-black text-slate-950"
+                    className="shrink-0 rounded-md px-2 py-0.5 text-xs font-black text-slate-950 tabular-nums"
                     style={{ backgroundColor: cfg.hex }}
                   >
                     {effectiveMultiplier(choice)}×
@@ -359,21 +442,23 @@ export function ColorPickGame() {
         {/* Result Readout Bar (fixed height so spin/settle causes 0px shift) */}
         <div
           aria-live="polite"
-          className={`flex min-h-[48px] items-center justify-between rounded-2xl border px-4 py-2.5 text-sm font-bold transition-colors ${
+          className={`flex min-h-[48px] items-center justify-between gap-2 rounded-2xl border px-4 py-2.5 text-sm font-bold transition-colors ${
             lastLanded && !spinning
               ? lastLanded.won
-                ? 'border-[var(--accent-primary)]/60 bg-[var(--accent-primary)]/12 text-[var(--accent-primary)]'
-                : 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)]'
-              : 'border-[var(--border)] bg-[var(--bg-panel)]/70 text-[var(--text-muted)]'
+                ? 'border-[var(--accent-primary)]/70 bg-[var(--accent-primary)]/14 text-[var(--accent-primary)] shadow-[0_0_20px_rgba(0,231,1,0.22)]'
+                : 'border-rose-500/45 bg-rose-950/35 text-rose-200'
+              : 'border-white/10 bg-black/35 text-[var(--text-muted)]'
           }`}
         >
           {lastLanded && !spinning ? (
             <>
-              <span className="inline-flex items-center gap-2">
-                <Sparkles className="h-4 w-4" />
-                Landed on <strong style={{ color: COLORS[lastLanded.color].hex }}>{lastLanded.color} ({COLORS[lastLanded.color].multiplier}×)</strong>
+              <span className="inline-flex min-w-0 items-center gap-2 truncate">
+                <Sparkles className="h-4 w-4 shrink-0" />
+                <span className="truncate">
+                  Landed on <strong style={{ color: COLORS[lastLanded.color].hex }}>{lastLanded.color} ({COLORS[lastLanded.color].multiplier}×)</strong>
+                </span>
               </span>
-              <span className="font-black tabular-nums">
+              <span className="shrink-0 font-black tabular-nums">
                 {lastLanded.won ? `+${formatCredits(lastLanded.payout)}` : 'No Match'}
               </span>
             </>
@@ -387,6 +472,49 @@ export function ColorPickGame() {
             </>
           )}
         </div>
+      </div>
+
+      {/* Sticky Mobile Thumb Action Bar (< md): 4-Color Quick Pills + Spin CTA */}
+      <div
+        data-mobile-thumb-bar="color-actions"
+        className="sticky bottom-0 z-30 mt-2.5 flex flex-col gap-1.5 rounded-2xl border-t border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.65)] backdrop-blur-md md:hidden"
+      >
+        <div className="grid grid-cols-4 gap-1">
+          {CHOICE_ORDER.map((choice) => {
+            const cfg = COLORS[choice]
+            const active = predicted === choice
+            return (
+              <button
+                key={choice}
+                type="button"
+                disabled={spinning}
+                onClick={() => {
+                  setPredicted(choice)
+                  playSound('click')
+                  triggerHaptic('tap')
+                }}
+                className={`flex min-h-[36px] items-center justify-center gap-1 rounded-xl border px-1.5 py-1 text-[10px] font-black transition active:scale-[0.97] disabled:opacity-45 ${
+                  active ? 'text-white ring-1 ring-white/80' : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
+                }`}
+                style={active ? { borderColor: cfg.hex, backgroundColor: `${cfg.hex}33` } : undefined}
+              >
+                <span>{cfg.short}</span>
+                <span className="tabular-nums" style={{ color: cfg.hex }}>{effectiveMultiplier(choice)}×</span>
+              </button>
+            )
+          })}
+        </div>
+        <button
+          type="button"
+          disabled={spinning}
+          onClick={() => handlePlay(dockStake)}
+          className="gampo-cta-primary flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-black uppercase tracking-wider active:scale-[0.98] disabled:opacity-45"
+        >
+          <Sparkles className="h-4 w-4 shrink-0" />
+          <span className="truncate">
+            {spinning ? 'Spinning…' : `Spin ${predicted} · ${formatCredits(dockStake)}`}
+          </span>
+        </button>
       </div>
 
       <BigWinOverlay

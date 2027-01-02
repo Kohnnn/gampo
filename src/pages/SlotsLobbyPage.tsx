@@ -59,6 +59,8 @@ type SlotSortId =
 const ANIME_SLOT_SLUGS = new Set(['celestial-princess', 'moonlight-trinity'])
 
 const HOT_SLOT_SLUGS = new Set([
+  'crimson-empress',
+  'neon-siren-2099',
   'cyber-kitsune',
   'valkyrie-frost',
   'zeus-vs-hades',
@@ -75,6 +77,8 @@ const HOT_SLOT_SLUGS = new Set([
 ])
 
 const RECOMMENDED_SLOT_ORDER = [
+  'crimson-empress',
+  'neon-siren-2099',
   'cyber-kitsune',
   'valkyrie-frost',
   'zeus-vs-hades',
@@ -117,14 +121,26 @@ const SPOTLIGHT_SLOT_DEFS: ReadonlyArray<{
   ctaTone: 'anime' | 'emerald' | 'gold'
 }> = [
   {
+    slug: 'crimson-empress',
+    eyebrow: 'NEW · 10,000× HOLD & SPIN',
+    highlight: 'Crimson Dragon Orbs Hold & Spin with Collector, Doubler & 10× Full-Board sweeps',
+    ctaTone: 'gold',
+  },
+  {
+    slug: 'neon-siren-2099',
+    eyebrow: 'NEW · 15,000× MEGAWAYS',
+    highlight: 'Cyber Overdrive 6-reel Megaways with Top Tracker cascades & 5× Hyperdrive Spins',
+    ctaTone: 'anime',
+  },
+  {
     slug: 'cyber-kitsune',
-    eyebrow: 'NEW · 15,000× CYBER',
+    eyebrow: 'NEW · 10,000× CYBER',
     highlight: 'Neon Tokyo Kitsune wild spirit multipliers & turbo cyber cascades',
     ctaTone: 'anime',
   },
   {
     slug: 'valkyrie-frost',
-    eyebrow: 'NEW · 15,000× FROST',
+    eyebrow: 'NEW · 12,500× FROST',
     highlight: 'Nordic Valkyrie frozen wild reels, shatter multipliers & Valhalla spins',
     ctaTone: 'emerald',
   },
@@ -135,21 +151,9 @@ const SPOTLIGHT_SLOT_DEFS: ReadonlyArray<{
     ctaTone: 'gold',
   },
   {
-    slug: 'dragons-fortune',
-    eyebrow: 'NEW · 12,000× PEARL',
-    highlight: 'Imperial Hold & Respin + 10× Full-Board Dragon Bonus',
-    ctaTone: 'gold',
-  },
-  {
     slug: 'celestial-princess',
     eyebrow: 'ANIME · 15,000×',
     highlight: '6×5 scatter tumbles + 1,000× heart orbs',
-    ctaTone: 'anime',
-  },
-  {
-    slug: 'moonlight-trinity',
-    eyebrow: 'ANIME · 5×5 GRID',
-    highlight: '3 heroines cast spells into Trinity Spins',
     ctaTone: 'anime',
   },
 ]
@@ -924,7 +928,7 @@ export function SlotsLobbyPage() {
               Slots Lobby
             </h1>
             <p className="mt-1.5 max-w-2xl text-sm text-[var(--text-secondary)]">
-              Explore all {allSlots.length} Virtual GC slot cabinets — including Cyber Kitsune, Valkyrie Frost, Zeus vs Hades, Dragon&apos;s Fortune, Anime Flagships, Slot Bonus Battles, and all signature PixiJS template slots.
+              Explore all {allSlots.length} Virtual GC slot cabinets (27 PixiJS engines + Anime &amp; Bonus Battles) — including Crimson Empress, Neon Siren 2099, Cyber Kitsune, Valkyrie Frost, Zeus vs Hades, and Dragon&apos;s Fortune.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">

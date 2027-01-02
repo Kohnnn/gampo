@@ -42,6 +42,7 @@ import {
 import { LiveBetsTable } from '../ui/LiveBetsTable'
 import { LiveWinsTicker } from '../ui/LiveWinsTicker'
 import { PracticeJackpotBar } from '../ui/PracticeJackpotBar'
+import { SeasonPassStrip } from '../ui/SeasonPassStrip'
 import type { GameCatalogEntry, LedgerEntry } from '../core/types'
 
 type LobbyFilter =
@@ -63,6 +64,10 @@ type LobbyFilter =
 type LobbySort = 'popular' | 'max-win' | 'alpha'
 
 const RECOMMENDED_FLAGSHIP_SLUGS = [
+  'crimson-empress',
+  'neon-siren-2099',
+  'lightning-plinko',
+  'speed-blackjack',
   'cyber-kitsune',
   'valkyrie-frost',
   'craps-live',
@@ -90,6 +95,8 @@ const RECOMMENDED_FLAGSHIP_RANK: ReadonlyMap<string, number> = new Map(
 )
 
 const LIVE_GAME_SHOW_SLUGS = [
+  'lightning-plinko',
+  'speed-blackjack',
   'craps-live',
   'sky-blimp',
   'bac-bo',
@@ -155,6 +162,10 @@ const ANIME_SLOT_RANK: ReadonlyMap<string, number> = new Map(
 )
 
 const NEW_FLAGSHIP_SLUGS = [
+  'crimson-empress',
+  'neon-siren-2099',
+  'lightning-plinko',
+  'speed-blackjack',
   'cyber-kitsune',
   'valkyrie-frost',
   'craps-live',
@@ -535,6 +546,10 @@ interface BigHitEntry {
 }
 
 const SEEDED_BIG_HITS: readonly BigHitEntry[] = [
+  { id: 'seed-empress', slug: 'crimson-empress', player: 'Kira', multiplier: 520.0, payoutGc: 26_000, isPlayer: false, tag: 'IMPERIAL WILD' },
+  { id: 'seed-siren', slug: 'neon-siren-2099', player: 'Vexx', multiplier: 780.0, payoutGc: 39_000, isPlayer: false, tag: '2099 SURGE' },
+  { id: 'seed-lplinko', slug: 'lightning-plinko', player: 'Volt', multiplier: 1250.0, payoutGc: 31_250, isPlayer: false, tag: '50× BUMPER' },
+  { id: 'seed-sbj', slug: 'speed-blackjack', player: 'Dante', multiplier: 101.0, payoutGc: 20_200, isPlayer: false, tag: 'TRIPLE 7S' },
   { id: 'seed-kitsune', slug: 'cyber-kitsune', player: 'Akira', multiplier: 420.0, payoutGc: 21_000, isPlayer: false, tag: 'CYBER 9-TAIL' },
   { id: 'seed-valkyrie', slug: 'valkyrie-frost', player: 'Freya', multiplier: 360.0, payoutGc: 18_000, isPlayer: false, tag: 'FROST REELS' },
   { id: 'seed-craps', slug: 'craps-live', player: 'Vance', multiplier: 30.0, payoutGc: 15_000, isPlayer: false, tag: 'HARDWAY 12' },
@@ -1565,7 +1580,10 @@ export function LobbyPage() {
           <PracticeJackpotBar compact className="mt-4" />
         </div>
 
-        {/* 1c. Live Cross-Game Bounties ("Beat the Target") Strip (visible across desktop & mobile) */}
+        {/* 1c. Collapsible Season Battle Pass Progress Strip (visible across desktop & mobile) */}
+        <SeasonPassStrip className="mt-3 md:mt-4" />
+
+        {/* 1d. Live Cross-Game Bounties ("Beat the Target") Strip (visible across desktop & mobile) */}
         <LiveBountiesStrip />
 
         {/* ================= DESKTOP (md+) RICH LOBBY (100% INTACT) ================= */}

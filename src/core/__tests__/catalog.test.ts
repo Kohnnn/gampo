@@ -39,13 +39,13 @@ function collectSourceFiles(targetPath: string, excludeBasenames = new Set<strin
 }
 
 describe('core/catalog', () => {
-  it('contains all 83 unique catalog titles covering all 55 core GAME_SLUGS, all 24 standalone slots, Bac Bo Live, Sky Blimp Live, Craps Live Underground, and CS2 Skin Roulette X14', () => {
-    expect(GAME_CATALOG).toHaveLength(83)
+  it('contains all 87 unique catalog titles covering all 55 core GAME_SLUGS, all 26 standalone slots, Bac Bo Live, Sky Blimp Live, Craps Live Underground, CS2 Skin Roulette X14, Lightning Plinko Live, and Speed Blackjack VIP', () => {
+    expect(GAME_CATALOG).toHaveLength(87)
     expect(GAME_SLUGS).toHaveLength(55)
-    expect(STANDALONE_SLOT_IDS).toHaveLength(24)
+    expect(STANDALONE_SLOT_IDS).toHaveLength(26)
 
     const slugs = GAME_CATALOG.map((entry) => entry.slug)
-    expect(new Set(slugs).size).toBe(83)
+    expect(new Set(slugs).size).toBe(87)
 
     for (const coreSlug of GAME_SLUGS) {
       expect(catalogBySlug[coreSlug]).toBeDefined()
@@ -358,6 +358,69 @@ describe('core/catalog', () => {
       expect(resolveAmbientTheme(expected.slug)).toBe(expected.ambientTheme)
       expect(resolveGameBgmFolder(expected.slug)).toBe(expected.bgmFolder)
     }
+
+    const wave13Expectations = [
+      {
+        slug: 'crimson-empress',
+        title: 'Crimson Empress',
+        category: 'slots',
+        engine: 'slot',
+        cover: '/assets/games/covers/crimson-empress.png',
+        rtpPct: 96.4,
+        houseEdgePct: 3.6,
+        maxWin: '10,000×',
+        volatility: 'High',
+      },
+      {
+        slug: 'neon-siren-2099',
+        title: 'Neon Siren 2099',
+        category: 'slots',
+        engine: 'slot',
+        cover: '/assets/games/covers/neon-siren-2099.png',
+        rtpPct: 96.5,
+        houseEdgePct: 3.5,
+        maxWin: '15,000×',
+        volatility: 'Very High',
+      },
+      {
+        slug: 'lightning-plinko',
+        title: 'Lightning Plinko Live',
+        category: 'originals',
+        engine: 'showcase',
+        cover: '/assets/games/covers/lightning-plinko.png',
+        rtpPct: 97.2,
+        houseEdgePct: 2.8,
+        maxWin: '2,500×',
+        volatility: 'Very High',
+      },
+      {
+        slug: 'speed-blackjack',
+        title: 'Speed Blackjack VIP',
+        category: 'tables',
+        engine: 'table',
+        cover: '/assets/games/covers/speed-blackjack.png',
+        rtpPct: 98.5,
+        houseEdgePct: 1.5,
+        maxWin: '101×',
+        volatility: 'Low',
+      },
+    ] as const
+    for (const expected of wave13Expectations) {
+      const entry = catalogBySlug[expected.slug]
+      expect(entry).toBeDefined()
+      expect(entry.title).toBe(expected.title)
+      expect(entry.category).toBe(expected.category)
+      expect(entry.engine).toBe(expected.engine)
+      expect(entry.route).toBe(`/${expected.slug}`)
+      expect(entry.cover).toBe(expected.cover)
+      expect(entry.rtpPct).toBe(expected.rtpPct)
+      expect(entry.houseEdgePct).toBe(expected.houseEdgePct)
+      expect(entry.maxWin).toBe(expected.maxWin)
+      expect(entry.volatility).toBe(expected.volatility)
+      expect(entry.isNew).toBe(true)
+      expect(entry.recommended).toBe(true)
+      expect(findGameByRoute(`/${expected.slug}`)?.slug).toBe(expected.slug)
+    }
   })
 
   it('has unique valid routes and resolves routes and aliases via findGameByRoute', () => {
@@ -395,11 +458,11 @@ describe('core/catalog', () => {
     }
   })
 
-  it('verifies all 83 dedicated PNG covers in catalog.ts and all 25 widescreen slot backdrops exist on disk under public/', () => {
+  it('verifies all 87 dedicated PNG covers in catalog.ts and all 27 widescreen slot backdrops exist on disk under public/', () => {
     const dedicatedEntries = GAME_CATALOG.filter((entry) =>
       entry.cover.startsWith('/assets/games/covers/'),
     )
-    expect(dedicatedEntries).toHaveLength(83)
+    expect(dedicatedEntries).toHaveLength(87)
 
     for (const entry of dedicatedEntries) {
       const diskPath = resolve(PUBLIC_DIR, entry.cover.replace(/^\//, ''))
@@ -415,7 +478,7 @@ describe('core/catalog', () => {
     }
   })
 
-  it('verifies every cover across all 83 catalog titles exists on disk under public/', () => {
+  it('verifies every cover across all 87 catalog titles exists on disk under public/', () => {
     for (const entry of GAME_CATALOG) {
       const diskPath = resolve(PUBLIC_DIR, entry.cover.replace(/^\//, ''))
       expect(existsSync(diskPath), `Missing cover for ${entry.slug}: ${entry.cover}`).toBe(true)

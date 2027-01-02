@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { motion } from 'framer-motion'
 import { Bot, Crown, Flame, RotateCcw, Shield, Swords, Trophy, User } from 'lucide-react'
 import type { BetResult, FairnessReceipt } from '../../core/types'
 import { nextRoll } from '../../core/rng'
 import { formatCredits, formatMultiplier, round2 } from '../../core/format'
 import { playSound } from '../../core/audio'
+import { triggerHaptic } from '../../core/haptics'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { oddsBoostedRtp, oddsModeStore } from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
@@ -167,6 +169,7 @@ export function DiceDuelsGame() {
   const placeStake = useWalletStore((s) => s.placeStake)
   const creditReturn = useWalletStore((s) => s.creditReturn)
   const turboMode = useWalletStore((s) => s.turboMode)
+  const reducedMotion = useWalletStore((s) => s.reducedMotion)
   const oddsMode = oddsModeStore((s) => s.mode)
   const effectiveRtp = oddsBoostedRtp(0.98, oddsMode)
 
@@ -175,10 +178,18 @@ export function DiceDuelsGame() {
   const [rolling, setRolling] = useState(false)
   const [suddenDeathRound, setSuddenDeathRound] = useState(0)
   const [activeStake, setActiveStake] = useState(10)
+  const [winStreak, setWinStreak] = useState(0)
+  const [duelSeq, setDuelSeq] = useState(0)
   const [lastOutcome, setLastOutcome] = useState<DuelHistoryRow | null>(null)
   const [feed, setFeed] = useState<DuelHistoryRow[]>([])
   const [results, setResults] = useState<BetResult[]>([])
   const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
+
+  useEffect(() => {
+    if (!bigWin) return undefined
+    const timer = window.setTimeout(() => setBigWin(null), 2600)
+    return () => window.clearTimeout(timer)
+  }, [bigWin])
 
   const rafRef = useRef<number | null>(null)
   const timerRef = useRef<number | null>(null)
@@ -203,6 +214,7 @@ export function DiceDuelsGame() {
   const handleFormatChange = (next: ArenaFormat) => {
     if (rollingRef.current) return
     playSound('click')
+    triggerHaptic('tap')
     setFormat(next)
     setSeats(buildSeats(next))
     setSuddenDeathRound(0)
@@ -273,6 +285,7 @@ export function DiceDuelsGame() {
           // Sudden-Death Tie-Breaker!
           const nextTieRound = tieRound + 1
           setSuddenDeathRound(nextTieRound)
+          triggerHaptic('scatter')
           const tiedSet = new Set(topIds)
           const updatedSeats = baseSeats.map((seat) => {
             if (!activeSeatIds.has(seat.id)) return { ...seat, eliminatedInTiebreak: true }
@@ -339,6 +352,8 @@ export function DiceDuelsGame() {
           createdAt: Date.now(),
         }
         setLastOutcome(row)
+        setDuelSeq((s) => s + 1)
+        setWinStreak((prev) => (playerWon ? prev + 1 : 0))
         setFeed((prev) => [row, ...prev].slice(0, 14))
 
         const result: BetResult = {
@@ -365,10 +380,13 @@ export function DiceDuelsGame() {
         if (playerWon && mult >= getBigWinThreshold('diceduels')) {
           setBigWin({ amount: payout, multiplier: mult })
           playSound('bigwin')
+          triggerHaptic('bigWin')
         } else if (playerWon) {
           playSound('win')
+          triggerHaptic('win')
         } else {
           playSound('lose')
+          triggerHaptic('mineBoom')
         }
 
         rollingRef.current = false
@@ -398,6 +416,7 @@ export function DiceDuelsGame() {
       setSeats(freshSeats)
       rollingRef.current = true
       setRolling(true)
+      triggerHaptic('spinKick')
 
       const allIds = new Set(freshSeats.map((s) => s.id))
       runDuelWave(safeStake, format, allIds, freshSeats, 0, null)
@@ -423,6 +442,11 @@ export function DiceDuelsGame() {
       supportsAuto={false}
       expectedMultiplier={potMultiplier}
       results={results}
+      stake={activeStake}
+      onStakeChange={(val) => {
+        lastStakeRef.current = val
+        setActiveStake(val)
+      }}
       betDockChildren={
         <div className="space-y-3">
           {/* Arena Format Selector */}
@@ -473,21 +497,33 @@ export function DiceDuelsGame() {
         </div>
       }
     >
-      <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">
+      {/* Neon Cyber-Dice Arena Cabinet */}
+      <div className="relative mx-auto flex w-full max-w-4xl flex-col gap-4 overflow-x-clip rounded-3xl border-2 border-emerald-400/35 bg-[radial-gradient(ellipse_at_50%_0%,rgba(0,231,1,0.16)_0%,rgba(9,17,26,0.97)_48%,rgba(5,9,16,0.99)_100%)] p-3.5 shadow-[0_24px_60px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(74,222,128,0.22)] sm:p-5">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-[#00e701] via-sky-400 to-amber-400"
+        />
+
         {/* Top Arena Header Banner */}
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-black/40 px-3.5 py-3">
           <div className="flex items-center gap-3">
-            <div className="grid h-10 w-10 place-items-center rounded-xl border border-[#00e701]/40 bg-[#00e701]/12 text-[#00e701]">
+            <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-[#00e701]/40 bg-[#00e701]/12 text-[#00e701]">
               <Swords className="h-5 w-5" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-sm font-black tracking-tight text-white">
                   {FORMAT_OPTIONS.find((f) => f.seats === format)?.label}
                 </h2>
                 <span className="rounded bg-[#00e701]/15 px-1.5 py-0.5 text-[10px] font-black text-[#00e701]">
                   98% POT SWEEP
                 </span>
+                {winStreak > 0 && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/75 bg-amber-400/20 px-2 py-0.5 text-[10px] font-black text-amber-200 tabular-nums">
+                    <Flame className="h-3 w-3 text-amber-300" />
+                    {winStreak}×
+                  </span>
+                )}
               </div>
               <p className="text-[11px] text-[var(--text-muted)]">
                 Highest 0.00–100.00 roll takes the arena pot · Sudden-death tie-breakers enabled
@@ -495,7 +531,7 @@ export function DiceDuelsGame() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
             <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] px-3 py-1.5 text-right">
               <span className="block text-[9px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
                 Arena Pot
@@ -517,6 +553,24 @@ export function DiceDuelsGame() {
           </div>
         </div>
 
+        {/* Recent Duels Ribbon */}
+        {results.length > 0 && (
+          <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
+            {results.slice(0, 8).map((item) => (
+              <span
+                key={item.id}
+                className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums ${
+                  item.won
+                    ? 'bg-[#00e701] text-[#041d08]'
+                    : 'border border-white/15 bg-black/40 text-slate-400'
+                }`}
+              >
+                {item.multiplier.toFixed(2)}×
+              </span>
+            ))}
+          </div>
+        )}
+
         {/* Sudden-Death Tie-Breaker Banner */}
         {suddenDeathRound > 0 && (
           <div className="flex items-center justify-center gap-2 rounded-xl border border-[#f5a623]/70 bg-gradient-to-r from-[#de4c41]/25 via-[#f5a623]/20 to-[#de4c41]/25 px-4 py-2 text-xs font-black uppercase tracking-widest text-[#fde047]">
@@ -526,7 +580,16 @@ export function DiceDuelsGame() {
         )}
 
         {/* Synchronized Animated Cyber Duel Cards */}
-        <div
+        <motion.div
+          key={`duel-grid-pulse-${duelSeq}`}
+          animate={
+            duelSeq > 0 && !rolling && !reducedMotion
+              ? lastOutcome?.playerWon
+                ? { scale: [1, 1.015, 1] }
+                : { x: [0, -4, 4, -2, 0] }
+              : { scale: 1, x: 0 }
+          }
+          transition={{ duration: 0.34 }}
           className={`grid gap-3.5 ${
             format === 2
               ? 'grid-cols-1 sm:grid-cols-2'
@@ -621,7 +684,7 @@ export function DiceDuelsGame() {
               </div>
             )
           })}
-        </div>
+        </motion.div>
 
         {/* Duel Outcome Strip (permanently reserved slot so rolling/settling causes 0px shift) */}
         <div
@@ -710,6 +773,41 @@ export function DiceDuelsGame() {
             </div>
           )}
         </div>
+      </div>
+
+      {/* Sticky Mobile Thumb Action Bar (< md): 1v1 | 3-Way | 4-Way + Launch Duel CTA */}
+      <div
+        data-mobile-thumb-bar="diceduels-actions"
+        className="sticky bottom-0 z-30 mt-2.5 flex flex-col gap-1.5 rounded-2xl border-t border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.65)] backdrop-blur-md md:hidden"
+      >
+        <div className="grid grid-cols-3 gap-1.5">
+          {FORMAT_OPTIONS.map((opt) => (
+            <button
+              key={opt.seats}
+              type="button"
+              disabled={rolling}
+              onClick={() => handleFormatChange(opt.seats)}
+              className={`min-h-[34px] rounded-xl border px-2 py-1 text-[11px] font-black transition active:scale-[0.97] disabled:opacity-45 ${
+                format === opt.seats
+                  ? 'border-[#00e701] bg-[#00e701]/20 text-[#00e701]'
+                  : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
+              }`}
+            >
+              {opt.short}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          disabled={rolling}
+          onClick={() => startDuel(activeStake)}
+          className="gampo-cta-primary flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-black uppercase tracking-wider active:scale-[0.98] disabled:opacity-45"
+        >
+          <Swords className="h-4 w-4 shrink-0" />
+          <span className="truncate">
+            {rolling ? 'Rolling Arena…' : `Duel (${formatMultiplier(potMultiplier)}) · ${formatCredits(activeStake)}`}
+          </span>
+        </button>
       </div>
 
       <BigWinOverlay

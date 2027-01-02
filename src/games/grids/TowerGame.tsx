@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Crown, Flame, ShieldAlert, Sparkles } from 'lucide-react'
+import { Coins, Crown, Flame, ShieldAlert, Sparkles } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace, AutoStrategyPanel } from '../../ui'
 import { TowerBoard, type TowerFloor, type TowerTileState } from '../../engines/grid'
 import { nextInt, shuffle } from '../../core/rng'
 import { useWalletStore } from '../../core/walletStore'
 import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { playSound } from '../../core/audio'
+import { triggerHaptic } from '../../core/haptics'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import {
   getOddsModeConfig,
@@ -323,6 +324,7 @@ export function TowerGame() {
     setClimbBurst(null)
     setTrapImpact(null)
     playSound('click')
+    triggerHaptic('tap')
   }
 
   const startRound = (stake: number): Set<number>[] | null => {
@@ -349,6 +351,7 @@ export function TowerGame() {
     setWinBanner(null)
     setInRound(true)
     playSound('deal')
+    triggerHaptic('spinKick')
     return generatedHazards
   }
 
@@ -459,6 +462,7 @@ export function TowerGame() {
       })),
     )
     playSound('cashout')
+    triggerHaptic(multiplier >= getBigWinThreshold('tower') ? 'bigWin' : 'cashout')
   }
 
   const onTileClick = (floorIndex: number, tileIndex: number) => {
@@ -492,6 +496,7 @@ export function TowerGame() {
       setCollapsed(true)
       setCollapseCount((c) => c + 1)
       playSound('explode')
+      triggerHaptic('mineBoom')
       return
     }
 
@@ -523,8 +528,11 @@ export function TowerGame() {
       setWinBanner({ multiplier: topMultiplier, profit: round2(payout - roundStake), payout })
       setInRound(false)
       playSound('bigwin')
+      triggerHaptic('bigWin')
       return
     }
+
+    triggerHaptic('win')
 
     setActiveFloor(nextFloor)
     setRows((current) =>
@@ -1000,6 +1008,62 @@ export function TowerGame() {
           </div>
         </div>
       </motion.div>
+
+      {/* Sticky Mobile Thumb Action Bar (< md): Difficulty + Climb / Collect CTA */}
+      <div
+        data-mobile-thumb-bar="tower-actions"
+        className="sticky bottom-0 z-30 mt-2.5 flex flex-col gap-1.5 rounded-2xl border-t border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.65)] backdrop-blur-md md:hidden"
+      >
+        {canCashOut ? (
+          <button
+            type="button"
+            onClick={cashOut}
+            className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl border border-amber-300/80 bg-gradient-to-r from-[#00e701] via-[#22c55e] to-[#facc15] px-4 py-2 text-xs font-black uppercase tracking-wider text-[#041407] shadow-[0_0_24px_rgba(0,231,1,0.4)] active:scale-[0.98]"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <Coins className="h-4 w-4 shrink-0" />
+              Collect · {formatMultiplier(multiplier)}
+            </span>
+            <span className="rounded-lg bg-black/20 px-2 py-0.5 tabular-nums">
+              {formatCredits(round2(roundStake * multiplier))}
+            </span>
+          </button>
+        ) : inRound ? (
+          <div className="flex min-h-[44px] items-center justify-between rounded-xl border border-amber-400/40 bg-amber-400/12 px-3.5 py-2 text-xs font-extrabold text-amber-200">
+            <span>Tap a tile on Floor {activeFloor + 1}</span>
+            <span className="tabular-nums text-[var(--accent-primary)]">Next {formatMultiplier(nextMultiplier)}</span>
+          </div>
+        ) : (
+          <>
+            <div className="grid grid-cols-3 gap-1">
+              {(['easy', 'medium', 'hard'] as const).map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => handleModeChange(key)}
+                  className={`min-h-[34px] rounded-xl border px-2 py-1 text-[11px] font-black transition active:scale-[0.97] ${
+                    mode === key
+                      ? MODES[key].badgeClass
+                      : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  {MODES[key].shortLabel}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => { startRound(strategyStake) }}
+              className="gampo-cta-primary flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-black uppercase tracking-wider active:scale-[0.98]"
+            >
+              <Crown className="h-4 w-4 shrink-0" />
+              <span className="truncate">
+                Climb {config.shortLabel} · {formatCredits(strategyStake)}
+              </span>
+            </button>
+          </>
+        )}
+      </div>
 
       <AutoStrategyPanel
         game="tower"

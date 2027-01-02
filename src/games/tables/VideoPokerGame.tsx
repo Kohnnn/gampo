@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { GraduationCap, RefreshCw, Shield, Sparkles, Wand2 } from 'lucide-react'
+import { Flame, GraduationCap, RefreshCw, Shield, Sparkles, Wand2 } from 'lucide-react'
 import confetti from 'canvas-confetti'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { AnimeCutInOverlay, type AnimeCutInPayload } from '../../ui/AnimeCutInOverlay'
@@ -163,6 +163,7 @@ export function VideoPokerGame() {
   const [coachEnabled, setCoachEnabled] = useState(true)
   const [stake, setStake] = useState(0)
   const [roundId, setRoundId] = useState(0)
+  const [winStreak, setWinStreak] = useState(0)
   const [slotFlipKeys, setSlotFlipKeys] = useState<number[]>([0, 0, 0, 0, 0])
   const [status, setStatus] = useState('Place your bet to deal 5 cards')
   const [jackpotBanner, setJackpotBanner] = useState<string | null>(null)
@@ -264,6 +265,7 @@ export function VideoPokerGame() {
 
     const evaluation = evaluateVideoPokerHand(nextHand, oddsMode)
     const payout = round2(stake * evaluation.multiplier)
+    setWinStreak((prev) => (payout > 0 ? prev + 1 : 0))
     if (payout > 0) {
       creditReturn(payout, 'videopoker', {
         hand: evaluation.tier,
@@ -390,6 +392,7 @@ export function VideoPokerGame() {
             onClick={() => {
               setCoachEnabled((v) => !v)
               playSound('click')
+              triggerHaptic('tap')
             }}
             aria-pressed={coachEnabled}
             className={`flex w-full items-center justify-between rounded-lg border px-3 py-2 text-xs font-extrabold transition ${
@@ -434,25 +437,53 @@ export function VideoPokerGame() {
       }
     >
       {/* Glowing Neon Vegas Jacks-or-Better Cabinet */}
-      <div className="relative flex min-h-[520px] w-full flex-col items-center justify-between gap-4 overflow-hidden rounded-2xl border-2 border-amber-400/35 bg-[radial-gradient(ellipse_at_50%_18%,rgba(59,130,246,0.22),rgba(13,20,38,0.96)_48%,rgba(7,10,20,1)_85%)] p-4 shadow-[inset_0_1px_0_rgba(255,215,0,0.22),0_24px_60px_rgba(0,0,0,0.6)] sm:p-6">
+      <div className="relative flex min-h-[520px] w-full flex-col items-center justify-between gap-4 overflow-x-clip overflow-y-hidden rounded-3xl border-2 border-amber-400/35 bg-[radial-gradient(ellipse_at_50%_18%,rgba(59,130,246,0.22),rgba(13,20,38,0.97)_48%,rgba(7,10,20,1)_85%)] p-3.5 shadow-[inset_0_1px_0_rgba(255,215,0,0.25),0_24px_60px_rgba(0,0,0,0.62)] sm:p-6">
         {/* Neon Vegas Cabinet Rim Glow */}
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-cyan-400 via-amber-400 to-fuchsia-500 shadow-[0_0_24px_rgba(251,191,36,0.75)]"
         />
 
+        {/* Animated Settle Hit/Miss Ambient Flash */}
+        <AnimatePresence>
+          {phase === 'settled' && !reducedMotion && (
+            <motion.div
+              key={`vp-flash-${roundId}`}
+              aria-hidden="true"
+              initial={{ opacity: 0.65 }}
+              animate={{ opacity: 0 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.52 }}
+              className="pointer-events-none absolute inset-0"
+              style={{
+                background:
+                  currentEvaluation.multiplier > 0
+                    ? 'radial-gradient(circle at 50% 55%, rgba(0,231,1,0.24), transparent 72%)'
+                    : 'radial-gradient(circle at 50% 55%, rgba(237,65,99,0.2), transparent 72%)',
+              }}
+            />
+          )}
+        </AnimatePresence>
+
         {/* Marquee Header Bar */}
         <div className="relative z-10 flex w-full max-w-3xl flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/50 bg-amber-400/15 px-3 py-1 text-[11px] font-black uppercase tracking-[0.2em] text-amber-300 shadow-[0_0_16px_rgba(251,191,36,0.25)]">
               <Sparkles className="h-3.5 w-3.5" />
               9/6 Jacks or Better
             </span>
+            {winStreak > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/75 bg-amber-400/20 px-2.5 py-1 text-[11px] font-black text-amber-200 tabular-nums">
+                <Flame className="h-3 w-3 text-amber-300" />
+                {winStreak}×
+              </span>
+            )}
             <button
               type="button"
               onClick={() => {
                 setCoachEnabled((v) => !v)
                 playSound('click')
+                triggerHaptic('tap')
               }}
               className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-extrabold transition ${
                 coachEnabled

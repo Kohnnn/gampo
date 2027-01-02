@@ -51,7 +51,7 @@ function stubDeterministicCrypto() {
   return () => vi.stubGlobal('crypto', originalCrypto)
 }
 
-describe('core/slotRtpCalibration (Strict commercial casino math across all 25 slots)', () => {
+describe('core/slotRtpCalibration (Strict commercial casino math across all 27 slots)', () => {
   it('defaults fresh oddsModeStore state to strict even when legacy lucky key exists', async () => {
     const map = new Map<string, string>([['gampo_v2_odds_mode', JSON.stringify('lucky')]])
     vi.stubGlobal('localStorage', {
@@ -81,17 +81,44 @@ describe('core/slotRtpCalibration (Strict commercial casino math across all 25 s
     expect(freshStore.getActiveOddsMode()).toBe('strict')
   })
 
-  it('wires all 25 SLOT_TEMPLATES mascotWinAsset paths plus 4 anime heroines (29/29 parity) and verifies every file exists on disk', () => {
-    expect(ALL_SLOT_IDS).toHaveLength(25)
+  it('wires all 27 SLOT_TEMPLATES mascotWinAsset, symbol sprites, and custom 10 rank WebPs on disk (31/31 win-pose parity)', () => {
+    expect(ALL_SLOT_IDS).toHaveLength(27)
     expect(ALL_SLOT_IDS).toContain('dragons-fortune')
     expect(ALL_SLOT_IDS).toContain('zeus-vs-hades')
     expect(ALL_SLOT_IDS).toContain('cyber-kitsune')
     expect(ALL_SLOT_IDS).toContain('valkyrie-frost')
+    expect(ALL_SLOT_IDS).toContain('crimson-empress')
+    expect(ALL_SLOT_IDS).toContain('neon-siren-2099')
     for (const slotId of ALL_SLOT_IDS) {
+      const tpl = SLOT_TEMPLATES[slotId]
       const expectedAsset = `/assets/games/slots/mascots/${slotId}-win.webp`
-      expect(SLOT_TEMPLATES[slotId].mascotWinAsset).toBe(expectedAsset)
+      expect(tpl.mascotWinAsset).toBe(expectedAsset)
       const diskPath = resolve(PUBLIC_DIR, expectedAsset.replace(/^\//, ''))
       expect(existsSync(diskPath), `Missing mascotWinAsset on disk for ${slotId}: ${expectedAsset}`).toBe(true)
+
+      for (const sym of tpl.symbols) {
+        const symPath = resolve(PUBLIC_DIR, sym.asset.replace(/^\//, ''))
+        expect(existsSync(symPath), `Missing symbol sprite on disk for ${slotId}/${sym.id}: ${sym.asset}`).toBe(true)
+      }
+      const optionalArt = [
+        tpl.backdropAsset,
+        tpl.altBackdropAsset,
+        tpl.mascotAsset,
+        tpl.altMascotAsset,
+        tpl.expandedWildAsset,
+        tpl.featureVignetteAsset,
+        tpl.cover,
+      ].filter((p): p is string => Boolean(p))
+      for (const artUrl of optionalArt) {
+        const artPath = resolve(PUBLIC_DIR, artUrl.replace(/^\//, ''))
+        expect(existsSync(artPath), `Missing art asset on disk for ${slotId}: ${artUrl}`).toBe(true)
+      }
+    }
+    // Verify retired CLIPPED_TEN_PREFIXES now render native custom 10 WebP sprites
+    for (const unclippedId of ['vault-rush', 'phoenix-megaways', 'gummy-drops', 'bars'] as const) {
+      const tenSym = SLOT_TEMPLATES[unclippedId].symbols.find((s) => s.label === '10')
+      expect(tenSym, `Missing 10 rank symbol on ${unclippedId}`).toBeDefined()
+      expect(tenSym?.proceduralRank, `${unclippedId} 10 rank should use native WebP`).toBe(false)
     }
     for (const heroineAsset of ANIME_HEROINE_WIN_ASSETS) {
       const diskPath = resolve(PUBLIC_DIR, heroineAsset.replace(/^\//, ''))
@@ -99,7 +126,7 @@ describe('core/slotRtpCalibration (Strict commercial casino math across all 25 s
     }
   })
 
-  it('maintains authentic Strict base-game Monte Carlo RTP [0.45..0.82] and Hit Rate [0.15..0.40] across ALL 25 slots', () => {
+  it('maintains authentic Strict base-game Monte Carlo RTP [0.45..0.82] and Hit Rate [0.15..0.40] across ALL 27 slots', () => {
     const restoreCrypto = stubDeterministicCrypto()
     const spinsPerSlot = 1500
     const stake = 10
@@ -195,7 +222,7 @@ describe('core/slotRtpCalibration (Strict commercial casino math across all 25 s
     }
   }, 15_000)
 
-  it('strictly enforces hard template.maxWin cap even on extreme stacked super rolls across all 25 slots', () => {
+  it('strictly enforces hard template.maxWin cap even on extreme stacked super rolls across all 27 slots', () => {
     const restoreCrypto = stubDeterministicCrypto()
     try {
       for (const slotId of ALL_SLOT_IDS) {
@@ -243,6 +270,8 @@ describe('core/slotRtpCalibration (Strict commercial casino math across all 25 s
       'forge-anvil',
       'cyber-kitsune',
       'valkyrie-frost',
+      'crimson-empress',
+      'neon-siren-2099',
     ]
 
     const countFreshWildsAndScatters = (
@@ -457,38 +486,41 @@ describe('core/slotRtpCalibration (Strict commercial casino math across all 25 s
         expect(maxObservedMult).toBeLessThanOrEqual(maxWinMult)
       }
 
-      // Dedicated Hold & Win respin bonus check for dragons-fortune (200 Hold & Win entries vs 80x buy)
-      rotateSeeds('bonus-mc-hold-and-win-dragons-fortune')
-      const dragonTpl = SLOT_TEMPLATES['dragons-fortune']
-      const dragonBuyCost = stake * dragonTpl.featureBuyTiers.find((t) => t.id === 'standard')!.costMultiplier
-      const dragonMaxCap = stake * parseSlotMaxWin(dragonTpl.maxWin)
-      let hwSum = 0
-      let hwMax = 0
-      for (let r = 0; r < roundsPerSlot; r += 1) {
-        let coins: HoldAndWinCoin[] = [
-          { col: 1, row: 0, value: 2, modifier: 'coin' },
-          { col: 2, row: 1, value: 2, modifier: 'coin' },
-          { col: 3, row: 2, value: 5, modifier: 'coin' },
-        ]
-        let respinsLeft = 3
-        let step = 0
-        let totalVal = coins.reduce((s, c) => s + c.value * stake, 0)
-        while (respinsLeft > 0 && step < 30) {
-          step += 1
-          const res = rollHoldAndWinRespin('dragons-fortune', stake, coins, respinsLeft, `df-hw-${r}-${step}`)
-          coins = res.lockedCoins
-          respinsLeft = res.respinsLeft
-          totalVal = Math.min(dragonMaxCap, res.totalValue)
-          if (res.finished) break
+      // Dedicated Hold & Win respin bonus check for dragons-fortune & crimson-empress (200 Hold & Win entries vs 80x buy)
+      for (const hwSlotId of ['dragons-fortune', 'crimson-empress'] as const) {
+        rotateSeeds(`bonus-mc-hold-and-win-${hwSlotId}`)
+        const hwTpl = SLOT_TEMPLATES[hwSlotId]
+        const hwBuyMult = hwTpl.featureBuyTiers.find((t) => t.id === 'standard')!.costMultiplier
+        const hwBuyCost = stake * hwBuyMult
+        const hwMaxCap = stake * parseSlotMaxWin(hwTpl.maxWin)
+        let hwSum = 0
+        let hwMax = 0
+        for (let r = 0; r < roundsPerSlot; r += 1) {
+          let coins: HoldAndWinCoin[] = [
+            { col: 1, row: 0, value: 2, modifier: 'coin' },
+            { col: 2, row: 1, value: 2, modifier: 'coin' },
+            { col: 3, row: 2, value: 5, modifier: 'coin' },
+          ]
+          let respinsLeft = 3
+          let step = 0
+          let totalVal = coins.reduce((s, c) => s + c.value * stake, 0)
+          while (respinsLeft > 0 && step < 30) {
+            step += 1
+            const res = rollHoldAndWinRespin(hwSlotId, stake, coins, respinsLeft, `${hwSlotId}-hw-${r}-${step}`)
+            coins = res.lockedCoins
+            respinsLeft = res.respinsLeft
+            totalVal = Math.min(hwMaxCap, res.totalValue)
+            if (res.finished) break
+          }
+          hwSum += totalVal
+          if (totalVal > hwMax) hwMax = totalVal
+          expect(totalVal).toBeLessThanOrEqual(hwMaxCap)
         }
-        hwSum += totalVal
-        if (totalVal > hwMax) hwMax = totalVal
-        expect(totalVal).toBeLessThanOrEqual(dragonMaxCap)
+        const hwRatio = hwSum / roundsPerSlot / hwBuyCost
+        reportLines.push(
+          `${hwSlotId}[Hold&Win]: avgReturn=${(hwRatio * 100).toFixed(1)}% (avg=${(hwSum / roundsPerSlot / stake).toFixed(1)}x vs ${hwBuyMult}x buy), max=${(hwMax / stake).toFixed(1)}x / cap=${parseSlotMaxWin(hwTpl.maxWin)}x`,
+        )
       }
-      const hwRatio = hwSum / roundsPerSlot / dragonBuyCost
-      reportLines.push(
-        `dragons-fortune[Hold&Win]: avgReturn=${(hwRatio * 100).toFixed(1)}% (avg=${(hwSum / roundsPerSlot / stake).toFixed(1)}x vs 80x buy), max=${(hwMax / stake).toFixed(1)}x / cap=${parseSlotMaxWin(dragonTpl.maxWin)}x`,
-      )
 
       // Dedicated dual-realm bonus-round Monte Carlo calibration for zeus-vs-hades (Olympus & Hades modes, 200 rounds each)
       const zvhTpl = SLOT_TEMPLATES['zeus-vs-hades']

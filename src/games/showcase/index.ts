@@ -1,4 +1,5 @@
 export { PlinkoGame } from './PlinkoGame'
+export { LightningPlinkoGame } from './LightningPlinkoGame'
 export { CasesGame } from './CasesGame'
 export { UpgraderGame } from './UpgraderGame'
 export { PacksGame } from './PacksGame'

@@ -127,6 +127,7 @@ export function SicBoGame() {
   const [activeStake, setActiveStake] = useState(10)
   const [dice, setDice] = useState<[number, number, number]>([1, 4, 6])
   const [rollCount, setRollCount] = useState(0)
+  const [winStreak, setWinStreak] = useState(0)
   const [rollHistory, setRollHistory] = useState<RollRecord[]>([])
   const rollSeqRef = useRef(0)
   const [outcomeTone, setOutcomeTone] = useState<'idle' | 'win' | 'lose'>('idle')
@@ -194,6 +195,7 @@ export function SicBoGame() {
 
       const won = evaluateSicBoBet(selectedBet, values)
       const payout = won ? round2(stake * selectedBet.multiplier) : 0
+      setWinStreak((prev) => (won ? prev + 1 : 0))
 
       if (won) {
         creditReturn(payout, 'sicbo', {
@@ -203,7 +205,7 @@ export function SicBoGame() {
         })
         setOutcomeTone('win')
         setMessage(
-          `${selectedBet.label} hits on ${values.join('-')} (Total ${total}) · ${formatCredits(payout)} practice payout`,
+          `${selectedBet.label} hits on ${values.join('-')} (Total ${total}) · +${formatCredits(payout)} payout`,
         )
         if (selectedBet.multiplier >= getBigWinThreshold('sicbo')) {
           setBigWin({ amount: payout, multiplier: selectedBet.multiplier })
@@ -309,6 +311,7 @@ export function SicBoGame() {
                 onClick={() => {
                   setSelectedId(bet.id)
                   playSound('chip')
+                  triggerHaptic('tap')
                 }}
                 className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition ${
                   selectedId === bet.id
@@ -325,20 +328,30 @@ export function SicBoGame() {
       }
     >
       {/* Macau Emerald-Gold VIP Hazard Felt */}
-      <div className="relative flex min-h-[520px] w-full flex-col items-center justify-between gap-4 overflow-hidden rounded-2xl border-2 border-amber-400/45 bg-[radial-gradient(ellipse_at_50%_24%,#0d4a36_0%,#072b20_52%,#041712_100%)] p-3.5 shadow-[inset_0_0_50px_rgba(0,0,0,0.55),0_22px_54px_rgba(0,0,0,0.55)] sm:p-6">
+      <div className="relative flex min-h-[520px] w-full flex-col items-center justify-between gap-4 overflow-x-clip overflow-y-hidden rounded-3xl border-2 border-amber-400/45 bg-[radial-gradient(ellipse_at_50%_24%,#0d4a36_0%,#072b20_52%,#041712_100%)] p-3.5 shadow-[inset_0_0_50px_rgba(0,0,0,0.55),0_24px_60px_rgba(0,0,0,0.6)] sm:p-6">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-emerald-400 via-amber-300 to-emerald-400"
+        />
         {/* Ornate Macau Double Gold Inner Trim */}
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-2.5 rounded-xl border border-amber-400/25"
         />
 
-        {/* Top VIP Macau Crest + Status + Recent Totals */}
+        {/* Top VIP Macau Crest + Status + Streak + Recent Totals */}
         <div className="relative z-10 flex w-full max-w-3xl flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/50 bg-amber-400/15 px-3 py-1 text-[10px] font-black uppercase tracking-[0.22em] text-amber-300">
               <Crown className="h-3 w-3" />
               Macau VIP Felt
             </span>
+            {winStreak > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/75 bg-amber-400/20 px-2.5 py-1 text-[11px] font-black text-amber-200 tabular-nums">
+                <Flame className="h-3 w-3 text-amber-300" />
+                {winStreak}×
+              </span>
+            )}
             <div
               className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold ${
                 outcomeTone === 'win'
@@ -521,6 +534,7 @@ export function SicBoGame() {
                   onClick={() => {
                     setSelectedId(`total-${sum}`)
                     playSound('chip')
+                    triggerHaptic('tap')
                   }}
                   title={`Sum ${sum}: ${probPct}% odds · ${hits} recent hit${hits === 1 ? '' : 's'}`}
                   className={`flex flex-col items-center rounded-lg border py-1 text-center transition ${

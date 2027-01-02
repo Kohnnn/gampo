@@ -29,8 +29,8 @@ describe('engines/slot/slotMath', () => {
   const templateIds = Object.keys(SLOT_TEMPLATES) as SlotTemplateId[]
 
   it('registers all 24 standalone slot templates plus Tome of Life (25 total)', () => {
-    expect(STANDALONE_SLOT_IDS).toHaveLength(24)
-    expect(templateIds).toHaveLength(25)
+    expect(STANDALONE_SLOT_IDS).toHaveLength(26)
+    expect(templateIds).toHaveLength(27)
     for (const id of STANDALONE_SLOT_IDS) {
       expect(SLOT_TEMPLATES[id]).toBeDefined()
     }
@@ -61,7 +61,7 @@ describe('engines/slot/slotMath', () => {
       }
     }
 
-    expect(totalSymbolsChecked).toBe(25 * 12)
+    expect(totalSymbolsChecked).toBe(27 * 12)
   })
 
   it('maintains spin invariants across all 21 slot templates', () => {
@@ -431,6 +431,8 @@ describe('engines/slot/slotMath', () => {
       'zeus-vs-hades': ['duel-vs', 'olympus-marble', 'lightning-rain'],
       'cyber-kitsune': ['katana-xsplit', 'cyber-katana', 'neon-grid'],
       'valkyrie-frost': ['roaming-lanterns', 'olympus-marble', 'snow-sparks'],
+      'crimson-empress': ['hold-and-win', 'phoenix-flame', 'gold-dust'],
+      'neon-siren-2099': ['megaways-tracker', 'cyber-katana', 'neon-grid'],
     }
 
     for (const id of templateIds) {
@@ -882,9 +884,9 @@ describe('engines/slot/slotMath', () => {
 
   it('assigns 25 distinct uniqueTwist IDs, badges, and descriptions across all 25 templates', () => {
     const allTemplates = Object.values(SLOT_TEMPLATES)
-    expect(allTemplates).toHaveLength(25)
+    expect(allTemplates).toHaveLength(27)
     const uniqueTwists = new Set(allTemplates.map((t) => t.uniqueTwist))
-    expect(uniqueTwists.size).toBe(25)
+    expect(uniqueTwists.size).toBe(27)
     for (const tpl of allTemplates) {
       expect(tpl.uniqueTwistBadge.length).toBeGreaterThan(3)
       expect(tpl.uniqueTwistDesc.length).toBeGreaterThan(15)

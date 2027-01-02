@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
-import { Flame, ShieldCheck, Swords, Trophy } from 'lucide-react'
+import { Flame, ShieldCheck, Sparkles, Swords, Trophy } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { nextFloat } from '../../core/rng'
 import { playSound } from '../../core/audio'
+import { triggerHaptic } from '../../core/haptics'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { oddsModeStore, oddsPayoutMultiplier, oddsWinChance } from '../../core/oddsModeStore'
+import { formatCredits } from '../../core/format'
 import { useWalletStore } from '../../core/walletStore'
 import { useGameSpacebar } from '../../core/useGameSpacebar'
 import type { BetResult, GameSlug } from '../../core/types'
@@ -89,14 +91,14 @@ function ArenaMedallion({
 
   return (
     <div className="flex flex-col items-center">
-      <div className={`relative flex h-28 w-28 items-center justify-center rounded-full border-2 ${ringStyle} sm:h-32 sm:w-32`}>
-        <div className="pointer-events-none absolute inset-2 rounded-full border border-white/15" />
-        <SignGlyph choice={choice} className="h-14 w-14 sm:h-16 sm:w-16" />
+      <div className={`relative flex h-20 w-20 items-center justify-center rounded-full border-2 ${ringStyle} sm:h-32 sm:w-32`}>
+        <div className="pointer-events-none absolute inset-1.5 rounded-full border border-white/15 sm:inset-2" />
+        <SignGlyph choice={choice} className="h-10 w-10 sm:h-16 sm:w-16" />
       </div>
-      <span className="mt-3 text-[10px] font-bold uppercase tracking-[0.22em] text-slate-400">
+      <span className="mt-2 text-[9px] font-bold uppercase tracking-[0.18em] text-slate-400 sm:mt-3 sm:text-[10px] sm:tracking-[0.22em]">
         {side === 'player' ? 'Your Sign' : 'House Rival'}
       </span>
-      <span className="mt-0.5 text-base font-extrabold capitalize text-white">
+      <span className="mt-0.5 text-sm font-extrabold capitalize text-white sm:text-base">
         {CHOICE_META[choice].label}
       </span>
     </div>
@@ -113,6 +115,7 @@ function readDockStake(fallback: number): number {
 export function RpsGame() {
   const [choice, setChoice] = useState<Choice>('rock')
   const [opponent, setOpponent] = useState<Choice>('scissors')
+  const [dockStake, setDockStake] = useState(10)
   const [round, setRound] = useState(0)
   const [streak, setStreak] = useState(0)
   const [outcome, setOutcome] = useState<Outcome>('idle')
@@ -129,6 +132,7 @@ export function RpsGame() {
 
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
+  const reducedMotion = useWalletStore((state) => state.reducedMotion)
   const oddsMode = oddsModeStore((state) => state.mode)
 
   const multiplier = useMemo(
@@ -141,6 +145,9 @@ export function RpsGame() {
       if (!placeStake(stake, GAME)) return null
       setBigWin(null)
       lastStakeRef.current = stake
+      setDockStake(stake)
+      playSound('duel', { volumeScale: 0.65 })
+      triggerHaptic('spinKick')
       const winThreshold = oddsWinChance(1 / 3, oddsMode)
       const tieThreshold = Math.min(0.95, winThreshold + 1 / 3)
       const roll = nextFloat('rps:opponent')
@@ -168,8 +175,10 @@ export function RpsGame() {
       if (won && multiplier >= getBigWinThreshold('rps')) {
         setBigWin({ amount: payout, multiplier })
         playSound('bigwin')
+        triggerHaptic('bigWin')
       } else {
         playSound(won ? 'win' : tied ? 'click' : 'lose')
+        triggerHaptic(won ? 'win' : tied ? 'tap' : 'mineBoom')
       }
 
       const result: BetResult = {
@@ -228,6 +237,11 @@ export function RpsGame() {
       onAutoTick={handleAutoTick}
       expectedMultiplier={multiplier}
       results={results}
+      stake={dockStake}
+      onStakeChange={(val) => {
+        lastStakeRef.current = val
+        setDockStake(val)
+      }}
       betDockChildren={
         <div className="space-y-2">
           <span className="block text-[11px] font-semibold text-[var(--text-secondary)]">Your Sign</span>
@@ -239,6 +253,7 @@ export function RpsGame() {
                 onClick={() => {
                   setChoice(item)
                   playSound('click')
+                  triggerHaptic('tap')
                 }}
                 className={`rounded-lg border py-2 text-xs font-extrabold capitalize transition ${
                   choice === item
@@ -253,21 +268,38 @@ export function RpsGame() {
         </div>
       }
     >
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 p-2 sm:p-3">
+      {/* Neon Cyber-Duel RPS Cabinet */}
+      <div className="relative mx-auto flex w-full max-w-3xl flex-col gap-4 overflow-x-clip rounded-3xl border-2 border-emerald-400/35 bg-[radial-gradient(ellipse_at_50%_0%,rgba(0,231,1,0.16)_0%,rgba(9,17,26,0.97)_48%,rgba(5,9,16,0.99)_100%)] p-3.5 shadow-[0_24px_60px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(74,222,128,0.24)] sm:p-5">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-emerald-400 via-amber-300 to-rose-500"
+        />
+
         {/* Outcome Banner + Recent Outcomes Strip */}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-extrabold tracking-wide ${bannerTone}`}>
-            {outcome === 'win' ? (
-              <Trophy className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
-            ) : outcome === 'tie' ? (
-              <ShieldCheck className="h-3.5 w-3.5 text-[var(--accent-gold)]" />
-            ) : (
-              <Swords className="h-3.5 w-3.5" />
-            )}
-            <span>{outcomeBanner}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/45 bg-emerald-500/12 px-2.5 py-1 text-[10px] font-black uppercase tracking-[0.18em] text-emerald-200">
+              <Sparkles className="h-3 w-3 text-emerald-300" />
+              Cyber Duel
+            </span>
+            <motion.div
+              key={`rps-banner-${round}`}
+              initial={round > 0 && !reducedMotion ? { scale: 0.92 } : false}
+              animate={{ scale: 1 }}
+              className={`inline-flex max-w-full items-center gap-2 rounded-full border px-3 py-1 text-[11px] font-extrabold tracking-wide ${bannerTone}`}
+            >
+              {outcome === 'win' ? (
+                <Trophy className="h-3.5 w-3.5 shrink-0 text-[var(--accent-primary)]" />
+              ) : outcome === 'tie' ? (
+                <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[var(--accent-gold)]" />
+              ) : (
+                <Swords className="h-3.5 w-3.5 shrink-0" />
+              )}
+              <span className="truncate">{outcomeBanner}</span>
+            </motion.div>
           </div>
 
-          <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
+          <div className="no-scrollbar flex max-w-full items-center gap-1.5 overflow-x-auto">
             {results.slice(0, 7).map((item) => (
               <span
                 key={item.id}
@@ -284,16 +316,35 @@ export function RpsGame() {
         </div>
 
         {/* Animated VS Clash Stage */}
-        <div className="relative overflow-hidden rounded-2xl border border-[var(--border)] bg-[radial-gradient(circle_at_50%_45%,var(--bg-stage-glow),transparent_70%),var(--bg-panel)] px-6 py-8 shadow-xl">
+        <motion.div
+          key={`rps-arena-pulse-${round}`}
+          animate={
+            round > 0 && !reducedMotion
+              ? outcome === 'win'
+                ? { scale: [1, 1.018, 1] }
+                : outcome === 'lose'
+                  ? { x: [0, -5, 5, -2, 0] }
+                  : { scale: 1 }
+              : { scale: 1, x: 0 }
+          }
+          transition={{ duration: 0.34 }}
+          className={`relative overflow-hidden rounded-2xl border bg-[radial-gradient(circle_at_50%_45%,var(--bg-stage-glow),transparent_70%),#09131e] px-3 py-6 shadow-xl transition-colors sm:px-6 sm:py-8 ${
+            outcome === 'win'
+              ? 'border-[#00e701]/65 shadow-[0_0_28px_rgba(0,231,1,0.24)]'
+              : outcome === 'lose'
+                ? 'border-rose-500/50 shadow-[0_0_24px_rgba(237,65,99,0.22)]'
+                : 'border-white/10'
+          }`}
+        >
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-gradient-to-r from-transparent via-[var(--border)] to-transparent"
           />
-          <div className="relative z-10 grid grid-cols-3 items-center gap-4">
+          <div className="relative z-10 grid grid-cols-3 items-center gap-2 sm:gap-4">
             <motion.div
               key={`player-${round}-${choice}`}
-              initial={round > 0 ? { x: -24, scale: 0.92 } : false}
-              animate={{ x: [round > 0 ? 14 : 0, 0], scale: 1 }}
+              initial={round > 0 && !reducedMotion ? { x: -20, scale: 0.92 } : false}
+              animate={{ x: [round > 0 && !reducedMotion ? 12 : 0, 0], scale: 1 }}
               transition={{ type: 'spring', stiffness: 320, damping: 18 }}
             >
               <ArenaMedallion choice={choice} side="player" outcome={outcome} />
@@ -302,10 +353,10 @@ export function RpsGame() {
             <div className="relative flex flex-col items-center justify-center">
               <motion.div
                 key={`vs-${round}`}
-                initial={{ scale: 0.7, opacity: 0.6 }}
+                initial={reducedMotion ? false : { scale: 0.7, opacity: 0.6 }}
                 animate={{ scale: 1, opacity: 1 }}
                 transition={{ type: 'spring', stiffness: 300, damping: 16 }}
-                className="relative flex h-20 w-20 items-center justify-center"
+                className="relative flex h-16 w-16 items-center justify-center sm:h-20 sm:w-20"
               >
                 <div
                   className={`absolute inset-0 rounded-full blur-2xl ${
@@ -318,28 +369,28 @@ export function RpsGame() {
                           : 'bg-[var(--accent-secondary)]/20'
                   }`}
                 />
-                <div className="relative flex h-16 w-16 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--bg-canvas)] shadow-inner">
-                  <span className="text-xl font-black tracking-widest text-[var(--accent-gold)]">VS</span>
+                <div className="relative flex h-13 w-13 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--bg-canvas)] shadow-inner sm:h-16 sm:w-16">
+                  <span className="text-lg font-black tracking-widest text-[var(--accent-gold)] sm:text-xl">VS</span>
                 </div>
               </motion.div>
-              <span className="mt-2 rounded-full border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.2em] text-[var(--text-secondary)]">
-                1/3 Fair Draw
+              <span className="mt-2 rounded-full border border-[var(--border)] bg-[var(--bg-canvas)] px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.14em] text-[var(--text-secondary)] sm:px-2.5 sm:text-[10px] sm:tracking-[0.2em]">
+                1/3 Fair
               </span>
             </div>
 
             <motion.div
               key={`rival-${round}-${opponent}`}
-              initial={round > 0 ? { x: 24, scale: 0.92 } : false}
-              animate={{ x: [round > 0 ? -14 : 0, 0], scale: 1 }}
+              initial={round > 0 && !reducedMotion ? { x: 20, scale: 0.92 } : false}
+              animate={{ x: [round > 0 && !reducedMotion ? -12 : 0, 0], scale: 1 }}
               transition={{ type: 'spring', stiffness: 320, damping: 18 }}
             >
               <ArenaMedallion choice={opponent} side="rival" outcome={outcome} />
             </motion.div>
           </div>
-        </div>
+        </motion.div>
 
         {/* Sign Selector Medallions */}
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-3 gap-2 sm:gap-3">
           {CHOICES.map((item) => {
             const active = choice === item
             const meta = CHOICE_META[item]
@@ -350,36 +401,37 @@ export function RpsGame() {
                 onClick={() => {
                   setChoice(item)
                   playSound('click')
+                  triggerHaptic('tap')
                 }}
-                className={`group flex flex-col items-center rounded-2xl border p-3.5 text-center transition ${
+                className={`group flex flex-col items-center rounded-2xl border p-2.5 text-center transition sm:p-3.5 ${
                   active
                     ? `bg-gradient-to-b ${meta.accent} shadow-[0_0_20px_rgba(0,231,1,0.16)]`
-                    : 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface)]'
+                    : 'border-[var(--border)] bg-black/35 text-[var(--text-secondary)] hover:bg-[var(--bg-surface)]'
                 }`}
               >
                 <div
-                  className={`flex h-11 w-11 items-center justify-center rounded-full border transition group-hover:scale-105 ${
+                  className={`flex h-10 w-10 items-center justify-center rounded-full border transition group-hover:scale-105 sm:h-11 sm:w-11 ${
                     active ? 'border-current bg-black/25' : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
                   }`}
                 >
-                  <SignGlyph choice={item} className="h-6 w-6" />
+                  <SignGlyph choice={item} className="h-5 w-5 sm:h-6 sm:w-6" />
                 </div>
-                <span className="mt-2 text-xs font-extrabold uppercase tracking-[0.16em] text-[var(--text-primary)]">
+                <span className="mt-1.5 text-[11px] font-extrabold uppercase tracking-[0.12em] text-[var(--text-primary)] sm:mt-2 sm:text-xs sm:tracking-[0.16em]">
                   {meta.label}
                 </span>
-                <span className="mt-0.5 text-[10px] text-[var(--text-muted)]">{meta.beatsLabel}</span>
+                <span className="mt-0.5 hidden text-[10px] text-[var(--text-muted)] sm:block">{meta.beatsLabel}</span>
               </button>
             )
           })}
         </div>
 
         {/* Streak Multiplier Meter */}
-        <div className="rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-4">
+        <div className="rounded-2xl border border-white/10 bg-black/35 p-3.5 sm:p-4">
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
             <div className="flex items-center gap-2">
               <Flame className="h-4 w-4 text-[var(--accent-gold)]" />
               <span className="font-bold text-[var(--text-primary)]">Streak Multiplier</span>
-              <span className="rounded-full bg-[var(--accent-primary)]/15 px-2 py-0.5 text-[11px] font-bold text-[var(--accent-primary)]">
+              <span className="rounded-full bg-[var(--accent-primary)]/15 px-2 py-0.5 text-[11px] font-bold text-[var(--accent-primary)] tabular-nums">
                 {streak} Streak
               </span>
             </div>
@@ -396,6 +448,43 @@ export function RpsGame() {
             />
           </div>
         </div>
+      </div>
+
+      {/* Sticky Mobile Thumb Action Bar (< md): Rock | Paper | Scissors + Duel CTA */}
+      <div
+        data-mobile-thumb-bar="rps-actions"
+        className="sticky bottom-0 z-30 mt-2.5 flex flex-col gap-1.5 rounded-2xl border-t border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.65)] backdrop-blur-md md:hidden"
+      >
+        <div className="grid grid-cols-3 gap-1.5">
+          {CHOICES.map((item) => (
+            <button
+              key={item}
+              type="button"
+              onClick={() => {
+                setChoice(item)
+                playSound('click')
+                triggerHaptic('tap')
+              }}
+              className={`min-h-[36px] rounded-xl border px-2 py-1 text-[11px] font-black capitalize transition active:scale-[0.97] ${
+                choice === item
+                  ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/20 text-[var(--accent-primary)]'
+                  : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
+              }`}
+            >
+              {CHOICE_META[item].label}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          onClick={() => onPlay(dockStake)}
+          className="gampo-cta-primary flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-black uppercase tracking-wider active:scale-[0.98]"
+        >
+          <Swords className="h-4 w-4 shrink-0" />
+          <span className="truncate">
+            Duel {CHOICE_META[choice].label} ({multiplier.toFixed(2)}×) · {formatCredits(dockStake)}
+          </span>
+        </button>
       </div>
 
       <BigWinOverlay

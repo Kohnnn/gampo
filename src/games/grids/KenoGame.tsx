@@ -163,6 +163,8 @@ export function KenoGame() {
 
   const [selected, setSelected] = useState<number[]>([])
   const [risk, setRisk] = useState<KenoRisk>('classic')
+  const [dockStake, setDockStake] = useState(10)
+  const [winStreak, setWinStreak] = useState(0)
   const [inRound, setInRound] = useState(false)
   const [balls, setBalls] = useState<number[]>([])
   const [drawIndex, setDrawIndex] = useState(0)
@@ -231,6 +233,8 @@ export function KenoGame() {
             playSound('lose')
           }
 
+          const resultWon = payout >= roundStake && payout > 0
+          setWinStreak((prev) => (resultWon ? prev + 1 : 0))
           const result: BetResult = {
             id: `keno-${Date.now()}-${results.length}`,
             game: 'keno',
@@ -238,7 +242,7 @@ export function KenoGame() {
             payout,
             net,
             multiplier: finalMultiplier,
-            won: payout >= roundStake && payout > 0,
+            won: resultWon,
             createdAt: Date.now(),
             meta: { risk, picked: picks.length, matches: finalMatches },
           }
@@ -248,7 +252,7 @@ export function KenoGame() {
           const resolver = autoResolveRef.current
           if (resolver) {
             autoResolveRef.current = null
-            resolver({ profit: net, won: payout >= roundStake && payout > 0 })
+            resolver({ profit: net, won: resultWon })
           }
         }
         return next
@@ -298,6 +302,7 @@ export function KenoGame() {
     setDrawIndex(0)
     setWinBanner(null)
     playSound('click')
+    triggerHaptic('tap')
   }
 
   const startRound = useCallback(
@@ -310,6 +315,7 @@ export function KenoGame() {
       }
       if (!placeStake(stake, 'keno')) return false
       lastStakeRef.current = stake
+      setDockStake(stake)
       activePicksRef.current = picks
       setWinBanner(null)
       setRoundStake(stake)
@@ -317,6 +323,7 @@ export function KenoGame() {
       setDrawIndex(0)
       setInRound(true)
       playSound('deal')
+      triggerHaptic('spinKick')
       return true
     },
     [autoPick, inRound, placeStake, selected],
@@ -374,6 +381,11 @@ export function KenoGame() {
       activeRound={inRound}
       expectedMultiplier={expectedMultiplier}
       results={results}
+      stake={dockStake}
+      onStakeChange={(val) => {
+        lastStakeRef.current = val
+        setDockStake(val)
+      }}
       betDockChildren={
         <div className="space-y-3">
           {/* Risk Tier Selector */}
@@ -392,6 +404,7 @@ export function KenoGame() {
                   disabled={inRound}
                   onClick={() => {
                     playSound('click')
+                    triggerHaptic('tap')
                     setRisk(option.id)
                   }}
                   className={`rounded-lg border px-2 py-2 text-xs font-extrabold transition ${
@@ -431,7 +444,11 @@ export function KenoGame() {
       }
     >
       {/* 40-Tile Neon Lottery Matrix Container */}
-      <div className="relative mx-auto flex w-full max-w-[760px] flex-col gap-4 overflow-hidden rounded-2xl border border-cyan-400/25 bg-[radial-gradient(ellipse_at_50%_18%,rgba(139,92,246,0.16),rgba(11,22,34,0.96)_58%,#081019_100%)] p-4 shadow-[0_22px_54px_rgba(0,0,0,0.5)] sm:p-5">
+      <div className="relative mx-auto flex w-full max-w-[760px] flex-col gap-4 overflow-x-clip rounded-3xl border-2 border-cyan-400/35 bg-[radial-gradient(ellipse_at_50%_14%,rgba(139,92,246,0.2),rgba(11,22,34,0.97)_54%,#070e17_100%)] p-3.5 shadow-[0_24px_60px_rgba(0,0,0,0.58),inset_0_1px_0_rgba(103,232,249,0.24)] sm:p-5">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-cyan-400 via-purple-400 to-[#00e701]"
+        />
         {/* Top Row: Quick Controls (Auto-Pick / Clear / Risk) + Live Orb Telemetry (single non-wrapping row) */}
         <div className="flex h-8 flex-nowrap items-center justify-between gap-2 overflow-hidden">
           <div className="no-scrollbar flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto text-xs">
@@ -439,6 +456,12 @@ export function KenoGame() {
               <Sparkles className="h-3.5 w-3.5 shrink-0 text-cyan-300" />
               {inRound ? `Orb ${drawIndex}/10` : `${selected.length}/10 Picked`}
             </span>
+            {winStreak >= 2 && (
+              <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-amber-300/70 bg-amber-400/20 px-2 py-1 text-[10px] font-black text-amber-200 tabular-nums">
+                <Flame className="h-3 w-3 text-amber-300" />
+                {winStreak}×
+              </span>
+            )}
             <span
               className={`shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 font-black tabular-nums transition-opacity ${
                 inRound || drawIndex > 0
@@ -808,6 +831,43 @@ export function KenoGame() {
             </>
           )}
         </div>
+      </div>
+
+      {/* Sticky Mobile Thumb Action Bar (< md): Auto-Pick | Clear | Draw CTA */}
+      <div
+        data-mobile-thumb-bar="keno-actions"
+        className="sticky bottom-0 z-30 mt-2.5 flex items-center gap-1.5 rounded-2xl border-t border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.65)] backdrop-blur-md md:hidden"
+      >
+        <button
+          type="button"
+          disabled={inRound}
+          onClick={() => autoPick()}
+          aria-label="Auto-pick Keno numbers"
+          className="flex min-h-[44px] shrink-0 items-center gap-1 rounded-xl border border-cyan-400/40 bg-cyan-500/15 px-3 py-2 text-xs font-extrabold text-cyan-200 active:scale-[0.97] disabled:opacity-40"
+        >
+          <Shuffle className="h-3.5 w-3.5" />
+          <span>Auto</span>
+        </button>
+        <button
+          type="button"
+          disabled={inRound || selected.length === 0}
+          onClick={clearTable}
+          aria-label="Clear Keno board"
+          className="flex min-h-[44px] shrink-0 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 py-2 text-xs font-extrabold text-[var(--text-secondary)] active:scale-[0.97] disabled:opacity-40"
+        >
+          <RotateCcw className="h-3.5 w-3.5" />
+        </button>
+        <button
+          type="button"
+          disabled={inRound}
+          onClick={() => handlePlay(dockStake)}
+          className="gampo-cta-primary flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-black uppercase tracking-wider active:scale-[0.98] disabled:opacity-45"
+        >
+          <Sparkles className="h-4 w-4 shrink-0" />
+          <span className="truncate">
+            {inRound ? `Drawing ${drawIndex}/10` : `Draw (${selected.length || 5}) · ${formatCredits(dockStake)}`}
+          </span>
+        </button>
       </div>
 
       <BigWinOverlay
