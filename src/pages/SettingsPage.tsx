@@ -23,6 +23,9 @@ import {
   RefreshCw,
   RotateCcw,
   ShieldCheck,
+  Shuffle,
+  SkipBack,
+  SkipForward,
   Sliders,
   Smartphone,
   Sparkles,
@@ -32,22 +35,37 @@ import {
   Vibrate,
   Volume2,
   VolumeX,
+  Waves,
   Zap,
   type LucideIcon,
 } from 'lucide-react'
 import {
+  AMBIENCE_SCENES,
   JUKEBOX_MOODS,
   audioEngine,
+  getAmbienceScene,
+  getAmbienceVolume,
+  getCurrentStudioTrack,
   getJukeboxMood,
+  getStudioShuffle,
+  nextStudioTrack,
   playSound,
+  prevStudioTrack,
+  setAmbienceScene,
+  setAmbienceVolume,
   setBgmVolume as setAudioBgmVolume,
   setJukeboxMood,
   setMasterVolume as setAudioMasterVolume,
   setMusicEnabled as setAudioMusicEnabled,
   setSfxVolume as setAudioSfxVolume,
+  subscribeAudioMix,
+  toggleStudioShuffle,
+  type AmbienceSceneId,
   type AudioEvent,
   type JukeboxMoodId,
+  type StudioJukeboxTrack,
 } from '../core/audio'
+import { openStudioJukebox } from '../ui/StudioJukeboxModal'
 import {
   isHapticsSupported,
   triggerHaptic,
@@ -902,6 +920,10 @@ export default function SettingsPage() {
   const [activePadId, setActivePadId] = useState<string | null>(null)
   const [buzzPulse, setBuzzPulse] = useState(false)
   const [jukeboxMood, setLocalJukeboxMood] = useState<JukeboxMoodId>(() => getJukeboxMood())
+  const [ambienceVolume, setLocalAmbienceVolume] = useState<number>(() => getAmbienceVolume())
+  const [ambienceScene, setLocalAmbienceScene] = useState<AmbienceSceneId>(() => getAmbienceScene())
+  const [currentStudioTrack, setCurrentStudioTrack] = useState<StudioJukeboxTrack>(() => getCurrentStudioTrack())
+  const [shuffleOn, setShuffleOn] = useState<boolean>(() => getStudioShuffle())
   const [pwaTipVisible, setPwaTipVisible] = useState(false)
   const [viewportTick, setViewportTick] = useState(0)
   const padTimerRef = useRef<number | null>(null)
@@ -915,6 +937,18 @@ export default function SettingsPage() {
     { tone: 'success' | 'error'; message: string; detail?: string } | null
   >(null)
   const copyTimerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    const syncAudio = () => {
+      setLocalJukeboxMood(getJukeboxMood())
+      setLocalAmbienceVolume(getAmbienceVolume())
+      setLocalAmbienceScene(getAmbienceScene())
+      setCurrentStudioTrack(getCurrentStudioTrack())
+      setShuffleOn(getStudioShuffle())
+    }
+    syncAudio()
+    return subscribeAudioMix(syncAudio)
+  }, [])
 
   useEffect(() => {
     return () => {
@@ -1060,6 +1094,18 @@ export default function SettingsPage() {
 
   const updateBgmVolume = (value: number) => {
     setAudioBgmVolume(value)
+  }
+
+  const updateAmbienceVolume = (value: number) => {
+    setLocalAmbienceVolume(value)
+    setAmbienceVolume(value)
+  }
+
+  const handleSelectAmbienceScene = (scene: AmbienceSceneId) => {
+    playSound('click')
+    triggerHaptic('tap')
+    setLocalAmbienceScene(scene)
+    setAmbienceScene(scene)
   }
 
   const handleSelectJukeboxMood = (mood: JukeboxMoodId) => {
@@ -1400,11 +1446,64 @@ export default function SettingsPage() {
               className="mt-2.5 w-full accent-[var(--accent-secondary)]"
             />
           </div>
+
+          {/* Room Ambience Volume + Scene Selector */}
+          <div className="border-t border-[var(--border)]/60 pt-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label
+                htmlFor="ambience-volume-slider"
+                className="inline-flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[var(--text-primary)]"
+              >
+                <Waves className="h-3.5 w-3.5 text-sky-300" />
+                Room Ambience
+              </label>
+              <span className="rounded bg-[var(--bg-surface)] px-2 py-0.5 font-mono text-xs font-black text-sky-300 tabular-nums">
+                {Math.round(ambienceVolume * 100)}%
+              </span>
+            </div>
+            <input
+              id="ambience-volume-slider"
+              type="range"
+              aria-label="Room Ambience Volume"
+              min="0"
+              max="1"
+              step="0.01"
+              value={ambienceVolume}
+              onChange={(event) => updateAmbienceVolume(Number(event.target.value))}
+              className="mt-2.5 w-full accent-sky-400"
+            />
+            <div
+              role="radiogroup"
+              aria-label="Room ambience scene"
+              className="mt-2.5 flex flex-wrap gap-1.5"
+            >
+              {AMBIENCE_SCENES.map((scene) => {
+                const selected = ambienceScene === scene.id
+                return (
+                  <button
+                    key={scene.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    title={scene.subtitle}
+                    onClick={() => handleSelectAmbienceScene(scene.id)}
+                    className={`rounded-full border px-2.5 py-1 text-[11px] font-extrabold transition ${
+                      selected
+                        ? 'border-sky-400/70 bg-sky-500/20 text-sky-200 shadow-[0_0_12px_rgba(56,189,248,0.18)]'
+                        : 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:border-white/25 hover:text-white'
+                    }`}
+                  >
+                    {scene.label}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
         </div>
 
         {/* Studio BGM Jukebox Selector */}
         <div className="mt-5">
-          <div className="mb-2.5 flex items-center justify-between gap-2">
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-xs font-black uppercase tracking-[0.16em] text-[var(--text-secondary)]">
                 Studio BGM Jukebox
@@ -1413,9 +1512,89 @@ export default function SettingsPage() {
                 Choose a global lounge mood or let each game room drive its own soundtrack.
               </p>
             </div>
-            <span className="rounded-md border border-sky-400/35 bg-sky-500/12 px-2 py-0.5 text-[10px] font-black uppercase text-sky-300">
-              {jukeboxMood}
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="rounded-md border border-sky-400/35 bg-sky-500/12 px-2 py-0.5 text-[10px] font-black uppercase text-sky-300">
+                {jukeboxMood}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  playSound('click')
+                  openStudioJukebox()
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/55 bg-amber-400/15 px-2.5 py-1 text-[11px] font-black text-amber-200 transition hover:bg-amber-400/25"
+              >
+                <Sliders className="h-3 w-3" />
+                Open Studio Jukebox &amp; Mixer
+              </button>
+            </div>
+          </div>
+
+          {/* Active CC0 Studio Track Card + Quick Transport */}
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-amber-400/25 bg-[var(--bg-canvas)]/90 px-3.5 py-2.5">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span
+                aria-hidden="true"
+                className="h-2.5 w-2.5 shrink-0 rounded-full shadow-[0_0_8px_currentColor]"
+                style={{
+                  backgroundColor: currentStudioTrack.accentHex,
+                  color: currentStudioTrack.accentHex,
+                }}
+              />
+              <div className="min-w-0">
+                <p className="truncate text-xs font-black text-white">
+                  {currentStudioTrack.title}
+                </p>
+                <p className="truncate text-[10.5px] font-semibold text-[var(--text-muted)]">
+                  {currentStudioTrack.genre} · {currentStudioTrack.bpm} BPM · {currentStudioTrack.artist}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  playSound('click')
+                  prevStudioTrack()
+                }}
+                aria-label="Previous studio track"
+                title="Previous track"
+                className="grid h-8 w-8 place-items-center rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)] transition hover:border-amber-400/45 hover:text-amber-200"
+              >
+                <SkipBack className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  playSound('click')
+                  nextStudioTrack()
+                }}
+                aria-label="Next studio track"
+                title="Next track"
+                className="grid h-8 w-8 place-items-center rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)] transition hover:border-amber-400/45 hover:text-amber-200"
+              >
+                <SkipForward className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  playSound('click')
+                  toggleStudioShuffle()
+                }}
+                aria-label={shuffleOn ? 'Disable shuffle' : 'Enable shuffle'}
+                aria-pressed={shuffleOn}
+                title={shuffleOn ? 'Shuffle On' : 'Shuffle Off'}
+                className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-extrabold transition ${
+                  shuffleOn
+                    ? 'border-amber-400/65 bg-amber-400/18 text-amber-200'
+                    : 'border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-white/25 hover:text-white'
+                }`}
+              >
+                <Shuffle className="h-3.5 w-3.5" />
+                <span>Shuffle</span>
+              </button>
+            </div>
           </div>
 
           <div

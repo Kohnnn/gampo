@@ -1017,11 +1017,11 @@ export function TomeOfLifeGame() {
     : null
 
   return (
-    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+    <div className="min-h-screen overflow-x-clip bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       <main className="mx-auto max-w-[1440px] px-3 py-3 sm:px-5 lg:px-6">
-        {/* Top Cinema Breadcrumb & Slot Header Bar */}
-        <header className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-violet-400/35 bg-[var(--bg-panel)]/90 px-3.5 py-2 shadow-lg backdrop-blur-md">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
+        {/* Top Cinema Breadcrumb & Slot Header Bar (Non-wrapping single row — zero stage shift!) */}
+        <header className="mb-2 flex min-h-[52px] flex-nowrap items-center justify-between gap-2 rounded-2xl border border-violet-400/35 bg-[var(--bg-panel)]/90 px-3.5 py-1.5 shadow-lg backdrop-blur-md">
+          <div className="no-scrollbar flex min-w-0 flex-1 flex-nowrap items-center gap-2 overflow-x-auto">
             <Link
               to="/"
               title="Back to GamPo Lobby"
@@ -1032,28 +1032,28 @@ export function TomeOfLifeGame() {
             <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
             <Link
               to="/slots-lobby"
-              className="text-xs font-bold text-[var(--text-secondary)] transition hover:text-[var(--accent-gold)]"
+              className="shrink-0 text-xs font-bold text-[var(--text-secondary)] transition hover:text-[var(--accent-gold)]"
             >
               Slots
             </Link>
             <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
-            <h1 className="truncate text-sm font-black text-[var(--text-primary)] sm:text-base">
+            <h1 className="shrink-0 whitespace-nowrap text-sm font-black text-[var(--text-primary)] sm:text-base">
               {template.title}
             </h1>
-            <span className="rounded-md bg-violet-500/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-violet-200">
+            <span className="shrink-0 whitespace-nowrap rounded-md bg-violet-500/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-violet-200">
               Chapter {chapter} · Book Expand
             </span>
             <span
               title={template.uniqueTwistDesc}
-              className="rounded-md border border-violet-400/50 bg-violet-500/15 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-violet-200"
+              className="shrink-0 whitespace-nowrap rounded-md border border-violet-400/50 bg-violet-500/15 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-violet-200"
             >
               ✦ {template.uniqueTwistBadge}
             </span>
-            <span className="rounded-full border border-[var(--border)] bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent-gold)]">
+            <span className="shrink-0 whitespace-nowrap rounded-full border border-[var(--border)] bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent-gold)]">
               Max {template.maxWin}
             </span>
             <span
-              className="hidden rounded-md border px-2 py-0.5 text-[10px] font-bold tabular-nums sm:inline"
+              className="hidden shrink-0 whitespace-nowrap rounded-md border px-2 py-0.5 text-[10px] font-bold tabular-nums sm:inline"
               style={{
                 borderColor: `${oddsCfg.accentHex}55`,
                 background: `${oddsCfg.accentHex}18`,
@@ -1064,10 +1064,10 @@ export function TomeOfLifeGame() {
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex shrink-0 flex-nowrap items-center gap-1.5">
             {winStreak >= 2 && (
               <span
-                className="inline-flex items-center gap-1 rounded-full border border-orange-400/65 bg-gradient-to-r from-orange-500/25 via-amber-500/20 to-rose-500/25 px-2.5 py-1 text-[11px] font-black text-amber-200 shadow-[0_0_16px_rgba(251,146,60,0.35)] tabular-nums"
+                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-orange-400/65 bg-gradient-to-r from-orange-500/25 via-amber-500/20 to-rose-500/25 px-2.5 py-1 text-[11px] font-black text-amber-200 shadow-[0_0_16px_rgba(251,146,60,0.35)] tabular-nums"
                 aria-label={`${winStreak} winning spin streak`}
               >
                 🔥 {winStreak}× STREAK
@@ -1078,7 +1078,7 @@ export function TomeOfLifeGame() {
               <button
                 type="button"
                 onClick={() => setBonusHuntOpen(true)}
-                className="inline-flex items-center gap-1 rounded-full border border-amber-400/55 bg-amber-500/15 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-amber-200"
+                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-amber-400/55 bg-amber-500/15 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-amber-200"
               >
                 <BookmarkCheck className="h-3 w-3 text-amber-300" />
                 Collect On
@@ -1086,21 +1086,21 @@ export function TomeOfLifeGame() {
             )}
 
             {freeSpinsLeft > 0 && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-violet-300/50 bg-violet-500/20 px-2.5 py-1 text-[11px] font-bold text-violet-100 tabular-nums">
+              <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-violet-300/50 bg-violet-500/20 px-2.5 py-1 text-[11px] font-bold text-violet-100 tabular-nums">
                 <Flame className="h-3.5 w-3.5 text-fuchsia-300" />
                 FS {freeSpinsLeft} · {globalMult}×
               </span>
             )}
 
             {chosenSpecialLabel && (
-              <span className="rounded-full border border-amber-300/50 bg-amber-400/15 px-2.5 py-1 text-[11px] font-black text-amber-200">
+              <span className="shrink-0 whitespace-nowrap rounded-full border border-amber-300/50 bg-amber-400/15 px-2.5 py-1 text-[11px] font-black text-amber-200">
                 SPECIAL: {chosenSpecialLabel}
               </span>
             )}
 
             {chapterMode && freeSpinsLeft > 0 && (
               <span
-                className="rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-wider"
+                className="shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-wider"
                 style={{
                   borderColor: chapterMode === 'blood-moon' ? '#f43f5e88' : '#fbbf2488',
                   background: chapterMode === 'blood-moon' ? '#f43f5e24' : '#fbbf2424',
@@ -1111,21 +1111,6 @@ export function TomeOfLifeGame() {
               </span>
             )}
 
-            <div className="no-scrollbar hidden items-center gap-1 overflow-x-auto lg:flex">
-              {results.slice(0, 5).map((item) => (
-                <span
-                  key={item.id}
-                  className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-extrabold tabular-nums ${
-                    item.won
-                      ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)]'
-                      : 'border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
-                  }`}
-                >
-                  {item.multiplier.toFixed(2)}×
-                </span>
-              ))}
-            </div>
-
             <button
               type="button"
               onClick={() => {
@@ -1134,7 +1119,7 @@ export function TomeOfLifeGame() {
               }}
               aria-label={pinned ? 'Unpin Tome of Life' : 'Pin Tome of Life'}
               aria-pressed={pinned}
-              className={`grid h-8 w-8 place-items-center rounded-lg border border-[var(--border)] transition ${
+              className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-[var(--border)] transition ${
                 pinned
                   ? 'bg-[var(--accent-gold)]/15 text-[var(--accent-gold)]'
                   : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--accent-gold)]'
@@ -1150,7 +1135,7 @@ export function TomeOfLifeGame() {
                 setFairnessOpen(true)
               }}
               aria-label="Verify provable fairness"
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-2.5 text-xs font-bold text-[var(--text-secondary)] transition hover:border-[var(--accent-primary)]/50 hover:text-[var(--accent-primary)]"
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-2.5 text-xs font-bold text-[var(--text-secondary)] transition hover:border-[var(--accent-primary)]/50 hover:text-[var(--accent-primary)]"
             >
               <ShieldCheck className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Fairness</span>
@@ -1475,6 +1460,36 @@ export function TomeOfLifeGame() {
             onStopAuto={() => stopAutoSpin('Stopped by player.')}
           />
         </section>
+
+        {/* Dedicated Fixed-Height Recent-Spin Multiplier Ribbon (outside header — zero layout jump!) */}
+        <div
+          aria-label="Recent spin multipliers"
+          className="mt-2 flex min-h-[30px] flex-nowrap items-center gap-2 rounded-xl border border-violet-400/25 bg-[var(--bg-panel)]/85 px-3 py-1"
+        >
+          <span className="shrink-0 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+            Recent Spins
+          </span>
+          <div className="no-scrollbar flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto">
+            {results.length === 0 ? (
+              <span className="shrink-0 text-[10px] font-medium text-[var(--text-muted)]">
+                Spin to record recent multipliers
+              </span>
+            ) : (
+              results.slice(0, 8).map((item) => (
+                <span
+                  key={item.id}
+                  className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-extrabold tabular-nums ${
+                    item.won
+                      ? 'bg-[var(--accent-primary)] text-[var(--accent-primary-ink)]'
+                      : 'border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  {item.multiplier.toFixed(2)}×
+                </span>
+              ))
+            )}
+          </div>
+        </div>
 
         {/* Full-Width Telemetry Strip */}
         <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-4">

@@ -768,6 +768,7 @@ export function ThreeCardPokerGame() {
       if (res.net > 0) {
         if (isMonster) {
           playSound('bigwin')
+          playSound('crowdCheer', { volumeScale: 0.92 })
           triggerHaptic('bigWin')
           setHostMood('bigwin')
           setHostCallout(`MONSTER VEGAS HAND! ${res.playerEval.label}!`)
@@ -801,6 +802,9 @@ export function ThreeCardPokerGame() {
           })
         } else {
           playSound('win')
+          if (res.pairPlus.status === 'win' || res.playerEval.categoryRank >= 3) {
+            playSound('crowdCheer', { volumeScale: 0.74 })
+          }
           triggerHaptic('win')
           setHostMood('win')
           setHostCallout(
@@ -879,6 +883,7 @@ export function ThreeCardPokerGame() {
     setPlayerCards(pCards)
     setDealerCards(dCards)
     playSound('deal')
+    playSound('cardPeel', { volumeScale: 0.75 })
     triggerHaptic('spinKick')
 
     const evalPlayer = rankThreeCardHand(pCards)
@@ -926,6 +931,7 @@ export function ThreeCardPokerGame() {
     const delay = storeTurbo ? 110 : 340
     const tid = window.setTimeout(() => {
       playSound('flip')
+      playSound('cardPeel')
       settleHand(playerCards, dealerCards, false)
     }, delay)
     timersRef.current.push(tid)

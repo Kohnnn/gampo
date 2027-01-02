@@ -50,7 +50,14 @@ import {
   getOddsModeConfig,
   type OddsMode,
 } from '../core/oddsModeStore'
-import { audioEngine, playSound } from '../core/audio'
+import {
+  audioEngine,
+  getAudioMixState,
+  getCurrentStudioTrack,
+  playSound,
+  subscribeAudioMix,
+} from '../core/audio'
+import { openStudioJukebox } from './StudioJukeboxModal'
 import {
   dailyVaultStore,
   hasAnyDailyRewardReady,
@@ -125,6 +132,7 @@ export function Header({
   const casesOpenedCount = walletStore((s) => s.casesOpenedCount)
   const level = walletStore((s) => s.level)
   const soundMuted = walletStore((s) => s.soundMuted)
+  const bgmEnabled = walletStore((s) => s.bgmEnabled)
   const reducedMotion = walletStore((s) => s.reducedMotion)
   const history = walletStore((s) => s.history)
   const claimPracticeCredits = walletStore((s) => s.claimPracticeCredits)
@@ -172,8 +180,19 @@ export function Header({
 
   const [oddsOpen, setOddsOpen] = useState(false)
   const [vaultOpen, setVaultOpen] = useState(false)
+  const [audioMix, setAudioMix] = useState(() => getAudioMixState())
+  const [currentStudioTrack, setCurrentStudioTrack] = useState(() => getCurrentStudioTrack())
   const oddsContainerRef = useRef<HTMLDivElement>(null)
   const vaultContainerRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const sync = () => {
+      setAudioMix(getAudioMixState())
+      setCurrentStudioTrack(getCurrentStudioTrack())
+    }
+    sync()
+    return subscribeAudioMix(sync)
+  }, [])
 
   useEffect(() => {
     if (rainReady) return undefined
@@ -906,6 +925,58 @@ export function Header({
             }`}
           >
             <Vibrate className="h-4 w-4" />
+          </button>
+
+          {/* Studio Jukebox & Audio Mixer Pill */}
+          <style>{`
+            @keyframes gampoHeaderEq {
+              0% { transform: scaleY(0.28); }
+              50% { transform: scaleY(1); }
+              100% { transform: scaleY(0.45); }
+            }
+          `}</style>
+          <button
+            type="button"
+            data-jukebox-trigger="header"
+            onClick={() => {
+              playSound('click')
+              triggerHaptic('tap')
+              openStudioJukebox()
+            }}
+            aria-label="Open Studio Jukebox & Audio Mixer"
+            title={`Studio Jukebox · ${currentStudioTrack.title} (${currentStudioTrack.bpm} BPM)`}
+            className={`hidden h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2 text-xs font-extrabold transition sm:inline-flex sm:h-9 ${
+              bgmEnabled && !soundMuted && audioMix.jukeboxMood !== 'silent'
+                ? 'border-amber-400/50 bg-gradient-to-r from-amber-500/14 via-amber-400/10 to-emerald-500/10 text-amber-200 shadow-[0_0_14px_rgba(245,196,81,0.16)] hover:border-amber-300'
+                : 'border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-amber-400/40 hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <span
+              aria-hidden="true"
+              className="inline-flex h-3.5 shrink-0 items-end gap-[2px]"
+            >
+              {[0, 1, 2].map((barIdx) => {
+                const isLive = bgmEnabled && !soundMuted && audioMix.jukeboxMood !== 'silent'
+                const animate = isLive && !reducedMotion
+                return (
+                  <span
+                    key={barIdx}
+                    className="w-[2.5px] rounded-full"
+                    style={{
+                      backgroundColor: isLive ? '#f5c451' : 'currentColor',
+                      height: animate ? '100%' : isLive ? (barIdx === 1 ? '85%' : barIdx === 0 ? '55%' : '68%') : '32%',
+                      transformOrigin: 'bottom center',
+                      animation: animate
+                        ? `gampoHeaderEq ${0.56 + barIdx * 0.14}s ease-in-out ${barIdx * 0.11}s infinite alternate`
+                        : undefined,
+                    }}
+                  />
+                )
+              })}
+            </span>
+            <span className="hidden max-w-[112px] truncate text-[11px] font-bold 2xl:inline">
+              {currentStudioTrack.title}
+            </span>
           </button>
 
           {/* Audio toggle */}

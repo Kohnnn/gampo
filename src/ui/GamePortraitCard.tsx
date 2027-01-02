@@ -203,39 +203,318 @@ export function VolatilityMiniBolts({ volatility }: { volatility: CatalogVolatil
   )
 }
 
-const STUDIO_LOCKUP_SLUGS = new Set([
-  'plinko',
-  'crash',
-  'mines',
-  'dice',
-  'blackjack',
-  'roulette',
-  'limbo',
-  'cases',
-  'keno',
-  'slots',
-  'tower',
-  'chickencross',
-  'pump',
-  'slide',
-  'wheel',
-  'diamonds',
-  'packs',
-  'hilo',
-  'baccarat',
-  'poker',
-  'coinflip',
-  'flip',
-  'darts',
-  'dino',
-  'drill',
-  'snakes',
-  'moles',
-  'lottery',
-  'sicbo',
-  'videopoker',
-  'war',
+/**
+ * Covers that already contain a full baked-in 3D title logo inside their WebP artwork.
+ * Never render a second title overlay on these slugs so cards never show double titles.
+ */
+export const BAKED_TITLE_COVER_SLUGS: ReadonlySet<string> = new Set([
+  'neon-siren-2099',
+  'crimson-empress',
+  'astral-valkyrie',
+  'sakura-phantom',
+  'case-battles',
+  'lightning-plinko',
+  'metro-roll',
+  'speed-blackjack',
 ])
+
+const CS2_POSTER_SLUGS: ReadonlySet<string> = new Set([
+  'cases',
+  'case-battles',
+  'skin-jackpot',
+  'skin-coinflip',
+  'skin-roulette',
+  'upgrader',
+  'roll',
+  'packs',
+  'diceduels',
+  'clucknboom',
+])
+
+const IMPERIAL_JADE_SLUGS: ReadonlySet<string> = new Set([
+  'jade-qipao-ways',
+  'mahjong-vip',
+  'dragons-fortune',
+  'miko-spirit',
+  'blue-samurai',
+  'dragon-tiger',
+  'bac-bo',
+  'sicbo',
+])
+
+const CYBER_NEON_SLUGS: ReadonlySet<string> = new Set([
+  'prism-pop',
+  'cyber-kitsune',
+  'obsidian-shatter',
+  'derby-live',
+  'lightning-dice',
+  'lightning-roulette',
+  'skin-roulette',
+  'skin-jackpot',
+  'skin-coinflip',
+  'case-battles',
+  'upgrader',
+  'roll',
+  'leverage-arena',
+  'pulse-markets',
+  'stock-market-live',
+  'crash',
+  'limbo',
+  'aviator-jetx',
+  'sky-blimp',
+  'funky-disco',
+  'crazy-pachinko',
+  'celestial-princess',
+  'moonlight-trinity',
+  'bassline-bonus',
+  'ghostblade-strike',
+  'mega-ball',
+  'crazy-wheel',
+  'gummy-drops',
+  'diceduels',
+])
+
+const MYTHIC_FROST_SLUGS: ReadonlySet<string> = new Set([
+  'valkyrie-frost',
+  'storm-banner',
+])
+
+const MYTHIC_FORGED_SLUGS: ReadonlySet<string> = new Set([
+  'zeus-vs-hades',
+  'valkyrie-frost',
+  'gates-ascent',
+  'storm-banner',
+  'wanted-revelation',
+  'dust-rail',
+  'phoenix-megaways',
+  'forge-anvil',
+  'iron-fist',
+  'coop-cluck',
+  'scarab-spin',
+  'mummy-cascade',
+  'vault-rush',
+  'bankers-vault',
+  'metropolis-tycoon',
+  'mansion-megaways',
+  'rock-gods',
+  'river-catcher',
+  'bass-bayou',
+  'bars',
+  'bonus-battles',
+  'tomeoflife',
+])
+
+const POSTER_FLARE_BY_SLUG: Readonly<Record<string, string>> = {
+  'jade-qipao-ways': '2,000 WAYS',
+  'mahjong-vip': '50× FAN PARLOR',
+  'baccarat-squeeze': 'VIP SQUEEZE',
+  'three-card-poker': '1,000:1 BONUS',
+  'ultimate-holdem': "GTO HOLD'EM",
+  'derby-live': '120× EXACTA',
+  'prism-pop': '7×7 CLUSTER',
+  'obsidian-shatter': '46,656 WAYS',
+  'lightning-dice': '1,000× LIGHTNING',
+  'lightning-roulette': '500× LIGHTNING',
+  'celestial-princess': '1,000× TUMBLE',
+  'moonlight-trinity': '5×5 SPELL GRID',
+  'zeus-vs-hades': '100× VS WILDS',
+  'cyber-kitsune': '9-TAIL WILDS',
+  'valkyrie-frost': 'WALKING WILDS',
+  'dragons-fortune': '12,000× RESPIN',
+  'phoenix-megaways': '46,656 WAYS',
+  'mansion-megaways': '46,656 WAYS',
+  'wanted-revelation': '100× DUEL WILDS',
+  'gates-ascent': 'PAY-ANYWHERE',
+  'gummy-drops': 'CANDY CLUSTER',
+  'bac-bo': '88× DICE TIE',
+  'craps-live': 'VIP CRAPS',
+  'dragon-tiger': '50:1 SUITED TIE',
+  'skin-jackpot': 'CS2 JACKPOT',
+  'skin-coinflip': 'CS2 1V1 DUEL',
+  'skin-roulette': '14× CS2 WHEEL',
+  cases: 'CS2 CASES',
+  upgrader: 'CS2 RADAR',
+  roll: 'CS2 15-TILE',
+  packs: 'CS2 FOIL PACKS',
+  diceduels: 'CS2 PVP DICE',
+  clucknboom: 'CS2 C4 GRID',
+  'leverage-arena': '1,000× PERPS',
+  'pulse-markets': '10× STRIKE ZONES',
+  'stock-market-live': 'LIVE CANDLES',
+  'sky-blimp': '50,000× LADDER',
+  'aviator-jetx': 'DUAL COCKPIT',
+  'crazy-wheel': '54-SEG WHEEL',
+  'crazy-pachinko': 'PACHINKO DROP',
+  'mega-ball': '100× MEGA BALL',
+  'metropolis-tycoon': '3D CITY BOARD',
+  'bankers-vault': 'AI BANKER',
+  'funky-disco': '64-SEG WHEEL',
+  'bonus-battles': 'PVP SHOWDOWN',
+  blackjack: '3:2 CLASSIC',
+  baccarat: 'VIP SALON',
+  poker: 'GTO TABLES',
+  roulette: 'SINGLE ZERO',
+  sicbo: 'TRIPLE DICE',
+  videopoker: 'JACKS OR BETTER',
+  war: 'HIGH CARD',
+  crash: 'LIVE ROCKET',
+  mines: '5×5 BOMB GRID',
+  plinko: '16-ROW PEGS',
+  limbo: 'INSTANT TARGET',
+  dice: 'TURBO DICE',
+  keno: '40-TILE DRAW',
+  tower: 'FLOOR CLIMBER',
+  hilo: 'CARD STREAK',
+  wheel: 'PRIZE WHEEL',
+  diamonds: '5-GEM CLUSTER',
+  pump: 'PRESSURE BURST',
+  drill: 'DEEP CORE',
+  slide: 'LASER RAIL',
+  color: 'TRIPLE ORB',
+  coinflip: '50/50 TOSS',
+  flip: 'TURBO STREAK',
+  lottery: '6-BALL JACKPOT',
+  tarot: 'ARCANA REVEAL',
+  tomeoflife: 'MYSTIC GRIMOIRE',
+  guess: 'VAULT LOCK',
+  chickencross: 'LANE RUN',
+  dino: 'CYBER DASH',
+  snakes: 'SERPENT TRAIL',
+  moles: 'WHACK GRID',
+  rps: 'CYBER DUEL',
+  darts: 'BULLSEYE',
+  slots: '32 SLOT STUDIO',
+}
+
+export type PosterThemeId = 'imperial' | 'cyber' | 'mythic' | 'vip'
+
+export interface PosterStyleSpec {
+  theme: PosterThemeId
+  studioCrest: string
+  flareLabel: string
+  vignetteStyle: CSSProperties
+  titleGradient: string
+  titleFilter: string
+  dividerClass: string
+  dividerGemClass: string
+  flareClass: string
+  crestClass: string
+}
+
+function truncatePosterFlare(raw: string): string {
+  const cleaned = raw.trim().toUpperCase()
+  if (cleaned.length <= 18) return cleaned
+  return `${cleaned.slice(0, 17).trimEnd()}…`
+}
+
+function resolvePosterFlare(game: PortraitGameInput): string {
+  const preset = POSTER_FLARE_BY_SLUG[game.slug]
+  if (preset) return preset
+  const catalogMeta = catalogBySlug[game.slug]
+  const mechanic = game.mechanicLabel ?? catalogMeta?.mechanicLabel
+  if (mechanic) return truncatePosterFlare(mechanic)
+  if (CS2_POSTER_SLUGS.has(game.slug)) return 'CS2 ARENA'
+  if (game.category === 'tables') return 'VIP TABLES'
+  if (game.category === 'slots') return 'STUDIO REELS'
+  return 'PROVABLY FAIR'
+}
+
+function resolveStudioCrest(game: PortraitGameInput): string {
+  if (CS2_POSTER_SLUGS.has(game.slug)) return 'CS2 ARENA'
+  if (game.category === 'tables') return 'GAMPO TABLES'
+  if (game.category === 'slots') return 'GAMPO STUDIO'
+  return 'GAMPO ORIGINALS'
+}
+
+export function resolvePosterStyle(game: PortraitGameInput): PosterStyleSpec {
+  const studioCrest = resolveStudioCrest(game)
+  const flareLabel = resolvePosterFlare(game)
+
+  if (IMPERIAL_JADE_SLUGS.has(game.slug)) {
+    return {
+      theme: 'imperial',
+      studioCrest,
+      flareLabel,
+      vignetteStyle: {
+        background:
+          'linear-gradient(to top, rgba(3, 20, 15, 0.96) 0%, rgba(5, 31, 22, 0.8) 48%, rgba(4, 24, 18, 0.24) 78%, transparent 100%)',
+      },
+      titleGradient: 'linear-gradient(180deg, #fffbe0 0%, #f5c451 48%, #b45309 100%)',
+      titleFilter:
+        'drop-shadow(0 2px 0 rgba(10,6,2,0.98)) drop-shadow(0 5px 14px rgba(0,0,0,0.92)) drop-shadow(0 0 10px rgba(245,196,81,0.34))',
+      dividerClass: 'bg-gradient-to-r from-transparent via-[#f5c451]/85 to-transparent',
+      dividerGemClass: 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.95)]',
+      flareClass:
+        'border-[#f5c451]/55 bg-[#051f16]/90 text-[#fde68a] shadow-[0_2px_10px_rgba(0,0,0,0.68),inset_0_1px_0_rgba(255,251,224,0.22)]',
+      crestClass: 'text-emerald-300/90',
+    }
+  }
+
+  if (CYBER_NEON_SLUGS.has(game.slug)) {
+    return {
+      theme: 'cyber',
+      studioCrest,
+      flareLabel,
+      vignetteStyle: {
+        background:
+          'linear-gradient(to top, rgba(4, 8, 18, 0.96) 0%, rgba(7, 13, 28, 0.8) 48%, rgba(7, 13, 28, 0.24) 78%, transparent 100%)',
+      },
+      titleGradient: 'linear-gradient(180deg, #ffffff 0%, #e0f2fe 45%, var(--card-accent) 100%)',
+      titleFilter:
+        'drop-shadow(0 2px 0 rgba(2,6,16,0.98)) drop-shadow(0 5px 14px rgba(0,0,0,0.92)) drop-shadow(0 0 10px color-mix(in srgb, var(--card-accent) 52%, transparent))',
+      dividerClass: 'bg-gradient-to-r from-transparent via-[var(--card-accent)] to-transparent',
+      dividerGemClass: 'bg-[var(--card-accent)] shadow-[0_0_8px_var(--card-accent)]',
+      flareClass:
+        'border-[color-mix(in_srgb,var(--card-accent)_60%,white_15%)] bg-[#060c18]/88 text-white shadow-[0_2px_10px_rgba(0,0,0,0.7),0_0_12px_color-mix(in_srgb,var(--card-accent)_30%,transparent)]',
+      crestClass: 'text-[color-mix(in_srgb,var(--card-accent)_82%,white_18%)]',
+    }
+  }
+
+  if (MYTHIC_FORGED_SLUGS.has(game.slug)) {
+    const isFrost = MYTHIC_FROST_SLUGS.has(game.slug)
+    return {
+      theme: 'mythic',
+      studioCrest,
+      flareLabel,
+      vignetteStyle: {
+        background: isFrost
+          ? 'linear-gradient(to top, rgba(5, 13, 24, 0.96) 0%, rgba(8, 22, 38, 0.8) 48%, rgba(8, 22, 38, 0.24) 78%, transparent 100%)'
+          : 'linear-gradient(to top, rgba(12, 8, 5, 0.96) 0%, rgba(20, 13, 8, 0.8) 48%, rgba(14, 9, 6, 0.24) 78%, transparent 100%)',
+      },
+      titleGradient: isFrost
+        ? 'linear-gradient(180deg, #ffffff 0%, #e0f2fe 45%, #7dd3fc 80%, #0284c7 100%)'
+        : 'linear-gradient(180deg, #fffdf2 0%, #fde68a 44%, #f59e0b 78%, #b45309 100%)',
+      titleFilter: 'drop-shadow(0 2px 0 rgba(0,0,0,0.96)) drop-shadow(0 5px 14px rgba(0,0,0,0.92))',
+      dividerClass: isFrost
+        ? 'bg-gradient-to-r from-transparent via-sky-300/85 to-transparent'
+        : 'bg-gradient-to-r from-transparent via-amber-300/85 to-transparent',
+      dividerGemClass: isFrost
+        ? 'bg-sky-300 shadow-[0_0_6px_rgba(125,211,252,0.95)]'
+        : 'bg-amber-300 shadow-[0_0_6px_rgba(252,211,77,0.9)]',
+      flareClass: isFrost
+        ? 'border-sky-300/45 bg-[#071526]/90 text-sky-100 shadow-[0_2px_10px_rgba(0,0,0,0.7),inset_0_1px_0_rgba(255,255,255,0.18)]'
+        : 'border-amber-300/45 bg-[#120d08]/90 text-amber-200 shadow-[0_2px_10px_rgba(0,0,0,0.7),inset_0_1px_0_rgba(255,255,255,0.16)]',
+      crestClass: isFrost ? 'text-sky-200/90' : 'text-amber-300/90',
+    }
+  }
+
+  return {
+    theme: 'vip',
+    studioCrest,
+    flareLabel,
+    vignetteStyle: {
+      background:
+        'linear-gradient(to top, rgba(5, 13, 18, 0.96) 0%, rgba(7, 18, 24, 0.78) 48%, rgba(5, 13, 18, 0.22) 78%, transparent 100%)',
+    },
+    titleGradient: 'linear-gradient(180deg, #ffffff 0%, #fef3c7 50%, #f5c451 100%)',
+    titleFilter: 'drop-shadow(0 2px 0 rgba(0,0,0,0.96)) drop-shadow(0 5px 14px rgba(0,0,0,0.92))',
+    dividerClass: 'bg-gradient-to-r from-transparent via-emerald-400/80 to-transparent',
+    dividerGemClass: 'bg-[#f5c451] shadow-[0_0_6px_rgba(245,196,81,0.9)]',
+    flareClass:
+      'border-emerald-400/45 bg-[#06131a]/90 text-emerald-200 shadow-[0_2px_10px_rgba(0,0,0,0.68),inset_0_1px_0_rgba(255,255,255,0.14)]',
+    crestClass: 'text-[#f5c451]/90',
+  }
+}
 
 export function GamePortraitCard({ game, eager = false }: GamePortraitCardProps) {
   const favorited = walletStore((s) => s.favorites.includes(game.slug))
@@ -250,16 +529,8 @@ export function GamePortraitCard({ game, eager = false }: GamePortraitCardProps)
   const volatility = resolveGameVolatility(game)
   const maxWin = resolveGameMaxWin(game)
   const isNew = Boolean(game.isNew || game.badge === 'NEW')
-  const isOriginal =
-    game.category === 'originals' ||
-    game.engine === 'showcase' ||
-    STUDIO_LOCKUP_SLUGS.has(game.slug)
-  const stampLabel =
-    game.category === 'tables'
-      ? 'GAMPO TABLES'
-      : game.category === 'slots'
-        ? 'GAMPO STUDIO'
-        : 'GAMPO ORIGINALS'
+  const showPosterOverlay = !imgFailed && !BAKED_TITLE_COVER_SLUGS.has(game.slug)
+  const posterStyle = showPosterOverlay ? resolvePosterStyle(game) : null
 
   const handleToggleStar = (event: MouseEvent<HTMLButtonElement>) => {
     event.preventDefault()
@@ -329,14 +600,45 @@ export function GamePortraitCard({ game, eager = false }: GamePortraitCardProps)
             </div>
           )}
 
-          {/* Cohesive GamPo bottom title lockup for Originals & Showcases */}
-          {isOriginal && (
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/94 via-black/58 to-transparent px-1.5 pb-1.5 pt-6 sm:px-3 sm:pb-2.5 sm:pt-10">
-              <span className="block truncate text-[7px] font-extrabold tracking-[0.12em] text-white/75 uppercase sm:text-[9px] sm:tracking-[0.18em]">
-                {stampLabel}
-              </span>
-              <span className="mt-0.5 line-clamp-2 text-[11px] font-black leading-[1.15] tracking-tight text-white uppercase drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)] sm:line-clamp-1 sm:truncate sm:text-[16px] sm:leading-tight">
-                {game.title}
+          {/* Theme-matched 3D Studio Title-Logo Poster Overlay (anchored along bottom ~30%) */}
+          {posterStyle && (
+            <div
+              className="pointer-events-none absolute inset-x-0 bottom-0 z-[5] flex flex-col items-center px-2 pb-2 pt-8 text-center sm:px-2.5 sm:pb-2.5 sm:pt-11"
+              style={posterStyle.vignetteStyle}
+            >
+              <div className="mb-0.5 flex w-full max-w-[94%] items-center justify-center gap-1.5">
+                <span
+                  aria-hidden="true"
+                  className={`h-px max-w-[20px] flex-1 ${posterStyle.dividerClass}`}
+                />
+                <span
+                  className={`truncate text-[6.5px] font-extrabold tracking-[0.16em] uppercase sm:text-[7.5px] ${posterStyle.crestClass}`}
+                >
+                  {posterStyle.studioCrest}
+                </span>
+                <span
+                  aria-hidden="true"
+                  className={`h-px max-w-[20px] flex-1 ${posterStyle.dividerClass}`}
+                />
+              </div>
+
+              <div className="w-full" style={{ filter: posterStyle.titleFilter }}>
+                <span
+                  className="block line-clamp-2 break-words bg-clip-text text-[12px] font-black leading-[1.05] tracking-[0.015em] text-transparent uppercase sm:text-[15px] sm:leading-[1.05]"
+                  style={{ backgroundImage: posterStyle.titleGradient }}
+                >
+                  {game.title}
+                </span>
+              </div>
+
+              <span
+                className={`mt-1 inline-flex max-w-full truncate items-center gap-1 rounded-full border px-1.5 py-[2px] text-[7.5px] font-black leading-none tracking-[0.12em] uppercase backdrop-blur-sm sm:mt-1.5 sm:px-2 sm:py-[2.5px] sm:text-[8.5px] ${posterStyle.flareClass}`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`h-1 w-1 shrink-0 rounded-full ${posterStyle.dividerGemClass}`}
+                />
+                <span className="truncate">{posterStyle.flareLabel}</span>
               </span>
             </div>
           )}

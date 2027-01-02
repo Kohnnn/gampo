@@ -1,15 +1,29 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+    AMBIENCE_SCENES,
     AUDIO_MIX_STORAGE_KEY,
+    DEFAULT_AMBIENCE_VOLUME,
     JUKEBOX_MOODS,
+    STUDIO_JUKEBOX_TRACKS,
     audioEngine,
     bgmEngine,
+    getAmbienceScene,
+    getAmbienceVolume,
     getAudioMixState,
+    getCurrentStudioTrack,
     getJukeboxMood,
+    getStudioShuffle,
+    nextStudioTrack,
+    prevStudioTrack,
+    selectStudioTrack,
+    setAmbienceScene,
+    setAmbienceVolume,
     setJukeboxMood,
     setMusicEnabled,
     startAmbientTheme,
     stopAmbientTheme,
+    subscribeAudioMix,
+    toggleStudioShuffle,
     type JukeboxMoodId,
 } from '../audio'
 import {
@@ -328,6 +342,11 @@ describe('Studio BGM Jukebox (audio.ts)', () => {
         bgmEngine.stopBgm()
         setMusicEnabled(false)
         setJukeboxMood('auto')
+        selectStudioTrack(null)
+        if (getStudioShuffle()) toggleStudioShuffle()
+        setAmbienceScene('auto')
+        setAmbienceVolume(DEFAULT_AMBIENCE_VOLUME)
+        stopAmbientTheme()
     })
 
     afterEach(() => {
@@ -335,6 +354,11 @@ describe('Studio BGM Jukebox (audio.ts)', () => {
         bgmEngine.stopBgm()
         setMusicEnabled(false)
         setJukeboxMood('auto')
+        selectStudioTrack(null)
+        if (getStudioShuffle()) toggleStudioShuffle()
+        setAmbienceScene('auto')
+        setAmbienceVolume(DEFAULT_AMBIENCE_VOLUME)
+        stopAmbientTheme()
         vi.unstubAllGlobals()
     })
 
@@ -367,6 +391,57 @@ describe('Studio BGM Jukebox (audio.ts)', () => {
         // Returning to auto restores per-game soundtrack behavior
         setJukeboxMood('auto')
         expect(getJukeboxMood()).toBe('auto')
+    })
+
+    it('manages the 14-track CC0-1.0 studio jukebox catalog, track stepping, shuffle, room ambience scenes, and mix subscriptions', () => {
+        expect(STUDIO_JUKEBOX_TRACKS).toHaveLength(14)
+        expect(AMBIENCE_SCENES).toHaveLength(5)
+
+        const spy = vi.fn()
+        const unsubscribe = subscribeAudioMix(spy)
+
+        setMusicEnabled(true)
+        const selected = selectStudioTrack('jade-silk')
+        expect(selected.id).toBe('jade-silk')
+        expect(getCurrentStudioTrack().id).toBe('jade-silk')
+        expect(getAudioMixState().selectedTrackId).toBe('jade-silk')
+        expect(getAudioMixState().currentTrackId).toBe('jade-silk')
+
+        // Next and Prev step cleanly through the 14-track catalog
+        expect(nextStudioTrack().id).toBe('imperial-flute')
+        expect(prevStudioTrack().id).toBe('jade-silk')
+
+        // Shuffle mode persists and skips deterministically
+        expect(toggleStudioShuffle()).toBe(true)
+        expect(getAudioMixState().shuffle).toBe(true)
+        const hopped = nextStudioTrack()
+        expect(hopped.id).not.toBe('jade-silk')
+
+        // Room ambience controls persist cleanly
+        setAmbienceScene('arena-crowd')
+        setAmbienceVolume(0.55)
+        expect(getAmbienceScene()).toBe('arena-crowd')
+        expect(getAmbienceVolume()).toBe(0.55)
+        expect(getAudioMixState().activeAmbienceFile).toBe('/audio/ambience/arena-crowd.wav')
+
+        const stored = readStorage<{
+            selectedTrackId?: string | null
+            shuffle?: boolean
+            ambienceScene?: string
+            ambienceVolume?: number
+        } | null>(AUDIO_MIX_STORAGE_KEY, null)
+        expect(stored).toMatchObject({
+            selectedTrackId: hopped.id,
+            shuffle: true,
+            ambienceScene: 'arena-crowd',
+            ambienceVolume: 0.55,
+        })
+
+        // Selecting null restores Auto-Match Game
+        selectStudioTrack(null)
+        expect(getAudioMixState().selectedTrackId).toBeNull()
+        expect(spy).toHaveBeenCalled()
+        unsubscribe()
     })
 })
 

@@ -718,9 +718,408 @@ function drawDigiWheelCanvas(
   ctx.restore()
 }
 
+interface ChromeBartenderStageCanvasProps {
+  stage: BarBonusState['stage']
+  pickedIndex: number | null
+  dropMult: number
+  reducedMotion: boolean
+}
+
+function drawRoundedPanel(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+) {
+  const rad = Math.min(r, w * 0.5, h * 0.5)
+  ctx.beginPath()
+  ctx.moveTo(x + rad, y)
+  ctx.lineTo(x + w - rad, y)
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rad)
+  ctx.lineTo(x + w, y + h - rad)
+  ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h)
+  ctx.lineTo(x + rad, y + h)
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rad)
+  ctx.lineTo(x, y + rad)
+  ctx.quadraticCurveTo(x, y, x + rad, y)
+  ctx.closePath()
+}
+
+function ChromeBartenderStageCanvas({
+  stage,
+  pickedIndex,
+  dropMult,
+  reducedMotion,
+}: ChromeBartenderStageCanvasProps) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return undefined
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return undefined
+
+    let rafId: number | null = null
+    let cssW = 240
+    let cssH = 96
+
+    const syncSize = () => {
+      const rect = canvas.getBoundingClientRect()
+      cssW = rect.width > 8 ? rect.width : 240
+      cssH = rect.height > 8 ? rect.height : 96
+      const dpr = Math.min(window.devicePixelRatio || 1, 2)
+      const bw = Math.max(1, Math.round(cssW * dpr))
+      const bh = Math.max(1, Math.round(cssH * dpr))
+      if (canvas.width !== bw || canvas.height !== bh) {
+        canvas.width = bw
+        canvas.height = bh
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    }
+
+    const draw = (now: number) => {
+      const t = reducedMotion ? 0.65 : now * 0.001
+      const sx = cssW / 240
+      const sy = cssH / 100
+
+      ctx.save()
+      ctx.clearRect(0, 0, cssW, cssH)
+      ctx.scale(sx, sy)
+
+      // Ambient disco neon stage glow
+      const stageGlow = ctx.createRadialGradient(120, 46, 8, 120, 50, 120)
+      if (stage === 'revealed') {
+        stageGlow.addColorStop(0, 'rgba(250, 204, 21, 0.28)')
+        stageGlow.addColorStop(0.5, 'rgba(232, 121, 249, 0.16)')
+      } else if (stage === 'pouring') {
+        stageGlow.addColorStop(0, 'rgba(34, 211, 238, 0.3)')
+        stageGlow.addColorStop(0.5, 'rgba(232, 121, 249, 0.18)')
+      } else {
+        stageGlow.addColorStop(0, 'rgba(232, 121, 249, 0.22)')
+        stageGlow.addColorStop(0.55, 'rgba(34, 211, 238, 0.1)')
+      }
+      stageGlow.addColorStop(1, 'rgba(10, 9, 26, 0)')
+      ctx.fillStyle = stageGlow
+      ctx.fillRect(0, 0, 240, 100)
+
+      // Cocktail Laser Beams reacting to activeBonus.stage
+      const targetLaneX =
+        pickedIndex === 0 ? 44 : pickedIndex === 2 ? 196 : 120
+      const laserCount = stage === 'revealed' ? 6 : 4
+      for (let i = 0; i < laserCount; i += 1) {
+        const originX = i % 2 === 0 ? 18 : 222
+        const originY = 6
+        let aimX = 40 + i * 52 + Math.sin(t * 2.1 + i * 1.3) * 28
+        let aimY = 98
+        if (stage === 'pouring') {
+          aimX = targetLaneX + Math.sin(t * 7.5 + i * 1.7) * 16
+          aimY = 100
+        } else if (stage === 'revealed') {
+          aimX = 24 + i * 38 + Math.cos(t * 4.4 + i) * 22
+          aimY = 100
+        }
+
+        const beamGrad = ctx.createLinearGradient(originX, originY, aimX, aimY)
+        const beamColor =
+          stage === 'revealed'
+            ? i % 2 === 0
+              ? '250, 204, 21'
+              : '232, 121, 249'
+            : i % 2 === 0
+              ? '34, 211, 238'
+              : '232, 121, 249'
+        beamGrad.addColorStop(0, `rgba(${beamColor}, 0.55)`)
+        beamGrad.addColorStop(0.7, `rgba(${beamColor}, 0.18)`)
+        beamGrad.addColorStop(1, `rgba(${beamColor}, 0)`)
+
+        ctx.beginPath()
+        ctx.moveTo(originX, originY)
+        ctx.lineTo(aimX - 11, aimY)
+        ctx.lineTo(aimX + 11, aimY)
+        ctx.closePath()
+        ctx.fillStyle = beamGrad
+        ctx.fill()
+      }
+
+      // Animated Pulsing Disco Equalizer Bars flanking left & right
+      const barCount = 16
+      const barSpeed = stage === 'pouring' ? 7.8 : stage === 'revealed' ? 6.2 : 3.2
+      for (let b = 0; b < barCount; b += 1) {
+        const isLeft = b < 8
+        const idx = isLeft ? b : b - 8
+        const bx = isLeft ? 10 + idx * 8.4 : 164 + idx * 8.4
+        const wave =
+          0.5 +
+          0.5 * Math.sin(t * barSpeed + b * 0.72) * Math.cos(t * (barSpeed * 0.45) + idx * 0.5)
+        const boost = stage === 'pouring' ? 0.32 : stage === 'revealed' ? 0.4 : 0.12
+        const segments = Math.max(2, Math.min(8, Math.round((0.25 + wave * 0.65 + boost) * 7.5)))
+        for (let seg = 0; seg < segments; seg += 1) {
+          const syPos = 72 - seg * 6.5
+          const col =
+            seg >= 6
+              ? '#fde047'
+              : seg >= 3
+                ? '#e879f9'
+                : '#22d3ee'
+          ctx.fillStyle = col
+          ctx.globalAlpha = 0.42 + (seg / 8) * 0.55
+          ctx.fillRect(bx, syPos, 5.4, 4.2)
+        }
+      }
+      ctx.globalAlpha = 1
+
+      // Sleek Chrome Robot Bartender (Centered)
+      const headBob = reducedMotion
+        ? 0
+        : stage === 'pouring'
+          ? Math.sin(t * 9) * 1.8
+          : Math.sin(t * 3.1) * 1.4
+      const headTilt =
+        stage === 'pouring'
+          ? (pickedIndex === 0 ? -0.14 : pickedIndex === 2 ? 0.14 : 0)
+          : reducedMotion
+            ? 0
+            : Math.sin(t * 1.8) * 0.05
+
+      // Chrome Shoulders & Torso Arch
+      const torsoGrad = ctx.createLinearGradient(76, 54, 164, 78)
+      torsoGrad.addColorStop(0, '#475569')
+      torsoGrad.addColorStop(0.28, '#f1f5f9')
+      torsoGrad.addColorStop(0.55, '#64748b')
+      torsoGrad.addColorStop(0.82, '#cbd5e1')
+      torsoGrad.addColorStop(1, '#1e293b')
+
+      ctx.beginPath()
+      ctx.moveTo(78, 76)
+      ctx.bezierCurveTo(78, 56, 162, 56, 162, 76)
+      ctx.closePath()
+      ctx.fillStyle = torsoGrad
+      ctx.fill()
+      ctx.lineWidth = 1.4
+      ctx.strokeStyle = '#22d3ee'
+      ctx.stroke()
+
+      // Chest Hologram Bowtie / Equalizer Crest
+      ctx.beginPath()
+      ctx.moveTo(112, 65)
+      ctx.lineTo(120, 69)
+      ctx.lineTo(128, 65)
+      ctx.lineTo(128, 73)
+      ctx.lineTo(120, 69)
+      ctx.lineTo(112, 73)
+      ctx.closePath()
+      ctx.fillStyle = stage === 'revealed' ? '#fde047' : '#e879f9'
+      ctx.fill()
+
+      // Articulated Head with Holographic Visor
+      ctx.save()
+      ctx.translate(120, 36 + headBob)
+      ctx.rotate(headTilt)
+
+      // Golden Disco Antenna Beacon
+      ctx.strokeStyle = '#fde047'
+      ctx.lineWidth = 2.2
+      ctx.beginPath()
+      ctx.moveTo(0, -21)
+      ctx.lineTo(0, -30)
+      ctx.stroke()
+
+      const beaconPulse = reducedMotion ? 1 : 0.75 + 0.35 * Math.sin(t * 7)
+      const beaconGlow = ctx.createRadialGradient(0, -31, 1, 0, -31, 10 * beaconPulse)
+      beaconGlow.addColorStop(0, '#fef08a')
+      beaconGlow.addColorStop(0.5, 'rgba(250, 204, 21, 0.45)')
+      beaconGlow.addColorStop(1, 'rgba(250, 204, 21, 0)')
+      ctx.fillStyle = beaconGlow
+      ctx.beginPath()
+      ctx.arc(0, -31, 10 * beaconPulse, 0, Math.PI * 2)
+      ctx.fill()
+
+      ctx.beginPath()
+      ctx.arc(0, -31, 3.2, 0, Math.PI * 2)
+      ctx.fillStyle = '#fef9c3'
+      ctx.fill()
+
+      // Liquid-Chrome Head Shell
+      const headGrad = ctx.createLinearGradient(-30, -20, 30, 20)
+      headGrad.addColorStop(0, '#f8fafc')
+      headGrad.addColorStop(0.32, '#94a3b8')
+      headGrad.addColorStop(0.55, '#e2e8f0')
+      headGrad.addColorStop(0.85, '#334155')
+      headGrad.addColorStop(1, '#64748b')
+
+      drawRoundedPanel(ctx, -30, -21, 60, 40, 12)
+      ctx.fillStyle = headGrad
+      ctx.fill()
+      ctx.lineWidth = 1.8
+      ctx.strokeStyle = stage === 'revealed' ? '#fde047' : '#f0abfc'
+      ctx.stroke()
+
+      // Overhead chrome highlight strip
+      drawRoundedPanel(ctx, -23, -18, 46, 5, 3)
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.5)'
+      ctx.fill()
+
+      // Deep Obsidian Holographic Visor Screen
+      drawRoundedPanel(ctx, -22, -9, 44, 18, 7)
+      ctx.fillStyle = '#070514'
+      ctx.fill()
+      ctx.lineWidth = 1.3
+      ctx.strokeStyle = '#22d3ee'
+      ctx.stroke()
+
+      // Visor Hologram Eyes & Waveform Scanline
+      ctx.save()
+      drawRoundedPanel(ctx, -21, -8, 42, 16, 6)
+      ctx.clip()
+
+      // Hologram scanlines
+      ctx.strokeStyle = 'rgba(34, 211, 238, 0.14)'
+      ctx.lineWidth = 0.8
+      for (let syLine = -6; syLine <= 8; syLine += 3) {
+        ctx.beginPath()
+        ctx.moveTo(-21, syLine)
+        ctx.lineTo(21, syLine)
+        ctx.stroke()
+      }
+
+      if (stage === 'revealed') {
+        // Joyful Golden Star-Eyes + Victory Waveform
+        for (const ex of [-10, 10]) {
+          ctx.beginPath()
+          ctx.arc(ex, 0, 5.2, 0, Math.PI * 2)
+          ctx.fillStyle = 'rgba(250, 204, 21, 0.25)'
+          ctx.fill()
+          ctx.fillStyle = '#fef08a'
+          ctx.beginPath()
+          ctx.moveTo(ex, -4.5)
+          ctx.lineTo(ex + 1.5, -1.2)
+          ctx.lineTo(ex + 4.5, 0)
+          ctx.lineTo(ex + 1.5, 1.2)
+          ctx.lineTo(ex, 4.5)
+          ctx.lineTo(ex - 1.5, 1.2)
+          ctx.lineTo(ex - 4.5, 0)
+          ctx.lineTo(ex - 1.5, -1.2)
+          ctx.closePath()
+          ctx.fill()
+        }
+      } else {
+        // Scanning Dual Hologram Cyber-Eyes + Audio Wave
+        const scanOffset =
+          stage === 'pouring'
+            ? (pickedIndex === 0 ? -4 : pickedIndex === 2 ? 4 : 0)
+            : Math.sin(t * 2.4) * 3.5
+
+        ctx.beginPath()
+        for (let wx = -19; wx <= 19; wx += 2) {
+          const amp = stage === 'pouring' ? 4.4 : 2.2
+          const wy = Math.sin(wx * 0.45 + t * (stage === 'pouring' ? 14 : 6)) * amp
+          if (wx === -19) ctx.moveTo(wx, wy)
+          else ctx.lineTo(wx, wy)
+        }
+        ctx.strokeStyle = stage === 'pouring' ? 'rgba(250, 204, 21, 0.7)' : 'rgba(232, 121, 249, 0.55)'
+        ctx.lineWidth = 1.2
+        ctx.stroke()
+
+        for (const [ex, col] of [
+          [-9 + scanOffset, '#22d3ee'],
+          [9 + scanOffset, '#e879f9'],
+        ] as const) {
+          ctx.beginPath()
+          ctx.arc(ex, 0, 5.4, 0, Math.PI * 2)
+          ctx.fillStyle = col === '#22d3ee' ? 'rgba(34,211,238,0.28)' : 'rgba(232,121,249,0.28)'
+          ctx.fill()
+          ctx.beginPath()
+          ctx.arc(ex, 0, 3.1, 0, Math.PI * 2)
+          ctx.fillStyle = col
+          ctx.fill()
+          ctx.beginPath()
+          ctx.arc(ex - 1, -1, 1, 0, Math.PI * 2)
+          ctx.fillStyle = '#ffffff'
+          ctx.fill()
+        }
+      }
+      ctx.restore() // end visor clip
+      ctx.restore() // end head transform
+
+      // Neon Disco Bar Counter Foreground
+      drawRoundedPanel(ctx, 14, 76, 212, 18, 6)
+      const barGrad = ctx.createLinearGradient(14, 76, 14, 94)
+      barGrad.addColorStop(0, '#312e81')
+      barGrad.addColorStop(0.45, '#1e1b4b')
+      barGrad.addColorStop(1, '#0b0920')
+      ctx.fillStyle = barGrad
+      ctx.fill()
+      ctx.lineWidth = 1.6
+      ctx.strokeStyle = stage === 'revealed' ? '#fde047' : '#22d3ee'
+      ctx.stroke()
+
+      // Glowing Neon Under-Counter Trim Strip
+      const stripGrad = ctx.createLinearGradient(22, 85, 218, 85)
+      stripGrad.addColorStop(0, '#22d3ee')
+      stripGrad.addColorStop(0.5, '#e879f9')
+      stripGrad.addColorStop(1, '#fde047')
+      ctx.fillStyle = stripGrad
+      ctx.fillRect(24, 83.5, 192, 2.5)
+
+      if (dropMult > 1) {
+        ctx.font = '900 7.5px ui-sans-serif, system-ui, sans-serif'
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'middle'
+        ctx.fillStyle = '#fef08a'
+        ctx.fillText(`BAR BOOST ×${dropMult}`, 120, 89.5)
+      }
+
+      // Pouring plasma stream sparkles when pouring
+      if (stage === 'pouring') {
+        for (let p = 0; p < 7; p += 1) {
+          const frac = (t * 2.2 + p / 7) % 1
+          const px = 120 + (targetLaneX - 120) * frac + Math.sin(frac * 9 + p) * 3
+          const py = 54 + frac * 44
+          ctx.beginPath()
+          ctx.arc(px, py, 2.2 * (1 - frac * 0.4), 0, Math.PI * 2)
+          ctx.fillStyle = p % 2 === 0 ? '#67e8f9' : '#fde047'
+          ctx.fill()
+        }
+      }
+
+      ctx.restore()
+
+      if (!reducedMotion) {
+        rafId = window.requestAnimationFrame(draw)
+      }
+    }
+
+    syncSize()
+    draw(performance.now())
+
+    const ro = new ResizeObserver(() => {
+      syncSize()
+      if (reducedMotion) draw(performance.now())
+    })
+    ro.observe(canvas)
+
+    return () => {
+      ro.disconnect()
+      if (rafId !== null) window.cancelAnimationFrame(rafId)
+    }
+  }, [stage, pickedIndex, dropMult, reducedMotion])
+
+  return (
+    <canvas
+      ref={canvasRef}
+      role="img"
+      aria-label="Chrome robot bartender"
+      className="block h-24 w-full max-w-[250px] select-none"
+    />
+  )
+}
+
 export function FunkyDiscoGame() {
   const balance = useWalletStore((s) => s.balance)
   const turboMode = useWalletStore((s) => s.turboMode)
+  const reducedMotion = useWalletStore((s) => s.reducedMotion)
   const oddsMode = oddsModeStore((s) => s.mode)
   const oddsCfg = getOddsModeConfig(oddsMode)
   const effectiveRtpPct = oddsBoostedRtp(BASE_RTP_PCT, oddsMode)
@@ -1804,25 +2203,14 @@ export function FunkyDiscoGame() {
                         )}
                       </div>
 
-                      {/* Stylized SVG Chrome Robot Bartender Emblem */}
-                      <div className="flex items-center justify-center">
-                        <svg viewBox="0 0 180 86" className="h-20 w-44" aria-label="Chrome robot bartender">
-                          <defs>
-                            <linearGradient id="roboChrome" x1="0" y1="0" x2="1" y2="1">
-                              <stop offset="0%" stopColor="#e2e8f0" />
-                              <stop offset="50%" stopColor="#94a3b8" />
-                              <stop offset="100%" stopColor="#334155" />
-                            </linearGradient>
-                          </defs>
-                          <rect x="18" y="64" width="144" height="14" rx="5" fill="#1e1b4b" stroke="#22d3ee" strokeWidth="1.5" />
-                          <rect x="64" y="12" width="52" height="36" rx="10" fill="url(#roboChrome)" stroke="#f0abfc" strokeWidth="2" />
-                          <rect x="72" y="22" width="36" height="13" rx="6" fill="#09071a" stroke="#22d3ee" strokeWidth="1.2" />
-                          <circle cx="82" cy="28.5" r="3.2" fill="#22d3ee" />
-                          <circle cx="98" cy="28.5" r="3.2" fill="#e879f9" />
-                          <line x1="90" y1="4" x2="90" y2="12" stroke="#fde047" strokeWidth="2.5" />
-                          <circle cx="90" cy="4" r="3.5" fill="#fde047" />
-                          <path d="M52 64 C52 50 128 50 128 64" fill="url(#roboChrome)" stroke="#22d3ee" strokeWidth="1.5" />
-                        </svg>
+                      {/* 60fps HTML5 Canvas Chrome Robot Bartender & Neon Disco EQ Stage */}
+                      <div className="flex w-full items-center justify-center">
+                        <ChromeBartenderStageCanvas
+                          stage={activeBonus.stage}
+                          pickedIndex={activeBonus.pickedIndex}
+                          dropMult={activeBonus.dropMult}
+                          reducedMotion={reducedMotion}
+                        />
                       </div>
 
                       {/* 3 Neon Cocktail Glasses */}

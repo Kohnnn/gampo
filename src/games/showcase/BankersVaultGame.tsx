@@ -181,237 +181,792 @@ function buildBankerCommentary(remainingCases: readonly BriefcaseItem[], roundIn
     : 'THE CRIMSON PHONE IS RINGING — CHECK THE LIVE EV OFFER!'
 }
 
+function detUnit(seed: number): number {
+  const x = Math.sin(seed * 127.1 + 311.7) * 43758.5453123
+  return x - Math.floor(x)
+}
+
+function easeOutExpoVault(t: number): number {
+  return t >= 1 ? 1 : 1 - Math.pow(2, -10 * t)
+}
+
+interface VaultSpark {
+  x: number
+  y: number
+  vx: number
+  vy: number
+  size: number
+  life: number
+  maxLife: number
+  color: string
+}
+
 // ---------------------------------------------------------------------------
-// Phase 1 Visual: Concentric 3-Ring Titanium Vault Lock SVG
+// Phase 1 Visual: Concentric 3-Ring Titanium Vault Lock Canvas (60fps)
 // ---------------------------------------------------------------------------
 
-function TitaniumVaultLockSvg({
+function TitaniumVaultLockCanvas({
   ringAngles,
   ringLocked,
   spinning,
   guaranteedMode,
+  reducedMotion,
+  turboMode,
 }: {
   ringAngles: [number, number, number]
   ringLocked: [boolean, boolean, boolean]
   spinning: boolean
   guaranteedMode: boolean
+  reducedMotion: boolean
+  turboMode: boolean
 }) {
-  const rings = [
-    { idx: 0, r: 142, strokeW: 24, teeth: 24, label: 'OUTER TITANIUM' },
-    { idx: 1, r: 108, strokeW: 22, teeth: 18, label: 'MID TUNGSTEN' },
-    { idx: 2, r: 74, strokeW: 20, teeth: 12, label: 'GOLD CORE' },
-  ] as const
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const animRingsRef = useRef<
+    Array<{ start: number; from: number; to: number; cur: number; dur: number }>
+  >([
+    { start: 0, from: ringAngles[0], to: ringAngles[0], cur: ringAngles[0], dur: 1 },
+    { start: 0, from: ringAngles[1], to: ringAngles[1], cur: ringAngles[1], dur: 1 },
+    { start: 0, from: ringAngles[2], to: ringAngles[2], cur: ringAngles[2], dur: 1 },
+  ])
+  const prevLockedRef = useRef<[boolean, boolean, boolean]>([false, false, false])
+  const sparksRef = useRef<VaultSpark[]>([])
+  const sparkSeedRef = useRef(1)
+  const kickDrawRef = useRef<(() => void) | null>(null)
+
+  const stateRef = useRef({
+    ringLocked,
+    spinning,
+    guaranteedMode,
+    reducedMotion,
+  })
+  stateRef.current = {
+    ringLocked,
+    spinning,
+    guaranteedMode,
+    reducedMotion,
+  }
+
+  // Animate each ring independently whenever target ringAngles update
+  useEffect(() => {
+    const now = performance.now()
+    for (let i = 0; i < 3; i += 1) {
+      const slot = animRingsRef.current[i]
+      if (Math.abs(slot.to - ringAngles[i]) > 0.01) {
+        slot.from = slot.cur
+        slot.to = ringAngles[i]
+        slot.start = now
+        slot.dur = reducedMotion
+          ? 0.01
+          : spinning
+            ? (turboMode ? 0.45 : 0.95) + i * (turboMode ? 0.1 : 0.24)
+            : 0.42
+      }
+    }
+  }, [ringAngles, spinning, reducedMotion, turboMode])
+
+  // Emit metallic gold spark bursts when any ring locks into alignment
+  useEffect(() => {
+    const ringRadii = [140, 106, 72]
+    const prev = prevLockedRef.current
+    for (let i = 0; i < 3; i += 1) {
+      if (ringLocked[i] && !prev[i] && !reducedMotion) {
+        const originX = 180
+        const originY = 180 - ringRadii[i]
+        sparkSeedRef.current += 1
+        const baseSeed = sparkSeedRef.current * 193 + i * 31
+        for (let s = 0; s < 16; s += 1) {
+          const a = detUnit(baseSeed + s * 7) * Math.PI * 2
+          const spd = 34 + detUnit(baseSeed + s * 11 + 3) * 96
+          sparksRef.current.push({
+            x: originX,
+            y: originY,
+            vx: Math.cos(a) * spd,
+            vy: Math.sin(a) * spd,
+            size: 1.5 + detUnit(baseSeed + s * 13 + 5) * 2.2,
+            life: 0,
+            maxLife: 0.36 + detUnit(baseSeed + s * 17 + 7) * 0.35,
+            color: s % 3 === 0 ? '#fef9c3' : s % 2 === 0 ? '#facc15' : '#f59e0b',
+          })
+        }
+      }
+    }
+    prevLockedRef.current = [...ringLocked] as [boolean, boolean, boolean]
+  }, [ringLocked, reducedMotion])
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+
+    const LOGICAL = 360
+    const CX = 180
+    const CY = 180
+    const RINGS = [
+      { idx: 0, r: 140, strokeW: 24, teeth: 28 },
+      { idx: 1, r: 106, strokeW: 22, teeth: 22 },
+      { idx: 2, r: 72, strokeW: 20, teeth: 16 },
+    ] as const
+
+    const syncSize = () => {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2)
+      const rect = canvas.getBoundingClientRect()
+      const css = Math.max(180, Math.round(rect.width || 280))
+      const px = Math.round(css * dpr)
+      if (canvas.width !== px || canvas.height !== px) {
+        canvas.width = px
+        canvas.height = px
+      }
+    }
+
+    syncSize()
+    let ro: ResizeObserver | null = null
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(syncSize)
+      ro.observe(canvas)
+    }
+
+    let rafId = 0
+    let lastTs = performance.now()
+
+    const render = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000))
+      lastTs = now
+
+      const {
+        ringLocked: curLocked,
+        spinning: curSpinning,
+        guaranteedMode: curGuaranteed,
+        reducedMotion: curReduced,
+      } = stateRef.current
+
+      // Advance ring spring/eased angles
+      let anyMoving = false
+      for (let i = 0; i < 3; i += 1) {
+        const slot = animRingsRef.current[i]
+        const elapsed = (now - slot.start) / 1000
+        const p = slot.dur <= 0.01 ? 1 : Math.min(1, Math.max(0, elapsed / slot.dur))
+        const eased = easeOutExpoVault(p)
+        slot.cur = slot.from + (slot.to - slot.from) * eased
+        if (p < 1) anyMoving = true
+      }
+
+      const scale = canvas.width / LOGICAL
+      ctx.setTransform(scale, 0, 0, scale, 0, 0)
+      ctx.clearRect(0, 0, LOGICAL, LOGICAL)
+
+      // 1. Anisotropic brushed dark-titanium chassis
+      const chassisGrad = ctx.createRadialGradient(CX - 34, CY - 38, 16, CX, CY, 172)
+      chassisGrad.addColorStop(0, '#233146')
+      chassisGrad.addColorStop(0.58, '#0c1322')
+      chassisGrad.addColorStop(0.88, '#172235')
+      chassisGrad.addColorStop(1, '#040812')
+      ctx.beginPath()
+      ctx.arc(CX, CY, 170, 0, Math.PI * 2)
+      ctx.fillStyle = chassisGrad
+      ctx.fill()
+
+      // Anisotropic diagonal metallic sheen sweeps across chassis
+      ctx.save()
+      ctx.beginPath()
+      ctx.arc(CX, CY, 169, 0, Math.PI * 2)
+      ctx.clip()
+      const sheenGrad = ctx.createLinearGradient(25, 25, 335, 335)
+      sheenGrad.addColorStop(0, 'rgba(255, 255, 255, 0.08)')
+      sheenGrad.addColorStop(0.32, 'rgba(255, 255, 255, 0)')
+      sheenGrad.addColorStop(0.5, 'rgba(250, 204, 21, 0.055)')
+      sheenGrad.addColorStop(0.68, 'rgba(255, 255, 255, 0)')
+      sheenGrad.addColorStop(1, 'rgba(148, 163, 184, 0.09)')
+      ctx.fillStyle = sheenGrad
+      ctx.fillRect(0, 0, LOGICAL, LOGICAL)
+      ctx.restore()
+
+      // Machined outer steel ring + 12 vault chassis bolts
+      ctx.beginPath()
+      ctx.arc(CX, CY, 169, 0, Math.PI * 2)
+      ctx.strokeStyle = '#334155'
+      ctx.lineWidth = 3.5
+      ctx.stroke()
+
+      ctx.save()
+      ctx.setLineDash([6, 6])
+      ctx.beginPath()
+      ctx.arc(CX, CY, 160, 0, Math.PI * 2)
+      ctx.strokeStyle = curGuaranteed ? 'rgba(253, 224, 71, 0.45)' : 'rgba(250, 204, 21, 0.25)'
+      ctx.lineWidth = 1.4
+      ctx.stroke()
+      ctx.restore()
+
+      for (let b = 0; b < 12; b += 1) {
+        const rad = (b / 12) * Math.PI * 2 + Math.PI / 12
+        const bx = CX + Math.cos(rad) * 164
+        const by = CY + Math.sin(rad) * 164
+        ctx.beginPath()
+        ctx.arc(bx, by, 2.3, 0, Math.PI * 2)
+        ctx.fillStyle = '#64748b'
+        ctx.fill()
+      }
+
+      // 2. Three independently rotating machined geared rings
+      for (const ring of RINGS) {
+        const locked = curLocked[ring.idx]
+        const deg = animRingsRef.current[ring.idx].cur
+        const radRot = (deg * Math.PI) / 180
+
+        ctx.save()
+        ctx.translate(CX, CY)
+        ctx.rotate(radRot)
+
+        // Recessed shadow groove behind ring
+        ctx.beginPath()
+        ctx.arc(0, 0, ring.r, 0, Math.PI * 2)
+        ctx.strokeStyle = 'rgba(2, 6, 18, 0.82)'
+        ctx.lineWidth = ring.strokeW + 4
+        ctx.stroke()
+
+        // Machined gear teeth around outer ring circumference
+        const outerLip = ring.r + ring.strokeW * 0.5
+        for (let t = 0; t < ring.teeth; t += 1) {
+          const a = (t / ring.teeth) * Math.PI * 2
+          ctx.beginPath()
+          ctx.moveTo(Math.cos(a) * (outerLip - 2), Math.sin(a) * (outerLip - 2))
+          ctx.lineTo(Math.cos(a) * (outerLip + 3.2), Math.sin(a) * (outerLip + 3.2))
+          ctx.strokeStyle = locked ? '#eab308' : '#475569'
+          ctx.lineWidth = 3
+          ctx.stroke()
+        }
+
+        // Main titanium or heated-gold ring track
+        const ringGrad = ctx.createLinearGradient(-ring.r, -ring.r, ring.r, ring.r)
+        if (locked) {
+          ringGrad.addColorStop(0, '#a16207')
+          ringGrad.addColorStop(0.45, '#713f12')
+          ringGrad.addColorStop(0.75, '#ca8a04')
+          ringGrad.addColorStop(1, '#451a03')
+        } else {
+          ringGrad.addColorStop(0, '#334155')
+          ringGrad.addColorStop(0.4, '#1e293b')
+          ringGrad.addColorStop(0.75, '#3b4a62')
+          ringGrad.addColorStop(1, '#0f172a')
+        }
+        ctx.beginPath()
+        ctx.arc(0, 0, ring.r, 0, Math.PI * 2)
+        ctx.strokeStyle = ringGrad
+        ctx.lineWidth = ring.strokeW
+        ctx.stroke()
+
+        // Crisp inner & outer bevel rings
+        ctx.beginPath()
+        ctx.arc(0, 0, ring.r + ring.strokeW * 0.46, 0, Math.PI * 2)
+        ctx.strokeStyle = locked ? 'rgba(253, 224, 71, 0.72)' : 'rgba(148, 163, 184, 0.35)'
+        ctx.lineWidth = 1.2
+        ctx.stroke()
+
+        ctx.beginPath()
+        ctx.arc(0, 0, ring.r - ring.strokeW * 0.46, 0, Math.PI * 2)
+        ctx.strokeStyle = locked ? 'rgba(250, 204, 21, 0.55)' : 'rgba(15, 23, 42, 0.8)'
+        ctx.lineWidth = 1.4
+        ctx.stroke()
+
+        // Radial lock tumbler ticks
+        for (let ti = 0; ti < ring.teeth; ti += 1) {
+          const a = (ti / ring.teeth) * Math.PI * 2
+          const r0 = ring.r - ring.strokeW * 0.38
+          const r1 = ring.r + ring.strokeW * 0.38
+          ctx.beginPath()
+          ctx.moveTo(Math.cos(a) * r0, Math.sin(a) * r0)
+          ctx.lineTo(Math.cos(a) * r1, Math.sin(a) * r1)
+          ctx.strokeStyle = locked ? 'rgba(254, 240, 138, 0.28)' : 'rgba(148, 163, 184, 0.26)'
+          ctx.lineWidth = 1.2
+          ctx.stroke()
+        }
+
+        // Illuminated molten-gold alignment notch segment at local 12-o'clock
+        const notchHalf = 0.26
+        const notchStart = -Math.PI / 2 - notchHalf
+        const notchEnd = -Math.PI / 2 + notchHalf
+
+        ctx.save()
+        ctx.shadowColor = locked || curGuaranteed ? '#fde047' : '#f59e0b'
+        ctx.shadowBlur = locked ? 16 : 9
+        const notchGrad = ctx.createLinearGradient(-34, -ring.r, 34, -ring.r)
+        notchGrad.addColorStop(0, '#b45309')
+        notchGrad.addColorStop(0.32, '#facc15')
+        notchGrad.addColorStop(0.5, '#fef9c3')
+        notchGrad.addColorStop(0.68, '#facc15')
+        notchGrad.addColorStop(1, '#b45309')
+        ctx.beginPath()
+        ctx.arc(0, 0, ring.r, notchStart, notchEnd)
+        ctx.strokeStyle = notchGrad
+        ctx.lineWidth = ring.strokeW - 4
+        ctx.lineCap = 'round'
+        ctx.stroke()
+        ctx.restore()
+
+        // Glowing center alignment pin stud
+        ctx.beginPath()
+        ctx.arc(0, -ring.r, 4.4, 0, Math.PI * 2)
+        ctx.fillStyle = '#fef9c3'
+        ctx.fill()
+        ctx.strokeStyle = '#78350f'
+        ctx.lineWidth = 1.4
+        ctx.stroke()
+
+        ctx.restore()
+      }
+
+      // 3. Glowing laser alignment reticle beam at 12 o'clock
+      const allLocked = curLocked.every(Boolean)
+      const pulse = curReduced ? 0.6 : 0.55 + 0.45 * Math.sin(now * 0.008)
+      ctx.save()
+      ctx.shadowColor = allLocked || curGuaranteed ? '#fde047' : '#f59e0b'
+      ctx.shadowBlur = 12 + pulse * 6
+      const laserGrad = ctx.createLinearGradient(CX, 10, CX, 134)
+      laserGrad.addColorStop(0, '#fef9c3')
+      laserGrad.addColorStop(0.6, allLocked || curGuaranteed ? 'rgba(253, 224, 71, 0.92)' : 'rgba(251, 191, 36, 0.68)')
+      laserGrad.addColorStop(1, 'rgba(251, 191, 36, 0)')
+      ctx.beginPath()
+      ctx.moveTo(CX, 14)
+      ctx.lineTo(CX, 134)
+      ctx.strokeStyle = laserGrad
+      ctx.lineWidth = allLocked ? 3.5 : 2.6
+      ctx.setLineDash(allLocked ? [] : [5, 4])
+      ctx.stroke()
+      ctx.setLineDash([])
+
+      // Top golden reticle pointer prism
+      const ptrGrad = ctx.createLinearGradient(CX - 11, 5, CX + 11, 26)
+      ptrGrad.addColorStop(0, '#fef9c3')
+      ptrGrad.addColorStop(0.5, '#facc15')
+      ptrGrad.addColorStop(1, '#b45309')
+      ctx.beginPath()
+      ctx.moveTo(CX - 11, 6)
+      ctx.lineTo(CX + 11, 6)
+      ctx.lineTo(CX, 27)
+      ctx.closePath()
+      ctx.fillStyle = ptrGrad
+      ctx.fill()
+      ctx.strokeStyle = '#ffffff'
+      ctx.lineWidth = 1.3
+      ctx.stroke()
+      ctx.restore()
+
+      // 4. Recessed glossy central VAULT / OPEN / GOLD 2× hub
+      const hubGrad = ctx.createRadialGradient(CX - 10, CY - 14, 4, CX, CY, 48)
+      hubGrad.addColorStop(0, '#1e293b')
+      hubGrad.addColorStop(0.62, '#090f1d')
+      hubGrad.addColorStop(1, '#020612')
+      ctx.save()
+      ctx.shadowColor = allLocked ? 'rgba(253, 224, 71, 0.65)' : 'rgba(245, 158, 11, 0.35)'
+      ctx.shadowBlur = allLocked ? 18 : 10
+      ctx.beginPath()
+      ctx.arc(CX, CY, 46, 0, Math.PI * 2)
+      ctx.fillStyle = hubGrad
+      ctx.fill()
+      ctx.strokeStyle = allLocked ? '#fde047' : '#f59e0b'
+      ctx.lineWidth = 3.5
+      ctx.stroke()
+      ctx.restore()
+
+      // Glossy top glass specular crescent on hub
+      ctx.save()
+      ctx.beginPath()
+      ctx.arc(CX, CY, 42, 0, Math.PI * 2)
+      ctx.clip()
+      const glassGrad = ctx.createLinearGradient(CX, CY - 44, CX, CY + 6)
+      glassGrad.addColorStop(0, 'rgba(255, 255, 255, 0.22)')
+      glassGrad.addColorStop(1, 'rgba(255, 255, 255, 0)')
+      ctx.beginPath()
+      ctx.ellipse(CX, CY - 22, 38, 22, 0, 0, Math.PI * 2)
+      ctx.fillStyle = glassGrad
+      ctx.fill()
+      ctx.restore()
+
+      // Hub typography
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.font = '900 13.5px Inter, system-ui, -apple-system, sans-serif'
+      ctx.fillStyle = allLocked ? '#fef9c3' : '#fef08a'
+      ctx.fillText(allLocked ? 'OPEN' : curGuaranteed ? 'GOLD 2×' : 'VAULT', CX, CY - 6)
+      ctx.font = '800 8.5px Inter, system-ui, -apple-system, sans-serif'
+      ctx.fillStyle = '#94a3b8'
+      ctx.fillText(curSpinning ? 'ALIGNING' : curGuaranteed ? 'GUARANTEED' : '3-RING LOCK', CX, CY + 11)
+
+      // 5. Metallic spark bursts on ring locks
+      const sparks = sparksRef.current
+      if (sparks.length > 0) {
+        let alive = 0
+        ctx.save()
+        for (let i = 0; i < sparks.length; i += 1) {
+          const sp = sparks[i]
+          sp.life += dt
+          if (sp.life < sp.maxLife) {
+            sp.vx *= Math.pow(0.18, dt)
+            sp.vy *= Math.pow(0.18, dt)
+            sp.x += sp.vx * dt
+            sp.y += sp.vy * dt
+            const alpha = Math.max(0, 1 - sp.life / sp.maxLife)
+            ctx.globalAlpha = alpha
+            ctx.fillStyle = sp.color
+            ctx.shadowColor = sp.color
+            ctx.shadowBlur = 7
+            ctx.beginPath()
+            ctx.arc(sp.x, sp.y, sp.size * (0.45 + 0.55 * alpha), 0, Math.PI * 2)
+            ctx.fill()
+            sparks[alive] = sp
+            alive += 1
+          }
+        }
+        sparks.length = alive
+        ctx.restore()
+      }
+
+      if (!curReduced || anyMoving || curSpinning || sparks.length > 0) {
+        rafId = window.requestAnimationFrame(render)
+      } else {
+        rafId = 0
+      }
+    }
+
+    const kickDraw = () => {
+      if (!rafId) {
+        lastTs = performance.now()
+        rafId = window.requestAnimationFrame(render)
+      }
+    }
+    kickDrawRef.current = kickDraw
+
+    if (ro) {
+      ro.disconnect()
+      ro = new ResizeObserver(() => {
+        syncSize()
+        kickDraw()
+      })
+      ro.observe(canvas)
+    }
+
+    rafId = window.requestAnimationFrame(render)
+    return () => {
+      kickDrawRef.current = null
+      if (rafId) window.cancelAnimationFrame(rafId)
+      ro?.disconnect()
+    }
+  }, [])
+
+  useEffect(() => {
+    kickDrawRef.current?.()
+  }, [ringAngles, ringLocked, spinning, guaranteedMode, reducedMotion, turboMode])
 
   return (
     <div className="relative mx-auto flex w-full max-w-[224px] items-center justify-center sm:max-w-[260px] md:max-w-[310px]">
-      <svg
-        viewBox="0 0 360 360"
-        className="h-auto w-full select-none drop-shadow-[0_14px_34px_rgba(0,0,0,0.65)]"
+      <canvas
+        ref={canvasRef}
+        role="img"
         aria-label="3-ring concentric Titanium Vault Lock qualifier wheel"
-      >
-        <defs>
-          <radialGradient id="vault-bg-core" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor="#1e293b" />
-            <stop offset="70%" stopColor="#0b1120" />
-            <stop offset="100%" stopColor="#020617" />
-          </radialGradient>
-          <linearGradient id="gold-notch" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#fef9c3" />
-            <stop offset="50%" stopColor="#facc15" />
-            <stop offset="100%" stopColor="#b45309" />
-          </linearGradient>
-        </defs>
-
-        {/* Outer Steel Chassis */}
-        <circle cx="180" cy="180" r="168" fill="url(#vault-bg-core)" stroke="#334155" strokeWidth="4" />
-        <circle cx="180" cy="180" r="162" fill="none" stroke="rgba(250,204,21,0.28)" strokeWidth="1.5" strokeDasharray="6 6" />
-
-        {/* 12-o'clock Golden Alignment Reticle Beam */}
-        <line
-          x1="180"
-          y1="10"
-          x2="180"
-          y2="132"
-          stroke={guaranteedMode ? '#fde047' : 'rgba(251, 191, 36, 0.55)'}
-          strokeWidth="3"
-          strokeDasharray="4 4"
-        />
-        <polygon points="170,6 190,6 180,26" fill="url(#gold-notch)" stroke="#ffffff" strokeWidth="1.4" />
-
-        {/* 3 Concentric Rotating Titanium Rings */}
-        {rings.map((ring) => {
-          const locked = ringLocked[ring.idx]
-          const angle = ringAngles[ring.idx]
-          return (
-            <motion.g
-              key={ring.idx}
-              style={{ transformBox: 'view-box', transformOrigin: '180px 180px' }}
-              animate={{ rotate: angle }}
-              transition={{
-                duration: spinning ? 1.05 + ring.idx * 0.25 : 0.45,
-                ease: [0.16, 1, 0.3, 1],
-              }}
-            >
-              {/* Main Machined Ring Track */}
-              <circle
-                cx="180"
-                cy="180"
-                r={ring.r}
-                fill="none"
-                stroke={locked ? '#854d0e' : '#1e293b'}
-                strokeWidth={ring.strokeW}
-              />
-              <circle
-                cx="180"
-                cy="180"
-                r={ring.r}
-                fill="none"
-                stroke={locked ? '#facc15' : '#475569'}
-                strokeWidth="2"
-              />
-
-              {/* Radial Lock Tumbler Ticks */}
-              {Array.from({ length: ring.teeth }).map((_, ti) => {
-                const rad = (ti / ring.teeth) * Math.PI * 2
-                const x1 = 180 + Math.cos(rad) * (ring.r - ring.strokeW * 0.4)
-                const y1 = 180 + Math.sin(rad) * (ring.r - ring.strokeW * 0.4)
-                const x2 = 180 + Math.cos(rad) * (ring.r + ring.strokeW * 0.4)
-                const y2 = 180 + Math.sin(rad) * (ring.r + ring.strokeW * 0.4)
-                return (
-                  <line
-                    key={ti}
-                    x1={x1}
-                    y1={y1}
-                    x2={x2}
-                    y2={y2}
-                    stroke="rgba(148,163,184,0.38)"
-                    strokeWidth="1.4"
-                  />
-                )
-              })}
-
-              {/* Golden Alignment Notch Segment at Ring's Local 12-o'clock */}
-              <path
-                d={`M ${180 - ring.r * 0.26} ${180 - ring.r * 0.965} A ${ring.r} ${ring.r} 0 0 1 ${180 + ring.r * 0.26} ${180 - ring.r * 0.965}`}
-                fill="none"
-                stroke={guaranteedMode || locked ? 'url(#gold-notch)' : '#f59e0b'}
-                strokeWidth={ring.strokeW - 4}
-                strokeLinecap="round"
-              />
-              <circle
-                cx="180"
-                cy={180 - ring.r}
-                r="4.5"
-                fill="#fef9c3"
-                stroke="#78350f"
-                strokeWidth="1.5"
-              />
-            </motion.g>
-          )
-        })}
-
-        {/* Central Vault Hub */}
-        <circle
-          cx="180"
-          cy="180"
-          r="46"
-          fill="#090f1d"
-          stroke={ringLocked.every(Boolean) ? '#fde047' : '#f59e0b'}
-          strokeWidth="3.5"
-        />
-        <text
-          x="180"
-          y="174"
-          textAnchor="middle"
-          fill="#fef08a"
-          fontSize="13"
-          fontWeight="900"
-        >
-          {ringLocked.every(Boolean) ? 'OPEN' : guaranteedMode ? 'GOLD 2×' : 'VAULT'}
-        </text>
-        <text
-          x="180"
-          y="192"
-          textAnchor="middle"
-          fill="#94a3b8"
-          fontSize="9"
-          fontWeight="800"
-        >
-          {spinning ? 'ALIGNING' : guaranteedMode ? 'GUARANTEED' : '3-RING LOCK'}
-        </text>
-      </svg>
+        className="block aspect-square h-auto w-full select-none drop-shadow-[0_14px_34px_rgba(0,0,0,0.65)]"
+      />
     </div>
   )
 }
 
 // ---------------------------------------------------------------------------
-// Phase 2 Visual: Briefcase Top-Up Multiplier Wheel SVG
+// Phase 2 Visual: Briefcase Top-Up Multiplier Wheel Canvas (60fps)
 // ---------------------------------------------------------------------------
 
-function TopUpWheelSvg({ rotation }: { rotation: number }) {
-  const cx = 150
-  const cy = 150
-  const r = 128
-  const sliceDeg = 360 / TOP_UP_SEGMENTS.length
+function TopUpWheelCanvas({
+  rotation,
+  spinning,
+  reducedMotion,
+  turboMode,
+}: {
+  rotation: number
+  spinning: boolean
+  reducedMotion: boolean
+  turboMode: boolean
+}) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const animRef = useRef({ start: 0, from: rotation, to: rotation, cur: rotation, dur: 1.35 })
+  const stateRef = useRef({ spinning, reducedMotion })
+  const kickDrawRef = useRef<(() => void) | null>(null)
+  stateRef.current = { spinning, reducedMotion }
+
+  useEffect(() => {
+    const slot = animRef.current
+    if (Math.abs(slot.to - rotation) > 0.01) {
+      slot.from = slot.cur
+      slot.to = rotation
+      slot.start = performance.now()
+      slot.dur = reducedMotion ? 0.01 : turboMode ? 0.5 : 1.38
+    }
+  }, [rotation, reducedMotion, turboMode])
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+
+    const LOGICAL = 300
+    const CX = 150
+    const CY = 150
+    const R = 124
+    const sliceDeg = 360 / TOP_UP_SEGMENTS.length
+
+    const syncSize = () => {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2)
+      const rect = canvas.getBoundingClientRect()
+      const css = Math.max(180, Math.round(rect.width || 270))
+      const px = Math.round(css * dpr)
+      if (canvas.width !== px || canvas.height !== px) {
+        canvas.width = px
+        canvas.height = px
+      }
+    }
+
+    syncSize()
+    let ro: ResizeObserver | null = null
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(syncSize)
+      ro.observe(canvas)
+    }
+
+    let rafId = 0
+
+    const render = (now: number) => {
+      const { spinning: curSpinning, reducedMotion: curReduced } = stateRef.current
+      const slot = animRef.current
+      const elapsed = (now - slot.start) / 1000
+      const p = slot.dur <= 0.01 ? 1 : Math.min(1, Math.max(0, elapsed / slot.dur))
+      const eased = easeOutExpoVault(p)
+      const prevCur = slot.cur
+      slot.cur = slot.from + (slot.to - slot.from) * eased
+      const speed = Math.abs(slot.cur - prevCur)
+
+      const scale = canvas.width / LOGICAL
+      ctx.setTransform(scale, 0, 0, scale, 0, 0)
+      ctx.clearRect(0, 0, LOGICAL, LOGICAL)
+
+      // 1. Dark-gold broadcast studio wheel outer bezel
+      const rimGrad = ctx.createLinearGradient(12, 12, 288, 288)
+      rimGrad.addColorStop(0, '#78350f')
+      rimGrad.addColorStop(0.24, '#fde047')
+      rimGrad.addColorStop(0.5, '#b45309')
+      rimGrad.addColorStop(0.76, '#fef08a')
+      rimGrad.addColorStop(1, '#451a03')
+      ctx.beginPath()
+      ctx.arc(CX, CY, R + 18, 0, Math.PI * 2)
+      ctx.fillStyle = rimGrad
+      ctx.fill()
+
+      ctx.beginPath()
+      ctx.arc(CX, CY, R + 13, 0, Math.PI * 2)
+      ctx.fillStyle = '#090e1a'
+      ctx.fill()
+      ctx.strokeStyle = 'rgba(253, 224, 71, 0.5)'
+      ctx.lineWidth = 1.5
+      ctx.stroke()
+
+      // 24 metallic rim studs / studio bulbs
+      const studCount = 24
+      for (let i = 0; i < studCount; i += 1) {
+        const a = (i / studCount) * Math.PI * 2 - Math.PI / 2
+        const sx = CX + Math.cos(a) * (R + 10)
+        const sy = CY + Math.sin(a) * (R + 10)
+        const lit = !curReduced && (curSpinning ? Math.floor(now / 95 + i) % 2 === 0 : i % 2 === 0)
+        ctx.save()
+        if (lit) {
+          ctx.shadowColor = '#fde047'
+          ctx.shadowBlur = 6
+        }
+        ctx.beginPath()
+        ctx.arc(sx, sy, 2.9, 0, Math.PI * 2)
+        ctx.fillStyle = lit ? '#fef9c3' : '#92400e'
+        ctx.fill()
+        ctx.restore()
+      }
+
+      // 2. Rotating colored multiplier wedges
+      const rotRad = (slot.cur * Math.PI) / 180
+      ctx.save()
+      ctx.translate(CX, CY)
+      ctx.rotate(rotRad)
+
+      for (let i = 0; i < TOP_UP_SEGMENTS.length; i += 1) {
+        const seg = TOP_UP_SEGMENTS[i]
+        const startRad = ((i * sliceDeg - 90 - sliceDeg / 2) * Math.PI) / 180
+        const endRad = (((i + 1) * sliceDeg - 90 - sliceDeg / 2) * Math.PI) / 180
+        const midRad = ((i * sliceDeg - 90) * Math.PI) / 180
+
+        // Wedge fill with radial broadcast depth
+        const wGrad = ctx.createRadialGradient(0, 0, 26, 0, 0, R)
+        wGrad.addColorStop(0, '#0f172a')
+        wGrad.addColorStop(0.28, seg.color)
+        wGrad.addColorStop(0.92, seg.color)
+        wGrad.addColorStop(1, 'rgba(0, 0, 0, 0.85)')
+
+        ctx.beginPath()
+        ctx.moveTo(0, 0)
+        ctx.arc(0, 0, R, startRad, endRad)
+        ctx.closePath()
+        ctx.fillStyle = wGrad
+        ctx.fill()
+
+        // Metallic gold-obsidian wedge divider
+        ctx.strokeStyle = '#090f1d'
+        ctx.lineWidth = 2.6
+        ctx.stroke()
+
+        // Subtle golden rim pin on each divider
+        ctx.beginPath()
+        ctx.arc(Math.cos(startRad) * (R - 5), Math.sin(startRad) * (R - 5), 2.5, 0, Math.PI * 2)
+        ctx.fillStyle = '#fef08a'
+        ctx.fill()
+
+        // Crisp centered typography
+        const tx = Math.cos(midRad) * (R * 0.67)
+        const ty = Math.sin(midRad) * (R * 0.67)
+        ctx.save()
+        ctx.translate(tx, ty)
+        ctx.rotate(midRad + Math.PI / 2)
+        ctx.font = '900 17px Inter, system-ui, -apple-system, sans-serif'
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'middle'
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.72)'
+        ctx.shadowBlur = 4
+        ctx.fillStyle = '#ffffff'
+        ctx.fillText(seg.label, 0, 0)
+        ctx.restore()
+      }
+      ctx.restore()
+
+      // 3. Radial broadcast studio spotlight glare across wheel face
+      ctx.save()
+      ctx.beginPath()
+      ctx.arc(CX, CY, R, 0, Math.PI * 2)
+      ctx.clip()
+      const glareGrad = ctx.createRadialGradient(CX - 34, CY - 52, 8, CX, CY, R * 1.15)
+      glareGrad.addColorStop(0, 'rgba(255, 255, 255, 0.28)')
+      glareGrad.addColorStop(0.38, 'rgba(254, 249, 195, 0.08)')
+      glareGrad.addColorStop(0.75, 'rgba(0, 0, 0, 0.06)')
+      glareGrad.addColorStop(1, 'rgba(0, 0, 0, 0.36)')
+      ctx.fillStyle = glareGrad
+      ctx.fillRect(0, 0, LOGICAL, LOGICAL)
+      ctx.restore()
+
+      // 4. Glossy Center Medallion
+      const medGrad = ctx.createRadialGradient(CX - 8, CY - 10, 4, CX, CY, 38)
+      medGrad.addColorStop(0, '#1e293b')
+      medGrad.addColorStop(0.65, '#090f1d')
+      medGrad.addColorStop(1, '#020612')
+      ctx.save()
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.65)'
+      ctx.shadowBlur = 10
+      ctx.beginPath()
+      ctx.arc(CX, CY, 37, 0, Math.PI * 2)
+      ctx.fillStyle = medGrad
+      ctx.fill()
+      ctx.strokeStyle = '#fde047'
+      ctx.lineWidth = 3.2
+      ctx.stroke()
+      ctx.restore()
+
+      // Center glass specular highlight
+      ctx.save()
+      ctx.beginPath()
+      ctx.arc(CX, CY, 33, 0, Math.PI * 2)
+      ctx.clip()
+      const hubSheen = ctx.createLinearGradient(CX, CY - 34, CX, CY)
+      hubSheen.addColorStop(0, 'rgba(255, 255, 255, 0.24)')
+      hubSheen.addColorStop(1, 'rgba(255, 255, 255, 0)')
+      ctx.beginPath()
+      ctx.ellipse(CX, CY - 17, 29, 16, 0, 0, Math.PI * 2)
+      ctx.fillStyle = hubSheen
+      ctx.fill()
+      ctx.restore()
+
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.font = '900 11px Inter, system-ui, -apple-system, sans-serif'
+      ctx.fillStyle = '#fde047'
+      ctx.fillText('TOP-UP', CX, CY - 5)
+      ctx.font = '800 8.5px Inter, system-ui, -apple-system, sans-serif'
+      ctx.fillStyle = '#94a3b8'
+      ctx.fillText('+5×..+50×', CX, CY + 10)
+
+      // 5. Top 12-o'clock Gold Pointer Clapper (subtle tick deflection when spinning)
+      const clapperDeflect =
+        !curReduced && speed > 0.25
+          ? -Math.min(0.32, (Math.sin(((slot.cur % sliceDeg) / sliceDeg) * Math.PI) * 0.24))
+          : 0
+      ctx.save()
+      ctx.translate(CX, 12)
+      ctx.rotate(clapperDeflect)
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.7)'
+      ctx.shadowBlur = 6
+      const clapGrad = ctx.createLinearGradient(-10, -4, 10, 22)
+      clapGrad.addColorStop(0, '#fef9c3')
+      clapGrad.addColorStop(0.5, '#facc15')
+      clapGrad.addColorStop(1, '#b45309')
+      ctx.beginPath()
+      ctx.moveTo(-11, -5)
+      ctx.lineTo(11, -5)
+      ctx.lineTo(0, 22)
+      ctx.closePath()
+      ctx.fillStyle = clapGrad
+      ctx.fill()
+      ctx.strokeStyle = '#090f1d'
+      ctx.lineWidth = 2
+      ctx.stroke()
+
+      ctx.beginPath()
+      ctx.arc(0, -1, 3.2, 0, Math.PI * 2)
+      ctx.fillStyle = '#090f1d'
+      ctx.fill()
+      ctx.restore()
+
+      if (!curReduced || p < 1 || curSpinning) {
+        rafId = window.requestAnimationFrame(render)
+      } else {
+        rafId = 0
+      }
+    }
+
+    const kickDraw = () => {
+      if (!rafId) {
+        rafId = window.requestAnimationFrame(render)
+      }
+    }
+    kickDrawRef.current = kickDraw
+
+    if (ro) {
+      ro.disconnect()
+      ro = new ResizeObserver(() => {
+        syncSize()
+        kickDraw()
+      })
+      ro.observe(canvas)
+    }
+
+    rafId = window.requestAnimationFrame(render)
+    return () => {
+      kickDrawRef.current = null
+      if (rafId) window.cancelAnimationFrame(rafId)
+      ro?.disconnect()
+    }
+  }, [])
+
+  useEffect(() => {
+    kickDrawRef.current?.()
+  }, [rotation, spinning, reducedMotion, turboMode])
 
   return (
     <div className="relative mx-auto flex w-full max-w-[270px] items-center justify-center">
-      <svg viewBox="0 0 300 300" className="h-auto w-full select-none" aria-label="Briefcase Top-Up Multiplier Wheel">
-        <circle cx={cx} cy={cy} r={r + 12} fill="#0b1120" stroke="#f59e0b" strokeWidth="4" />
-
-        <motion.g
-          style={{ transformBox: 'view-box', transformOrigin: '150px 150px' }}
-          animate={{ rotate: rotation }}
-          transition={{ duration: 1.4, ease: [0.16, 1, 0.3, 1] }}
-        >
-          {TOP_UP_SEGMENTS.map((seg, i) => {
-            const startRad = (((i * sliceDeg - 90 - sliceDeg / 2) * Math.PI) / 180)
-            const endRad = ((((i + 1) * sliceDeg - 90 - sliceDeg / 2) * Math.PI) / 180)
-            const x1 = cx + Math.cos(startRad) * r
-            const y1 = cy + Math.sin(startRad) * r
-            const x2 = cx + Math.cos(endRad) * r
-            const y2 = cy + Math.sin(endRad) * r
-            const midDeg = i * sliceDeg - 90
-            const midRad = (midDeg * Math.PI) / 180
-            const tx = cx + Math.cos(midRad) * (r * 0.66)
-            const ty = cy + Math.sin(midRad) * (r * 0.66)
-
-            return (
-              <g key={seg.addMult}>
-                <path
-                  d={`M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 0 1 ${x2} ${y2} Z`}
-                  fill={seg.color}
-                  stroke="#090f1d"
-                  strokeWidth="2.5"
-                />
-                <text
-                  x={tx}
-                  y={ty}
-                  textAnchor="middle"
-                  dominantBaseline="middle"
-                  fill="#ffffff"
-                  fontSize="16"
-                  fontWeight="900"
-                >
-                  {seg.label}
-                </text>
-              </g>
-            )
-          })}
-        </motion.g>
-
-        {/* Center Hub */}
-        <circle cx={cx} cy={cy} r="36" fill="#090f1d" stroke="#fde047" strokeWidth="3" />
-        <text x={cx} y={cy - 4} textAnchor="middle" fill="#fde047" fontSize="11" fontWeight="900">
-          TOP-UP
-        </text>
-        <text x={cx} y={cy + 11} textAnchor="middle" fill="#94a3b8" fontSize="8.5" fontWeight="800">
-          +5×..+50×
-        </text>
-
-        {/* 12-o'clock Pointer */}
-        <polygon points="140,6 160,6 150,28" fill="#fde047" stroke="#090f1d" strokeWidth="2" />
-      </svg>
+      <canvas
+        ref={canvasRef}
+        role="img"
+        aria-label="Briefcase Top-Up Multiplier Wheel"
+        className="block aspect-square h-auto w-full select-none drop-shadow-[0_12px_28px_rgba(0,0,0,0.6)]"
+      />
     </div>
   )
 }
@@ -423,6 +978,7 @@ function TopUpWheelSvg({ rotation }: { rotation: number }) {
 export function BankersVaultGame() {
   const balance = useWalletStore((s) => s.balance)
   const storeTurbo = useWalletStore((s) => s.turboMode)
+  const reducedMotion = useWalletStore((s) => s.reducedMotion)
   const oddsMode = oddsModeStore((s) => s.mode)
   const oddsCfg = getOddsModeConfig(oddsMode)
   const effectiveRtpPct = oddsBoostedRtp(BASE_RTP_PCT, oddsMode)
@@ -562,7 +1118,7 @@ export function BankersVaultGame() {
     if (vaultSpinning || phase !== 'vault-lock') return
     if (entryCost <= 0 || entryCost > balance) {
       playSound('lose')
-      setHostCallout('INSUFFICIENT PRACTICE GC FOR ENTRY!')
+      setHostCallout('INSUFFICIENT GC FOR ENTRY!')
       return
     }
     if (!walletStore.getState().placeStake(entryCost, GAME_SLUG)) {
@@ -690,7 +1246,7 @@ export function BankersVaultGame() {
     if (phase !== 'top-up' || topUpSpinning) return
     if (topUpSpinCost > balance) {
       playSound('lose')
-      setHostCallout('NOT ENOUGH PRACTICE GC FOR TOP-UP SPIN!')
+      setHostCallout('NOT ENOUGH GC FOR TOP-UP SPIN!')
       return
     }
     if (!walletStore.getState().placeStake(topUpSpinCost, GAME_SLUG)) {
@@ -1328,11 +1884,13 @@ export function BankersVaultGame() {
                   </button>
                 </div>
 
-                <TitaniumVaultLockSvg
+                <TitaniumVaultLockCanvas
                   ringAngles={ringAngles}
                   ringLocked={ringLocked}
                   spinning={vaultSpinning}
                   guaranteedMode={guaranteedBoost}
+                  reducedMotion={reducedMotion}
+                  turboMode={effectiveTurbo}
                 />
 
                 <p className="w-full rounded-xl border border-white/10 bg-black/45 px-3 py-2 text-center text-xs font-semibold text-slate-300">
@@ -1571,7 +2129,12 @@ export function BankersVaultGame() {
                   </span>
                 </div>
 
-                <TopUpWheelSvg rotation={topUpWheelRot} />
+                <TopUpWheelCanvas
+                  rotation={topUpWheelRot}
+                  spinning={topUpSpinning}
+                  reducedMotion={reducedMotion}
+                  turboMode={effectiveTurbo}
+                />
 
                 <p className="w-full rounded-xl border border-white/10 bg-black/45 px-3 py-2 text-center text-xs font-bold text-amber-100">
                   {lastTopUpNote}
@@ -2199,7 +2762,7 @@ export function BankersVaultGame() {
           )}
         </AnimatePresence>
 
-        {/* Bottom Practice Credit Footer Strip */}
+        {/* Bottom Virtual Credit Footer Strip */}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/35 px-3 py-2 text-[11px] font-semibold text-slate-400">
           <span>
             Banker&apos;s Vault Live · Provably-Fair Fisher-Yates 16-Case Shuffle · Virtual GC
@@ -2355,6 +2918,7 @@ export function BankersVaultGame() {
       <AnimeCutInOverlay
         payload={cutIn}
         onComplete={() => setCutIn(null)}
+        reducedMotion={reducedMotion}
       />
 
       <BigWinOverlay

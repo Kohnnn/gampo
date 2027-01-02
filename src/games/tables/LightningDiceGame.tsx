@@ -488,11 +488,42 @@ interface AcrylicLightningTowerProps {
   reducedMotion: boolean
 }
 
+const TOWER_BACKDROP_SRC = '/assets/games/covers/lightning-dice.webp'
+let towerBackdropImage: HTMLImageElement | null = null
+let towerBackdropReady = false
+const towerBackdropListeners = new Set<() => void>()
+
+function getTowerBackdropImage(onReady?: () => void): HTMLImageElement | null {
+  if (typeof window === 'undefined' || typeof Image === 'undefined') return null
+  if (!towerBackdropImage) {
+    const img = new Image()
+    img.decoding = 'async'
+    img.onload = () => {
+      towerBackdropReady = true
+      for (const listener of towerBackdropListeners) listener()
+      towerBackdropListeners.clear()
+    }
+    img.onerror = () => {
+      towerBackdropReady = false
+      towerBackdropListeners.clear()
+    }
+    img.src = TOWER_BACKDROP_SRC
+    towerBackdropImage = img
+  }
+  if (!towerBackdropReady && onReady) {
+    towerBackdropListeners.add(onReady)
+  }
+  return towerBackdropReady && towerBackdropImage.naturalWidth > 0 ? towerBackdropImage : null
+}
+
 /**
- * Animated HTML5 Canvas Transparent Acrylic Lightning Tower:
- * - Features chrome studio frame, frosted angled glass baffles, Tesla top coils,
- *   crackling cyan/gold lightning bolts BEFORE the drop, and 3 glowing neon dice
- *   tumbling through the baffles with realistic bounces onto the illuminated tray.
+ * Broadcast Studio 3D Crystal Lightning Tower (HTML5 Canvas):
+ * - Photorealistic vignetted studio backdrop with volumetric spotlights & floating dust motes
+ * - 3D perspective crystal acrylic prism housing with recessed back wall, 4 brushed gold/chrome
+ *   pillars, beveled Tesla coil crown with glowing copper/gold insulator rings & corona arcs
+ * - 3D extruded beveled glass baffle plates that flash electric cyan sparks on die bounce
+ * - 3D-faceted translucent sapphire/molten-gold casino dice with motion trails & velvet tray shadows
+ * - High-voltage branching Tesla lightning arcs with studio flash pulse & impact rings
  */
 function AcrylicLightningTowerCanvas({
   phase,
@@ -517,28 +548,84 @@ function AcrylicLightningTowerCanvas({
 
     let rafId = 0
     let active = true
-    const W = 520
-    const H = 310
+    const W = 540
+    const H = 330
     const dpr = typeof window !== 'undefined' ? Math.min(2, window.devicePixelRatio || 1) : 1
     if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
       canvas.width = Math.round(W * dpr)
       canvas.height = Math.round(H * dpr)
     }
 
+    // 3D Crystal Prism coordinates (front face + recessed perspective back face)
     const towerLeft = 148
-    const towerRight = 372
+    const towerRight = 392
     const towerW = towerRight - towerLeft
-    const towerTop = 26
-    const towerBottom = 282
-    const trayY = 252
+    const towerTop = 44
+    const towerBottom = 302
+    const trayY = 266
 
-    // Angled acrylic baffles inside the transparent chute
-    const baffles: ReadonlyArray<{ x1: number; y1: number; x2: number; y2: number }> = [
-      { x1: towerLeft + 6, y1: 72, x2: towerLeft + towerW * 0.58, y2: 92 },
-      { x1: towerRight - 6, y1: 112, x2: towerLeft + towerW * 0.36, y2: 132 },
-      { x1: towerLeft + 6, y1: 152, x2: towerLeft + towerW * 0.62, y2: 172 },
-      { x1: towerRight - 6, y1: 192, x2: towerLeft + towerW * 0.38, y2: 212 },
+    const backInsetX = 24
+    const backInsetTop = 14
+    const backInsetBot = 24
+    const backLeft = towerLeft + backInsetX
+    const backRight = towerRight - backInsetX
+    const backTop = towerTop + backInsetTop
+    const backBottom = towerBottom - backInsetBot
+
+    // 4 3D beveled angled crystal baffle plates inside the prism
+    const baffles: ReadonlyArray<{
+      x1: number
+      y1: number
+      x2: number
+      y2: number
+      side: 'left' | 'right'
+    }> = [
+      { x1: towerLeft + 8, y1: 86, x2: towerLeft + towerW * 0.6, y2: 108, side: 'left' },
+      { x1: towerRight - 8, y1: 126, x2: towerLeft + towerW * 0.36, y2: 148, side: 'right' },
+      { x1: towerLeft + 8, y1: 168, x2: towerLeft + towerW * 0.62, y2: 190, side: 'left' },
+      { x1: towerRight - 8, y1: 208, x2: towerLeft + towerW * 0.38, y2: 228, side: 'right' },
     ]
+
+    const drawCoverImage = (img: HTMLImageElement, alpha: number) => {
+      const imgAspect = img.naturalWidth / Math.max(1, img.naturalHeight)
+      const stageAspect = W / H
+      let drawW = W
+      let drawH = H
+      let dx = 0
+      let dy = 0
+      if (imgAspect > stageAspect) {
+        drawW = H * imgAspect
+        dx = (W - drawW) * 0.5
+      } else {
+        drawH = W / imgAspect
+        dy = (H - drawH) * 0.5
+      }
+      ctx.save()
+      ctx.globalAlpha = alpha
+      ctx.drawImage(img, dx, dy, drawW, drawH)
+      ctx.restore()
+    }
+
+    const drawImpactRing = (cx: number, cy: number, radius: number, color: string, alpha: number) => {
+      ctx.save()
+      ctx.globalAlpha = alpha
+      ctx.translate(cx, cy)
+      ctx.scale(1, 0.36)
+      ctx.beginPath()
+      ctx.arc(0, 0, radius, 0, Math.PI * 2)
+      ctx.strokeStyle = color
+      ctx.lineWidth = 2.4
+      ctx.shadowColor = color
+      ctx.shadowBlur = 14
+      ctx.stroke()
+
+      ctx.beginPath()
+      ctx.arc(0, 0, radius * 0.55, 0, Math.PI * 2)
+      ctx.strokeStyle = '#ffffff'
+      ctx.lineWidth = 1.2
+      ctx.stroke()
+      ctx.restore()
+    }
 
     const drawLightningBolt = (
       x1: number,
@@ -546,37 +633,317 @@ function AcrylicLightningTowerCanvas({
       x2: number,
       y2: number,
       seed: number,
-      color: string,
-      glow: string,
+      coreColor: string,
+      glowColor: string,
       alpha: number,
       width: number,
+      withBranches = true,
     ) => {
-      const segments = 9
-      ctx.save()
-      ctx.globalAlpha = alpha
-      ctx.beginPath()
-      ctx.moveTo(x1, y1)
+      const segments = 11
+      const pts: Array<[number, number]> = [[x1, y1]]
       for (let i = 1; i < segments; i += 1) {
         const t = i / segments
         const bx = x1 + (x2 - x1) * t
         const by = y1 + (y2 - y1) * t
-        const jitterX = (detUnit(seed + i * 7.3) - 0.5) * 34
-        const jitterY = (detUnit(seed + i * 13.1) - 0.5) * 14
-        ctx.lineTo(bx + jitterX, by + jitterY)
+        const envelope = Math.sin(t * Math.PI)
+        const jitterX = (detUnit(seed + i * 7.31) - 0.5) * (36 * envelope + 10)
+        const jitterY = (detUnit(seed + i * 13.17) - 0.5) * 14
+        pts.push([bx + jitterX, by + jitterY])
       }
-      ctx.lineTo(x2, y2)
-      ctx.strokeStyle = glow
-      ctx.lineWidth = width * 2.8
-      ctx.lineCap = 'round'
-      ctx.lineJoin = 'round'
-      ctx.shadowColor = glow
-      ctx.shadowBlur = 16
+      pts.push([x2, y2])
+
+      const strokePolyline = (
+        points: ReadonlyArray<readonly [number, number]>,
+        w: number,
+        a: number,
+      ) => {
+        ctx.save()
+        ctx.globalAlpha = a
+        ctx.beginPath()
+        ctx.moveTo(points[0][0], points[0][1])
+        for (let i = 1; i < points.length; i += 1) {
+          ctx.lineTo(points[i][0], points[i][1])
+        }
+        ctx.lineCap = 'round'
+        ctx.lineJoin = 'round'
+        // Wide outer plasma bloom
+        ctx.strokeStyle = glowColor
+        ctx.lineWidth = w * 3.8
+        ctx.shadowColor = glowColor
+        ctx.shadowBlur = 22
+        ctx.stroke()
+        // Mid electric sheath
+        ctx.strokeStyle = coreColor
+        ctx.lineWidth = w * 1.6
+        ctx.shadowBlur = 10
+        ctx.stroke()
+        // White-hot plasma filament
+        ctx.strokeStyle = '#ffffff'
+        ctx.lineWidth = Math.max(0.9, w * 0.65)
+        ctx.shadowBlur = 4
+        ctx.stroke()
+        ctx.restore()
+      }
+
+      strokePolyline(pts, width, alpha)
+
+      if (withBranches) {
+        const branchIndices = [3, 6, 8]
+        for (let bi = 0; bi < branchIndices.length; bi += 1) {
+          const idx = branchIndices[bi]
+          if (idx >= pts.length - 1) continue
+          const [ox, oy] = pts[idx]
+          const dir = detUnit(seed + bi * 29.7) > 0.5 ? 1 : -1
+          const branchLen = 28 + detUnit(seed + bi * 41.3) * 34
+          const bPts: Array<[number, number]> = [[ox, oy]]
+          for (let s = 1; s <= 4; s += 1) {
+            const frac = s / 4
+            bPts.push([
+              ox + dir * branchLen * frac + (detUnit(seed + bi * 19 + s * 11) - 0.5) * 14,
+              oy + branchLen * 0.68 * frac + (detUnit(seed + bi * 23 + s * 7) - 0.5) * 9,
+            ])
+          }
+          strokePolyline(bPts, width * 0.52, alpha * 0.72)
+        }
+      }
+    }
+
+    const drawPillar = (x: number, yTop: number, yBot: number, w: number, isFront: boolean) => {
+      ctx.save()
+      const grad = ctx.createLinearGradient(x - w / 2, yTop, x + w / 2, yTop)
+      if (isFront) {
+        grad.addColorStop(0, '#473612')
+        grad.addColorStop(0.24, '#f5d06c')
+        grad.addColorStop(0.45, '#fff7d6')
+        grad.addColorStop(0.68, '#b47c1c')
+        grad.addColorStop(1, '#261b08')
+      } else {
+        grad.addColorStop(0, 'rgba(30, 41, 59, 0.7)')
+        grad.addColorStop(0.45, 'rgba(148, 163, 184, 0.65)')
+        grad.addColorStop(1, 'rgba(15, 23, 42, 0.85)')
+      }
+      ctx.fillStyle = grad
+      ctx.beginPath()
+      ctx.roundRect(x - w / 2, yTop, w, yBot - yTop, 2.5)
+      ctx.fill()
+
+      // Metallic rim specular edge
+      ctx.strokeStyle = isFront ? 'rgba(254, 240, 138, 0.5)' : 'rgba(186, 230, 253, 0.25)'
+      ctx.lineWidth = 0.8
       ctx.stroke()
 
-      ctx.strokeStyle = color
-      ctx.lineWidth = width
-      ctx.shadowBlur = 6
+      // Decorative studio collars on front pillars
+      if (isFront) {
+        for (const collarFrac of [0.16, 0.5, 0.84]) {
+          const cy = yTop + (yBot - yTop) * collarFrac
+          ctx.fillStyle = '#fef3c7'
+          ctx.fillRect(x - w * 0.62, cy - 2, w * 1.24, 4)
+        }
+      }
+      ctx.restore()
+    }
+
+    const drawTeslaCrown = (now: number, hot: boolean) => {
+      ctx.save()
+      const crownLeft = towerLeft - 14
+      const crownRight = towerRight + 14
+
+      // Upper beveled brushed-gold + obsidian chassis
+      const chassisGrad = ctx.createLinearGradient(crownLeft, 12, crownLeft, 48)
+      chassisGrad.addColorStop(0, '#1e293b')
+      chassisGrad.addColorStop(0.45, '#0b1220')
+      chassisGrad.addColorStop(1, '#020617')
+      ctx.fillStyle = chassisGrad
+      ctx.beginPath()
+      ctx.moveTo(crownLeft + 14, 14)
+      ctx.lineTo(crownRight - 14, 14)
+      ctx.lineTo(crownRight, 28)
+      ctx.lineTo(crownRight - 6, 46)
+      ctx.lineTo(crownLeft + 6, 46)
+      ctx.lineTo(crownLeft, 28)
+      ctx.closePath()
+      ctx.fill()
+
+      // Brushed gold chamfer stroke
+      const trimGrad = ctx.createLinearGradient(crownLeft, 14, crownRight, 14)
+      trimGrad.addColorStop(0, '#92400e')
+      trimGrad.addColorStop(0.25, '#fde047')
+      trimGrad.addColorStop(0.5, '#fef9c3')
+      trimGrad.addColorStop(0.75, '#f59e0b')
+      trimGrad.addColorStop(1, '#78350f')
+      ctx.strokeStyle = trimGrad
+      ctx.lineWidth = 1.8
       ctx.stroke()
+
+      // Dual Tesla copper/gold insulator coils on left & right shoulders of the crown
+      const coilXs = [towerLeft + 18, towerRight - 18]
+      const pulse = reducedMotion ? 1 : 0.78 + 0.22 * Math.sin(now * 0.012)
+      for (let c = 0; c < coilXs.length; c += 1) {
+        const cx = coilXs[c]
+        // 3 stacked copper/gold toroidal insulator rings
+        for (let ring = 0; ring < 3; ring += 1) {
+          const ry = 21 - ring * 5
+          const rw = 26 - ring * 3.5
+          const ringGrad = ctx.createLinearGradient(cx - rw / 2, ry, cx + rw / 2, ry)
+          ringGrad.addColorStop(0, '#7c2d12')
+          ringGrad.addColorStop(0.35, '#fbbf24')
+          ringGrad.addColorStop(0.55, '#fef3c7')
+          ringGrad.addColorStop(1, '#9a3412')
+          ctx.fillStyle = ringGrad
+          ctx.beginPath()
+          ctx.roundRect(cx - rw / 2, ry, rw, 4, 2)
+          ctx.fill()
+        }
+
+        // Top glowing Tesla plasma emitter sphere
+        const sphereY = 8
+        ctx.save()
+        ctx.shadowColor = hot ? '#38bdf8' : '#fbbf24'
+        ctx.shadowBlur = (hot ? 20 : 12) * pulse
+        const sGrad = ctx.createRadialGradient(cx - 2, sphereY - 2, 1, cx, sphereY, 7)
+        sGrad.addColorStop(0, '#ffffff')
+        sGrad.addColorStop(0.45, hot ? '#67e8f9' : '#fde047')
+        sGrad.addColorStop(1, hot ? '#0284c7' : '#d97706')
+        ctx.fillStyle = sGrad
+        ctx.beginPath()
+        ctx.arc(cx, sphereY, 6, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.restore()
+      }
+
+      // Animated electric corona arc bridging the two Tesla crown spheres
+      const coronaBucket = reducedMotion ? 1 : Math.floor(now / (hot ? 65 : 150))
+      drawLightningBolt(
+        coilXs[0] + 6,
+        8,
+        coilXs[1] - 6,
+        8,
+        coronaBucket * 37 + roundSeq * 13,
+        hot ? '#e0f2fe' : '#fef3c7',
+        hot ? '#22d3ee' : '#f59e0b',
+        hot ? 0.96 : 0.42,
+        hot ? 1.8 : 1.05,
+        false,
+      )
+
+      // Hopper release latch status LEDs
+      const latchOpen = phase === 'tumbling'
+      for (let i = 0; i < 3; i += 1) {
+        const lx = towerLeft + towerW * (0.28 + i * 0.22)
+        ctx.save()
+        const ledColor = hot ? '#67e8f9' : latchOpen ? '#00e701' : '#fbbf24'
+        ctx.fillStyle = ledColor
+        ctx.shadowColor = ledColor
+        ctx.shadowBlur = 10
+        ctx.beginPath()
+        ctx.arc(lx, 31, 4, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.fillStyle = '#ffffff'
+        ctx.beginPath()
+        ctx.arc(lx - 1, 30, 1.3, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.restore()
+      }
+      ctx.restore()
+    }
+
+    const drawBeveledBaffle = (
+      b: (typeof baffles)[number],
+      energy: number,
+      seed: number,
+    ) => {
+      const dx = b.side === 'left' ? 14 : -14
+      const dy = -9
+      const thick = 8
+
+      const bx1 = b.x1 + dx
+      const by1 = b.y1 + dy
+      const bx2 = b.x2 + dx
+      const by2 = b.y2 + dy
+
+      ctx.save()
+
+      // 1. Dark refracted underside extrusion face
+      ctx.beginPath()
+      ctx.moveTo(b.x1, b.y1 + thick)
+      ctx.lineTo(b.x2, b.y2 + thick)
+      ctx.lineTo(bx2, by2 + thick)
+      ctx.lineTo(bx1, by1 + thick)
+      ctx.closePath()
+      ctx.fillStyle = 'rgba(6, 24, 48, 0.72)'
+      ctx.fill()
+
+      // 2. Translucent tilted crystal glass shelf surface
+      const topGrad = ctx.createLinearGradient(b.x1, b.y1, bx2, by2)
+      topGrad.addColorStop(
+        0,
+        energy > 0.1
+          ? `rgba(103, 232, 249, ${0.42 + energy * 0.4})`
+          : 'rgba(186, 230, 253, 0.34)',
+      )
+      topGrad.addColorStop(0.5, 'rgba(56, 189, 248, 0.18)')
+      topGrad.addColorStop(1, 'rgba(224, 242, 254, 0.42)')
+      ctx.beginPath()
+      ctx.moveTo(b.x1, b.y1)
+      ctx.lineTo(b.x2, b.y2)
+      ctx.lineTo(bx2, by2)
+      ctx.lineTo(bx1, by1)
+      ctx.closePath()
+      ctx.fillStyle = topGrad
+      ctx.fill()
+      ctx.strokeStyle = 'rgba(224, 242, 254, 0.42)'
+      ctx.lineWidth = 1
+      ctx.stroke()
+
+      // 3. Front beveled crystal chamfer face
+      const frontGrad = ctx.createLinearGradient(b.x1, b.y1, b.x2, b.y2 + thick)
+      frontGrad.addColorStop(0, energy > 0.1 ? '#a5f3fc' : 'rgba(125, 211, 252, 0.85)')
+      frontGrad.addColorStop(0.5, energy > 0.1 ? '#22d3ee' : 'rgba(14, 116, 144, 0.75)')
+      frontGrad.addColorStop(1, energy > 0.1 ? '#fef08a' : 'rgba(186, 230, 253, 0.82)')
+      ctx.beginPath()
+      ctx.moveTo(b.x1, b.y1)
+      ctx.lineTo(b.x2, b.y2)
+      ctx.lineTo(b.x2, b.y2 + thick)
+      ctx.lineTo(b.x1, b.y1 + thick)
+      ctx.closePath()
+      ctx.fillStyle = frontGrad
+      ctx.shadowColor = energy > 0.1 ? '#22d3ee' : 'rgba(56, 189, 248, 0.45)'
+      ctx.shadowBlur = energy > 0.1 ? 18 : 7
+      ctx.fill()
+
+      // 4. Crisp luminous top edge gleam
+      ctx.beginPath()
+      ctx.moveTo(b.x1, b.y1)
+      ctx.lineTo(b.x2, b.y2)
+      ctx.strokeStyle = energy > 0.1 ? '#ffffff' : 'rgba(240, 249, 255, 0.92)'
+      ctx.lineWidth = energy > 0.1 ? 2.4 : 1.5
+      ctx.stroke()
+
+      // 5. Electric cyan spark burst on die impact
+      if (energy > 0.12) {
+        const mx = (b.x1 + b.x2) * 0.55
+        const my = (b.y1 + b.y2) * 0.55
+        const halo = ctx.createRadialGradient(mx, my, 2, mx, my, 32 * energy)
+        halo.addColorStop(0, `rgba(255, 255, 255, ${0.85 * energy})`)
+        halo.addColorStop(0.45, `rgba(34, 211, 238, ${0.55 * energy})`)
+        halo.addColorStop(1, 'rgba(34, 211, 238, 0)')
+        ctx.fillStyle = halo
+        ctx.beginPath()
+        ctx.arc(mx, my, 32 * energy, 0, Math.PI * 2)
+        ctx.fill()
+
+        for (let s = 0; s < 8; s += 1) {
+          const ang = -Math.PI + (s / 7) * Math.PI + (detUnit(seed + s * 9.3) - 0.5) * 0.35
+          const len = (10 + detUnit(seed + s * 17.1) * 18) * energy
+          ctx.beginPath()
+          ctx.moveTo(mx, my)
+          ctx.lineTo(mx + Math.cos(ang) * len, my + Math.sin(ang) * len)
+          ctx.strokeStyle = s % 2 === 0 ? '#67e8f9' : '#fef08a'
+          ctx.lineWidth = 1.6
+          ctx.stroke()
+        }
+      }
+
       ctx.restore()
     }
 
@@ -588,66 +955,125 @@ function AcrylicLightningTowerCanvas({
       face: number,
       glowIntensity: number,
       isGold: boolean,
+      shadowAlpha = 0,
     ) => {
+      // Soft realistic tray shadow when near or resting on emerald velvet tray
+      if (shadowAlpha > 0.02) {
+        ctx.save()
+        ctx.translate(cx, trayY + size * 0.52)
+        ctx.scale(1, 0.28)
+        const sh = ctx.createRadialGradient(0, 0, 2, 0, 0, size * 0.72)
+        sh.addColorStop(0, `rgba(0, 0, 0, ${0.72 * shadowAlpha})`)
+        sh.addColorStop(1, 'rgba(0, 0, 0, 0)')
+        ctx.fillStyle = sh
+        ctx.beginPath()
+        ctx.arc(0, 0, size * 0.72, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.restore()
+      }
+
       ctx.save()
       ctx.translate(cx, cy)
       ctx.rotate(angle)
       const half = size / 2
-      const r = size * 0.22
+      const r = size * 0.23
 
-      // Outer energy glow
-      ctx.shadowColor = isGold ? 'rgba(251, 191, 36, 0.92)' : 'rgba(34, 211, 238, 0.85)'
-      ctx.shadowBlur = 10 + glowIntensity * 14
-
-      // Rounded acrylic-ivory die body
+      // Extruded 3D side bevel slab rotating subtly with angle
+      const extX = Math.cos(-angle + 0.9) * 3.8
+      const extY = Math.sin(-angle + 0.9) * 3.8 + 2.6
+      ctx.save()
+      ctx.shadowColor = isGold ? 'rgba(251, 191, 36, 0.92)' : 'rgba(56, 189, 248, 0.88)'
+      ctx.shadowBlur = 12 + glowIntensity * 16
       ctx.beginPath()
-      ctx.moveTo(-half + r, -half)
-      ctx.lineTo(half - r, -half)
-      ctx.quadraticCurveTo(half, -half, half, -half + r)
-      ctx.lineTo(half, half - r)
-      ctx.quadraticCurveTo(half, half, half - r, half)
-      ctx.lineTo(-half + r, half)
-      ctx.quadraticCurveTo(-half, half, -half, half - r)
-      ctx.lineTo(-half, -half + r)
-      ctx.quadraticCurveTo(-half, -half, -half + r, -half)
-      ctx.closePath()
-
-      const grad = ctx.createLinearGradient(-half, -half, half, half)
+      ctx.roundRect(-half + extX, -half + extY, size, size, r)
+      const sideGrad = ctx.createLinearGradient(-half, -half, half, half)
       if (isGold) {
-        grad.addColorStop(0, '#fffbeb')
-        grad.addColorStop(0.55, '#fde68a')
-        grad.addColorStop(1, '#d97706')
+        sideGrad.addColorStop(0, '#b45309')
+        sideGrad.addColorStop(0.5, '#78350f')
+        sideGrad.addColorStop(1, '#451a03')
       } else {
-        grad.addColorStop(0, '#f8fafc')
-        grad.addColorStop(0.6, '#e2e8f0')
-        grad.addColorStop(1, '#94a3b8')
+        sideGrad.addColorStop(0, '#0369a1')
+        sideGrad.addColorStop(0.5, '#1e3a8a')
+        sideGrad.addColorStop(1, '#0c1938')
       }
-      ctx.fillStyle = grad
+      ctx.fillStyle = sideGrad
+      ctx.fill()
+      ctx.strokeStyle = isGold ? 'rgba(253, 224, 71, 0.65)' : 'rgba(125, 211, 252, 0.65)'
+      ctx.lineWidth = 1.1
+      ctx.stroke()
+      ctx.restore()
+
+      // Main 3D-faceted translucent sapphire or molten-gold front face
+      ctx.beginPath()
+      ctx.roundRect(-half, -half, size, size, r)
+      const faceGrad = ctx.createRadialGradient(-half * 0.35, -half * 0.35, 2, 0, 0, size * 0.88)
+      if (isGold) {
+        faceGrad.addColorStop(0, '#fffbeb')
+        faceGrad.addColorStop(0.32, '#fde047')
+        faceGrad.addColorStop(0.72, '#d97706')
+        faceGrad.addColorStop(1, '#78350f')
+      } else {
+        faceGrad.addColorStop(0, '#bae6fd')
+        faceGrad.addColorStop(0.28, '#38bdf8')
+        faceGrad.addColorStop(0.68, '#1d4ed8')
+        faceGrad.addColorStop(1, '#0f172a')
+      }
+      ctx.fillStyle = faceGrad
       ctx.fill()
 
-      ctx.shadowBlur = 0
+      // Crisp chamfered outer acrylic border
       ctx.lineWidth = 1.8
-      ctx.strokeStyle = isGold ? '#fef08a' : '#38bdf8'
+      ctx.strokeStyle = isGold ? '#fef08a' : '#7dd3fc'
       ctx.stroke()
 
-      // Gloss specular bevel
+      // Recessed machined inner bevel facet
       ctx.beginPath()
-      ctx.moveTo(-half + 4, -half + 3)
-      ctx.lineTo(half - 4, -half + 3)
-      ctx.lineTo(half - 5, -half + size * 0.32)
-      ctx.lineTo(-half + 5, -half + size * 0.24)
-      ctx.closePath()
-      ctx.fillStyle = 'rgba(255,255,255,0.45)'
-      ctx.fill()
+      ctx.roundRect(-half + 3.5, -half + 3.5, size - 7, size - 7, r * 0.72)
+      ctx.strokeStyle = isGold ? 'rgba(255, 251, 235, 0.48)' : 'rgba(224, 242, 254, 0.38)'
+      ctx.lineWidth = 1
+      ctx.stroke()
 
-      // Crisp recessed pips
+      // Glossy curved acrylic dome highlight across upper half
+      ctx.save()
+      ctx.beginPath()
+      ctx.roundRect(-half + 2, -half + 2, size - 4, size * 0.46, r * 0.8)
+      const sheenGrad = ctx.createLinearGradient(0, -half, 0, 0)
+      sheenGrad.addColorStop(0, 'rgba(255, 255, 255, 0.56)')
+      sheenGrad.addColorStop(1, 'rgba(255, 255, 255, 0.04)')
+      ctx.fillStyle = sheenGrad
+      ctx.fill()
+      ctx.restore()
+
+      // Recessed luminous pips with dark bevel shadow + glowing enamel core
       const safeFace = Math.min(6, Math.max(1, Math.round(face)))
       const pips = DIE_PIPS[safeFace] ?? DIE_PIPS[1]
-      const pipR = size * 0.095
+      const pipR = size * 0.098
       for (const [px, py] of pips) {
+        const x = px * size
+        const y = py * size
+        // Recessed shadow pocket
         ctx.beginPath()
-        ctx.arc(px * size, py * size, pipR, 0, Math.PI * 2)
-        ctx.fillStyle = safeFace === 1 || safeFace === 4 ? '#be123c' : '#0f172a'
+        ctx.arc(x, y + 1, pipR * 1.14, 0, Math.PI * 2)
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.58)'
+        ctx.fill()
+
+        // Luminous enamel pip
+        ctx.beginPath()
+        ctx.arc(x, y, pipR, 0, Math.PI * 2)
+        if (isGold) {
+          ctx.fillStyle = safeFace === 1 || safeFace === 4 ? '#991b1b' : '#0f172a'
+        } else {
+          ctx.fillStyle = safeFace === 1 || safeFace === 4 ? '#fde047' : '#f8fafc'
+          ctx.shadowColor = safeFace === 1 || safeFace === 4 ? '#fbbf24' : '#e0f2fe'
+          ctx.shadowBlur = 5
+        }
+        ctx.fill()
+        ctx.shadowBlur = 0
+
+        // Micro specular pinpoint on pip
+        ctx.beginPath()
+        ctx.arc(x - pipR * 0.28, y - pipR * 0.28, pipR * 0.28, 0, Math.PI * 2)
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.65)'
         ctx.fill()
       }
 
@@ -655,26 +1081,24 @@ function AcrylicLightningTowerCanvas({
     }
 
     const computeDieState = (index: number, progress: number) => {
-      // 3 distinct realistic paths through the 4 angled acrylic baffles
       const startX = towerLeft + towerW * (0.28 + index * 0.22)
       const endX = towerLeft + towerW * (0.24 + index * 0.26)
       const delay = index * 0.08
       const localT = Math.min(1, Math.max(0, (progress - delay) / (1 - delay)))
 
       const waypoints: ReadonlyArray<readonly [number, number]> = [
-        [startX, towerTop + 14],
-        [towerLeft + towerW * (0.44 + (index - 1) * 0.14), 76],
-        [towerLeft + towerW * (0.64 - index * 0.06), 116],
-        [towerLeft + towerW * (0.34 + index * 0.1), 156],
-        [towerLeft + towerW * (0.6 - index * 0.08), 198],
+        [startX, towerTop + 18],
+        [towerLeft + towerW * (0.44 + (index - 1) * 0.14), 92],
+        [towerLeft + towerW * (0.64 - index * 0.06), 132],
+        [towerLeft + towerW * (0.34 + index * 0.1), 174],
+        [towerLeft + towerW * (0.6 - index * 0.08), 214],
         [endX, trayY],
       ]
 
       if (localT >= 1) {
-        return { x: endX, y: trayY, rot: 0, face: dice[index], bounceGlow: 0.4 }
+        return { x: endX, y: trayY, rot: 0, face: dice[index], bounceGlow: 0.45, localT }
       }
 
-      // Ease with final floor bounce
       const segCount = waypoints.length - 1
       const scaled = localT * segCount
       const segIdx = Math.min(segCount - 1, Math.floor(scaled))
@@ -683,18 +1107,16 @@ function AcrylicLightningTowerCanvas({
       const [ax, ay] = waypoints[segIdx]
       const [bx, by] = waypoints[segIdx + 1]
 
-      // Gravity curve inside each baffle segment + small bounce arc
       const easeX = ax + (bx - ax) * segT
-      const arcLift = Math.sin(segT * Math.PI) * (segIdx === segCount - 1 ? 18 : 10)
+      const arcLift = Math.sin(segT * Math.PI) * (segIdx === segCount - 1 ? 18 : 11)
       const easeY = ay + (by - ay) * (segT * segT) - arcLift
 
-      // Floor double-bounce near the end of travel
       let finalY = easeY
-      let bounceGlow = 0.25
+      let bounceGlow = 0.3
       if (localT > 0.84) {
         const bt = (localT - 0.84) / 0.16
         finalY = trayY - Math.abs(Math.sin(bt * Math.PI * 2)) * (1 - bt) * 18
-        bounceGlow = 0.9 * (1 - bt)
+        bounceGlow = 0.95 * (1 - bt)
       }
 
       const spinSpeed = (index === 1 ? -1 : 1) * (12 + index * 3)
@@ -704,7 +1126,7 @@ function AcrylicLightningTowerCanvas({
           ? dice[index]
           : ((Math.floor(localT * 16 + index * 2 + roundSeq) % 6) + 1)
 
-      return { x: easeX, y: finalY, rot, face: animatedFace, bounceGlow }
+      return { x: easeX, y: finalY, rot, face: animatedFace, bounceGlow, localT }
     }
 
     const render = (now: number) => {
@@ -716,39 +1138,90 @@ function AcrylicLightningTowerCanvas({
       const tumbleDuration = reducedMotion ? 10 : turbo ? 320 : 1080
       const tumbleProgress =
         phase === 'tumbling' ? Math.min(1, elapsed / tumbleDuration) : phase === 'settled' ? 1 : 0
-
-      // 1. Obsidian studio backdrop with radial electric glow
-      ctx.clearRect(0, 0, W, H)
-      const bg = ctx.createRadialGradient(W / 2, H * 0.44, 18, W / 2, H * 0.5, 290)
       const lightningHot = phase === 'lightning'
       const totalStruck = Object.prototype.hasOwnProperty.call(
         lightningMultipliers,
         dice[0] + dice[1] + dice[2],
       )
-      bg.addColorStop(
-        0,
-        lightningHot
-          ? 'rgba(56, 189, 248, 0.34)'
-          : phase === 'settled' && totalStruck
-            ? 'rgba(251, 191, 36, 0.28)'
-            : 'rgba(16, 185, 129, 0.16)',
-      )
-      bg.addColorStop(0.52, 'rgba(9, 17, 32, 0.92)')
-      bg.addColorStop(1, 'rgba(5, 9, 18, 0.98)')
-      ctx.fillStyle = bg
+
+      // 1. Real Studio Backdrop (obsidian-gold fallback + preloaded studio cover art + spotlights)
+      ctx.clearRect(0, 0, W, H)
+      const baseGrad = ctx.createLinearGradient(0, 0, 0, H)
+      baseGrad.addColorStop(0, '#070d19')
+      baseGrad.addColorStop(0.55, '#0b1222')
+      baseGrad.addColorStop(1, '#04070e')
+      ctx.fillStyle = baseGrad
       ctx.fillRect(0, 0, W, H)
 
-      // Subtle vertical studio spotlight beams
-      for (let i = 0; i < 4; i += 1) {
-        const bx = 64 + i * 130
-        const beamGrad = ctx.createLinearGradient(bx, 0, bx, H)
-        beamGrad.addColorStop(0, i % 2 === 0 ? 'rgba(34,211,238,0.10)' : 'rgba(251,191,36,0.08)')
-        beamGrad.addColorStop(1, 'rgba(0,0,0,0)')
-        ctx.fillStyle = beamGrad
-        ctx.fillRect(bx - 16, 0, 32, H)
+      const backdrop = getTowerBackdropImage(() => {
+        if (active && reducedMotion) {
+          rafId = window.requestAnimationFrame(render)
+        }
+      })
+      if (backdrop) {
+        drawCoverImage(backdrop, 0.34)
       }
 
-      // 2. Side Studio Multiplier Readouts (left & right of the acrylic tower)
+      // Soft studio vignette + phase atmospheric wash
+      const vignette = ctx.createRadialGradient(W / 2, H * 0.46, 36, W / 2, H * 0.5, 315)
+      vignette.addColorStop(
+        0,
+        lightningHot
+          ? 'rgba(56, 189, 248, 0.28)'
+          : phase === 'settled' && totalStruck
+            ? 'rgba(251, 191, 36, 0.26)'
+            : 'rgba(14, 24, 42, 0.25)',
+      )
+      vignette.addColorStop(0.58, 'rgba(6, 11, 22, 0.68)')
+      vignette.addColorStop(1, 'rgba(3, 6, 13, 0.92)')
+      ctx.fillStyle = vignette
+      ctx.fillRect(0, 0, W, H)
+
+      // Layered volumetric diagonal studio spotlight cones
+      ctx.save()
+      const leftCone = ctx.createLinearGradient(20, 0, W * 0.5, H)
+      leftCone.addColorStop(0, 'rgba(34, 211, 238, 0.16)')
+      leftCone.addColorStop(1, 'rgba(34, 211, 238, 0)')
+      ctx.fillStyle = leftCone
+      ctx.beginPath()
+      ctx.moveTo(28, 0)
+      ctx.lineTo(130, 0)
+      ctx.lineTo(295, H)
+      ctx.lineTo(120, H)
+      ctx.closePath()
+      ctx.fill()
+
+      const rightCone = ctx.createLinearGradient(W - 20, 0, W * 0.5, H)
+      rightCone.addColorStop(0, 'rgba(251, 191, 36, 0.15)')
+      rightCone.addColorStop(1, 'rgba(251, 191, 36, 0)')
+      ctx.fillStyle = rightCone
+      ctx.beginPath()
+      ctx.moveTo(W - 130, 0)
+      ctx.lineTo(W - 28, 0)
+      ctx.lineTo(W - 120, H)
+      ctx.lineTo(W - 295, H)
+      ctx.closePath()
+      ctx.fill()
+      ctx.restore()
+
+      // Floating golden & cyan atmospheric dust motes (deterministic)
+      const driftT = reducedMotion ? 0 : now * 0.00045
+      for (let m = 0; m < 22; m += 1) {
+        const mx = detUnit(m * 11.7 + 3.1) * W
+        const baseY = detUnit(m * 19.3 + 7.4) * H
+        const my = ((baseY - driftT * (18 + (m % 5) * 8)) % H + H) % H
+        const mr = 0.9 + detUnit(m * 5.9) * 1.6
+        const twinkle = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(now * 0.003 + m * 1.7))
+        ctx.beginPath()
+        ctx.arc(mx, my, mr, 0, Math.PI * 2)
+        ctx.fillStyle =
+          m % 2 === 0
+            ? `rgba(253, 224, 71, ${twinkle * 0.55})`
+            : `rgba(103, 232, 249, ${twinkle * 0.55})`
+        ctx.fill()
+      }
+
+      // 2. Side Studio Multiplier Readouts (left & right of the crystal prism)
       const struckEntries = Object.entries(lightningMultipliers)
         .map(([k, v]) => ({ total: Number(k), mult: v }))
         .sort((a, b) => a.total - b.total)
@@ -756,160 +1229,207 @@ function AcrylicLightningTowerCanvas({
       struckEntries.forEach((entry, idx) => {
         const isLeft = idx % 2 === 0
         const row = Math.floor(idx / 2)
-        const cardX = isLeft ? 20 : W - 122
-        const cardY = 64 + row * 82
+        const cardX = isLeft ? 18 : W - 122
+        const cardY = 74 + row * 84
         const pulse = reducedMotion ? 1 : 0.82 + 0.18 * Math.sin(now * 0.008 + idx * 1.4)
+        const isMega = entry.mult >= 250
 
         ctx.save()
-        ctx.fillStyle = 'rgba(10, 18, 36, 0.86)'
-        ctx.strokeStyle =
-          entry.mult >= 250
-            ? `rgba(251, 191, 36, ${0.72 * pulse})`
-            : `rgba(56, 189, 248, ${0.75 * pulse})`
+        const cardGrad = ctx.createLinearGradient(cardX, cardY, cardX, cardY + 64)
+        cardGrad.addColorStop(0, 'rgba(14, 24, 46, 0.92)')
+        cardGrad.addColorStop(1, 'rgba(6, 11, 22, 0.94)')
+        ctx.fillStyle = cardGrad
+        ctx.strokeStyle = isMega
+          ? `rgba(251, 191, 36, ${0.8 * pulse})`
+          : `rgba(56, 189, 248, ${0.82 * pulse})`
         ctx.lineWidth = 1.8
-        ctx.shadowColor = entry.mult >= 250 ? '#fbbf24' : '#38bdf8'
-        ctx.shadowBlur = 12 * pulse
-
+        ctx.shadowColor = isMega ? '#fbbf24' : '#38bdf8'
+        ctx.shadowBlur = 14 * pulse
         ctx.beginPath()
-        ctx.roundRect(cardX, cardY, 102, 62, 10)
+        ctx.roundRect(cardX, cardY, 104, 64, 11)
         ctx.fill()
         ctx.stroke()
 
         ctx.shadowBlur = 0
-        ctx.fillStyle = '#94a3b8'
+        ctx.fillStyle = '#cbd5e1'
         ctx.font = '800 10px ui-sans-serif, system-ui, sans-serif'
         ctx.textAlign = 'center'
-        ctx.fillText(`TOTAL ${entry.total}`, cardX + 51, cardY + 21)
+        ctx.fillText(`TOTAL ${entry.total}`, cardX + 52, cardY + 21)
 
-        ctx.fillStyle = entry.mult >= 250 ? '#fde047' : '#67e8f9'
+        ctx.fillStyle = isMega ? '#fde047' : '#67e8f9'
         ctx.font = '900 20px ui-monospace, SFMono-Regular, monospace'
-        ctx.fillText(`⚡${entry.mult}×`, cardX + 51, cardY + 48)
+        ctx.fillText(`⚡${entry.mult}×`, cardX + 52, cardY + 49)
         ctx.restore()
       })
 
-      // 3. Transparent Acrylic Tower Chute Shell
+      // 3. 3D Perspective Crystal Acrylic Prism Housing
+      // 3a. Recessed back glass wall
       ctx.save()
-      const glassGrad = ctx.createLinearGradient(towerLeft, towerTop, towerRight, towerTop)
-      glassGrad.addColorStop(0, 'rgba(148, 163, 184, 0.22)')
-      glassGrad.addColorStop(0.14, 'rgba(255, 255, 255, 0.09)')
-      glassGrad.addColorStop(0.5, 'rgba(15, 23, 42, 0.42)')
-      glassGrad.addColorStop(0.86, 'rgba(255, 255, 255, 0.10)')
-      glassGrad.addColorStop(1, 'rgba(56, 189, 248, 0.24)')
-      ctx.fillStyle = glassGrad
+      const backGrad = ctx.createLinearGradient(backLeft, backTop, backRight, backBottom)
+      backGrad.addColorStop(0, 'rgba(8, 17, 34, 0.84)')
+      backGrad.addColorStop(0.5, 'rgba(15, 29, 52, 0.66)')
+      backGrad.addColorStop(1, 'rgba(4, 11, 24, 0.88)')
+      ctx.fillStyle = backGrad
+      ctx.fillRect(backLeft, backTop, backRight - backLeft, backBottom - backTop)
+      ctx.strokeStyle = 'rgba(125, 211, 252, 0.24)'
+      ctx.lineWidth = 1
+      ctx.strokeRect(backLeft, backTop, backRight - backLeft, backBottom - backTop)
+
+      // Perspective left & right glass side walls
+      const leftWallGrad = ctx.createLinearGradient(towerLeft, towerTop, backLeft, backTop)
+      leftWallGrad.addColorStop(0, 'rgba(186, 230, 253, 0.22)')
+      leftWallGrad.addColorStop(1, 'rgba(15, 23, 42, 0.34)')
+      ctx.fillStyle = leftWallGrad
       ctx.beginPath()
-      ctx.roundRect(towerLeft, towerTop, towerW, towerBottom - towerTop, 16)
+      ctx.moveTo(towerLeft, towerTop)
+      ctx.lineTo(backLeft, backTop)
+      ctx.lineTo(backLeft, backBottom)
+      ctx.lineTo(towerLeft, towerBottom)
+      ctx.closePath()
       ctx.fill()
 
-      // Left & right glowing chrome-cyan acrylic rails
-      ctx.strokeStyle = lightningHot ? 'rgba(103, 232, 249, 0.92)' : 'rgba(226, 232, 240, 0.45)'
-      ctx.lineWidth = lightningHot ? 2.6 : 2
-      ctx.shadowColor = lightningHot ? '#38bdf8' : 'rgba(56, 189, 248, 0.35)'
-      ctx.shadowBlur = lightningHot ? 18 : 8
-      ctx.stroke()
-      ctx.restore()
-
-      // Top mechanical release hopper & Tesla coils
-      ctx.save()
-      ctx.fillStyle = '#0f172a'
-      ctx.strokeStyle = '#fbbf24'
-      ctx.lineWidth = 1.6
+      const rightWallGrad = ctx.createLinearGradient(towerRight, towerTop, backRight, backTop)
+      rightWallGrad.addColorStop(0, 'rgba(56, 189, 248, 0.24)')
+      rightWallGrad.addColorStop(1, 'rgba(15, 23, 42, 0.34)')
+      ctx.fillStyle = rightWallGrad
       ctx.beginPath()
-      ctx.roundRect(towerLeft - 8, 10, towerW + 16, 22, 7)
+      ctx.moveTo(towerRight, towerTop)
+      ctx.lineTo(backRight, backTop)
+      ctx.lineTo(backRight, backBottom)
+      ctx.lineTo(towerRight, towerBottom)
+      ctx.closePath()
       ctx.fill()
-      ctx.stroke()
-
-      // Hopper latch lights
-      const latchOpen = phase === 'tumbling'
-      for (let i = 0; i < 3; i += 1) {
-        const lx = towerLeft + towerW * (0.26 + i * 0.24)
-        ctx.beginPath()
-        ctx.arc(lx, 21, 3.8, 0, Math.PI * 2)
-        ctx.fillStyle = lightningHot ? '#67e8f9' : latchOpen ? '#00e701' : '#fbbf24'
-        ctx.shadowColor = ctx.fillStyle
-        ctx.shadowBlur = 8
-        ctx.fill()
-      }
       ctx.restore()
 
-      // 4. Frosted Angled Acrylic Baffles inside the tower
+      // Back 2 chrome vertical corner pillars
+      drawPillar(backLeft, backTop, backBottom, 4, false)
+      drawPillar(backRight, backTop, backBottom, 4, false)
+
+      // 4. 3D Perspective Emerald-Gold Velvet Landing Tray
+      ctx.save()
+      const velvetGrad = ctx.createLinearGradient(towerLeft, backBottom, towerRight, towerBottom)
+      velvetGrad.addColorStop(0, '#064e3b')
+      velvetGrad.addColorStop(0.5, '#065f46')
+      velvetGrad.addColorStop(1, '#022c22')
+      ctx.beginPath()
+      ctx.moveTo(backLeft, backBottom)
+      ctx.lineTo(backRight, backBottom)
+      ctx.lineTo(towerRight - 4, towerBottom - 6)
+      ctx.lineTo(towerLeft + 4, towerBottom - 6)
+      ctx.closePath()
+      ctx.fillStyle = velvetGrad
+      ctx.fill()
+
+      // Subtle emerald glow shimmer on felt
+      const feltGlow = ctx.createRadialGradient(
+        W / 2,
+        trayY + 8,
+        12,
+        W / 2,
+        trayY + 8,
+        towerW * 0.56,
+      )
+      feltGlow.addColorStop(
+        0,
+        phase === 'settled' && totalStruck
+          ? 'rgba(251, 191, 36, 0.34)'
+          : 'rgba(16, 185, 129, 0.28)',
+      )
+      feltGlow.addColorStop(1, 'rgba(0, 0, 0, 0)')
+      ctx.fillStyle = feltGlow
+      ctx.fill()
+
+      // Brushed gold front tray apron bezel
+      const apronGrad = ctx.createLinearGradient(towerLeft, towerBottom - 8, towerRight, towerBottom)
+      apronGrad.addColorStop(0, '#78350f')
+      apronGrad.addColorStop(0.3, '#fde047')
+      apronGrad.addColorStop(0.55, '#fef9c3')
+      apronGrad.addColorStop(0.8, '#d97706')
+      apronGrad.addColorStop(1, '#451a03')
+      ctx.fillStyle = apronGrad
+      ctx.beginPath()
+      ctx.roundRect(towerLeft - 4, towerBottom - 9, towerW + 8, 12, 5)
+      ctx.fill()
+      ctx.restore()
+
+      // Compute dice states first so baffles know when a die is bouncing nearby
+      const dieStates =
+        phase === 'tumbling' || phase === 'settled'
+          ? [0, 1, 2].map((i) => computeDieState(i, tumbleProgress))
+          : null
+
+      // 5. 3D Extruded Beveled Glass Baffle Plates (with bounce spark detection!)
       for (let i = 0; i < baffles.length; i += 1) {
         const b = baffles[i]
-        ctx.save()
-        ctx.beginPath()
-        ctx.moveTo(b.x1, b.y1)
-        ctx.lineTo(b.x2, b.y2)
-        ctx.strokeStyle = 'rgba(226, 232, 240, 0.65)'
-        ctx.lineWidth = 5
-        ctx.lineCap = 'round'
-        ctx.shadowColor = 'rgba(56, 189, 248, 0.55)'
-        ctx.shadowBlur = 8
-        ctx.stroke()
-
-        // Thin bright specular glass top edge
-        ctx.beginPath()
-        ctx.moveTo(b.x1, b.y1 - 1.5)
-        ctx.lineTo(b.x2, b.y2 - 1.5)
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)'
-        ctx.lineWidth = 1.4
-        ctx.shadowBlur = 0
-        ctx.stroke()
-        ctx.restore()
+        let energy = lightningHot ? 0.45 : 0
+        if (phase === 'tumbling' && dieStates) {
+          const midX = (b.x1 + b.x2) * 0.5
+          const midY = (b.y1 + b.y2) * 0.5
+          for (const ds of dieStates) {
+            const dist = Math.hypot(ds.x - midX, ds.y - midY)
+            if (dist < 48) {
+              energy = Math.max(energy, 1 - dist / 48)
+            }
+          }
+        }
+        drawBeveledBaffle(b, energy, Math.floor(now / 60) * 19 + i * 31 + roundSeq * 7)
       }
 
-      // 5. Illuminated Velvet-Glass Landing Tray
-      ctx.save()
-      const trayGrad = ctx.createLinearGradient(towerLeft, trayY + 8, towerRight, towerBottom)
-      trayGrad.addColorStop(0, 'rgba(6, 78, 59, 0.65)')
-      trayGrad.addColorStop(0.5, 'rgba(15, 23, 42, 0.9)')
-      trayGrad.addColorStop(1, 'rgba(6, 78, 59, 0.65)')
-      ctx.fillStyle = trayGrad
-      ctx.beginPath()
-      ctx.roundRect(towerLeft + 4, trayY + 14, towerW - 8, 16, 6)
-      ctx.fill()
-      ctx.strokeStyle = 'rgba(251, 191, 36, 0.55)'
-      ctx.lineWidth = 1.4
-      ctx.stroke()
-      ctx.restore()
-
-      // 6. Crackling Lightning Bolts BEFORE drop (phase === 'lightning') & ambient arcs
+      // 6. High-Voltage Branching Tesla Lightning Arcs & Impact Rings
       if (phase === 'lightning') {
-        const frameBucket = reducedMotion ? 1 : Math.floor(now / 70)
+        const frameBucket = reducedMotion ? 1 : Math.floor(now / 65)
         const boltCount = Math.max(2, struckEntries.length)
         for (let b = 0; b < boltCount; b += 1) {
           const sx = towerLeft + towerW * (0.2 + (b / Math.max(1, boltCount - 1)) * 0.6)
-          const ex = towerLeft + 24 + detUnit(frameBucket * 17 + b * 31) * (towerW - 48)
+          const ex = towerLeft + 26 + detUnit(frameBucket * 17 + b * 31) * (towerW - 52)
           const isGoldBolt = b % 2 === 1
           drawLightningBolt(
             sx,
-            towerTop + 4,
+            towerTop + 2,
             ex,
             trayY + 8,
             frameBucket * 53 + b * 19 + roundSeq * 7,
-            isGoldBolt ? '#fef9c3' : '#e0f2fe',
+            isGoldBolt ? '#fef08a' : '#bae6fd',
             isGoldBolt ? '#f59e0b' : '#22d3ee',
-            0.95,
-            2.3,
+            0.96,
+            2.4,
+            true,
+          )
+          // Electric impact ring on tray + mid-baffle strike ring
+          drawImpactRing(
+            ex,
+            trayY + 10,
+            22 + detUnit(frameBucket + b * 13) * 14,
+            isGoldBolt ? '#fbbf24' : '#38bdf8',
+            0.85,
+          )
+          const hitBaffle = baffles[b % baffles.length]
+          drawImpactRing(
+            (hitBaffle.x1 + hitBaffle.x2) * 0.5,
+            (hitBaffle.y1 + hitBaffle.y2) * 0.5,
+            15,
+            '#67e8f9',
+            0.55,
           )
         }
       } else if (phase === 'tumbling' && !reducedMotion) {
-        // Subtle electric trail sparks while dice tumble
-        const sparkBucket = Math.floor(now / 90)
-        for (let s = 0; s < 6; s += 1) {
+        const sparkBucket = Math.floor(now / 85)
+        for (let s = 0; s < 8; s += 1) {
           const sx = towerLeft + 24 + detUnit(sparkBucket * 11 + s * 23) * (towerW - 48)
-          const sy = towerTop + 36 + detUnit(sparkBucket * 19 + s * 41) * (trayY - towerTop - 40)
+          const sy = towerTop + 36 + detUnit(sparkBucket * 19 + s * 41) * (trayY - towerTop - 36)
           ctx.save()
           ctx.beginPath()
           ctx.arc(sx, sy, 2.2, 0, Math.PI * 2)
           ctx.fillStyle = s % 2 === 0 ? '#67e8f9' : '#fde047'
           ctx.shadowColor = ctx.fillStyle
-          ctx.shadowBlur = 8
+          ctx.shadowBlur = 10
           ctx.fill()
           ctx.restore()
         }
       }
 
-      // 7. Draw 3 Glowing Dice (hovering in hopper during idle/lightning, tumbling, or settled in tray)
-      const dieSize = 36
+      // 7. 3D-Faceted Translucent Sapphire/Gold Casino Dice (with motion trails while tumbling)
+      const dieSize = 37
       for (let i = 0; i < 3; i += 1) {
         if (phase === 'idle' || phase === 'lightning') {
           const hoverY =
@@ -923,11 +1443,28 @@ function AcrylicLightningTowerCanvas({
             dieSize - 4,
             phase === 'lightning' && !reducedMotion ? Math.sin(now * 0.025 + i) * 0.22 : 0,
             dice[i],
-            phase === 'lightning' ? 1 : 0.35,
+            phase === 'lightning' ? 1 : 0.4,
             phase === 'lightning',
+            0,
           )
-        } else {
-          const st = computeDieState(i, tumbleProgress)
+        } else if (dieStates) {
+          const st = dieStates[i]
+          // Motion trail ghosts during fast tumble
+          if (phase === 'tumbling' && !reducedMotion && st.localT > 0.05 && st.localT < 0.94) {
+            for (let g = 2; g >= 1; g -= 1) {
+              const prevState = computeDieState(i, Math.max(0, tumbleProgress - g * 0.045))
+              ctx.save()
+              ctx.globalAlpha = g === 1 ? 0.24 : 0.11
+              ctx.translate(prevState.x, prevState.y)
+              ctx.rotate(prevState.rot)
+              ctx.fillStyle = '#38bdf8'
+              ctx.beginPath()
+              ctx.roundRect(-dieSize * 0.45, -dieSize * 0.45, dieSize * 0.9, dieSize * 0.9, 7)
+              ctx.fill()
+              ctx.restore()
+            }
+          }
+          const trayProximity = Math.max(0, 1 - Math.abs(trayY - st.y) / 90)
           drawDie(
             st.x,
             st.y,
@@ -936,28 +1473,62 @@ function AcrylicLightningTowerCanvas({
             st.face,
             st.bounceGlow,
             phase === 'settled' && totalStruck,
+            trayProximity,
           )
         }
       }
 
-      // 8. Front Diagonal Glass Reflection Sheen over the acrylic chute
+      // 8. Front Translucent Crystal Glass Sheen + Front 2 Brushed-Gold Corner Pillars
       ctx.save()
+      const frontGlassGrad = ctx.createLinearGradient(towerLeft, towerTop, towerRight, towerTop)
+      frontGlassGrad.addColorStop(0, 'rgba(224, 242, 254, 0.16)')
+      frontGlassGrad.addColorStop(0.12, 'rgba(255, 255, 255, 0.04)')
+      frontGlassGrad.addColorStop(0.88, 'rgba(255, 255, 255, 0.03)')
+      frontGlassGrad.addColorStop(1, 'rgba(103, 232, 249, 0.18)')
+      ctx.fillStyle = frontGlassGrad
+      ctx.fillRect(towerLeft, towerTop, towerW, towerBottom - towerTop - 8)
+
+      // Diagonal studio specular reflection streak on front acrylic pane
       ctx.beginPath()
-      ctx.moveTo(towerLeft + 14, towerTop + 6)
-      ctx.lineTo(towerLeft + 44, towerTop + 6)
-      ctx.lineTo(towerLeft + 24, towerBottom - 6)
-      ctx.lineTo(towerLeft + 6, towerBottom - 6)
+      ctx.moveTo(towerLeft + 16, towerTop + 4)
+      ctx.lineTo(towerLeft + 52, towerTop + 4)
+      ctx.lineTo(towerLeft + 26, towerBottom - 10)
+      ctx.lineTo(towerLeft + 8, towerBottom - 10)
       ctx.closePath()
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.07)'
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.08)'
+      ctx.fill()
+
+      ctx.beginPath()
+      ctx.moveTo(towerLeft + 62, towerTop + 4)
+      ctx.lineTo(towerLeft + 74, towerTop + 4)
+      ctx.lineTo(towerLeft + 48, towerBottom - 10)
+      ctx.lineTo(towerLeft + 38, towerBottom - 10)
+      ctx.closePath()
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.045)'
       ctx.fill()
       ctx.restore()
 
+      // Front 2 brushed-gold vertical corner pillars
+      drawPillar(towerLeft, towerTop, towerBottom - 4, 7.5, true)
+      drawPillar(towerRight, towerTop, towerBottom - 4, 7.5, true)
+
+      // 9. Top Beveled Tesla Coil Crown (rendered on top of pillars)
+      drawTeslaCrown(now, lightningHot)
+
+      // 10. Brief dramatic studio flash pulse during 'lightning' phase
+      if (lightningHot && !reducedMotion) {
+        const flashCycle = Math.exp(-((elapsed % 260) / 85))
+        if (flashCycle > 0.04) {
+          ctx.save()
+          ctx.fillStyle = `rgba(186, 230, 253, ${0.22 * flashCycle})`
+          ctx.fillRect(0, 0, W, H)
+          ctx.restore()
+        }
+      }
+
       ctx.restore()
 
-      if (
-        !reducedMotion &&
-        (phase === 'lightning' || (phase === 'tumbling' && tumbleProgress < 1))
-      ) {
+      if (!reducedMotion) {
         rafId = window.requestAnimationFrame(render)
       }
     }
@@ -970,11 +1541,11 @@ function AcrylicLightningTowerCanvas({
   }, [dice, lightningMultipliers, phase, reducedMotion, roundSeq, turbo])
 
   return (
-    <div className="relative mx-auto w-full max-w-[520px] overflow-hidden rounded-2xl border border-cyan-400/35 bg-[#050a14] shadow-[0_18px_46px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(103,232,249,0.22)]">
+    <div className="relative mx-auto w-full max-w-[540px] overflow-hidden rounded-2xl border border-cyan-400/35 bg-[#050a14] shadow-[0_20px_52px_rgba(0,0,0,0.78),inset_0_1px_0_rgba(103,232,249,0.24)]">
       <canvas
         ref={canvasRef}
         aria-label={`Lightning Dice acrylic tower showing dice ${dice.join(', ')}`}
-        className="block h-[230px] w-full sm:h-[285px]"
+        className="block h-[240px] w-full sm:h-[300px]"
       />
     </div>
   )
@@ -1154,6 +1725,7 @@ export function LightningDiceGame() {
         setHostMood('deal')
         setHostCallout('Dice released into the acrylic tower…')
         playSound('diceRoll')
+        playSound('diceTower')
         triggerHaptic('spinKick')
       }, lightningMs)
 
@@ -1242,6 +1814,7 @@ export function LightningDiceGame() {
         if (hitLightningMult > 0) {
           playSound('slotJackpot')
           playSound('bigwin')
+          playSound('crowdCheer', { volumeScale: 0.92 })
           triggerHaptic('bigWin')
           setHostMood('bigwin')
           setHostCallout(
@@ -1270,6 +1843,7 @@ export function LightningDiceGame() {
           })
         } else if (totalReturn > 0 && effectiveMult >= bigWinThreshold) {
           playSound('bigwin')
+          playSound('crowdCheer', { volumeScale: 0.8 })
           triggerHaptic('bigWin')
           setHostMood('bigwin')
           setHostCallout(

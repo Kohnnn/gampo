@@ -14,6 +14,7 @@ import { RewardChestModal } from './RewardChestModal'
 import { StreamHypeOverlay } from './StreamHypeOverlay'
 import { DailyVaultModal } from './DailyVaultModal'
 import { SprintRaceHud } from './SprintRaceHud'
+import { StudioJukeboxModal } from './StudioJukeboxModal'
 import { getGame } from '../core/catalog'
 
 const UI_PREFS_KEY = 'gampo_v2_shell_prefs'
@@ -55,6 +56,7 @@ export function CasinoShell({ children, skin: skinProp }: CasinoShellProps) {
   const [prefs, setPrefs] = useState<ShellPrefs>(loadShellPrefs)
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
   const [fairnessOpen, setFairnessOpen] = useState(false)
+  const [jukeboxOpen, setJukeboxOpen] = useState(false)
 
   useEffect(() => {
     applySkinToDocument(activeSkin)
@@ -79,8 +81,15 @@ export function CasinoShell({ children, skin: skinProp }: CasinoShellProps) {
     const onOpenFloor = () => {
       setPrefs((prev) => ({ ...prev, chatOpen: true }))
     }
+    const onOpenJukebox = () => {
+      setJukeboxOpen(true)
+    }
     document.addEventListener('gampo:open-chat', onOpenFloor)
-    return () => document.removeEventListener('gampo:open-chat', onOpenFloor)
+    document.addEventListener('gampo:open-jukebox', onOpenJukebox)
+    return () => {
+      document.removeEventListener('gampo:open-chat', onOpenFloor)
+      document.removeEventListener('gampo:open-jukebox', onOpenJukebox)
+    }
   }, [])
 
   const handleToggleSidebar = useCallback(() => {
@@ -195,6 +204,7 @@ export function CasinoShell({ children, skin: skinProp }: CasinoShellProps) {
       <MissionAchievementToast />
       <RewardChestModal />
       <DailyVaultModal />
+      <StudioJukeboxModal open={jukeboxOpen} onClose={() => setJukeboxOpen(false)} />
       <FairnessModal open={fairnessOpen} onClose={() => setFairnessOpen(false)} />
     </div>
   )

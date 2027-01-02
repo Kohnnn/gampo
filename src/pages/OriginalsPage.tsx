@@ -3,7 +3,6 @@ import {
   ArrowLeft,
   ArrowRight,
   Crosshair,
-  Heart,
   Package,
   Play,
   Search,
@@ -13,8 +12,7 @@ import {
 import { Link } from 'react-router-dom'
 import { playSound } from '../core/audio'
 import { catalog, catalogBySlug } from '../core/catalog'
-import { walletStore } from '../core/walletStore'
-import type { GameCatalogEntry } from '../core/types'
+import { GamePortraitCard } from '../ui/GamePortraitCard'
 
 const CS2_SPOTLIGHT_SLUGS = [
   'skin-jackpot',
@@ -54,69 +52,6 @@ const ORIGINALS_PRIORITY_ORDER = [
 const ORIGINALS_PRIORITY_RANK: ReadonlyMap<string, number> = new Map(
   ORIGINALS_PRIORITY_ORDER.map((slug, idx) => [slug, idx]),
 )
-
-function OriginalsCard({ game }: { game: GameCatalogEntry }) {
-  const favorite = walletStore((state) => state.favorites.includes(game.slug))
-  const toggleFavorite = walletStore((state) => state.toggleFavorite)
-  const isNew = Boolean(game.isNew || game.badge === 'NEW' || String(game.slug) === 'skin-roulette')
-  const isCs2 = CS2_SET.has(game.slug)
-
-  return (
-    <article className="group flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#0d1421] shadow-[0_10px_28px_rgba(0,0,0,0.34)] transition duration-300 hover:-translate-y-1 hover:border-[#f5c451]/60 hover:shadow-[0_18px_40px_rgba(245,196,81,0.14)]">
-      <Link to={game.route} onClick={() => playSound('click')} className="block flex-1">
-        <div className="relative aspect-[4/3] overflow-hidden bg-[#070b12]">
-          <img
-            src={game.cover}
-            alt={`${game.title} cover`}
-            loading="lazy"
-            className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#070b12] via-[#070b12]/30 to-transparent" />
-          <div className="absolute left-2.5 top-2.5 flex flex-wrap items-center gap-1 pr-9">
-            {isNew && (
-              <span className="rounded-full border border-[#00e701]/60 bg-[#00e701] px-2 py-0.5 text-[9px] font-black tracking-[0.14em] text-[#04180b] uppercase shadow">
-                NEW
-              </span>
-            )}
-            <span
-              className={`rounded-full border px-2 py-0.5 text-[9px] font-bold tracking-[0.14em] uppercase backdrop-blur-md ${
-                isCs2
-                  ? 'border-[#f5c451]/45 bg-[#070b12]/80 text-[#f5c451]'
-                  : 'border-[#00e701]/40 bg-[#070b12]/80 text-[#6ee7b7]'
-              }`}
-            >
-              {isCs2 ? 'CS2 Arena' : 'Original'}
-            </span>
-          </div>
-
-          <button
-            type="button"
-            aria-label={`${favorite ? 'Remove' : 'Add'} ${game.title} favorite`}
-            onClick={(event) => {
-              event.preventDefault()
-              playSound('click')
-              toggleFavorite(game.slug)
-            }}
-            className="absolute right-2.5 top-2.5 grid size-8 place-items-center rounded-full border border-white/15 bg-[#070b12]/80 text-white/75 backdrop-blur-md transition hover:border-[#f5c451]/60 hover:text-[#f5c451]"
-          >
-            <Heart className={favorite ? 'size-4 fill-[#f5c451] text-[#f5c451]' : 'size-4'} />
-          </button>
-
-          <div className="absolute inset-x-3 bottom-2.5">
-            <h2 className="truncate text-sm font-black text-white sm:text-base">{game.title}</h2>
-            <p className="mt-0.5 line-clamp-1 text-[11px] text-white/65">{game.subtitle}</p>
-          </div>
-        </div>
-      </Link>
-      <div className="flex items-center justify-between gap-2 border-t border-white/5 px-3 py-2.5 text-[11px]">
-        <span className="truncate font-semibold capitalize text-white/50">{game.engine} engine</span>
-        <span className="shrink-0 font-mono font-black text-[#f5c451] tabular-nums">
-          {game.rtpPct.toFixed(1)}% RTP
-        </span>
-      </div>
-    </article>
-  )
-}
 
 export function OriginalsPage() {
   const [query, setQuery] = useState('')
@@ -246,7 +181,7 @@ export function OriginalsPage() {
                         : 'border-white/10 bg-[#070b12]/90 hover:border-[#f5c451]/45'
                     }`}
                   >
-                    <div className="relative h-16 w-14 shrink-0 overflow-hidden rounded-lg border border-white/10 bg-[#0d1421]">
+                    <div className="relative aspect-[3/4] h-[72px] w-[54px] shrink-0 overflow-hidden rounded-lg border border-white/10 bg-[#0d1421]">
                       <img
                         src={game.cover}
                         alt={`${game.title} cover`}
@@ -312,10 +247,10 @@ export function OriginalsPage() {
           </div>
         </div>
 
-        {/* Originals Grid */}
-        <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-          {games.map((game) => (
-            <OriginalsCard key={game.slug} game={game} />
+        {/* 3:4 Portrait Poster Grid */}
+        <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+          {games.map((game, index) => (
+            <GamePortraitCard key={game.slug} game={game} eager={index < 10} />
           ))}
         </div>
 

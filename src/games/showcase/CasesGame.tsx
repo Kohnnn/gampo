@@ -1127,16 +1127,7 @@ function rarityBadgeColor(rarity: string): string {
 // Visual Sub-Components
 // ---------------------------------------------------------------------------
 
-function buildWeaponFallbackSvg(rarityHex: string, label?: string): string {
-  const safeHex = /^#[0-9a-fA-F]{3,8}$/.test(rarityHex) ? rarityHex : '#8847ff'
-  const tag =
-    (label ?? 'CS2')
-      .replace(/[^a-zA-Z0-9★\- ]/g, '')
-      .trim()
-      .slice(0, 14) || 'CS2'
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 84" width="120" height="84"><defs><radialGradient id="g" cx="50%" cy="42%" r="60%"><stop offset="0%" stop-color="${safeHex}" stop-opacity="0.34"/><stop offset="100%" stop-color="#0b141e" stop-opacity="0.96"/></radialGradient></defs><rect width="120" height="84" rx="10" fill="url(#g)" stroke="${safeHex}" stroke-opacity="0.55" stroke-width="1.5"/><path d="M18 47l14-8h34l9-6h18l9 5-4 6H80l-5 8h-9l2-8H44l-8 10h-9l4-10H20z" fill="${safeHex}" fill-opacity="0.28" stroke="${safeHex}" stroke-width="2" stroke-linejoin="round"/><circle cx="60" cy="40" r="14" fill="none" stroke="${safeHex}" stroke-opacity="0.35" stroke-dasharray="3 3"/><text x="60" y="74" text-anchor="middle" fill="#e2e8f0" font-family="system-ui,sans-serif" font-size="8" font-weight="800" letter-spacing="0.8">${tag}</text></svg>`
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
-}
+const WEAPON_FALLBACK_SRC = '/assets/games/covers/cases.webp'
 
 function SkinThumb({
   src,
@@ -1156,7 +1147,6 @@ function SkinThumb({
     primary ? 'primary' : 'fallback',
   )
   const color = accentHex || RARITY_STYLES[rarity].hex
-  const fallbackSvg = useMemo(() => buildWeaponFallbackSvg(color, alt), [alt, color])
 
   useEffect(() => {
     setStage(primary ? 'primary' : 'fallback')
@@ -1167,7 +1157,7 @@ function SkinThumb({
       ? primary
       : stage === 'direct' && src && /^https?:\/\//i.test(src)
         ? src
-        : fallbackSvg
+        : WEAPON_FALLBACK_SRC
 
   return (
     <span
@@ -1196,7 +1186,7 @@ function SkinThumb({
           }
           if (img.dataset.fallbackApplied === '1') return
           img.dataset.fallbackApplied = '1'
-          img.src = fallbackSvg
+          img.src = WEAPON_FALLBACK_SRC
           setStage('fallback')
         }}
         className="h-full w-full object-contain p-1"
@@ -1465,33 +1455,127 @@ function JackpotWheelVisual({
 }
 
 function BulkPnlSparkline({ points }: { points: BulkSimCurvePoint[] }) {
-  if (!points.length) return null
-  const width = 620
-  const height = 152
-  const padX = 14
-  const padY = 16
-  const innerW = width - padX * 2
-  const innerH = height - padY * 2
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
 
-  const values = [0, ...points.map((p) => p.netProfitGc)]
-  const minVal = Math.min(...values)
-  const maxVal = Math.max(...values)
-  const span = Math.max(1, maxVal - minVal)
+  const stats = useMemo(() => {
+    if (!points.length) return null
+    const values = [0, ...points.map((p) => p.netProfitGc)]
+    const minVal = Math.min(...values)
+    const maxVal = Math.max(...values)
+    const finalNet = points[points.length - 1].netProfitGc
+    return { minVal, maxVal, finalNet }
+  }, [points])
 
-  const toX = (idx: number) =>
-    points.length <= 1 ? padX + innerW : padX + (idx / (points.length - 1)) * innerW
-  const toY = (val: number) => padY + ((maxVal - val) / span) * innerH
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas || !points.length || !stats) return
 
-  const zeroY = toY(0)
-  const finalNet = points[points.length - 1].netProfitGc
-  const strokeColor = finalNet >= 0 ? '#00e701' : '#f43f5e'
-  const gradId = finalNet >= 0 ? 'roiSparkPos' : 'roiSparkNeg'
+    const draw = () => {
+      const ctx = canvas.getContext('2d')
+      if (!ctx) return
+      const dpr = typeof window !== 'undefined' ? Math.min(2, window.devicePixelRatio || 1) : 1
+      const rect = canvas.getBoundingClientRect()
+      const width = Math.max(240, Math.floor(rect.width || 620))
+      const height = Math.max(120, Math.floor(rect.height || 144))
+      const pxW = Math.round(width * dpr)
+      const pxH = Math.round(height * dpr)
+      if (canvas.width !== pxW || canvas.height !== pxH) {
+        canvas.width = pxW
+        canvas.height = pxH
+      }
 
-  const polyPoints = points.map((p, i) => `${toX(i).toFixed(1)},${toY(p.netProfitGc).toFixed(1)}`)
-  const linePath = `M ${polyPoints.join(' L ')}`
-  const areaPath = `${linePath} L ${toX(points.length - 1).toFixed(1)},${zeroY.toFixed(1)} L ${toX(0).toFixed(1)},${zeroY.toFixed(1)} Z`
-  const lastX = toX(points.length - 1)
-  const lastY = toY(finalNet)
+      ctx.save()
+      ctx.scale(dpr, dpr)
+      ctx.clearRect(0, 0, width, height)
+
+      const padX = 14
+      const padY = 16
+      const innerW = width - padX * 2
+      const innerH = height - padY * 2
+      const span = Math.max(1, stats.maxVal - stats.minVal)
+      const toX = (idx: number) =>
+        points.length <= 1 ? padX + innerW : padX + (idx / (points.length - 1)) * innerW
+      const toY = (val: number) => padY + ((stats.maxVal - val) / span) * innerH
+
+      const zeroY = toY(0)
+      const isPositive = stats.finalNet >= 0
+      const strokeColor = isPositive ? '#00e701' : '#f43f5e'
+      const areaTopColor = isPositive ? 'rgba(0, 231, 1, 0.34)' : 'rgba(244, 63, 94, 0.34)'
+      const areaBottomColor = isPositive ? 'rgba(0, 231, 1, 0.02)' : 'rgba(244, 63, 94, 0.02)'
+
+      // Subtle horizontal reference grid
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)'
+      ctx.lineWidth = 1
+      for (let row = 0; row <= 2; row += 1) {
+        const gy = padY + (innerH * row) / 2
+        ctx.beginPath()
+        ctx.moveTo(padX, gy)
+        ctx.lineTo(width - padX, gy)
+        ctx.stroke()
+      }
+
+      // Dashed 0 GC baseline
+      ctx.save()
+      ctx.strokeStyle = '#475569'
+      ctx.lineWidth = 1
+      ctx.setLineDash([4, 4])
+      ctx.beginPath()
+      ctx.moveTo(padX, zeroY)
+      ctx.lineTo(width - padX, zeroY)
+      ctx.stroke()
+      ctx.restore()
+
+      // Area fill toward 0 GC baseline
+      const areaGrad = ctx.createLinearGradient(0, padY, 0, height - padY)
+      areaGrad.addColorStop(0, areaTopColor)
+      areaGrad.addColorStop(1, areaBottomColor)
+      ctx.beginPath()
+      ctx.moveTo(toX(0), toY(points[0].netProfitGc))
+      for (let i = 1; i < points.length; i += 1) {
+        ctx.lineTo(toX(i), toY(points[i].netProfitGc))
+      }
+      ctx.lineTo(toX(points.length - 1), zeroY)
+      ctx.lineTo(toX(0), zeroY)
+      ctx.closePath()
+      ctx.fillStyle = areaGrad
+      ctx.fill()
+
+      // Primary P&L stroke with subtle neon glow
+      ctx.save()
+      ctx.beginPath()
+      ctx.moveTo(toX(0), toY(points[0].netProfitGc))
+      for (let i = 1; i < points.length; i += 1) {
+        ctx.lineTo(toX(i), toY(points[i].netProfitGc))
+      }
+      ctx.strokeStyle = strokeColor
+      ctx.lineWidth = 2.5
+      ctx.lineCap = 'round'
+      ctx.lineJoin = 'round'
+      ctx.shadowColor = strokeColor
+      ctx.shadowBlur = 8
+      ctx.stroke()
+      ctx.restore()
+
+      // Terminal point indicator
+      const lastX = toX(points.length - 1)
+      const lastY = toY(stats.finalNet)
+      ctx.beginPath()
+      ctx.arc(lastX, lastY, 4.5, 0, Math.PI * 2)
+      ctx.fillStyle = strokeColor
+      ctx.fill()
+      ctx.lineWidth = 2
+      ctx.strokeStyle = '#08131c'
+      ctx.stroke()
+
+      ctx.restore()
+    }
+
+    draw()
+    window.addEventListener('resize', draw)
+    return () => window.removeEventListener('resize', draw)
+  }, [points, stats])
+
+  if (!points.length || !stats) return null
 
   return (
     <div className="rounded-xl border border-[#2f4553]/80 bg-[#08131c] p-3">
@@ -1501,45 +1585,23 @@ function BulkPnlSparkline({ points }: { points: BulkSimCurvePoint[] }) {
           Cumulative P&L Curve ({points[points.length - 1].openIndex} Opens)
         </span>
         <div className="flex items-center gap-3 font-mono text-[10px] tabular-nums">
-          <span className="text-emerald-300">Peak: {maxVal >= 0 ? '+' : ''}{formatCredits(maxVal)}</span>
-          <span className="text-rose-300">Low: {minVal >= 0 ? '+' : ''}{formatCredits(minVal)}</span>
+          <span className="text-emerald-300">
+            Peak: {stats.maxVal >= 0 ? '+' : ''}
+            {formatCredits(stats.maxVal)}
+          </span>
+          <span className="text-rose-300">
+            Low: {stats.minVal >= 0 ? '+' : ''}
+            {formatCredits(stats.minVal)}
+          </span>
         </div>
       </div>
 
-      <svg
-        viewBox={`0 0 ${width} ${height}`}
-        className="h-36 w-full overflow-visible"
+      <canvas
+        ref={canvasRef}
+        className="block h-36 w-full"
         role="img"
-        aria-label="Simulated cumulative profit and loss curve"
-      >
-        <defs>
-          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={strokeColor} stopOpacity="0.34" />
-            <stop offset="100%" stopColor={strokeColor} stopOpacity="0.02" />
-          </linearGradient>
-        </defs>
-
-        <line
-          x1={padX}
-          y1={zeroY}
-          x2={width - padX}
-          y2={zeroY}
-          stroke="#475569"
-          strokeWidth="1"
-          strokeDasharray="4 4"
-        />
-
-        <path d={areaPath} fill={`url(#${gradId})`} />
-        <path
-          d={linePath}
-          fill="none"
-          stroke={strokeColor}
-          strokeWidth="2.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        <circle cx={lastX} cy={lastY} r="4.5" fill={strokeColor} stroke="#08131c" strokeWidth="2" />
-      </svg>
+        aria-label="Cumulative profit and loss curve"
+      />
 
       <div className="mt-1 flex items-center justify-between font-mono text-[10px] text-slate-500">
         <span>Open #1</span>

@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { AnimeCutInOverlay, type AnimeCutInPayload } from '../../ui/AnimeCutInOverlay'
+import { CanvasCasinoDie } from '../../ui/CanvasCasinoDie'
 import { Live2DTableHost, type TableHostMood } from '../../ui/Live2DTableHost'
 import { playSound } from '../../core/audio'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
@@ -104,40 +105,6 @@ export function verifyBacBoDie(
   return rollToDie(verifyRoll(serverSeed, clientSeed, nonce, `bac-bo:${dieScope}`))
 }
 
-const PIP_COORDS: Record<number, ReadonlyArray<readonly [number, number]>> = {
-  1: [[50, 50]],
-  2: [
-    [28, 28],
-    [72, 72],
-  ],
-  3: [
-    [28, 28],
-    [50, 50],
-    [72, 72],
-  ],
-  4: [
-    [28, 28],
-    [72, 28],
-    [28, 72],
-    [72, 72],
-  ],
-  5: [
-    [28, 28],
-    [72, 28],
-    [50, 50],
-    [28, 72],
-    [72, 72],
-  ],
-  6: [
-    [28, 24],
-    [72, 24],
-    [28, 50],
-    [72, 50],
-    [28, 76],
-    [72, 76],
-  ],
-}
-
 interface StudioPipDieProps {
   value: number
   side: 'player' | 'banker'
@@ -159,26 +126,11 @@ function StudioPipDie({
 }: StudioPipDieProps) {
   const isPlayer = side === 'player'
   const safeVal = Math.min(6, Math.max(1, Math.round(value)))
-  const pips = PIP_COORDS[safeVal] ?? PIP_COORDS[1]
+  const isUnrevealed = shaking && !revealed
 
-  const faceBg = isPlayer
-    ? 'from-[#fff7f7] via-[#ffe4e6] to-[#fecdd3]'
-    : 'from-[#f4f9ff] via-[#e0f2fe] to-[#bae6fd]'
-
-  const borderGlow = tensionPulse
-    ? 'border-[#fde047] shadow-[0_0_26px_rgba(253,224,71,0.85),0_10px_22px_rgba(0,0,0,0.65)]'
-    : revealed
-      ? isPlayer
-        ? 'border-[#fb7185] shadow-[0_0_20px_rgba(244,63,94,0.55),0_10px_20px_rgba(0,0,0,0.6)]'
-        : 'border-[#38bdf8] shadow-[0_0_20px_rgba(56,189,248,0.55),0_10px_20px_rgba(0,0,0,0.6)]'
-      : 'border-white/30 shadow-[0_8px_18px_rgba(0,0,0,0.55)]'
-
-  const pipFill =
-    safeVal === 1 || safeVal === 4
-      ? '#dc2626'
-      : isPlayer
-        ? '#881337'
-        : '#0c4a6e'
+  const tensionRing = tensionPulse
+    ? 'rounded-2xl ring-2 ring-[#fde047] shadow-[0_0_26px_rgba(253,224,71,0.75)]'
+    : ''
 
   return (
     <div className="flex flex-col items-center gap-1">
@@ -192,13 +144,13 @@ function StudioPipDie({
                 ? {
                     x: [-3, 4, -4, 3, -2, 0],
                     y: [-4, 3, -5, 2, -3, 0],
-                    rotate: [-14, 16, -12, 14, -8, 0],
+                    rotate: [-10, 12, -9, 11, -6, 0],
                     scale: [1.04, 1.12, 1.02, 1.1, 1.04],
                   }
                 : {
                     x: [-4, 5, -5, 4, -3, 0],
                     y: [-5, 4, -6, 3, -4, 0],
-                    rotate: [-18, 18, -14, 16, -10, 0],
+                    rotate: [-14, 14, -10, 12, -7, 0],
                     scale: [0.96, 1.05, 0.98, 1.04, 0.96],
                   }
               : revealed
@@ -214,39 +166,19 @@ function StudioPipDie({
               }
             : { type: 'spring', stiffness: 420, damping: 22 }
         }
-        className={`relative grid h-14 w-14 place-items-center rounded-2xl border-2 bg-gradient-to-br sm:h-[68px] sm:w-[68px] ${faceBg} ${borderGlow}`}
+        className={`relative grid h-16 w-16 place-items-center sm:h-[74px] sm:w-[74px] ${tensionRing}`}
       >
-        {/* Specular ivory highlight */}
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-1.5 top-1 h-2.5 rounded-full bg-white/75 blur-[1px]"
+        <CanvasCasinoDie
+          value={safeVal}
+          rolling={shaking}
+          mystery={isUnrevealed}
+          variant={isPlayer ? 'ruby' : 'sapphire'}
+          accentHex={tensionPulse ? '#fde047' : undefined}
+          active={revealed || tensionPulse}
+          reducedMotion={reducedMotion}
+          className="h-full w-full"
+          ariaLabel=""
         />
-
-        {revealed || !shaking ? (
-          <svg viewBox="0 0 100 100" className="h-full w-full p-1" aria-hidden="true">
-            {pips.map(([cx, cy], idx) => (
-              <g key={idx}>
-                <circle cx={cx} cy={cy + 2} r={safeVal === 1 ? 13 : 9.5} fill="rgba(0,0,0,0.18)" />
-                <circle cx={cx} cy={cy} r={safeVal === 1 ? 13 : 9.5} fill={pipFill} />
-                <circle cx={cx - 2.5} cy={cy - 2.5} r={safeVal === 1 ? 3.4 : 2.2} fill="rgba(255,255,255,0.45)" />
-              </g>
-            ))}
-          </svg>
-        ) : (
-          <div className="flex flex-col items-center justify-center">
-            <span
-              className={`text-lg font-black ${
-                tensionPulse
-                  ? 'text-amber-600'
-                  : isPlayer
-                    ? 'text-rose-700'
-                    : 'text-sky-700'
-              }`}
-            >
-              ?
-            </span>
-          </div>
-        )}
       </motion.div>
 
       <span className="text-[9px] font-black uppercase tracking-[0.16em] text-slate-400">

@@ -35,6 +35,7 @@ import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { PixiLive2DMascot, type PixiLive2DMascotProps } from '../../engines/slot/PixiLive2DMascot'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { AnimeCutInOverlay, type AnimeCutInPayload } from '../../ui/AnimeCutInOverlay'
+import { CanvasCasinoDie } from '../../ui/CanvasCasinoDie'
 
 type MetropolisHostMood = PixiLive2DMascotProps['mood']
 
@@ -625,47 +626,43 @@ function drawMetropolisWheel(
 // Isometric 3D Ruby Dice Component (Pure SVG + Framer Motion)
 // ---------------------------------------------------------------------------
 
-const PIP_COORDS: Record<number, Array<[number, number]>> = {
-  1: [[28, 28]],
-  2: [[16, 16], [40, 40]],
-  3: [[16, 16], [28, 28], [40, 40]],
-  4: [[16, 16], [40, 16], [16, 40], [40, 40]],
-  5: [[16, 16], [40, 16], [28, 28], [16, 40], [40, 40]],
-  6: [[16, 15], [40, 15], [16, 28], [40, 28], [16, 41], [40, 41]],
-}
-
 function RubyDie({
   value,
   rolling,
   index,
   rollSeq,
+  reducedMotion = false,
 }: {
   value: number
   rolling: boolean
   index: number
   rollSeq: number
+  reducedMotion?: boolean
 }) {
-  const pips = PIP_COORDS[value] ?? PIP_COORDS[1]
   const dir = index === 0 ? 1 : -1
   return (
     <div className="relative h-14 w-14 shrink-0 [perspective:680px] sm:h-16 sm:w-16">
       <motion.div
         key={`${index}-${rollSeq}-${rolling ? 'roll' : 'land'}`}
         initial={
-          rolling
-            ? { rotateX: 0, rotateY: 0, rotateZ: 0, y: 0, scale: 1 }
-            : { rotateX: dir * 24, rotateY: -dir * 18, scale: 1.08 }
+          reducedMotion
+            ? { scale: 1 }
+            : rolling
+              ? { rotateX: 0, rotateY: 0, rotateZ: 0, y: 0, scale: 1 }
+              : { rotateX: dir * 18, rotateY: -dir * 14, scale: 1.08 }
         }
         animate={
-          rolling
-            ? {
-                rotateX: [0, dir * 210, dir * 420, dir * 630, dir * 720],
-                rotateY: [0, -dir * 180, -dir * 360, -dir * 540, -dir * 720],
-                rotateZ: [0, dir * 135, dir * 270, dir * 360, dir * 360],
-                y: [0, -18, 4, -11, 0],
-                scale: [1, 1.16, 0.92, 1.08, 1],
-              }
-            : { rotateX: 0, rotateY: 0, rotateZ: 0, y: 0, scale: 1 }
+          reducedMotion
+            ? { scale: 1 }
+            : rolling
+              ? {
+                  rotateX: [0, dir * 180, dir * 360],
+                  rotateY: [0, -dir * 160, -dir * 360],
+                  rotateZ: [0, dir * 180, dir * 360],
+                  y: [0, -14, 4, -8, 0],
+                  scale: [1, 1.14, 0.94, 1.06, 1],
+                }
+              : { rotateX: 0, rotateY: 0, rotateZ: 0, y: 0, scale: 1 }
         }
         transition={
           rolling
@@ -674,55 +671,22 @@ function RubyDie({
         }
         className="relative h-full w-full [transform-style:preserve-3d]"
       >
-        <svg
-          viewBox="0 0 64 64"
-          className={`h-full w-full transition-all ${
-            rolling
-              ? 'drop-shadow-[0_12px_22px_rgba(251,113,133,0.75)]'
-              : 'drop-shadow-[0_8px_16px_rgba(225,29,72,0.5)]'
-          }`}
-        >
-          <defs>
-            <linearGradient id={`ruby-face-${index}`} x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#fb7185" />
-              <stop offset="45%" stopColor="#e11d48" />
-              <stop offset="100%" stopColor="#881337" />
-            </linearGradient>
-          </defs>
-          {/* 3D Side Bevel */}
-          <rect x="6" y="8" width="52" height="52" rx="12" fill="#4c0519" />
-          {/* Top Gloss Ruby Face */}
-          <rect
-            x="4"
-            y="4"
-            width="52"
-            height="52"
-            rx="12"
-            fill={`url(#ruby-face-${index})`}
-            stroke="#fda4af"
-            strokeWidth="2"
-          />
-          <path
-            d="M 10 10 Q 28 6 48 10"
-            stroke="rgba(255,255,255,0.45)"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-            fill="none"
-          />
-          {pips.map(([px, py], i) => (
-            <g key={i}>
-              <circle cx={px + 2} cy={py + 3} r="4.6" fill="rgba(0,0,0,0.35)" />
-              <circle cx={px + 2} cy={py + 2} r="4.4" fill="#fef9c3" />
-            </g>
-          ))}
-        </svg>
+        <CanvasCasinoDie
+          value={value}
+          rolling={rolling}
+          variant="ruby"
+          active={true}
+          reducedMotion={reducedMotion}
+          className="h-full w-full"
+          ariaLabel={`Ruby die ${index + 1}: ${value}`}
+        />
       </motion.div>
     </div>
   )
 }
 
 // ---------------------------------------------------------------------------
-// Isometric 3D Metropolis 24-Tile Property Board (Pure Responsive SVG)
+// Isometric 3D Metropolis 24-Tile Property Board (60fps HTML5 Canvas)
 // ---------------------------------------------------------------------------
 
 function isoProject(gx: number, gy: number) {
@@ -736,289 +700,699 @@ function isoProject(gx: number, gy: number) {
   }
 }
 
-function IsometricMetropolisBoard({ board }: { board: BonusBoardState }) {
-  // Painter's algorithm sort: back-to-front by (gx + gy)
+function fillIsoPoly(
+  ctx: CanvasRenderingContext2D,
+  pts: ReadonlyArray<readonly [number, number]>,
+) {
+  ctx.beginPath()
+  for (let i = 0; i < pts.length; i += 1) {
+    const [x, y] = pts[i]
+    if (i === 0) ctx.moveTo(x, y)
+    else ctx.lineTo(x, y)
+  }
+  ctx.closePath()
+}
+
+function drawRoundedBox(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+) {
+  const rad = Math.min(r, w * 0.5, h * 0.5)
+  ctx.beginPath()
+  ctx.moveTo(x + rad, y)
+  ctx.lineTo(x + w - rad, y)
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rad)
+  ctx.lineTo(x + w, y + h - rad)
+  ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h)
+  ctx.lineTo(x + rad, y + h)
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rad)
+  ctx.lineTo(x, y + rad)
+  ctx.quadraticCurveTo(x, y, x + rad, y)
+  ctx.closePath()
+}
+
+function drawGoldSparkle(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  r: number,
+  rot: number,
+  color: string,
+) {
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.rotate(rot)
+  ctx.beginPath()
+  for (let i = 0; i < 8; i += 1) {
+    const a = (i * Math.PI) / 4
+    const rad = i % 2 === 0 ? r : r * 0.28
+    const px = Math.cos(a) * rad
+    const py = Math.sin(a) * rad
+    if (i === 0) ctx.moveTo(px, py)
+    else ctx.lineTo(px, py)
+  }
+  ctx.closePath()
+  ctx.fillStyle = color
+  ctx.fill()
+  ctx.restore()
+}
+
+function IsometricMetropolisBoardCanvas({
+  board,
+  reducedMotion,
+}: {
+  board: BonusBoardState
+  reducedMotion: boolean
+}) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const boardRef = useRef<BonusBoardState>(board)
+  boardRef.current = board
+
   const orderedTiles = useMemo(
-    () => [...board.tiles].sort((a, b) => (a.gx + a.gy) - (b.gx + b.gy) || a.gx - b.gx),
+    () => [...board.tiles].sort((a, b) => a.gx + a.gy - (b.gx + b.gy) || a.gx - b.gx),
     [board.tiles],
   )
+  const orderedRef = useRef(orderedTiles)
+  orderedRef.current = orderedTiles
 
-  const activeTile = board.tiles[board.tokenPos]
-  const tokenPt = isoProject(activeTile.gx, activeTile.gy)
+  const tokenAnimRef = useRef({
+    fromX: isoProject(board.tiles[board.tokenPos].gx, board.tiles[board.tokenPos].gy).x,
+    fromY: isoProject(board.tiles[board.tokenPos].gx, board.tiles[board.tokenPos].gy).y,
+    toX: isoProject(board.tiles[board.tokenPos].gx, board.tiles[board.tokenPos].gy).x,
+    toY: isoProject(board.tiles[board.tokenPos].gx, board.tiles[board.tokenPos].gy).y,
+    curX: isoProject(board.tiles[board.tokenPos].gx, board.tiles[board.tokenPos].gy).x,
+    curY: isoProject(board.tiles[board.tokenPos].gx, board.tiles[board.tokenPos].gy).y,
+    moveStart: 0,
+    burstStart: 0,
+    lastPos: board.tokenPos,
+    lastRollsUsed: board.rollsUsed,
+    sparkles: [] as Array<{ x: number; y: number; born: number; vx: number; vy: number; gold: boolean }>,
+  })
 
-  const hw = 47 // diamond half-width
-  const hh = 25 // diamond half-height
-  const depth = 13 // 3D slab thickness
+  useEffect(() => {
+    const activeTile = board.tiles[board.tokenPos]
+    if (!activeTile) return
+    const nextPt = isoProject(activeTile.gx, activeTile.gy)
+    const anim = tokenAnimRef.current
+    const now = performance.now()
+    if (anim.lastPos !== board.tokenPos || anim.lastRollsUsed !== board.rollsUsed) {
+      anim.fromX = anim.curX
+      anim.fromY = anim.curY
+      anim.toX = nextPt.x
+      anim.toY = nextPt.y
+      anim.moveStart = now
+      anim.burstStart = now
+      anim.lastPos = board.tokenPos
+      anim.lastRollsUsed = board.rollsUsed
+    }
+  }, [board.tokenPos, board.rollsUsed, board.tiles])
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return undefined
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return undefined
+
+    let rafId: number | null = null
+    let cssW = 760
+    let cssH = 448
+
+    const syncSize = () => {
+      const rect = canvas.getBoundingClientRect()
+      cssW = rect.width > 16 ? rect.width : 760
+      cssH = rect.height > 16 ? rect.height : (cssW * 448) / 760
+      const dpr = Math.min(window.devicePixelRatio || 1, 2)
+      const bw = Math.max(1, Math.round(cssW * dpr))
+      const bh = Math.max(1, Math.round(cssH * dpr))
+      if (canvas.width !== bw || canvas.height !== bh) {
+        canvas.width = bw
+        canvas.height = bh
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    }
+
+    const hw = 47
+    const hh = 25
+    const depth = 13
+
+    const draw = (now: number) => {
+      const b = boardRef.current
+      const tiles = orderedRef.current
+      const anim = tokenAnimRef.current
+      const t = reducedMotion ? 0.5 : now * 0.001
+
+      const sx = cssW / 760
+      const sy = cssH / 448
+
+      ctx.save()
+      ctx.clearRect(0, 0, cssW, cssH)
+      ctx.scale(sx, sy)
+
+      // 1. Rotating Art-Deco Volumetric Searchlight Beams behind Central Skyline
+      ctx.save()
+      const beams = [
+        { ox: 305, oy: 230, baseA: -Math.PI * 0.62, amp: 0.28, speed: 0.55, color: '250, 204, 21' },
+        { ox: 380, oy: 222, baseA: -Math.PI * 0.5, amp: 0.24, speed: 0.42, color: '52, 211, 153' },
+        { ox: 455, oy: 230, baseA: -Math.PI * 0.38, amp: 0.28, speed: -0.5, color: '250, 204, 21' },
+      ]
+      for (const bm of beams) {
+        const ang = bm.baseA + Math.sin(t * bm.speed) * bm.amp
+        const len = 250
+        const spread = 0.14
+        const x1 = bm.ox + Math.cos(ang - spread) * len
+        const y1 = bm.oy + Math.sin(ang - spread) * len
+        const x2 = bm.ox + Math.cos(ang + spread) * len
+        const y2 = bm.oy + Math.sin(ang + spread) * len
+        const lg = ctx.createLinearGradient(bm.ox, bm.oy, (x1 + x2) * 0.5, (y1 + y2) * 0.5)
+        lg.addColorStop(0, `rgba(${bm.color}, 0.22)`)
+        lg.addColorStop(0.55, `rgba(${bm.color}, 0.07)`)
+        lg.addColorStop(1, `rgba(${bm.color}, 0)`)
+        fillIsoPoly(ctx, [
+          [bm.ox, bm.oy],
+          [x1, y1],
+          [x2, y2],
+        ])
+        ctx.fillStyle = lg
+        ctx.fill()
+      }
+      ctx.restore()
+
+      // 2. Central Courtyard Isometric Platform + Radial Skyline Glow
+      fillIsoPoly(ctx, [
+        [380, 98],
+        [615, 224],
+        [380, 350],
+        [145, 224],
+      ])
+      const courtGrad = ctx.createRadialGradient(380, 224, 18, 380, 224, 220)
+      courtGrad.addColorStop(0, '#0a3629')
+      courtGrad.addColorStop(0.6, '#05211a')
+      courtGrad.addColorStop(1, '#03130f')
+      ctx.fillStyle = courtGrad
+      ctx.fill()
+      ctx.lineWidth = 1.5
+      ctx.strokeStyle = 'rgba(245, 207, 107, 0.3)'
+      ctx.stroke()
+
+      // Glowing Skyline Atmosphere Pool
+      ctx.save()
+      ctx.translate(380, 224)
+      ctx.scale(1.85, 0.95)
+      const skyGlow = ctx.createRadialGradient(0, 0, 8, 0, 0, 100)
+      skyGlow.addColorStop(0, 'rgba(250, 204, 21, 0.32)')
+      skyGlow.addColorStop(0.55, 'rgba(16, 185, 129, 0.14)')
+      skyGlow.addColorStop(1, 'rgba(3, 11, 9, 0)')
+      ctx.fillStyle = skyGlow
+      ctx.beginPath()
+      ctx.arc(0, 0, 100, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.restore()
+
+      // 3. Dramatic 3D Art-Deco Central Golden Skyline Towers
+      const towerGold = ctx.createLinearGradient(354, 112, 380, 234)
+      towerGold.addColorStop(0, '#fef08a')
+      towerGold.addColorStop(0.55, '#d97706')
+      towerGold.addColorStop(1, '#451a03')
+
+      const towerEmerald = ctx.createLinearGradient(274, 170, 296, 234)
+      towerEmerald.addColorStop(0, '#34d399')
+      towerEmerald.addColorStop(0.6, '#047857')
+      towerEmerald.addColorStop(1, '#022c22')
+
+      // Back Emerald Towers
+      fillIsoPoly(ctx, [[315, 226], [315, 152], [337, 140], [337, 214]])
+      ctx.fillStyle = '#065f46'
+      ctx.fill()
+      ctx.strokeStyle = '#34d399'
+      ctx.lineWidth = 0.8
+      ctx.stroke()
+
+      fillIsoPoly(ctx, [[337, 214], [337, 140], [356, 150], [356, 224]])
+      ctx.fillStyle = '#022c22'
+      ctx.fill()
+      ctx.strokeStyle = '#10b981'
+      ctx.stroke()
+
+      fillIsoPoly(ctx, [[405, 214], [405, 146], [426, 136], [426, 204]])
+      ctx.fillStyle = '#065f46'
+      ctx.fill()
+      ctx.strokeStyle = '#34d399'
+      ctx.stroke()
+
+      fillIsoPoly(ctx, [[426, 204], [426, 136], [446, 148], [446, 216]])
+      ctx.fillStyle = '#022c22'
+      ctx.fill()
+      ctx.strokeStyle = '#10b981'
+      ctx.stroke()
+
+      // Grand Central Gold Empire Spire
+      fillIsoPoly(ctx, [[354, 234], [354, 126], [380, 112], [380, 220]])
+      ctx.fillStyle = towerGold
+      ctx.fill()
+      ctx.strokeStyle = '#fef08a'
+      ctx.lineWidth = 1.1
+      ctx.stroke()
+
+      fillIsoPoly(ctx, [[380, 220], [380, 112], [406, 126], [406, 234]])
+      ctx.fillStyle = '#78350f'
+      ctx.fill()
+      ctx.strokeStyle = '#f59e0b'
+      ctx.stroke()
+
+      // Spire Pyramid & Pulsing Golden Apex Beacon
+      fillIsoPoly(ctx, [[368, 118], [380, 80], [392, 118]])
+      ctx.fillStyle = '#fef08a'
+      ctx.fill()
+
+      const apexPulse = reducedMotion ? 1 : 0.72 + 0.35 * Math.sin(t * 4.5)
+      const apexGlow = ctx.createRadialGradient(380, 80, 1, 380, 80, 16 * apexPulse)
+      apexGlow.addColorStop(0, 'rgba(254, 249, 195, 0.95)')
+      apexGlow.addColorStop(0.5, 'rgba(250, 204, 21, 0.35)')
+      apexGlow.addColorStop(1, 'rgba(250, 204, 21, 0)')
+      ctx.fillStyle = apexGlow
+      ctx.beginPath()
+      ctx.arc(380, 80, 16 * apexPulse, 0, Math.PI * 2)
+      ctx.fill()
+
+      // Illuminated Art-Deco Windows (with subtle shimmer)
+      const winRows = [138, 152, 166, 180, 194]
+      for (let wi = 0; wi < winRows.length; wi += 1) {
+        const wy = winRows[wi]
+        const shimmer = reducedMotion ? 0.85 : 0.65 + 0.3 * Math.sin(t * 2.5 + wi * 1.1)
+        ctx.fillStyle = `rgba(254, 249, 195, ${shimmer.toFixed(3)})`
+        ctx.fillRect(362, wy, 4, 7)
+        ctx.fillRect(370, wy - 3, 4, 7)
+        ctx.fillStyle = `rgba(251, 191, 36, ${(shimmer * 0.78).toFixed(3)})`
+        ctx.fillRect(386, wy - 3, 4, 7)
+        ctx.fillRect(394, wy, 4, 7)
+      }
+
+      // Side Emerald Terraces
+      fillIsoPoly(ctx, [[274, 234], [274, 186], [296, 174], [296, 222]])
+      ctx.fillStyle = towerEmerald
+      ctx.fill()
+      ctx.strokeStyle = '#6ee7b7'
+      ctx.lineWidth = 0.8
+      ctx.stroke()
+      fillIsoPoly(ctx, [[296, 222], [296, 174], [316, 186], [316, 234]])
+      ctx.fillStyle = '#064e3b'
+      ctx.fill()
+
+      fillIsoPoly(ctx, [[444, 234], [444, 182], [466, 170], [466, 222]])
+      ctx.fillStyle = towerEmerald
+      ctx.fill()
+      ctx.strokeStyle = '#6ee7b7'
+      ctx.stroke()
+      fillIsoPoly(ctx, [[466, 222], [466, 170], [486, 182], [486, 234]])
+      ctx.fillStyle = '#064e3b'
+      ctx.fill()
+
+      // Central Floating Multiplier Crest Plaque
+      ctx.save()
+      ctx.translate(380, 260)
+      drawRoundedBox(ctx, -94, -23, 188, 48, 12)
+      ctx.fillStyle = 'rgba(2, 18, 13, 0.9)'
+      ctx.fill()
+      ctx.lineWidth = 1.9
+      ctx.strokeStyle = '#f5cf6b'
+      ctx.stroke()
+
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillStyle = '#a7f3d0'
+      ctx.font = '800 9px ui-sans-serif, system-ui, sans-serif'
+      ctx.fillText('TOTAL BONUS MULTIPLIER', 0, -9)
+      ctx.fillStyle = '#fef08a'
+      ctx.font = '900 20px ui-sans-serif, system-ui, sans-serif'
+      ctx.fillText(`${b.totalMult.toLocaleString('en-US')}×`, 0, 11)
+      ctx.restore()
+
+      // 4. 24 Painter's-Sorted 3D Extruded Beveled Property Slabs
+      const visitedSet = new Set(b.visitedTrail)
+      for (let i = 0; i < tiles.length; i += 1) {
+        const tile = tiles[i]
+        const pt = isoProject(tile.gx, tile.gy)
+        const isCurrent = b.tokenPos === tile.index
+        const isTrail = visitedSet.has(tile.index)
+        const isCorner =
+          tile.kind === 'go' ||
+          tile.kind === 'jail' ||
+          tile.kind === 'parking' ||
+          tile.kind === 'go-to-jail'
+
+        const lift = isCurrent ? (reducedMotion ? -3 : -3.5 - Math.sin(t * 4) * 1.2) : 0
+        const x = pt.x
+        const y = pt.y + lift
+
+        // Extruded 3D Left Wall
+        fillIsoPoly(ctx, [
+          [x - hw, y],
+          [x, y + hh],
+          [x, y + hh + depth],
+          [x - hw, y + depth],
+        ])
+        ctx.fillStyle = isCurrent ? '#0f766e' : isTrail ? '#072b22' : '#051511'
+        ctx.fill()
+        ctx.strokeStyle = 'rgba(255,255,255,0.1)'
+        ctx.lineWidth = 0.75
+        ctx.stroke()
+
+        // Extruded 3D Right Wall
+        fillIsoPoly(ctx, [
+          [x + hw, y],
+          [x, y + hh],
+          [x, y + hh + depth],
+          [x + hw, y + depth],
+        ])
+        ctx.fillStyle = isCurrent ? '#115e59' : isTrail ? '#041d17' : '#020b08'
+        ctx.fill()
+        ctx.strokeStyle = 'rgba(255,255,255,0.08)'
+        ctx.stroke()
+
+        // Top Diamond Face with subtle directional sheen
+        fillIsoPoly(ctx, [
+          [x, y - hh],
+          [x + hw, y],
+          [x, y + hh],
+          [x - hw, y],
+        ])
+        const topGrad = ctx.createLinearGradient(x - hw, y - hh, x + hw, y + hh)
+        if (isCurrent) {
+          topGrad.addColorStop(0, '#16655c')
+          topGrad.addColorStop(1, '#0c3b36')
+        } else if (isCorner) {
+          topGrad.addColorStop(0, '#2a2442')
+          topGrad.addColorStop(1, '#151224')
+        } else if (tile.kind === 'tax') {
+          topGrad.addColorStop(0, '#3f101d')
+          topGrad.addColorStop(1, '#20070e')
+        } else if (tile.kind === 'chance') {
+          topGrad.addColorStop(0, '#42200a')
+          topGrad.addColorStop(1, '#220f04')
+        } else if (tile.kind === 'vault') {
+          topGrad.addColorStop(0, '#0f2b4a')
+          topGrad.addColorStop(1, '#081729')
+        } else {
+          topGrad.addColorStop(0, '#102d26')
+          topGrad.addColorStop(1, '#071713')
+        }
+        ctx.fillStyle = topGrad
+        ctx.fill()
+        ctx.lineWidth = isCurrent ? 2.5 : isTrail ? 1.7 : 1.15
+        ctx.strokeStyle = isCurrent
+          ? '#fef08a'
+          : isTrail
+            ? '#34d399'
+            : `${tile.districtColor}bb`
+        ctx.stroke()
+
+        // District Header Bevel Stripe near top vertex
+        fillIsoPoly(ctx, [
+          [x, y - hh + 2],
+          [x + hw * 0.56, y - hh * 0.44 + 2],
+          [x, y - hh * 0.12],
+          [x - hw * 0.56, y - hh * 0.44 + 2],
+        ])
+        ctx.save()
+        ctx.globalAlpha = tile.kind === 'property' || isCorner ? 0.94 : 0.76
+        ctx.fillStyle = tile.districtColor
+        ctx.fill()
+        ctx.restore()
+
+        // 3D Architectural House / Hotel Glow Indicators
+        if (tile.hotel) {
+          const hy = y - hh - 4
+          const hGlow = ctx.createRadialGradient(x, hy - 4, 1, x, hy - 4, 16)
+          hGlow.addColorStop(0, 'rgba(250, 204, 21, 0.72)')
+          hGlow.addColorStop(1, 'rgba(250, 204, 21, 0)')
+          ctx.fillStyle = hGlow
+          ctx.beginPath()
+          ctx.arc(x, hy - 4, 16, 0, Math.PI * 2)
+          ctx.fill()
+
+          drawRoundedBox(ctx, x - 7, hy - 8, 14, 10, 2)
+          ctx.fillStyle = '#facc15'
+          ctx.fill()
+          ctx.lineWidth = 1
+          ctx.strokeStyle = '#fef9c3'
+          ctx.stroke()
+
+          fillIsoPoly(ctx, [[x - 8.5, hy - 8], [x, hy - 14], [x + 8.5, hy - 8]])
+          ctx.fillStyle = '#f59e0b'
+          ctx.fill()
+
+          ctx.textAlign = 'center'
+          ctx.textBaseline = 'middle'
+          ctx.fillStyle = '#1e1b04'
+          ctx.font = '900 7px ui-sans-serif, system-ui, sans-serif'
+          ctx.fillText('H', x, hy - 2.5)
+        } else if (tile.houses > 0) {
+          const hy = y - hh - 3
+          const hGlow = ctx.createRadialGradient(x, hy - 2, 1, x, hy - 2, 14)
+          hGlow.addColorStop(0, 'rgba(52, 211, 153, 0.55)')
+          hGlow.addColorStop(1, 'rgba(52, 211, 153, 0)')
+          ctx.fillStyle = hGlow
+          ctx.beginPath()
+          ctx.arc(x, hy - 2, 14, 0, Math.PI * 2)
+          ctx.fill()
+
+          for (let hi = 0; hi < tile.houses; hi += 1) {
+            const ox = x + (hi - (tile.houses - 1) / 2) * 9
+            drawRoundedBox(ctx, ox - 3.5, hy - 5, 7, 6, 1)
+            ctx.fillStyle = '#10b981'
+            ctx.fill()
+            ctx.lineWidth = 0.7
+            ctx.strokeStyle = '#a7f3d0'
+            ctx.stroke()
+
+            fillIsoPoly(ctx, [[ox - 4.2, hy - 5], [ox, hy - 8.8], [ox + 4.2, hy - 5]])
+            ctx.fillStyle = '#34d399'
+            ctx.fill()
+          }
+        }
+
+        // Crisp Tile Short Name + Live Multiplier Value
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'middle'
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.65)'
+        ctx.font = `900 ${isCorner ? 8.5 : 7.6}px ui-sans-serif, system-ui, sans-serif`
+        ctx.fillText(tile.shortName, x, y - 0.5)
+        ctx.fillStyle = isCorner ? '#fef08a' : '#f1f5f9'
+        ctx.fillText(tile.shortName, x, y - 1.5)
+
+        if (tile.kind === 'property') {
+          ctx.font = '900 10.6px ui-sans-serif, system-ui, sans-serif'
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.72)'
+          ctx.fillText(`${tile.currentMult}×`, x, y + 11.8)
+          ctx.fillStyle = tile.hotel ? '#fde047' : tile.houses > 0 ? '#6ee7b7' : '#fbbf24'
+          ctx.fillText(`${tile.currentMult}×`, x, y + 10.8)
+        } else if (tile.kind === 'parking') {
+          ctx.font = '900 9.5px ui-sans-serif, system-ui, sans-serif'
+          ctx.fillStyle = '#86efac'
+          ctx.fillText(`+${Math.round(tile.baseMult * Math.pow(2, b.goPasses))}×`, x, y + 11)
+        } else if (tile.kind === 'go' && b.goPasses > 0) {
+          ctx.font = '900 8.5px ui-sans-serif, system-ui, sans-serif'
+          ctx.fillStyle = '#fde047'
+          ctx.fillText(`×${Math.pow(2, b.goPasses)} ACTIVE`, x, y + 11)
+        }
+      }
+
+      // 5. Smooth Gliding Animated Golden Tycoon Pawn + Zoom Ring + Floating Sparkle Trail
+      const activeTile = b.tiles[b.tokenPos]
+      const targetPt = isoProject(activeTile.gx, activeTile.gy)
+      const moveDur = reducedMotion ? 1 : 270
+      const moveRaw = Math.min(1, Math.max(0, (now - anim.moveStart) / moveDur))
+      const moveEase = 1 - Math.pow(1 - moveRaw, 3)
+      const hopArc = reducedMotion ? 0 : -Math.sin(moveRaw * Math.PI) * 20
+      anim.curX = anim.fromX + (anim.toX - anim.fromX) * moveEase
+      anim.curY = anim.fromY + (anim.toY - anim.fromY) * moveEase
+
+      // Emit floating sparkle trail motes while gliding (deterministic!)
+      if (!reducedMotion && moveRaw < 0.96) {
+        const idxSeed = anim.sparkles.length
+        const lastS = anim.sparkles[anim.sparkles.length - 1]
+        if (!lastS || now - lastS.born > 28) {
+          anim.sparkles.push({
+            x: anim.curX + Math.sin(now * 0.03 + idxSeed) * 8,
+            y: anim.curY + hopArc - 10 + Math.cos(now * 0.025 + idxSeed) * 5,
+            born: now,
+            vx: Math.sin(idxSeed * 2.1) * 0.018,
+            vy: -0.025 - (idxSeed % 3) * 0.008,
+            gold: idxSeed % 2 === 0,
+          })
+          if (anim.sparkles.length > 22) anim.sparkles.shift()
+        }
+      }
+
+      // Landing Highlight Zoom Ring on Currently Landed Isometric Tile
+      const pulseScale = reducedMotion ? 1.04 : 1.03 + 0.08 * Math.sin(t * 4.4)
+      ctx.save()
+      ctx.translate(targetPt.x, targetPt.y - 3)
+      ctx.scale(pulseScale, pulseScale)
+      fillIsoPoly(ctx, [[0, -hh], [hw, 0], [0, hh], [-hw, 0]])
+      ctx.fillStyle = 'rgba(254, 240, 138, 0.09)'
+      ctx.fill()
+      ctx.lineWidth = 2.5
+      ctx.strokeStyle = 'rgba(253, 224, 71, 0.85)'
+      ctx.stroke()
+      ctx.restore()
+
+      // Expanding emerald shockwave diamond burst on landing
+      const burstAge = (now - anim.burstStart) / 720
+      if (!reducedMotion && burstAge >= 0 && burstAge < 1) {
+        const bScale = 0.95 + burstAge * 0.45
+        ctx.save()
+        ctx.translate(targetPt.x, targetPt.y - 3)
+        ctx.scale(bScale, bScale)
+        fillIsoPoly(ctx, [[0, -hh], [hw, 0], [0, hh], [-hw, 0]])
+        ctx.lineWidth = 2.4 * (1 - burstAge) + 0.6
+        ctx.strokeStyle = `rgba(52, 211, 153, ${(1 - burstAge).toFixed(3)})`
+        ctx.stroke()
+        ctx.restore()
+      }
+
+      // Render Floating Sparkle Trail Motes
+      for (let s = anim.sparkles.length - 1; s >= 0; s -= 1) {
+        const sp = anim.sparkles[s]
+        const age = (now - sp.born) / 680
+        if (age >= 1) {
+          anim.sparkles.splice(s, 1)
+          continue
+        }
+        const inv = 1 - age
+        const sxPos = sp.x + sp.vx * (now - sp.born)
+        const syPos = sp.y + sp.vy * (now - sp.born)
+        drawGoldSparkle(
+          ctx,
+          sxPos,
+          syPos,
+          (4.6 + (s % 2) * 2.2) * inv,
+          t * 3 + s,
+          sp.gold
+            ? `rgba(254, 240, 138, ${(inv * 0.92).toFixed(3)})`
+            : `rgba(110, 231, 183, ${(inv * 0.92).toFixed(3)})`,
+        )
+      }
+
+      // Orbiting ambient sparkle pair around the landed golden pawn
+      if (!reducedMotion) {
+        for (let k = 0; k < 2; k += 1) {
+          const oa = t * 2.6 + k * Math.PI
+          const ox = anim.curX + Math.cos(oa) * 20
+          const oy = anim.curY - 18 + Math.sin(oa) * 9 + hopArc
+          drawGoldSparkle(ctx, ox, oy, 4.2, oa, k === 0 ? 'rgba(254, 240, 138, 0.85)' : 'rgba(52, 211, 153, 0.85)')
+        }
+      }
+
+      // Sculpted 3D Golden Art-Deco Tycoon Pawn
+      const px = anim.curX
+      const py = anim.curY - 16 + hopArc
+
+      // Ground Halo & Shadow (stays grounded on tile plane)
+      ctx.save()
+      ctx.translate(anim.curX, anim.curY + 2)
+      ctx.scale(1, 0.5)
+      const pawnHalo = ctx.createRadialGradient(0, 0, 2, 0, 0, 22)
+      pawnHalo.addColorStop(0, 'rgba(250, 204, 21, 0.45)')
+      pawnHalo.addColorStop(1, 'rgba(250, 204, 21, 0)')
+      ctx.fillStyle = pawnHalo
+      ctx.beginPath()
+      ctx.arc(0, 0, 22, 0, Math.PI * 2)
+      ctx.fill()
+
+      ctx.beginPath()
+      ctx.arc(0, 0, Math.max(6, 11 + hopArc * 0.15), 0, Math.PI * 2)
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.52)'
+      ctx.fill()
+      ctx.restore()
+
+      // Pawn Crown / Top-Hat Body
+      ctx.save()
+      ctx.translate(px, py)
+      const pawnGrad = ctx.createLinearGradient(-12, -14, 12, 16)
+      pawnGrad.addColorStop(0, '#fef9c3')
+      pawnGrad.addColorStop(0.45, '#facc15')
+      pawnGrad.addColorStop(1, '#92400e')
+
+      fillIsoPoly(ctx, [[-11, 14], [-8, -2], [8, -2], [11, 14]])
+      ctx.fillStyle = pawnGrad
+      ctx.fill()
+      ctx.lineWidth = 1.5
+      ctx.strokeStyle = '#fef9c3'
+      ctx.stroke()
+
+      drawRoundedBox(ctx, -14, 12, 28, 4.8, 2.2)
+      ctx.fillStyle = '#facc15'
+      ctx.fill()
+      ctx.lineWidth = 1.1
+      ctx.strokeStyle = '#fef9c3'
+      ctx.stroke()
+
+      ctx.beginPath()
+      ctx.arc(0, -7, 7.6, 0, Math.PI * 2)
+      ctx.fillStyle = '#fef08a'
+      ctx.fill()
+      ctx.lineWidth = 1.8
+      ctx.strokeStyle = '#b45309'
+      ctx.stroke()
+
+      // Glowing Emerald Jewel Centerpiece
+      ctx.beginPath()
+      ctx.arc(0, -7, 3.2, 0, Math.PI * 2)
+      ctx.fillStyle = '#10b981'
+      ctx.fill()
+      ctx.beginPath()
+      ctx.arc(-1, -8.1, 1.1, 0, Math.PI * 2)
+      ctx.fillStyle = '#ffffff'
+      ctx.fill()
+      ctx.restore()
+
+      ctx.restore()
+
+      if (!reducedMotion) {
+        rafId = window.requestAnimationFrame(draw)
+      }
+    }
+
+    syncSize()
+    draw(performance.now())
+
+    const ro = new ResizeObserver(() => {
+      syncSize()
+      if (reducedMotion) draw(performance.now())
+    })
+    ro.observe(canvas)
+
+    return () => {
+      ro.disconnect()
+      if (rafId !== null) window.cancelAnimationFrame(rafId)
+    }
+  }, [reducedMotion, board.tokenPos, board.totalMult, board.goPasses, board.rollsUsed, orderedTiles])
 
   return (
+    <canvas
+      ref={canvasRef}
+      role="img"
+      aria-label="Isometric 3D Metropolis 24-tile property bonus board"
+      className="block aspect-[760/448] w-full select-none"
+    />
+  )
+}
+
+function IsometricMetropolisBoard({
+  board,
+  reducedMotion = false,
+}: {
+  board: BonusBoardState
+  reducedMotion?: boolean
+}) {
+  return (
     <div className="relative w-full overflow-hidden rounded-2xl border border-amber-400/35 bg-[radial-gradient(circle_at_50%_38%,rgba(16,185,129,0.18),transparent_65%),linear-gradient(180deg,#061914_0%,#030b09_100%)] p-2 shadow-[0_0_40px_rgba(16,185,129,0.16)]">
-      <svg
-        viewBox="0 0 760 448"
-        className="h-auto w-full select-none"
-        aria-label="Isometric 3D Metropolis 24-tile property bonus board"
-      >
-        <defs>
-          <radialGradient id="metro-skyline-glow" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor="rgba(250, 204, 21, 0.30)" />
-            <stop offset="60%" stopColor="rgba(16, 185, 129, 0.12)" />
-            <stop offset="100%" stopColor="rgba(3, 11, 9, 0)" />
-          </radialGradient>
-          <linearGradient id="tower-gold" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#fef08a" />
-            <stop offset="55%" stopColor="#d97706" />
-            <stop offset="100%" stopColor="#451a03" />
-          </linearGradient>
-          <linearGradient id="tower-emerald" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#34d399" />
-            <stop offset="60%" stopColor="#047857" />
-            <stop offset="100%" stopColor="#022c22" />
-          </linearGradient>
-        </defs>
-
-        {/* Central Courtyard Floor Platform */}
-        <polygon
-          points="380,98 615,224 380,350 145,224"
-          fill="#05211a"
-          stroke="rgba(245, 207, 107, 0.25)"
-          strokeWidth="1.5"
-        />
-        <ellipse cx="380" cy="224" rx="175" ry="92" fill="url(#metro-skyline-glow)" />
-
-        {/* Central 3D Art Deco Metropolis Skyline Silhouette */}
-        <g opacity="0.92">
-          {/* Back Emerald Towers */}
-          <polygon points="315,226 315,152 337,140 337,214" fill="#065f46" stroke="#34d399" strokeWidth="0.8" />
-          <polygon points="337,214 337,140 356,150 356,224" fill="#022c22" stroke="#10b981" strokeWidth="0.8" />
-          <polygon points="405,214 405,146 426,136 426,204" fill="#065f46" stroke="#34d399" strokeWidth="0.8" />
-          <polygon points="426,204 426,136 446,148 446,216" fill="#022c22" stroke="#10b981" strokeWidth="0.8" />
-          {/* Grand Central Gold Empire Spire */}
-          <polygon points="354,234 354,126 380,112 380,220" fill="url(#tower-gold)" stroke="#fef08a" strokeWidth="1" />
-          <polygon points="380,220 380,112 406,126 406,234" fill="#78350f" stroke="#f59e0b" strokeWidth="1" />
-          <polygon points="368,118 380,82 392,118" fill="#fef08a" />
-          {/* Lit Art Deco Windows */}
-          {[138, 152, 166, 180, 194].map((wy) => (
-            <g key={wy}>
-              <rect x="362" y={wy} width="4" height="7" rx="1" fill="#fef9c3" opacity="0.85" />
-              <rect x="370" y={wy - 3} width="4" height="7" rx="1" fill="#fef9c3" opacity="0.85" />
-              <rect x="386" y={wy - 3} width="4" height="7" rx="1" fill="#fbbf24" opacity="0.65" />
-              <rect x="394" y={wy} width="4" height="7" rx="1" fill="#fbbf24" opacity="0.65" />
-            </g>
-          ))}
-          {/* Side Emerald Terraces */}
-          <polygon points="274,234 274,186 296,174 296,222" fill="url(#tower-emerald)" stroke="#6ee7b7" strokeWidth="0.8" />
-          <polygon points="296,222 296,174 316,186 316,234" fill="#064e3b" />
-          <polygon points="444,234 444,182 466,170 466,222" fill="url(#tower-emerald)" stroke="#6ee7b7" strokeWidth="0.8" />
-          <polygon points="466,222 466,170 486,182 486,234" fill="#064e3b" />
-        </g>
-
-        {/* Central Floating Multiplier Crest */}
-        <g transform="translate(380, 260)">
-          <rect
-            x="-92"
-            y="-22"
-            width="184"
-            height="46"
-            rx="12"
-            fill="rgba(2, 18, 13, 0.88)"
-            stroke="#f5cf6b"
-            strokeWidth="1.8"
-          />
-          <text
-            x="0"
-            y="-6"
-            textAnchor="middle"
-            fill="#a7f3d0"
-            fontSize="9"
-            fontWeight="800"
-            letterSpacing="1.6"
-          >
-            TOTAL BONUS MULTIPLIER
-          </text>
-          <text
-            x="0"
-            y="16"
-            textAnchor="middle"
-            fill="#fef08a"
-            fontSize="20"
-            fontWeight="900"
-          >
-            {board.totalMult.toLocaleString('en-US')}×
-          </text>
-        </g>
-
-        {/* 24 Extruded 3D Isometric Perimeter Tiles */}
-        {orderedTiles.map((tile) => {
-          const { x, y } = isoProject(tile.gx, tile.gy)
-          const isCurrent = board.tokenPos === tile.index
-          const isTrail = board.visitedTrail.includes(tile.index)
-          const isCorner =
-            tile.kind === 'go' ||
-            tile.kind === 'jail' ||
-            tile.kind === 'parking' ||
-            tile.kind === 'go-to-jail'
-
-          const topPts = `${x},${y - hh} ${x + hw},${y} ${x},${y + hh} ${x - hw},${y}`
-          const leftWall = `${x - hw},${y} ${x},${y + hh} ${x},${y + hh + depth} ${x - hw},${y + depth}`
-          const rightWall = `${x + hw},${y} ${x},${y + hh} ${x},${y + hh + depth} ${x + hw},${y + depth}`
-
-          const topFill = isCurrent
-            ? '#134e4a'
-            : isCorner
-              ? '#1e1b2e'
-              : tile.kind === 'tax'
-                ? '#2c0b14'
-                : tile.kind === 'chance'
-                  ? '#2e1607'
-                  : tile.kind === 'vault'
-                    ? '#0b1e33'
-                    : '#0b1f1a'
-
-          return (
-            <motion.g
-              key={tile.index}
-              animate={{ y: isCurrent ? -3 : 0 }}
-              transition={{ type: 'spring', stiffness: 320, damping: 24 }}
-            >
-              {/* 3D Slab Sides */}
-              <polygon
-                points={leftWall}
-                fill={isCurrent ? '#0f766e' : '#05120f'}
-                stroke="rgba(255,255,255,0.08)"
-                strokeWidth="0.7"
-              />
-              <polygon
-                points={rightWall}
-                fill={isCurrent ? '#115e59' : '#020907'}
-                stroke="rgba(255,255,255,0.08)"
-                strokeWidth="0.7"
-              />
-
-              {/* Top Diamond Face */}
-              <polygon
-                points={topPts}
-                fill={topFill}
-                stroke={
-                  isCurrent
-                    ? '#fef08a'
-                    : isTrail
-                      ? '#34d399'
-                      : `${tile.districtColor}aa`
-                }
-                strokeWidth={isCurrent ? 2.6 : isTrail ? 1.8 : 1.15}
-              />
-
-              {/* District Header Stripe near top vertex */}
-              <polygon
-                points={`${x},${y - hh + 2} ${x + hw * 0.56},${y - hh * 0.44 + 2} ${x},${y - hh * 0.12} ${x - hw * 0.56},${y - hh * 0.44 + 2}`}
-                fill={tile.districtColor}
-                opacity={tile.kind === 'property' || isCorner ? 0.92 : 0.72}
-              />
-
-              {/* House / Hotel 3D Architectural Badges on Upgraded Estates */}
-              {tile.hotel ? (
-                <g transform={`translate(${x}, ${y - hh - 4})`}>
-                  <rect x="-7" y="-8" width="14" height="10" rx="2" fill="#facc15" stroke="#fef9c3" strokeWidth="1" />
-                  <polygon points="-8,-8 0,-13 8,-8" fill="#f59e0b" />
-                  <text x="0" y="0" textAnchor="middle" fill="#1e1b04" fontSize="6.5" fontWeight="900">
-                    H
-                  </text>
-                </g>
-              ) : tile.houses > 0 ? (
-                <g transform={`translate(${x}, ${y - hh - 3})`}>
-                  {Array.from({ length: tile.houses }).map((_, hi) => {
-                    const ox = (hi - (tile.houses - 1) / 2) * 9
-                    return (
-                      <g key={hi} transform={`translate(${ox}, 0)`}>
-                        <rect x="-3.5" y="-5" width="7" height="6" rx="1" fill="#10b981" stroke="#a7f3d0" strokeWidth="0.7" />
-                        <polygon points="-4,-5 0,-8.5 4,-5" fill="#34d399" />
-                      </g>
-                    )
-                  })}
-                </g>
-              ) : null}
-
-              {/* Tile Short Label */}
-              <text
-                x={x}
-                y={y - 1}
-                textAnchor="middle"
-                fill={isCorner ? '#fef08a' : '#e2e8f0'}
-                fontSize={isCorner ? '8.5' : '7.5'}
-                fontWeight="900"
-              >
-                {tile.shortName}
-              </text>
-
-              {/* Live Multiplier Value */}
-              {tile.kind === 'property' && (
-                <text
-                  x={x}
-                  y={y + 12}
-                  textAnchor="middle"
-                  fill={tile.hotel ? '#fde047' : tile.houses > 0 ? '#6ee7b7' : '#fbbf24'}
-                  fontSize="10.5"
-                  fontWeight="900"
-                >
-                  {tile.currentMult}×
-                </text>
-              )}
-              {tile.kind === 'parking' && (
-                <text x={x} y={y + 12} textAnchor="middle" fill="#86efac" fontSize="9.5" fontWeight="900">
-                  +{Math.round(tile.baseMult * Math.pow(2, board.goPasses))}×
-                </text>
-              )}
-              {tile.kind === 'go' && board.goPasses > 0 && (
-                <text x={x} y={y + 12} textAnchor="middle" fill="#fde047" fontSize="8.5" fontWeight="900">
-                  ×{Math.pow(2, board.goPasses)} ACTIVE
-                </text>
-              )}
-            </motion.g>
-          )
-        })}
-
-        {/* Glowing Highlight Zoom Ring on Currently Landed Isometric 3D Property Tile */}
-        <g transform={`translate(${tokenPt.x}, ${tokenPt.y - 3})`} className="pointer-events-none">
-          <ellipse cx="0" cy="0" rx={hw * 1.18} ry={hh * 1.24} fill="rgba(250, 204, 21, 0.16)" />
-          <motion.polygon
-            key={`zoom-burst-${board.tokenPos}-${board.rollsUsed}`}
-            points={`0,${-hh} ${hw},0 0,${hh} ${-hw},0`}
-            fill="none"
-            stroke="#34d399"
-            strokeWidth="2.4"
-            initial={{ scale: 0.92, opacity: 0.95 }}
-            animate={{ scale: 1.38, opacity: 0 }}
-            transition={{ duration: 0.72, ease: 'easeOut' }}
-          />
-          <motion.polygon
-            points={`0,${-hh} ${hw},0 0,${hh} ${-hw},0`}
-            fill="rgba(254, 240, 138, 0.08)"
-            stroke="#fde047"
-            strokeWidth="2.6"
-            animate={{ scale: [1.02, 1.14, 1.02], opacity: [0.95, 0.45, 0.95] }}
-            transition={{ duration: 1.45, repeat: Infinity, ease: 'easeInOut' }}
-          />
-        </g>
-
-        {/* Animated Golden Tycoon Pawn Token */}
-        <motion.g
-          animate={{ x: tokenPt.x, y: tokenPt.y - 16 }}
-          transition={{ type: 'spring', stiffness: 360, damping: 24 }}
-        >
-          {/* Glowing Golden Halo */}
-          <ellipse cx="0" cy="18" rx="18" ry="9" fill="rgba(250, 204, 21, 0.34)" />
-          <ellipse cx="0" cy="18" rx="11" ry="5.5" fill="rgba(0,0,0,0.5)" />
-          {/* Golden Art Deco Crown / Top-Hat Pawn */}
-          <path
-            d="M -11 14 L -8 -2 L 8 -2 L 11 14 Z"
-            fill="url(#tower-gold)"
-            stroke="#fef9c3"
-            strokeWidth="1.5"
-          />
-          <rect x="-14" y="12" width="28" height="4.5" rx="2" fill="#facc15" stroke="#fef9c3" strokeWidth="1" />
-          <circle cx="0" cy="-7" r="7.5" fill="#fef08a" stroke="#b45309" strokeWidth="1.8" />
-          <circle cx="0" cy="-7" r="3" fill="#10b981" />
-        </motion.g>
-      </svg>
+      <IsometricMetropolisBoardCanvas board={board} reducedMotion={reducedMotion} />
 
       {/* Live Top-Left / Top-Right Floating HUD Chips over Board */}
       <div className="pointer-events-none absolute left-3 top-3 flex flex-wrap items-center gap-1.5">
@@ -2449,7 +2823,7 @@ export function MetropolisTycoonGame() {
             >
               {/* Left 8 Cols: Isometric 3D 24-Tile City Board */}
               <div className="min-w-0 lg:col-span-8">
-                <IsometricMetropolisBoard board={bonusBoard} />
+                <IsometricMetropolisBoard board={bonusBoard} reducedMotion={reducedMotion} />
               </div>
 
               {/* Right 4 Cols: Twin Ruby Dice Console, Active Card, Roll Log & Final Banner */}
@@ -2483,6 +2857,7 @@ export function MetropolisTycoonGame() {
                         rolling={bonusBoard.diceRolling}
                         index={0}
                         rollSeq={bonusBoard.rollsUsed}
+                        reducedMotion={reducedMotion}
                       />
                       <div className="text-center">
                         <span className="block text-[9px] font-bold uppercase tracking-wider text-slate-400">
@@ -2502,6 +2877,7 @@ export function MetropolisTycoonGame() {
                         rolling={bonusBoard.diceRolling}
                         index={1}
                         rollSeq={bonusBoard.rollsUsed}
+                        reducedMotion={reducedMotion}
                       />
                     </div>
 

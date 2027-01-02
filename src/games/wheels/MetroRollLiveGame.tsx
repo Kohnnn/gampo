@@ -29,6 +29,7 @@ import type { BetResult, FairnessReceipt, GameSlug } from '../../core/types'
 import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { useWalletStore, walletStore } from '../../core/walletStore'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { CanvasCasinoDie } from '../../ui/CanvasCasinoDie'
 import { Live2DTableHost, type TableHostMood } from '../../ui/Live2DTableHost'
 
 // ---------------------------------------------------------------------------
@@ -537,62 +538,50 @@ function drawNeonMoneyWheel(
 // Twin Neon Dice SVG Component
 // ---------------------------------------------------------------------------
 
-const PIP_MAP: Record<number, Array<[number, number]>> = {
-  1: [[28, 28]],
-  2: [[16, 16], [40, 40]],
-  3: [[16, 16], [28, 28], [40, 40]],
-  4: [[16, 16], [40, 16], [16, 40], [40, 40]],
-  5: [[16, 16], [40, 16], [28, 28], [16, 40], [40, 40]],
-  6: [[16, 15], [40, 15], [16, 28], [40, 28], [16, 41], [40, 41]],
-}
-
 function NeonDie({
   value,
   rolling,
   index,
   rollSeq,
+  reducedMotion = false,
 }: {
   value: number
   rolling: boolean
   index: number
   rollSeq: number
+  reducedMotion?: boolean
 }) {
-  const pips = PIP_MAP[value] ?? PIP_MAP[1]
   const dir = index === 0 ? 1 : -1
   return (
     <motion.div
       key={`die-${index}-${rollSeq}-${rolling ? 'r' : 's'}`}
-      initial={rolling ? { rotate: 0, scale: 1 } : { scale: 1.12, rotate: dir * 12 }}
+      initial={
+        reducedMotion
+          ? { scale: 1 }
+          : rolling
+            ? { rotate: 0, scale: 1 }
+            : { scale: 1.12, rotate: dir * 10 }
+      }
       animate={
-        rolling
-          ? { rotate: [0, dir * 180, dir * 360], y: [0, -14, 0], scale: [1, 1.12, 1] }
-          : { rotate: 0, y: 0, scale: 1 }
+        reducedMotion
+          ? { scale: 1 }
+          : rolling
+            ? { rotate: [0, dir * 160, dir * 360], y: [0, -12, 0], scale: [1, 1.12, 1] }
+            : { rotate: 0, y: 0, scale: 1 }
       }
       transition={rolling ? { duration: 0.55, ease: 'easeOut' } : { type: 'spring', stiffness: 360, damping: 20 }}
-      className="h-12 w-12 shrink-0 sm:h-14 sm:w-14"
+      className="h-14 w-14 shrink-0 sm:h-16 sm:w-16"
     >
-      <svg viewBox="0 0 64 64" className="h-full w-full drop-shadow-[0_0_14px_rgba(34,211,238,0.65)]">
-        <defs>
-          <linearGradient id={`neon-die-${index}`} x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor={index === 0 ? '#22d3ee' : '#f472b6'} />
-            <stop offset="100%" stopColor={index === 0 ? '#0369a1' : '#9d174d'} />
-          </linearGradient>
-        </defs>
-        <rect x="6" y="7" width="52" height="52" rx="12" fill="#020617" />
-        <rect
-          x="4"
-          y="4"
-          width="52"
-          height="52"
-          rx="12"
-          fill={`url(#neon-die-${index})`}
-          stroke="#e0f2fe"
-          strokeWidth="2"
-        />
-        {pips.map(([px, py], i) => (
-          <circle key={i} cx={px + 2} cy={py + 2} r="4.5" fill="#fef9c3" />
-        ))}
-      </svg>
+      <CanvasCasinoDie
+        value={value}
+        rolling={rolling}
+        variant={index === 0 ? 'sapphire' : 'ruby'}
+        accentHex={index === 0 ? '#22d3ee' : '#f472b6'}
+        active={true}
+        reducedMotion={reducedMotion}
+        className="h-full w-full"
+        ariaLabel={`Neon die ${index + 1}: ${value}`}
+      />
     </motion.div>
   )
 }
@@ -689,8 +678,20 @@ function NeonCityPropertyBoard({
 
                   {/* Twin Neon Dice Stage */}
                   <div className="my-1.5 flex items-center justify-center gap-3 sm:gap-4">
-                    <NeonDie value={board.dice[0]} rolling={board.diceRolling} index={0} rollSeq={board.rollSeq} />
-                    <NeonDie value={board.dice[1]} rolling={board.diceRolling} index={1} rollSeq={board.rollSeq} />
+                    <NeonDie
+                      value={board.dice[0]}
+                      rolling={board.diceRolling}
+                      index={0}
+                      rollSeq={board.rollSeq}
+                      reducedMotion={reducedMotion}
+                    />
+                    <NeonDie
+                      value={board.dice[1]}
+                      rolling={board.diceRolling}
+                      index={1}
+                      rollSeq={board.rollSeq}
+                      reducedMotion={reducedMotion}
+                    />
                   </div>
 
                   {/* Action / Status Banner */}

@@ -384,8 +384,37 @@ export function evaluateDerbyTicket(
 }
 
 // ---------------------------------------------------------------------------
-// High-DPI 60fps Canvas Cyber Horse Racing Renderer Helpers
+// High-DPI 60fps Canvas Broadcast Cyber-Turf Stadium & Sculpted Cyber-Steeds
 // ---------------------------------------------------------------------------
+
+const STADIUM_BACKDROP_SRC = '/assets/games/covers/derby-live.webp'
+
+let cachedStadiumBackdrop: HTMLImageElement | null = null
+let stadiumBackdropLoaded = false
+const stadiumBackdropCallbacks = new Set<() => void>()
+
+function getStadiumBackdrop(onReady?: () => void): HTMLImageElement | null {
+  if (typeof window === 'undefined' || typeof Image === 'undefined') return null
+  if (onReady && !stadiumBackdropLoaded) {
+    stadiumBackdropCallbacks.add(onReady)
+  }
+  if (!cachedStadiumBackdrop) {
+    const img = new Image()
+    img.decoding = 'async'
+    img.onload = () => {
+      stadiumBackdropLoaded = img.naturalWidth > 0 && img.naturalHeight > 0
+      stadiumBackdropCallbacks.forEach((cb) => cb())
+      stadiumBackdropCallbacks.clear()
+    }
+    img.src = STADIUM_BACKDROP_SRC
+    cachedStadiumBackdrop = img
+  }
+  return stadiumBackdropLoaded ? cachedStadiumBackdrop : null
+}
+
+function unsubscribeStadiumBackdrop(cb: () => void): void {
+  stadiumBackdropCallbacks.delete(cb)
+}
 
 interface TurfSpark {
   x: number
@@ -396,27 +425,37 @@ interface TurfSpark {
   maxLife: number
   color: string
   size: number
+  streak: boolean
 }
 
-interface SkylineBuilding {
+interface StadiumCrowdNode {
   xNorm: number
-  wNorm: number
-  hNorm: number
+  tier: number
+  phase: number
   accent: string
+  radius: number
 }
 
-// Pure deterministic cyberpunk skyline (zero non-deterministic calls)
-const SKYLINE: readonly SkylineBuilding[] = Array.from({ length: 24 }, (_, idx) => {
-  const h1 = Math.abs(Math.sin(idx * 17.3 + 2.1) * 43758.5453) % 1
-  const h2 = Math.abs(Math.sin(idx * 41.7 + 0.9) * 19283.1234) % 1
-  const accents = ['#22d3ee', '#a855f7', '#f472b6', '#10b981', '#facc15']
+// Pure deterministic stadium crowd bokeh & light-pod layout (zero non-deterministic calls)
+const STADIUM_CROWD_NODES: readonly StadiumCrowdNode[] = Array.from({ length: 48 }, (_, idx) => {
+  const h1 = Math.abs(Math.sin(idx * 19.7 + 1.3) * 43758.5453) % 1
+  const h2 = Math.abs(Math.cos(idx * 37.1 + 2.9) * 19283.1234) % 1
+  const palette = ['#38bdf8', '#c084fc', '#f472b6', '#34d399', '#fde047', '#e0f2fe']
   return {
-    xNorm: idx / 24,
-    wNorm: 0.032 + h1 * 0.025,
-    hNorm: 0.25 + h2 * 0.58,
-    accent: accents[idx % accents.length],
+    xNorm: (idx + 0.3 + h1 * 0.45) / 48,
+    tier: idx % 3,
+    phase: h2 * Math.PI * 2,
+    accent: palette[idx % palette.length],
+    radius: 1.0 + (idx % 3) * 0.45,
   }
 })
+
+const LED_RIBBON_CALLOUTS = [
+  'CYBER DERBY LIVE',
+  'NEON TURF ARENA',
+  'PHOTO FINISH LASER',
+  'EXACTA UP TO 120×',
+] as const
 
 /**
  * Evaluates normalized track progress [0..1.04] at elapsedMs for a runner so that every runner
@@ -450,6 +489,183 @@ function runnerProgressAtTime(
   }
 }
 
+function traceRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+) {
+  const rad = Math.max(0, Math.min(r, w * 0.5, h * 0.5))
+  ctx.beginPath()
+  ctx.moveTo(x + rad, y)
+  ctx.lineTo(x + w - rad, y)
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rad)
+  ctx.lineTo(x + w, y + h - rad)
+  ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h)
+  ctx.lineTo(x + rad, y + h)
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rad)
+  ctx.lineTo(x, y + rad)
+  ctx.quadraticCurveTo(x, y, x + rad, y)
+  ctx.closePath()
+}
+
+function drawTaperedSegment(
+  ctx: CanvasRenderingContext2D,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  w1: number,
+  w2: number,
+  fillStyle: string | CanvasGradient,
+) {
+  const dx = x2 - x1
+  const dy = y2 - y1
+  const len = Math.hypot(dx, dy) || 1
+  const nx = -dy / len
+  const ny = dx / len
+
+  ctx.fillStyle = fillStyle
+  ctx.beginPath()
+  ctx.moveTo(x1 + nx * w1, y1 + ny * w1)
+  ctx.lineTo(x2 + nx * w2, y2 + ny * w2)
+  ctx.lineTo(x2 - nx * w2, y2 - ny * w2)
+  ctx.lineTo(x1 - nx * w1, y1 - ny * w1)
+  ctx.closePath()
+  ctx.fill()
+}
+
+function paintArticulatedLeg(
+  ctx: CanvasRenderingContext2D,
+  hipX: number,
+  hipY: number,
+  phase: number,
+  isFront: boolean,
+  isNear: boolean,
+  runner: DerbyRunner,
+  surging: boolean,
+) {
+  const swing = Math.sin(phase) * (isFront ? 0.76 : 0.72)
+  const lift = Math.max(0, Math.cos(phase))
+  const upperLen = isFront ? 8.2 : 8.6
+  const lowerLen = isFront ? 7.8 : 8.0
+
+  const upperAngle = swing + (isFront ? 0.14 : -0.18)
+  const kneeX = hipX + Math.sin(upperAngle) * upperLen
+  const kneeY = hipY + Math.cos(upperAngle) * upperLen - lift * 1.1
+
+  const kneeBend = isFront ? -0.58 - lift * 0.45 : -0.35 + lift * 0.32
+  const lowerAngle = upperAngle + kneeBend
+  const hoofX = kneeX + Math.sin(lowerAngle) * lowerLen
+  const hoofY = kneeY + Math.cos(lowerAngle) * lowerLen
+
+  // Upper muscular metallic limb
+  const upperGrad = ctx.createLinearGradient(hipX, hipY, kneeX, kneeY)
+  if (isNear) {
+    upperGrad.addColorStop(0, '#334155')
+    upperGrad.addColorStop(0.55, '#94a3b8')
+    upperGrad.addColorStop(1, '#1e293b')
+  } else {
+    upperGrad.addColorStop(0, '#0f172a')
+    upperGrad.addColorStop(0.55, '#475569')
+    upperGrad.addColorStop(1, '#0f172a')
+  }
+  drawTaperedSegment(
+    ctx,
+    hipX,
+    hipY,
+    kneeX,
+    kneeY,
+    isNear ? 2.45 : 2.05,
+    isNear ? 1.45 : 1.2,
+    upperGrad,
+  )
+
+  // Lower armored shin/cannon
+  const lowerGrad = ctx.createLinearGradient(kneeX, kneeY, hoofX, hoofY)
+  if (isNear) {
+    lowerGrad.addColorStop(0, '#cbd5e1')
+    lowerGrad.addColorStop(1, '#475569')
+  } else {
+    lowerGrad.addColorStop(0, '#64748b')
+    lowerGrad.addColorStop(1, '#1e293b')
+  }
+  drawTaperedSegment(
+    ctx,
+    kneeX,
+    kneeY,
+    hoofX,
+    hoofY,
+    isNear ? 1.35 : 1.1,
+    isNear ? 0.95 : 0.8,
+    lowerGrad,
+  )
+
+  // Glowing neon knee/hock joint ring
+  ctx.save()
+  ctx.globalAlpha = isNear ? 0.95 : 0.62
+  ctx.fillStyle = runner.primaryHex
+  ctx.beginPath()
+  ctx.arc(kneeX, kneeY, isNear ? 1.75 : 1.35, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.fillStyle = '#ffffff'
+  ctx.beginPath()
+  ctx.arc(kneeX, kneeY, isNear ? 0.72 : 0.5, 0, Math.PI * 2)
+  ctx.fill()
+
+  // High-energy neon hoof thruster cap
+  ctx.fillStyle = '#0f172a'
+  ctx.beginPath()
+  ctx.ellipse(hoofX + 0.6, hoofY + 0.3, isNear ? 2.1 : 1.7, 1.35, lowerAngle * 0.25, 0, Math.PI * 2)
+  ctx.fill()
+
+  ctx.fillStyle = surging ? '#ffffff' : runner.primaryHex
+  ctx.beginPath()
+  ctx.arc(hoofX, hoofY + 0.6, isNear ? (surging ? 1.85 : 1.45) : 1.1, 0, Math.PI * 2)
+  ctx.fill()
+
+  // Subtle thruster jet trail off near hooves at gallop push-off
+  if (isNear && Math.sin(phase) < -0.15) {
+    const thrustLen = surging ? 7.5 : 4.2
+    const thrustGrad = ctx.createLinearGradient(hoofX, hoofY, hoofX - thrustLen, hoofY + 1.5)
+    thrustGrad.addColorStop(0, surging ? '#ffffff' : runner.secondaryHex)
+    thrustGrad.addColorStop(0.5, runner.primaryHex)
+    thrustGrad.addColorStop(1, 'rgba(0,0,0,0)')
+    ctx.strokeStyle = thrustGrad
+    ctx.lineWidth = surging ? 2.0 : 1.35
+    ctx.lineCap = 'round'
+    ctx.beginPath()
+    ctx.moveTo(hoofX - 0.5, hoofY + 0.4)
+    ctx.lineTo(hoofX - thrustLen, hoofY + 1.5)
+    ctx.stroke()
+  }
+  ctx.restore()
+}
+
+function traceSculptedHorseBody(ctx: CanvasRenderingContext2D) {
+  ctx.beginPath()
+  // Hindquarter croup & upper back
+  ctx.moveTo(-17.8, -3.5)
+  ctx.bezierCurveTo(-16.5, -10.0, -9.2, -11.0, -1.5, -9.2)
+  // Muscular withers & arched stallion neck crest
+  ctx.bezierCurveTo(4.2, -8.2, 8.8, -10.5, 13.8, -16.8)
+  ctx.quadraticCurveTo(17.2, -19.8, 21.0, -17.6)
+  // Angular armored cyber-head brow -> muzzle -> jaw
+  ctx.lineTo(27.8, -12.8)
+  ctx.lineTo(26.6, -9.2)
+  ctx.lineTo(22.6, -8.6)
+  ctx.lineTo(17.5, -6.4)
+  // Deep muscular armored chest & brisket
+  ctx.bezierCurveTo(16.6, -1.4, 15.2, 3.2, 10.6, 4.6)
+  // Athletic tucked belly & flank
+  ctx.bezierCurveTo(4.0, 6.2, -4.5, 6.0, -11.5, 4.6)
+  // Rounded hind thigh back to croup
+  ctx.bezierCurveTo(-16.2, 3.6, -19.0, 0.8, -17.8, -3.5)
+  ctx.closePath()
+}
+
 function paintCyberSteed(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -459,158 +675,419 @@ function paintCyberSteed(
   surging: boolean,
   isSelected: boolean,
   rankPos: number,
+  scale: number,
+  canvasWidth: number,
+  reducedMotion: boolean,
+  selectionTag: 'PICK' | '1ST' | '2ND' | null,
 ) {
   ctx.save()
   ctx.translate(x, y)
+  ctx.scale(scale, scale)
 
-  // Soft neon underglow shadow on cyber turf
-  const glowGrad = ctx.createRadialGradient(-4, 13, 2, -4, 13, surging ? 34 : 24)
-  glowGrad.addColorStop(0, runner.glowRgba)
+  const gallopBob = reducedMotion ? 0 : Math.sin(stridePhase * 2) * 0.9
+  ctx.translate(0, gallopBob)
+
+  // 1. Ground contact shadow + vibrant cyber-turf neon underglow
+  ctx.fillStyle = 'rgba(2, 6, 23, 0.56)'
+  ctx.beginPath()
+  ctx.ellipse(1, 16.2 - gallopBob, 21, 3.6, 0, 0, Math.PI * 2)
+  ctx.fill()
+
+  const glowRad = surging ? 34 : isSelected ? 27 : 22
+  const glowGrad = ctx.createRadialGradient(-2, 15.2 - gallopBob, 2, -2, 15.2 - gallopBob, glowRad)
+  glowGrad.addColorStop(0, surging ? '#ffffff88' : runner.glowRgba)
+  glowGrad.addColorStop(0.45, runner.glowRgba)
   glowGrad.addColorStop(1, 'rgba(0,0,0,0)')
   ctx.fillStyle = glowGrad
   ctx.beginPath()
-  ctx.ellipse(-4, 13, surging ? 32 : 22, 7, 0, 0, Math.PI * 2)
+  ctx.ellipse(-2, 15.2 - gallopBob, glowRad, 6.2, 0, 0, Math.PI * 2)
   ctx.fill()
 
-  // Stamina Surge plasma afterburner cone!
+  // 2. Stamina Surge afterimage ghosts & plasma speed streaks!
   if (surging) {
-    const flameLen = 28 + Math.sin(stridePhase * 3) * 8
-    const flameGrad = ctx.createLinearGradient(-16, -2, -16 - flameLen, -2)
+    if (!reducedMotion) {
+      const ghostOffsets = [-11, -21]
+      ghostOffsets.forEach((gx, idx) => {
+        ctx.save()
+        ctx.translate(gx, 0)
+        ctx.globalAlpha = idx === 0 ? 0.28 : 0.13
+        traceSculptedHorseBody(ctx)
+        ctx.fillStyle = runner.primaryHex
+        ctx.fill()
+        ctx.strokeStyle = runner.secondaryHex
+        ctx.lineWidth = 0.9
+        ctx.stroke()
+        ctx.restore()
+      })
+    }
+
+    // Multi-layered plasma surge exhaust cone + horizontal velocity lines
+    const flameLen = 28 + (reducedMotion ? 0 : Math.sin(stridePhase * 3.4) * 7)
+    const flameGrad = ctx.createLinearGradient(-15, -2.5, -15 - flameLen, -2.5)
     flameGrad.addColorStop(0, '#ffffff')
-    flameGrad.addColorStop(0.35, runner.primaryHex)
-    flameGrad.addColorStop(1, 'rgba(0, 0, 0, 0)')
+    flameGrad.addColorStop(0.28, runner.secondaryHex)
+    flameGrad.addColorStop(0.62, runner.primaryHex)
+    flameGrad.addColorStop(1, 'rgba(0,0,0,0)')
     ctx.fillStyle = flameGrad
     ctx.beginPath()
-    ctx.moveTo(-16, -8)
-    ctx.lineTo(-16 - flameLen, -2)
-    ctx.lineTo(-16, 4)
+    ctx.moveTo(-15, -8.5)
+    ctx.lineTo(-15 - flameLen, -2.5)
+    ctx.lineTo(-15, 3.8)
     ctx.closePath()
     ctx.fill()
+
+    // Crisp horizontal speed lines
+    ctx.strokeStyle = runner.secondaryHex
+    ctx.lineWidth = 1.1
+    ctx.globalAlpha = 0.72
+    const streakYs = [-12, -5.5, 1.5, 7.5]
+    streakYs.forEach((sy, sIdx) => {
+      const len = 14 + (sIdx % 2) * 11
+      const shift = reducedMotion ? 0 : ((stridePhase * 5 + sIdx * 7) % 10)
+      ctx.beginPath()
+      ctx.moveTo(-17 - shift, sy)
+      ctx.lineTo(-17 - shift - len, sy)
+      ctx.stroke()
+    })
+    ctx.globalAlpha = 1
   }
 
-  // Streaming holographic plasma tail
-  ctx.beginPath()
-  ctx.moveTo(-17, -4)
-  ctx.quadraticCurveTo(
-    -26,
-    -7 + Math.sin(stridePhase * 1.8) * 4,
-    -33 - (surging ? 8 : 0),
-    -1 + Math.cos(stridePhase * 1.6) * 3,
-  )
-  ctx.strokeStyle = runner.primaryHex
-  ctx.lineWidth = surging ? 3.2 : 2.2
+  // 3. Multi-layered flowing twin-ribbon holographic plasma tail
+  const tailWaveA = reducedMotion ? 0 : Math.sin(stridePhase * 1.9) * 3.4
+  const tailWaveB = reducedMotion ? 0 : Math.cos(stridePhase * 1.7 + 0.8) * 3.2
+  const tailReach = surging ? 41 : 33
+
+  // Outer energy ribbon
   ctx.lineCap = 'round'
+  const tailGradOuter = ctx.createLinearGradient(-16, -4, -tailReach, -2)
+  tailGradOuter.addColorStop(0, runner.secondaryHex)
+  tailGradOuter.addColorStop(0.45, runner.primaryHex)
+  tailGradOuter.addColorStop(1, 'rgba(0,0,0,0)')
+  ctx.strokeStyle = tailGradOuter
+  ctx.lineWidth = surging ? 3.8 : 2.7
+  ctx.beginPath()
+  ctx.moveTo(-16.8, -4.2)
+  ctx.bezierCurveTo(
+    -23,
+    -8.2 + tailWaveA * 0.7,
+    -29,
+    -1.0 - tailWaveA * 0.6,
+    -tailReach,
+    -3.2 + tailWaveA,
+  )
   ctx.stroke()
 
-  // Articulated 4 galloping cyber-legs
-  const legDefs: ReadonlyArray<[number, number, number, number]> = [
-    [-12, 4, stridePhase, 0.72], // back far
-    [-8, 4, stridePhase + 1.15, 1.0], // back near
-    [9, 4, stridePhase + Math.PI, 0.72], // front far
-    [13, 4, stridePhase + Math.PI + 1.1, 1.0], // front near
-  ]
+  // Second lower luminous ribbon
+  const tailGradInner = ctx.createLinearGradient(-16.5, -2.5, -tailReach + 4, 2)
+  tailGradInner.addColorStop(0, '#ffffff')
+  tailGradInner.addColorStop(0.4, runner.primaryHex)
+  tailGradInner.addColorStop(1, 'rgba(0,0,0,0)')
+  ctx.strokeStyle = tailGradInner
+  ctx.lineWidth = surging ? 2.1 : 1.5
+  ctx.beginPath()
+  ctx.moveTo(-16.5, -2.6)
+  ctx.bezierCurveTo(
+    -22.5,
+    -2.2 + tailWaveB * 0.7,
+    -28.5,
+    3.0 - tailWaveB * 0.5,
+    -tailReach + 3.5,
+    1.2 + tailWaveB,
+  )
+  ctx.stroke()
 
-  for (const [hipX, hipY, ph, alpha] of legDefs) {
-    const swing = Math.sin(ph) * 0.68
-    const kneeX = hipX + Math.sin(swing) * 8
-    const kneeY = hipY + Math.cos(swing) * 6.5
-    const hoofX = kneeX + Math.sin(swing - 0.55) * 7.5
-    const hoofY = kneeY + Math.cos(swing - 0.45) * 6.5
+  // 4. Far articulated muscular cyber-legs (drawn behind chassis for true 3D depth)
+  paintArticulatedLeg(ctx, -12.6, 3.0, stridePhase, false, false, runner, surging)
+  paintArticulatedLeg(ctx, 8.8, 2.6, stridePhase + Math.PI, true, false, runner, surging)
 
-    ctx.strokeStyle = alpha < 0.9 ? 'rgba(148, 163, 184, 0.65)' : '#e2e8f0'
-    ctx.lineWidth = alpha < 0.9 ? 2.1 : 2.6
-    ctx.lineCap = 'round'
+  // 5. Flowing holographic plasma mane along the arched stallion neck crest
+  const maneLocks = 5
+  for (let m = 0; m < maneLocks; m += 1) {
+    const t = m / (maneLocks - 1)
+    const mx = 18.2 - t * 9.8
+    const my = -17.6 + t * 7.8
+    const mWave = reducedMotion ? 0 : Math.sin(stridePhase * 2.2 + m * 0.9) * 1.9
+    const mLen = (surging ? 10.5 : 7.4) + (m % 2) * 1.8
+
+    const maneGrad = ctx.createLinearGradient(mx, my, mx - mLen, my + 1.2)
+    maneGrad.addColorStop(0, '#ffffff')
+    maneGrad.addColorStop(0.35, runner.primaryHex)
+    maneGrad.addColorStop(1, 'rgba(0,0,0,0)')
+    ctx.strokeStyle = maneGrad
+    ctx.lineWidth = surging ? 2.2 : 1.65
     ctx.beginPath()
-    ctx.moveTo(hipX, hipY)
-    ctx.lineTo(kneeX, kneeY)
-    ctx.lineTo(hoofX, hoofY)
+    ctx.moveTo(mx, my)
+    ctx.quadraticCurveTo(mx - mLen * 0.55, my - 1.5 + mWave * 0.5, mx - mLen, my + 0.8 + mWave)
     ctx.stroke()
-
-    // Glowing cyber hoof tip
-    ctx.fillStyle = runner.primaryHex
-    ctx.beginPath()
-    ctx.arc(hoofX, hoofY, 1.8, 0, Math.PI * 2)
-    ctx.fill()
   }
 
-  // Sleek aerodynamic carbon horse torso
-  const bodyGrad = ctx.createLinearGradient(-18, -10, 18, 6)
-  bodyGrad.addColorStop(0, '#0f172a')
-  bodyGrad.addColorStop(0.55, '#1e293b')
-  bodyGrad.addColorStop(1, '#334155')
+  // 6. Sculpted dark-titanium & brushed-chrome biomechanical horse chassis
+  const bodyGrad = ctx.createLinearGradient(-18, -16, 22, 7)
+  bodyGrad.addColorStop(0, '#090f20')
+  bodyGrad.addColorStop(0.28, '#1e293b')
+  bodyGrad.addColorStop(0.54, '#475569')
+  bodyGrad.addColorStop(0.76, '#1e293b')
+  bodyGrad.addColorStop(1, '#0b1324')
+
+  traceSculptedHorseBody(ctx)
   ctx.fillStyle = bodyGrad
+  ctx.fill()
+
+  // Brushed chrome rim bevel along topline & chest
+  ctx.strokeStyle = 'rgba(226, 232, 240, 0.42)'
+  ctx.lineWidth = 0.85
+  ctx.stroke()
+
+  // Sculpted pectoral chest armor plate
+  const chestGrad = ctx.createLinearGradient(6, -8, 16, 4)
+  chestGrad.addColorStop(0, '#64748b')
+  chestGrad.addColorStop(0.45, '#334155')
+  chestGrad.addColorStop(1, '#0f172a')
+  ctx.fillStyle = chestGrad
   ctx.beginPath()
-  ctx.moveTo(-18, -2)
-  ctx.quadraticCurveTo(-8, -10, 10, -8)
-  ctx.lineTo(18, -14) // neck crest
-  ctx.lineTo(26, -11) // muzzle
-  ctx.lineTo(24, -6) // jaw
-  ctx.lineTo(15, 2) // chest
-  ctx.quadraticCurveTo(0, 6, -15, 4)
+  ctx.moveTo(7.0, -7.2)
+  ctx.quadraticCurveTo(13.8, -5.8, 15.8, -0.5)
+  ctx.quadraticCurveTo(14.0, 3.6, 8.8, 4.2)
+  ctx.quadraticCurveTo(5.8, 0.5, 7.0, -7.2)
+  ctx.closePath()
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(203, 213, 225, 0.35)'
+  ctx.lineWidth = 0.65
+  ctx.stroke()
+
+  // Sculpted hindquarter armor shell
+  const haunchGrad = ctx.createLinearGradient(-17, -9, -6, 4)
+  haunchGrad.addColorStop(0, '#475569')
+  haunchGrad.addColorStop(0.55, '#1e293b')
+  haunchGrad.addColorStop(1, '#090f20')
+  ctx.fillStyle = haunchGrad
+  ctx.beginPath()
+  ctx.moveTo(-16.8, -3.5)
+  ctx.quadraticCurveTo(-13.8, -9.2, -6.5, -8.2)
+  ctx.quadraticCurveTo(-5.6, -1.0, -9.5, 4.2)
+  ctx.quadraticCurveTo(-15.8, 3.2, -16.8, -3.5)
+  ctx.closePath()
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.34)'
+  ctx.lineWidth = 0.65
+  ctx.stroke()
+
+  // Glowing neon circuit dorsal spine vein
+  ctx.strokeStyle = runner.primaryHex
+  ctx.lineWidth = 1.35
+  ctx.beginPath()
+  ctx.moveTo(-16.2, -3.8)
+  ctx.quadraticCurveTo(-4.0, -9.2, 8.8, -8.8)
+  ctx.lineTo(16.6, -16.4)
+  ctx.stroke()
+
+  // Glowing neon reactor ribs along the flank (intensify during Stamina Surge!)
+  for (let r = 0; r < 4; r += 1) {
+    const rx = -3.4 + r * 3.1
+    ctx.strokeStyle = surging ? '#ffffff' : runner.primaryHex
+    ctx.lineWidth = surging ? 1.55 : 1.15
+    ctx.beginPath()
+    ctx.moveTo(rx + 0.9, -4.6)
+    ctx.lineTo(rx - 0.8, 2.2)
+    ctx.stroke()
+  }
+
+  // Twin pointed armored cyber-ears
+  ctx.fillStyle = '#334155'
+  ctx.strokeStyle = runner.primaryHex
+  ctx.lineWidth = 0.7
+  // Back ear
+  ctx.beginPath()
+  ctx.moveTo(16.8, -17.5)
+  ctx.lineTo(18.5, -21.8)
+  ctx.lineTo(19.6, -17.4)
+  ctx.closePath()
+  ctx.fill()
+  // Front pointed ear
+  ctx.beginPath()
+  ctx.moveTo(18.6, -17.8)
+  ctx.lineTo(21.2, -22.2)
+  ctx.lineTo(21.4, -17.0)
+  ctx.closePath()
+  ctx.fill()
+  ctx.stroke()
+
+  // Angular armored cyber-head cheek plate + piercing optical visor
+  ctx.fillStyle = '#475569'
+  ctx.beginPath()
+  ctx.moveTo(18.8, -16.2)
+  ctx.lineTo(26.8, -12.6)
+  ctx.lineTo(25.2, -9.8)
+  ctx.lineTo(18.5, -11.4)
   ctx.closePath()
   ctx.fill()
 
-  // Neon circuit spine trim along chassis
+  // Piercing neon optical visor slit
   ctx.strokeStyle = runner.primaryHex
-  ctx.lineWidth = 1.8
+  ctx.lineWidth = 2.4
+  ctx.lineCap = 'round'
   ctx.beginPath()
-  ctx.moveTo(-16, -2)
-  ctx.quadraticCurveTo(-2, -7, 13, -7)
-  ctx.lineTo(20, -13)
+  ctx.moveTo(20.6, -14.8)
+  ctx.lineTo(24.7, -13.1)
+  ctx.stroke()
+  ctx.strokeStyle = '#ffffff'
+  ctx.lineWidth = 1.05
+  ctx.beginPath()
+  ctx.moveTo(21.1, -14.6)
+  ctx.lineTo(24.4, -13.2)
   ctx.stroke()
 
-  // Glowing visor eye on cyber-steed head
-  ctx.fillStyle = runner.secondaryHex
-  ctx.beginPath()
-  ctx.arc(21.5, -10.5, 1.7, 0, Math.PI * 2)
-  ctx.fill()
+  // 7. Near articulated muscular cyber-legs (foreground depth)
+  paintArticulatedLeg(ctx, -8.8, 3.0, stridePhase + 1.15, false, true, runner, surging)
+  paintArticulatedLeg(ctx, 12.2, 2.4, stridePhase + Math.PI + 1.1, true, true, runner, surging)
 
-  // Neon saddlecloth with lane number
+  // 8. Crisp illuminated saddlecloth lane badge
   ctx.fillStyle = runner.primaryHex
-  ctx.fillRect(-7, -7.5, 11, 8)
+  traceRoundedRect(ctx, -7.2, -8.6, 11.4, 8.8, 2.0)
+  ctx.fill()
+  ctx.strokeStyle = runner.secondaryHex
+  ctx.lineWidth = 0.8
+  ctx.stroke()
+
   ctx.fillStyle = '#020617'
-  ctx.font = '900 7.5px system-ui, -apple-system, sans-serif'
+  traceRoundedRect(ctx, -5.6, -7.2, 8.2, 6.0, 1.2)
+  ctx.fill()
+  ctx.fillStyle = runner.secondaryHex
+  ctx.font = '900 6.8px system-ui, -apple-system, sans-serif'
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.fillText(String(runner.lane), -1.5, -3.5)
+  ctx.fillText(String(runner.lane), -1.5, -4.1)
 
-  // Aero cyber-jockey crouched forward
+  // 9. Sleek aerodynamic cyber-jockey in luminous racing suit & visor helmet
+  // Glowing energy reins to bridle
+  ctx.strokeStyle = `${runner.primaryHex}cc`
+  ctx.lineWidth = 0.85
+  ctx.beginPath()
+  ctx.moveTo(9.2, -12.2)
+  ctx.lineTo(22.2, -10.8)
+  ctx.stroke()
+
+  // Jockey crouched torso & luminous back spine
+  const suitGrad = ctx.createLinearGradient(-4, -16, 8, -9)
+  suitGrad.addColorStop(0, '#0f172a')
+  suitGrad.addColorStop(0.6, '#1e293b')
+  suitGrad.addColorStop(1, runner.primaryHex)
+  ctx.fillStyle = suitGrad
+  ctx.beginPath()
+  ctx.ellipse(0.6, -12.2, 7.2, 3.6, -0.22, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.strokeStyle = runner.primaryHex
+  ctx.lineWidth = 1.0
+  ctx.beginPath()
+  ctx.moveTo(-4.8, -11.4)
+  ctx.quadraticCurveTo(0.8, -15.4, 6.0, -14.2)
+  ctx.stroke()
+
+  // Jockey armored knee & boot braced in stirrup
+  ctx.strokeStyle = '#cbd5e1'
+  ctx.lineWidth = 1.8
+  ctx.lineCap = 'round'
+  ctx.beginPath()
+  ctx.moveTo(-1.8, -10.6)
+  ctx.lineTo(2.4, -8.8)
+  ctx.lineTo(-0.5, -5.8)
+  ctx.stroke()
+
+  // Forward racing arm holding reins
+  ctx.strokeStyle = runner.secondaryHex
+  ctx.lineWidth = 1.45
+  ctx.beginPath()
+  ctx.moveTo(4.2, -12.6)
+  ctx.lineTo(9.4, -12.1)
+  ctx.stroke()
+
+  // Sculpted aerodynamic jockey helmet + luminous visor streak
   ctx.fillStyle = '#0f172a'
   ctx.beginPath()
-  ctx.ellipse(0, -11.5, 6.5, 3.6, -0.25, 0, Math.PI * 2)
+  ctx.ellipse(7.2, -15.0, 4.1, 3.2, -0.15, 0, Math.PI * 2)
   ctx.fill()
-  // Jockey helmet with neon visor
-  ctx.fillStyle = runner.primaryHex
-  ctx.beginPath()
-  ctx.arc(6, -13.5, 3.5, 0, Math.PI * 2)
-  ctx.fill()
-  ctx.fillStyle = '#ffffff'
-  ctx.fillRect(6.5, -14.5, 2.8, 1.6)
+  ctx.strokeStyle = runner.primaryHex
+  ctx.lineWidth = 1.05
+  ctx.stroke()
 
-  // Selected ticket beacon chevron above runner
+  // Helmet visor streak
+  ctx.fillStyle = '#ffffff'
+  ctx.beginPath()
+  ctx.moveTo(7.4, -16.1)
+  ctx.lineTo(11.1, -15.4)
+  ctx.lineTo(10.5, -13.9)
+  ctx.lineTo(7.2, -14.4)
+  ctx.closePath()
+  ctx.fill()
+
+  // 10. Animated golden selection beacon above backed runner
   if (isSelected) {
-    const bob = Math.sin(stridePhase * 1.4) * 2
+    const bob = reducedMotion ? 0 : Math.sin(stridePhase * 1.5) * 1.6
+    const beaconY = -21.2 + bob
+
+    ctx.fillStyle = 'rgba(250, 204, 21, 0.25)'
+    ctx.beginPath()
+    ctx.arc(3.5, beaconY - 2.6, 5.2, 0, Math.PI * 2)
+    ctx.fill()
+
     ctx.fillStyle = '#fde047'
     ctx.beginPath()
-    ctx.moveTo(2, -23 + bob)
-    ctx.lineTo(-3, -29 + bob)
-    ctx.lineTo(7, -29 + bob)
+    ctx.moveTo(3.5, beaconY + 0.6)
+    ctx.lineTo(-0.8, beaconY - 4.8)
+    ctx.lineTo(7.8, beaconY - 4.8)
     ctx.closePath()
     ctx.fill()
+    ctx.strokeStyle = '#ffffff'
+    ctx.lineWidth = 0.65
+    ctx.stroke()
+
+    if (selectionTag) {
+      ctx.fillStyle = 'rgba(2, 6, 23, 0.84)'
+      traceRoundedRect(ctx, -10.5, beaconY - 9.8, 12.2, 6.0, 1.8)
+      ctx.fill()
+      ctx.fillStyle = '#fde047'
+      ctx.font = '900 4.8px system-ui, -apple-system, sans-serif'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(selectionTag, -4.4, beaconY - 6.7)
+    }
   }
 
-  // Live rank tag for current leader
+  // 11. Glowing golden 1ST crown badge on current leader (clamped cleanly inside right edge!)
   if (rankPos === 1) {
-    ctx.fillStyle = 'rgba(2, 6, 23, 0.82)'
-    ctx.fillRect(28, -16, 22, 12)
-    ctx.strokeStyle = '#fde047'
-    ctx.lineWidth = 1
-    ctx.strokeRect(28, -16, 22, 12)
+    const nearRightEdge = x + 46 * scale > canvasWidth - 6
+    const bx = nearRightEdge ? 4 : 29
+    const by = nearRightEdge ? -26.5 : -19.5
+
+    ctx.save()
+    ctx.shadowColor = 'rgba(250, 204, 21, 0.65)'
+    ctx.shadowBlur = 7
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.92)'
+    traceRoundedRect(ctx, bx, by, 23, 10.5, 3)
+    ctx.fill()
+    ctx.strokeStyle = '#facc15'
+    ctx.lineWidth = 1.05
+    ctx.stroke()
+    ctx.restore()
+
+    // Drawn mini golden crown icon
     ctx.fillStyle = '#fde047'
-    ctx.font = '900 8px system-ui, -apple-system, sans-serif'
-    ctx.textAlign = 'center'
+    ctx.beginPath()
+    ctx.moveTo(bx + 2.6, by + 7.4)
+    ctx.lineTo(bx + 2.6, by + 3.6)
+    ctx.lineTo(bx + 4.4, by + 5.2)
+    ctx.lineTo(bx + 5.7, by + 2.8)
+    ctx.lineTo(bx + 7.0, by + 5.2)
+    ctx.lineTo(bx + 8.8, by + 3.6)
+    ctx.lineTo(bx + 8.8, by + 7.4)
+    ctx.closePath()
+    ctx.fill()
+
+    ctx.fillStyle = '#fef08a'
+    ctx.font = '900 6.2px system-ui, -apple-system, sans-serif'
+    ctx.textAlign = 'left'
     ctx.textBaseline = 'middle'
-    ctx.fillText('1ST', 39, -10)
+    ctx.fillText('1ST', bx + 10.3, by + 5.5)
   }
 
   ctx.restore()
@@ -638,6 +1115,7 @@ const QUICK_STAKES = [10, 25, 100, 250, 1000] as const
 export function CyberDerbyGame() {
   const balance = useWalletStore((s) => s.balance)
   const storeTurbo = useWalletStore((s) => s.turboMode)
+  const reducedMotion = useWalletStore((s) => s.reducedMotion)
   const placeStake = useWalletStore((s) => s.placeStake)
   const creditReturn = useWalletStore((s) => s.creditReturn)
 
@@ -749,15 +1227,6 @@ export function CyberDerbyGame() {
       const H = rect.height
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
 
-      // 1. Deep cyberpunk night stadium backdrop
-      const skyH = Math.max(64, H * 0.22)
-      const skyGrad = ctx.createLinearGradient(0, 0, 0, skyH)
-      skyGrad.addColorStop(0, '#040714')
-      skyGrad.addColorStop(0.65, '#0b1128')
-      skyGrad.addColorStop(1, '#121b3a')
-      ctx.fillStyle = skyGrad
-      ctx.fillRect(0, 0, W, skyH)
-
       // Compute runner progress & leader
       const leaderFinishMs = outcome ? outcome.finishTimesMs[outcome.winnerId] : 7500
       const runnerStates = lineup.map((runner) => {
@@ -776,174 +1245,502 @@ export function CyberDerbyGame() {
       const rankMap = new Map<DerbySteedId, number>()
       sortedByProg.forEach((s, idx) => rankMap.set(s.runner.id, idx + 1))
 
-      // Parallax stadium skyline scrolling smoothly with race progress
-      const parallaxScroll = (leaderProg * 420) % W
-      for (const b of SKYLINE) {
-        const bx = ((b.xNorm * W - parallaxScroll * 0.35) % W + W) % W
-        const bw = b.wNorm * W
-        const bh = b.hNorm * (skyH - 12)
-        ctx.fillStyle = '#070d20'
-        ctx.fillRect(bx, skyH - bh, bw, bh)
-        ctx.fillStyle = `${b.accent}55`
-        ctx.fillRect(bx, skyH - bh, bw, 2)
-      }
+      // 1. Broadcast Stadium Upper Atmosphere (cover backdrop + sweeping floodlights + neon trusses + LED ribbon)
+      const skyH = Math.max(76, Math.min(116, H * 0.245))
+      const skyGrad = ctx.createLinearGradient(0, 0, 0, skyH)
+      skyGrad.addColorStop(0, '#030613')
+      skyGrad.addColorStop(0.58, '#08122b')
+      skyGrad.addColorStop(1, '#101d3e')
+      ctx.fillStyle = skyGrad
+      ctx.fillRect(0, 0, W, skyH)
 
-      // Stadium spotlight beams
-      for (let i = 0; i < 4; i += 1) {
-        const sx = W * (0.14 + i * 0.24)
-        const sway = Math.sin(elapsedMs * 0.0014 + i * 1.7) * 24
-        const beamGrad = ctx.createLinearGradient(sx, 0, sx + sway, skyH)
-        beamGrad.addColorStop(0, 'rgba(56, 189, 248, 0.16)')
-        beamGrad.addColorStop(1, 'rgba(56, 189, 248, 0)')
-        ctx.fillStyle = beamGrad
+      // Preloaded stadium backdrop blended softly with smooth vertical horizon fade
+      const backdropImg = getStadiumBackdrop()
+      if (backdropImg) {
+        ctx.save()
         ctx.beginPath()
-        ctx.moveTo(sx - 8, 0)
-        ctx.lineTo(sx + 8, 0)
-        ctx.lineTo(sx + sway + 44, skyH)
-        ctx.lineTo(sx + sway - 44, skyH)
-        ctx.closePath()
-        ctx.fill()
+        ctx.rect(0, 0, W, skyH)
+        ctx.clip()
+
+        const imgAspect = backdropImg.naturalWidth / Math.max(1, backdropImg.naturalHeight)
+        const boxAspect = W / Math.max(1, skyH)
+        let drawW = W
+        let drawH = W / imgAspect
+        if (drawH < skyH) {
+          drawH = skyH
+          drawW = skyH * imgAspect
+        }
+        const dx = (W - drawW) * 0.5
+        const dy = boxAspect > imgAspect ? (skyH - drawH) * 0.28 : (skyH - drawH) * 0.5
+        ctx.globalAlpha = 0.28
+        ctx.drawImage(backdropImg, dx, dy, drawW, drawH)
+        ctx.globalAlpha = 1
+
+        // Smooth vertical horizon fade to blend backdrop into the broadcast stadium night sky
+        const fadeGrad = ctx.createLinearGradient(0, 0, 0, skyH)
+        fadeGrad.addColorStop(0, 'rgba(3, 6, 19, 0.55)')
+        fadeGrad.addColorStop(0.48, 'rgba(8, 17, 41, 0.25)')
+        fadeGrad.addColorStop(1, 'rgba(7, 16, 36, 0.94)')
+        ctx.fillStyle = fadeGrad
+        ctx.fillRect(0, 0, W, skyH)
+        ctx.restore()
       }
 
-      // 2. Parallax neon stadium rail separating sky & turf
-      const railH = 12
-      ctx.fillStyle = '#0a1229'
-      ctx.fillRect(0, skyH, W, railH)
-      ctx.strokeStyle = '#38bdf8'
+      // Illuminated Stadium Canopy Arches & Steel/Neon Grandstand Trusses
+      const trussDeckY = skyH - 18
+      const canopyMidY = skyH * 0.36
+      ctx.save()
+      // Sweeping stadium bowl silhouette
+      const bowlGrad = ctx.createLinearGradient(0, canopyMidY, 0, trussDeckY)
+      bowlGrad.addColorStop(0, 'rgba(7, 13, 30, 0.55)')
+      bowlGrad.addColorStop(1, 'rgba(5, 11, 24, 0.92)')
+      ctx.fillStyle = bowlGrad
+      ctx.beginPath()
+      ctx.moveTo(0, trussDeckY)
+      ctx.lineTo(0, canopyMidY + 8)
+      ctx.quadraticCurveTo(W * 0.5, canopyMidY - 12, W, canopyMidY + 8)
+      ctx.lineTo(W, trussDeckY)
+      ctx.closePath()
+      ctx.fill()
+
+      // Curved roof truss spine + neon cyan/violet accent ribs
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.36)'
       ctx.lineWidth = 1.6
       ctx.beginPath()
-      ctx.moveTo(0, skyH + 1)
-      ctx.lineTo(W, skyH + 1)
+      ctx.moveTo(0, canopyMidY + 8)
+      ctx.quadraticCurveTo(W * 0.5, canopyMidY - 12, W, canopyMidY + 8)
       ctx.stroke()
 
-      const chevronSpacing = 36
-      const railShift = (leaderProg * 1850) % chevronSpacing
-      ctx.fillStyle = 'rgba(34, 211, 238, 0.45)'
-      for (let cx = -railShift; cx < W + chevronSpacing; cx += chevronSpacing) {
-        ctx.fillRect(cx, skyH + 4, 14, 3)
+      ctx.strokeStyle = 'rgba(168, 85, 247, 0.28)'
+      ctx.lineWidth = 1.1
+      ctx.beginPath()
+      ctx.moveTo(0, canopyMidY + 17)
+      ctx.quadraticCurveTo(W * 0.5, canopyMidY - 2, W, canopyMidY + 17)
+      ctx.stroke()
+
+      // Diagonal structural grandstand lattice trusses (subtle parallax shift while racing)
+      const trussStep = Math.max(36, W / 16)
+      const trussParallax = reducedMotion ? 0 : (leaderProg * 220) % trussStep
+      ctx.strokeStyle = 'rgba(100, 116, 139, 0.24)'
+      ctx.lineWidth = 1
+      for (let tx = -trussParallax; tx < W + trussStep; tx += trussStep) {
+        const normX = Math.max(0, Math.min(1, tx / Math.max(1, W)))
+        const archOffset = Math.sin(normX * Math.PI) * 10
+        const topY = canopyMidY + 8 - archOffset
+        ctx.beginPath()
+        ctx.moveTo(tx, topY)
+        ctx.lineTo(tx + trussStep * 0.5, trussDeckY)
+        ctx.moveTo(tx + trussStep * 0.5, topY)
+        ctx.lineTo(tx, trussDeckY)
+        ctx.stroke()
       }
 
-      // 3. 6-Lane Neon Cyber Turf
+      // Tiered stadium crowd light shimmer (deterministic bokeh points)
+      for (const node of STADIUM_CROWD_NODES) {
+        const cx = ((node.xNorm * W - (reducedMotion ? 0 : leaderProg * 90)) % W + W) % W
+        const cy = canopyMidY + 18 + node.tier * ((trussDeckY - canopyMidY - 22) / 3)
+        const pulse = reducedMotion
+          ? 0.42
+          : 0.26 + 0.45 * (0.5 + 0.5 * Math.sin(elapsedMs * 0.004 + node.phase))
+        ctx.globalAlpha = pulse
+        ctx.fillStyle = node.accent
+        ctx.beginPath()
+        ctx.arc(cx, cy, node.radius, 0, Math.PI * 2)
+        ctx.fill()
+      }
+      ctx.globalAlpha = 1
+      ctx.restore()
+
+      // Animated Sweeping Broadcast Stadium Floodlight Beams & Overhead Light Pods
+      const towerCount = W < 500 ? 4 : 5
+      for (let i = 0; i < towerCount; i += 1) {
+        const frac = (i + 0.5) / towerCount
+        const sx = W * frac
+        const sway = reducedMotion
+          ? (i % 2 === 0 ? 18 : -18)
+          : Math.sin(elapsedMs * 0.0014 + i * 1.45) * 34
+        const beamGrad = ctx.createLinearGradient(sx, 0, sx + sway, skyH + 10)
+        const isViolet = i % 2 === 1
+        beamGrad.addColorStop(0, isViolet ? 'rgba(192, 132, 252, 0.22)' : 'rgba(56, 189, 248, 0.24)')
+        beamGrad.addColorStop(0.65, isViolet ? 'rgba(168, 85, 247, 0.08)' : 'rgba(34, 211, 238, 0.09)')
+        beamGrad.addColorStop(1, 'rgba(0, 0, 0, 0)')
+        ctx.fillStyle = beamGrad
+        ctx.beginPath()
+        ctx.moveTo(sx - 9, 0)
+        ctx.lineTo(sx + 9, 0)
+        ctx.lineTo(sx + sway + 54, skyH + 6)
+        ctx.lineTo(sx + sway - 54, skyH + 6)
+        ctx.closePath()
+        ctx.fill()
+
+        // Overhead stadium halogen/LED pod cluster
+        ctx.fillStyle = '#0f172a'
+        ctx.fillRect(sx - 14, 1, 28, 5)
+        ctx.fillStyle = isViolet ? '#e9d5ff' : '#e0f2fe'
+        ctx.fillRect(sx - 11, 3, 22, 2.2)
+      }
+
+      // Holographic Trackside LED Ribbon Board
+      const ribbonH = 15
+      const ribbonY = skyH - ribbonH
+      const ribbonBg = ctx.createLinearGradient(0, ribbonY, 0, skyH)
+      ribbonBg.addColorStop(0, '#091127')
+      ribbonBg.addColorStop(1, '#040814')
+      ctx.fillStyle = ribbonBg
+      ctx.fillRect(0, ribbonY, W, ribbonH)
+
+      ctx.strokeStyle = 'rgba(34, 211, 238, 0.65)'
+      ctx.lineWidth = 1.1
+      ctx.beginPath()
+      ctx.moveTo(0, ribbonY + 0.5)
+      ctx.lineTo(W, ribbonY + 0.5)
+      ctx.stroke()
+
+      const segW = 190
+      const ribbonScroll = reducedMotion ? 0 : (leaderProg * 950 + elapsedMs * 0.025) % (segW * LED_RIBBON_CALLOUTS.length)
+      ctx.save()
+      ctx.beginPath()
+      ctx.rect(0, ribbonY + 1, W, ribbonH - 2)
+      ctx.clip()
+      const totalRibbonSpan = segW * LED_RIBBON_CALLOUTS.length
+      for (let rep = -1; rep <= Math.ceil(W / segW) + 1; rep += 1) {
+        const idx = ((rep % LED_RIBBON_CALLOUTS.length) + LED_RIBBON_CALLOUTS.length) % LED_RIBBON_CALLOUTS.length
+        const rx = ((rep * segW - ribbonScroll) % totalRibbonSpan + totalRibbonSpan) % totalRibbonSpan - segW
+        const accent = idx % 2 === 0 ? '#22d3ee' : idx === 1 ? '#c084fc' : '#facc15'
+
+        ctx.fillStyle = `${accent}26`
+        ctx.fillRect(rx + 6, ribbonY + 2.5, segW - 14, ribbonH - 5)
+        ctx.fillStyle = accent
+        ctx.fillRect(rx + 6, ribbonY + 2.5, 3, ribbonH - 5)
+
+        ctx.fillStyle = '#e2e8f0'
+        ctx.font = '800 8.2px system-ui, -apple-system, sans-serif'
+        ctx.textAlign = 'left'
+        ctx.textBaseline = 'middle'
+        ctx.fillText(LED_RIBBON_CALLOUTS[idx], rx + 14, ribbonY + ribbonH * 0.52)
+      }
+      ctx.restore()
+
+      // 2. Gleaming Illuminated Upper Stadium Safety Rail
+      const railH = 9
+      const railGrad = ctx.createLinearGradient(0, skyH, 0, skyH + railH)
+      railGrad.addColorStop(0, '#1e293b')
+      railGrad.addColorStop(0.45, '#0b142c')
+      railGrad.addColorStop(1, '#040814')
+      ctx.fillStyle = railGrad
+      ctx.fillRect(0, skyH, W, railH)
+
+      ctx.strokeStyle = '#38bdf8'
+      ctx.lineWidth = 1.4
+      ctx.beginPath()
+      ctx.moveTo(0, skyH + 0.8)
+      ctx.lineTo(W, skyH + 0.8)
+      ctx.stroke()
+
+      const chevronSpacing = 38
+      const railShift = reducedMotion ? 0 : (leaderProg * 1850) % chevronSpacing
+      ctx.fillStyle = 'rgba(34, 211, 238, 0.58)'
+      for (let cx = -railShift; cx < W + chevronSpacing; cx += chevronSpacing) {
+        ctx.fillRect(cx, skyH + 3.5, 14, 2.2)
+      }
+
+      // 3. Illuminated 6-Lane Cyber-Turf Track
+      const bottomRailH = 6
+      const progressBarH = 4
       const turfTop = skyH + railH
-      const turfH = H - turfTop
+      const turfBottom = H - bottomRailH - progressBarH
+      const turfH = Math.max(120, turfBottom - turfTop)
       const laneH = turfH / 6
-      const startX = Math.max(46, W * 0.085)
-      const finishX = W - Math.max(38, W * 0.075)
+      const startX = Math.max(46, Math.min(72, W * 0.088))
+      const finishX = W - Math.max(46, Math.min(72, W * 0.082))
       const trackSpan = Math.max(80, finishX - startX)
+      const steedScale = Math.max(1.12, Math.min(1.55, (laneH / 38.5) * (W < 460 ? 0.88 : 1.0)))
+
+      // Subtle scrolling mowed-grass / cyber-grid depth stripes across the turf
+      const stripeW = 46
+      const stripeShift = reducedMotion ? 0 : (leaderProg * 1650) % (stripeW * 2)
 
       for (let laneIdx = 0; laneIdx < 6; laneIdx += 1) {
         const y0 = turfTop + laneIdx * laneH
         const laneRunner = lineup[laneIdx]
-        const isPicked =
-          laneRunner.id === firstPick || (betType === 'exacta' && laneRunner.id === secondPick)
+        const isFirstPickLane = laneRunner.id === firstPick
+        const isSecondPickLane = betType === 'exacta' && laneRunner.id === secondPick
+        const isPicked = isFirstPickLane || isSecondPickLane
 
-        // Alternating deep cyber-emerald / obsidian lane tint
-        ctx.fillStyle = isPicked
-          ? 'rgba(14, 48, 52, 0.92)'
-          : laneIdx % 2 === 0
-            ? '#061a1c'
-            : '#082124'
+        // Rich cyber-turf base gradient per lane
+        const turfGrad = ctx.createLinearGradient(0, y0, 0, y0 + laneH)
+        if (isPicked) {
+          turfGrad.addColorStop(0, '#0a2f33')
+          turfGrad.addColorStop(0.5, '#0f3c41')
+          turfGrad.addColorStop(1, '#08272b')
+        } else if (laneIdx % 2 === 0) {
+          turfGrad.addColorStop(0, '#051a1d')
+          turfGrad.addColorStop(0.5, '#072226')
+          turfGrad.addColorStop(1, '#041618')
+        } else {
+          turfGrad.addColorStop(0, '#062023')
+          turfGrad.addColorStop(0.5, '#092a2e')
+          turfGrad.addColorStop(1, '#051b1e')
+        }
+        ctx.fillStyle = turfGrad
         ctx.fillRect(0, y0, W, laneH)
 
-        // Subtle colored lane highlight bar on left gate
-        ctx.fillStyle = laneRunner.primaryHex
-        ctx.fillRect(0, y0 + 2, 4, laneH - 4)
+        // Mowed cyber-turf depth striping (scrolling with velocity!)
+        ctx.fillStyle = isPicked ? 'rgba(34, 211, 238, 0.055)' : 'rgba(16, 185, 129, 0.04)'
+        for (let sx = -stripeShift; sx < W + stripeW; sx += stripeW * 2) {
+          ctx.fillRect(sx, y0, stripeW, laneH)
+        }
 
-        // Lane number badge on starting gate
-        ctx.fillStyle = 'rgba(2, 6, 23, 0.72)'
-        ctx.fillRect(8, y0 + laneH / 2 - 9, 20, 18)
-        ctx.strokeStyle = `${laneRunner.primaryHex}88`
-        ctx.lineWidth = 1
-        ctx.strokeRect(8, y0 + laneH / 2 - 9, 20, 18)
+        // Dynamic highlight glow wash on player's selected lane(s)
+        if (isPicked) {
+          const laneAura = ctx.createLinearGradient(0, y0, W, y0)
+          laneAura.addColorStop(0, `${laneRunner.primaryHex}34`)
+          laneAura.addColorStop(0.5, `${laneRunner.primaryHex}1c`)
+          laneAura.addColorStop(1, `${laneRunner.primaryHex}30`)
+          ctx.fillStyle = laneAura
+          ctx.fillRect(0, y0, W, laneH)
+
+          // Glowing top & bottom selection border rails
+          ctx.strokeStyle = `${laneRunner.primaryHex}aa`
+          ctx.lineWidth = 1.4
+          ctx.beginPath()
+          ctx.moveTo(0, y0 + 0.8)
+          ctx.lineTo(W, y0 + 0.8)
+          ctx.moveTo(0, y0 + laneH - 0.8)
+          ctx.lineTo(W, y0 + laneH - 0.8)
+          ctx.stroke()
+        }
+
+        // Perspective-angled scrolling speed chevrons down lane center
+        const chevStep = 64
+        const chevShift = reducedMotion ? 0 : (leaderProg * 2100) % chevStep
+        const laneMidY = y0 + laneH * 0.5
+        ctx.strokeStyle = isPicked
+          ? `${laneRunner.primaryHex}42`
+          : 'rgba(45, 212, 191, 0.12)'
+        ctx.lineWidth = 1.25
+        for (let vx = startX + chevStep - chevShift; vx < finishX - 10; vx += chevStep) {
+          ctx.beginPath()
+          ctx.moveTo(vx - 6, laneMidY - 5)
+          ctx.lineTo(vx, laneMidY)
+          ctx.lineTo(vx - 6, laneMidY + 5)
+          ctx.stroke()
+        }
+
+        // Sculpted electronic starting gate stall on the left
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.82)'
+        ctx.fillRect(0, y0 + 1, Math.min(34, startX - 10), laneH - 2)
         ctx.fillStyle = laneRunner.primaryHex
-        ctx.font = '900 10px system-ui, -apple-system, sans-serif'
+        ctx.fillRect(0, y0 + 1.5, 4.5, laneH - 3)
+
+        // Glowing lane number badge
+        const badgeX = 8
+        const badgeY = laneMidY - 10
+        ctx.fillStyle = isPicked ? `${laneRunner.primaryHex}30` : 'rgba(15, 23, 42, 0.9)'
+        traceRoundedRect(ctx, badgeX, badgeY, 20, 20, 4)
+        ctx.fill()
+        ctx.strokeStyle = isPicked ? laneRunner.secondaryHex : `${laneRunner.primaryHex}99`
+        ctx.lineWidth = isPicked ? 1.4 : 1
+        ctx.stroke()
+        ctx.fillStyle = isPicked ? '#ffffff' : laneRunner.primaryHex
+        ctx.font = '900 10.5px system-ui, -apple-system, sans-serif'
         ctx.textAlign = 'center'
         ctx.textBaseline = 'middle'
-        ctx.fillText(String(laneIdx + 1), 18, y0 + laneH / 2)
+        ctx.fillText(String(laneIdx + 1), badgeX + 10, laneMidY + 0.5)
 
-        // Dashed glowing speed turf lines
-        ctx.strokeStyle = isPicked
-          ? `${laneRunner.primaryHex}44`
-          : 'rgba(16, 185, 129, 0.16)'
-        ctx.lineWidth = 1
-        ctx.setLineDash([12, 16])
-        ctx.lineDashOffset = leaderProg * 1400
-        ctx.beginPath()
-        ctx.moveTo(startX, y0 + laneH - 0.5)
-        ctx.lineTo(W, y0 + laneH - 0.5)
-        ctx.stroke()
-        ctx.setLineDash([])
+        // Crisp illuminated lane border divider rail
+        if (laneIdx < 5) {
+          ctx.strokeStyle = 'rgba(15, 23, 42, 0.7)'
+          ctx.lineWidth = 1.6
+          ctx.beginPath()
+          ctx.moveTo(0, y0 + laneH)
+          ctx.lineTo(W, y0 + laneH)
+          ctx.stroke()
+
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.24)'
+          ctx.lineWidth = 1
+          ctx.setLineDash([14, 16])
+          ctx.lineDashOffset = reducedMotion ? 0 : leaderProg * 1550
+          ctx.beginPath()
+          ctx.moveTo(startX, y0 + laneH)
+          ctx.lineTo(finishX, y0 + laneH)
+          ctx.stroke()
+          ctx.setLineDash([])
+        }
       }
 
-      // 4. Distance Furlong Markers (200m, 400m, 600m) + Neon Finish Laser
-      const markers = [
+      // Bottom illuminated trackside safety rail
+      const bRailGrad = ctx.createLinearGradient(0, turfBottom, 0, turfBottom + bottomRailH)
+      bRailGrad.addColorStop(0, '#1e293b')
+      bRailGrad.addColorStop(1, '#040814')
+      ctx.fillStyle = bRailGrad
+      ctx.fillRect(0, turfBottom, W, bottomRailH)
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)'
+      ctx.lineWidth = 1.1
+      ctx.beginPath()
+      ctx.moveTo(0, turfBottom + 0.5)
+      ctx.lineTo(W, turfBottom + 0.5)
+      ctx.stroke()
+
+      // 4. Glowing Holographic Distance Gate Pylons (600m, 400m, 200m)
+      const distanceGates = [
         { frac: 0.25, label: '600m' },
         { frac: 0.5, label: '400m' },
         { frac: 0.75, label: '200m' },
-      ]
-      for (const m of markers) {
-        const mx = startX + trackSpan * m.frac
-        ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)'
-        ctx.lineWidth = 1
+      ] as const
+      for (const gate of distanceGates) {
+        const mx = startX + trackSpan * gate.frac
+        const gateLit = leaderProg >= gate.frac - 0.03 && leaderProg <= gate.frac + 0.14
+
+        // Vertical holographic light curtain
+        const gateGrad = ctx.createLinearGradient(mx - 8, 0, mx + 8, 0)
+        gateGrad.addColorStop(0, 'rgba(34, 211, 238, 0)')
+        gateGrad.addColorStop(0.5, gateLit ? 'rgba(56, 189, 248, 0.34)' : 'rgba(56, 189, 248, 0.13)')
+        gateGrad.addColorStop(1, 'rgba(34, 211, 238, 0)')
+        ctx.fillStyle = gateGrad
+        ctx.fillRect(mx - 8, turfTop, 16, turfH)
+
+        ctx.strokeStyle = gateLit ? 'rgba(125, 211, 252, 0.78)' : 'rgba(148, 163, 184, 0.24)'
+        ctx.lineWidth = gateLit ? 1.5 : 1
         ctx.beginPath()
         ctx.moveTo(mx, turfTop)
-        ctx.lineTo(mx, H)
+        ctx.lineTo(mx, turfBottom)
         ctx.stroke()
 
-        ctx.fillStyle = 'rgba(148, 163, 184, 0.55)'
-        ctx.font = '700 9px monospace'
+        // Upper & lower emitter pylons on rails
+        ctx.fillStyle = gateLit ? '#7dd3fc' : '#38bdf8'
+        ctx.fillRect(mx - 3, turfTop - 4, 6, 4)
+        ctx.fillRect(mx - 3, turfBottom, 6, 4)
+
+        // Holographic floating distance pill
+        ctx.fillStyle = gateLit ? 'rgba(8, 47, 73, 0.94)' : 'rgba(7, 15, 34, 0.88)'
+        traceRoundedRect(ctx, mx - 18, turfTop + 2, 36, 13, 4)
+        ctx.fill()
+        ctx.strokeStyle = gateLit ? '#38bdf8' : 'rgba(56, 189, 248, 0.42)'
+        ctx.lineWidth = 1
+        ctx.stroke()
+        ctx.fillStyle = gateLit ? '#e0f2fe' : '#94a3b8'
+        ctx.font = '800 8.5px monospace'
         ctx.textAlign = 'center'
-        ctx.fillText(m.label, mx, turfTop + 10)
+        ctx.textBaseline = 'middle'
+        ctx.fillText(gate.label, mx, turfTop + 8.6)
       }
 
-      // Glowing Finish Laser Line
-      const laserActive = slowMoActive || leaderProg >= 0.92
-      const laserGrad = ctx.createLinearGradient(finishX - 10, 0, finishX + 10, 0)
+      // 5. Twin-Pylon Holographic Laser Finish Gantry + Checkered Luminous Light Strips
+      const laserActive = slowMoActive || leaderProg >= 0.9
+      const checkTileSize = 6
+      const checkCols = 2
+      const checkRows = Math.ceil(turfH / checkTileSize)
+      for (let r = 0; r < checkRows; r += 1) {
+        const ty = turfTop + r * checkTileSize
+        const th = Math.min(checkTileSize, turfBottom - ty)
+        if (th <= 0) break
+        for (let c = 0; c < checkCols; c += 1) {
+          const isLight = (r + c) % 2 === 0
+          ctx.fillStyle = isLight
+            ? laserActive
+              ? 'rgba(255, 241, 242, 0.82)'
+              : 'rgba(226, 232, 240, 0.45)'
+            : 'rgba(15, 23, 42, 0.72)'
+          ctx.fillRect(finishX - checkTileSize + c * checkTileSize, ty, checkTileSize, th)
+        }
+      }
+
+      // Photo-Finish Holographic Laser Curtain & Animated Scanline
+      const laserGrad = ctx.createLinearGradient(finishX - 14, 0, finishX + 14, 0)
       laserGrad.addColorStop(0, 'rgba(244, 63, 94, 0)')
-      laserGrad.addColorStop(0.5, laserActive ? 'rgba(251, 113, 133, 0.85)' : 'rgba(251, 113, 133, 0.42)')
+      laserGrad.addColorStop(0.5, laserActive ? 'rgba(251, 113, 133, 0.92)' : 'rgba(251, 113, 133, 0.45)')
       laserGrad.addColorStop(1, 'rgba(244, 63, 94, 0)')
       ctx.fillStyle = laserGrad
-      ctx.fillRect(finishX - 10, turfTop, 20, turfH)
+      ctx.fillRect(finishX - 14, turfTop, 28, turfH)
 
       ctx.strokeStyle = laserActive ? '#fff1f2' : '#fb7185'
-      ctx.lineWidth = laserActive ? 2.4 : 1.5
+      ctx.lineWidth = laserActive ? 2.6 : 1.6
       ctx.beginPath()
       ctx.moveTo(finishX, turfTop)
-      ctx.lineTo(finishX, H)
+      ctx.lineTo(finishX, turfBottom)
       ctx.stroke()
 
-      // Checkered mini header badge at finish laser
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.88)'
-      ctx.fillRect(finishX - 24, turfTop + 2, 48, 14)
-      ctx.strokeStyle = '#fb7185'
-      ctx.lineWidth = 1
-      ctx.strokeRect(finishX - 24, turfTop + 2, 48, 14)
-      ctx.fillStyle = '#fecdd3'
+      // Animated Photo-Finish Laser Scanline Reticle during final stretch / photo-freeze
+      if (laserActive) {
+        const scanNorm = reducedMotion ? 0.5 : (0.5 + 0.5 * Math.sin(elapsedMs * 0.015))
+        const scanY = turfTop + scanNorm * turfH
+        const scanGrad = ctx.createRadialGradient(finishX, scanY, 1, finishX, scanY, 20)
+        scanGrad.addColorStop(0, '#ffffff')
+        scanGrad.addColorStop(0.45, 'rgba(251, 113, 133, 0.85)')
+        scanGrad.addColorStop(1, 'rgba(244, 63, 94, 0)')
+        ctx.fillStyle = scanGrad
+        ctx.beginPath()
+        ctx.arc(finishX, scanY, 20, 0, Math.PI * 2)
+        ctx.fill()
+      }
+
+      // Twin-Pylon Finish Gantry Emitters (top & bottom) + Glowing FINISH Crest
+      ctx.fillStyle = '#1e293b'
+      ctx.fillRect(finishX - 6, turfTop - 9, 12, 11)
+      ctx.fillRect(finishX - 6, turfBottom - 2, 12, 8)
+      ctx.fillStyle = laserActive ? '#fff1f2' : '#fb7185'
+      ctx.fillRect(finishX - 4, turfTop - 7, 8, 3)
+      ctx.fillRect(finishX - 4, turfBottom + 1, 8, 3)
+
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.94)'
+      traceRoundedRect(ctx, finishX - 26, turfTop + 2, 52, 14, 4)
+      ctx.fill()
+      ctx.strokeStyle = laserActive ? '#fda4af' : '#fb7185'
+      ctx.lineWidth = 1.2
+      ctx.stroke()
+      ctx.fillStyle = '#ffe4e6'
       ctx.font = '900 8.5px system-ui, -apple-system, sans-serif'
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
-      ctx.fillText('FINISH', finishX, turfTop + 9)
+      ctx.fillText('FINISH', finishX, turfTop + 9.2)
 
-      // 5. Update & draw neon hoof sparks (deterministic pseudo-dispersion for visuals)
+      // Golden Winner Podium Flare on Crossing / Settled Finish!
+      if (outcome && leaderProg >= 0.992) {
+        const winnerRunner = lineup.find((r) => r.id === outcome.winnerId)
+        if (winnerRunner) {
+          const wy = turfTop + (winnerRunner.lane - 0.5) * laneH
+          const flareR = Math.max(58, laneH * 1.45)
+          const podiumFlare = ctx.createRadialGradient(finishX, wy, 4, finishX, wy, flareR)
+          podiumFlare.addColorStop(0, 'rgba(254, 240, 138, 0.65)')
+          podiumFlare.addColorStop(0.35, 'rgba(250, 204, 21, 0.28)')
+          podiumFlare.addColorStop(1, 'rgba(250, 204, 21, 0)')
+          ctx.fillStyle = podiumFlare
+          ctx.beginPath()
+          ctx.arc(finishX, wy, flareR, 0, Math.PI * 2)
+          ctx.fill()
+
+          ctx.strokeStyle = 'rgba(253, 224, 71, 0.72)'
+          ctx.lineWidth = 1.6
+          ctx.beginPath()
+          ctx.ellipse(finishX, wy, laneH * 0.72, laneH * 0.42, 0, 0, Math.PI * 2)
+          ctx.stroke()
+        }
+      }
+
+      // 6. Update & draw high-energy neon turf particle plumes (pure deterministic dispersion)
       const activeSparks = sparksRef.current
+      const maxSparks = reducedMotion ? 40 : 180
       if (outcome && elapsedMs > 0 && leaderProg < 1.03) {
         for (const st of runnerStates) {
           sparkSeedRef.current += 1
           const seed = sparkSeedRef.current
-          if (seed % (st.surging ? 1 : 2) === 0 && activeSparks.length < 140) {
-            const sx = startX + st.progress * trackSpan - 12
-            const sy = turfTop + (st.runner.lane - 0.5) * laneH + 10
+          const emitMod = reducedMotion ? 4 : st.surging ? 1 : 2
+          if (seed % emitMod === 0 && activeSparks.length < maxSparks) {
+            const sx = startX + st.progress * trackSpan - 14 * steedScale
+            const sy = turfTop + (st.runner.lane - 0.5) * laneH + 12 * steedScale
             const hashA = Math.abs(Math.sin(seed * 12.9898) * 43758.5453) % 1
             const hashB = Math.abs(Math.cos(seed * 78.233) * 24634.6345) % 1
             activeSparks.push({
               x: sx,
               y: sy,
-              vx: -(1.6 + hashA * (st.surging ? 3.8 : 2.1)),
-              vy: -(0.3 + hashB * 1.4),
+              vx: -(2.0 + hashA * (st.surging ? 4.8 : 2.6)),
+              vy: -(0.5 + hashB * 1.9),
               life: 0,
-              maxLife: 16 + hashA * 14,
-              color: st.surging ? '#ffffff' : st.runner.primaryHex,
-              size: st.surging ? 2.4 : 1.7,
+              maxLife: 15 + hashA * 15,
+              color: st.surging && seed % 2 === 0 ? '#ffffff' : st.runner.primaryHex,
+              size: st.surging ? 2.6 : 1.9,
+              streak: st.surging || hashB > 0.55,
             })
           }
         }
@@ -953,7 +1750,7 @@ export function CyberDerbyGame() {
         const sp = activeSparks[i]
         sp.x += sp.vx * (slowMoActive ? 0.35 : 1)
         sp.y += sp.vy * (slowMoActive ? 0.35 : 1)
-        sp.vy += 0.08
+        sp.vy += 0.085
         sp.life += slowMoActive ? 0.45 : 1
         if (sp.life >= sp.maxLife) {
           activeSparks.splice(i, 1)
@@ -961,22 +1758,40 @@ export function CyberDerbyGame() {
         }
         const alpha = Math.max(0, 1 - sp.life / sp.maxLife)
         ctx.globalAlpha = alpha
-        ctx.fillStyle = sp.color
-        ctx.beginPath()
-        ctx.arc(sp.x, sp.y, sp.size, 0, Math.PI * 2)
-        ctx.fill()
+        if (sp.streak) {
+          ctx.strokeStyle = sp.color
+          ctx.lineWidth = sp.size * 0.85
+          ctx.lineCap = 'round'
+          ctx.beginPath()
+          ctx.moveTo(sp.x, sp.y)
+          ctx.lineTo(sp.x - sp.vx * 2.1, sp.y - sp.vy * 1.5)
+          ctx.stroke()
+        } else {
+          ctx.fillStyle = sp.color
+          ctx.beginPath()
+          ctx.arc(sp.x, sp.y, sp.size, 0, Math.PI * 2)
+          ctx.fill()
+        }
       }
       ctx.globalAlpha = 1
 
-      // 6. Paint all 6 Cyber-Steeds!
+      // 7. Paint all 6 Sculpted Biomechanical Cyber-Steeds (~1.5× scale)!
       for (const st of runnerStates) {
         const rx = startX + st.progress * trackSpan
         const ry = turfTop + (st.runner.lane - 0.5) * laneH + 1
         const stridePhase = outcome
           ? (elapsedMs / 1000) * (st.surging ? 21 : 15) + st.runner.lane * 1.1
           : st.runner.lane * 0.8
-        const isSelected =
-          st.runner.id === firstPick || (betType === 'exacta' && st.runner.id === secondPick)
+        const isFirstSel = st.runner.id === firstPick
+        const isSecondSel = betType === 'exacta' && st.runner.id === secondPick
+        const isSelected = isFirstSel || isSecondSel
+        const selectionTag: 'PICK' | '1ST' | '2ND' | null = isFirstSel
+          ? betType === 'exacta'
+            ? '1ST'
+            : 'PICK'
+          : isSecondSel
+            ? '2ND'
+            : null
 
         paintCyberSteed(
           ctx,
@@ -987,36 +1802,44 @@ export function CyberDerbyGame() {
           st.surging,
           isSelected,
           outcome ? (rankMap.get(st.runner.id) ?? 6) : 0,
+          steedScale,
+          W,
+          reducedMotion,
+          selectionTag,
         )
       }
 
-      // 7. Slow-Mo Photo-Finish Vignette & Camera Flash
+      // 8. Slow-Mo Photo-Finish Vignette & Brief White Strobe Camera Flash
       if (slowMoActive) {
-        ctx.strokeStyle = 'rgba(251, 113, 133, 0.72)'
+        ctx.strokeStyle = 'rgba(251, 113, 133, 0.78)'
         ctx.lineWidth = 3
         ctx.strokeRect(1.5, 1.5, W - 3, H - 3)
       }
 
       if (freezeFlashAlpha > 0.01) {
-        ctx.fillStyle = `rgba(255, 255, 255, ${freezeFlashAlpha * 0.58})`
+        const cappedFlash = reducedMotion ? Math.min(0.18, freezeFlashAlpha * 0.22) : freezeFlashAlpha * 0.62
+        const flashGrad = ctx.createRadialGradient(finishX, turfTop + turfH * 0.5, 12, finishX, turfTop + turfH * 0.5, W * 0.85)
+        flashGrad.addColorStop(0, `rgba(255, 255, 255, ${cappedFlash})`)
+        flashGrad.addColorStop(1, `rgba(224, 242, 254, ${cappedFlash * 0.45})`)
+        ctx.fillStyle = flashGrad
         ctx.fillRect(0, 0, W, H)
       }
 
-      // Subtle race progress indicator bar at very bottom of canvas
+      // 9. Race progress telemetry bar at very bottom of canvas
       const pct = Math.min(1, elapsedMs / Math.max(1, leaderFinishMs))
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.85)'
-      ctx.fillRect(0, H - 4, W, 4)
-      const barGrad = ctx.createLinearGradient(0, 0, W * pct, 0)
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.92)'
+      ctx.fillRect(0, H - progressBarH, W, progressBarH)
+      const barGrad = ctx.createLinearGradient(0, 0, Math.max(1, W * pct), 0)
       barGrad.addColorStop(0, '#22d3ee')
       barGrad.addColorStop(0.5, '#a855f7')
       barGrad.addColorStop(1, '#fb7185')
       ctx.fillStyle = barGrad
-      ctx.fillRect(0, H - 4, W * pct, 4)
+      ctx.fillRect(0, H - progressBarH, W * pct, progressBarH)
     },
-    [betType, firstPick, lineup, secondPick],
+    [betType, firstPick, lineup, reducedMotion, secondPick],
   )
 
-  // Redraw idle/settled scene on lineup or selection change & resize
+  // Redraw idle/settled scene on lineup or selection change, backdrop load & resize
   useEffect(() => {
     if (isRunning) return
     const drawCurrent = () => {
@@ -1027,12 +1850,18 @@ export function CyberDerbyGame() {
         drawTrackScene(0, null, 0, false)
       }
     }
+    getStadiumBackdrop(drawCurrent)
     drawCurrent()
     const canvas = canvasRef.current
-    if (!canvas || typeof ResizeObserver === 'undefined') return
+    if (!canvas || typeof ResizeObserver === 'undefined') {
+      return () => unsubscribeStadiumBackdrop(drawCurrent)
+    }
     const ro = new ResizeObserver(drawCurrent)
     ro.observe(canvas)
-    return () => ro.disconnect()
+    return () => {
+      ro.disconnect()
+      unsubscribeStadiumBackdrop(drawCurrent)
+    }
   }, [drawTrackScene, isRunning, lastOutcome, phase])
 
   useEffect(() => {
@@ -1113,6 +1942,7 @@ export function CyberDerbyGame() {
       if (settlement.won) {
         if (settlement.appliedMultiplier >= Math.max(bigThresholdMult, 10)) {
           playSound('bigwin')
+          playSound('crowdCheer', { volumeScale: 0.92 })
           triggerHaptic('bigWin')
           setHostMood('bigwin')
           setHostCallout(
@@ -1145,6 +1975,7 @@ export function CyberDerbyGame() {
           })
         } else {
           playSound('win')
+          playSound('crowdCheer', { volumeScale: outcome.photoFinish ? 0.9 : 0.72 })
           triggerHaptic('win')
           setHostMood('win')
           setHostCallout(
@@ -1213,6 +2044,7 @@ export function CyberDerbyGame() {
     setHostMood('deal')
     setHostCallout(`AND THEY'RE OFF in Cyber Derby #${raceNumber}!`)
     playSound('jetTakeoff')
+    playSound('derbyBell')
     triggerHaptic('spinKick')
 
     const winnerFinishMs = outcome.finishTimesMs[outcome.winnerId]
@@ -1402,7 +2234,7 @@ export function CyberDerbyGame() {
             <div className="flex items-center gap-2 rounded-xl border border-cyan-400/30 bg-black/75 px-2.5 py-1 font-mono text-[11px] font-black text-cyan-200 backdrop-blur-md tabular-nums">
               {phase === 'photo-freeze' ? (
                 <span className="flex items-center gap-1 text-rose-300">
-                  <Camera className="h-3.5 w-3.5 animate-pulse" />
+                  <Camera className={`h-3.5 w-3.5 ${reducedMotion ? '' : 'animate-pulse'}`} />
                   PHOTO FREEZE
                 </span>
               ) : (
@@ -1419,10 +2251,10 @@ export function CyberDerbyGame() {
             {calloutBanner && phase === 'settled' && (
               <motion.div
                 key={calloutBanner.headline}
-                initial={{ opacity: 0, y: -8, scale: 0.96 }}
+                initial={reducedMotion ? { opacity: 1 } : { opacity: 0, y: -8, scale: 0.96 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: -6, scale: 0.96 }}
-                transition={{ duration: 0.2 }}
+                exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -6, scale: 0.96 }}
+                transition={{ duration: reducedMotion ? 0 : 0.2 }}
                 className="pointer-events-none absolute inset-x-3 bottom-3 z-20 flex justify-center"
               >
                 <div
@@ -1449,7 +2281,7 @@ export function CyberDerbyGame() {
             ref={canvasRef}
             data-testid="cyber-derby-canvas"
             aria-label="Cyber Derby Live 6-Lane Neon Race Track"
-            className="block h-[330px] w-full sm:h-[390px]"
+            className="block h-[370px] w-full sm:h-[430px] lg:h-[465px]"
           />
         </div>
 
@@ -1457,7 +2289,7 @@ export function CyberDerbyGame() {
         <div className="rounded-2xl border border-cyan-400/20 bg-[#080f20]/95 p-3 sm:p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             {/* BET TYPE SWITCHER */}
-            <div className="inline-flex rounded-xl border border-white/10 bg-black/50 p-1">
+            <div className="inline-flex max-w-full flex-wrap rounded-xl border border-white/10 bg-black/50 p-1 sm:flex-nowrap">
               {(
                 [
                   { id: 'win', label: 'Win (1st)', sub: '2.2×–18.5×' },
@@ -1476,7 +2308,7 @@ export function CyberDerbyGame() {
                       playSound('click')
                       setBetType(tab.id)
                     }}
-                    className={`rounded-lg px-3 py-1.5 text-left transition disabled:opacity-50 ${
+                    className={`rounded-lg px-2.5 py-1.5 text-left transition disabled:opacity-50 sm:px-3 ${
                       active
                         ? 'bg-gradient-to-r from-cyan-500/30 to-fuchsia-500/30 text-white ring-1 ring-cyan-300/60'
                         : 'text-slate-400 hover:text-slate-200'

@@ -280,26 +280,15 @@ function jackpotSkinToCaseDrop(skin: JackpotSkinItem, fairness: FairnessReceipt,
   return drop
 }
 
-function buildWeaponFallbackSvg(rarityHex: string, label?: string): string {
-  const safeHex = /^#[0-9a-fA-F]{3,8}$/.test(rarityHex) ? rarityHex : '#8847ff'
-  const tag =
-    (label ?? 'CS2')
-      .replace(/[^a-zA-Z0-9★\- ]/g, '')
-      .trim()
-      .slice(0, 14) || 'CS2'
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 84" width="120" height="84"><defs><radialGradient id="g" cx="50%" cy="42%" r="60%"><stop offset="0%" stop-color="${safeHex}" stop-opacity="0.35"/><stop offset="100%" stop-color="#0b141e" stop-opacity="0.96"/></radialGradient></defs><rect width="120" height="84" rx="10" fill="url(#g)" stroke="${safeHex}" stroke-opacity="0.55" stroke-width="1.5"/><path d="M18 47l14-8h34l9-6h18l9 5-4 6H80l-5 8h-9l2-8H44l-8 10h-9l4-10H20z" fill="${safeHex}" fill-opacity="0.28" stroke="${safeHex}" stroke-width="2" stroke-linejoin="round"/><text x="60" y="74" text-anchor="middle" fill="#e2e8f0" font-family="system-ui,sans-serif" font-size="8" font-weight="800" letter-spacing="0.8">${tag}</text></svg>`
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
-}
+const WEAPON_FALLBACK_SRC = '/assets/games/covers/cases.webp'
 
 function handleSkinImageError(
   e: React.SyntheticEvent<HTMLImageElement>,
-  rarityHex: string,
-  label?: string,
 ) {
   const img = e.currentTarget
   if (img.dataset.fallbackApplied === '1') return
   img.dataset.fallbackApplied = '1'
-  img.src = buildWeaponFallbackSvg(rarityHex, label)
+  img.src = WEAPON_FALLBACK_SRC
 }
 
 function mintFloatInBand(wear: WearShort, minFloat: number, maxFloat: number, scope: string): number {
@@ -1085,6 +1074,7 @@ export function SkinJackpotGame() {
     spinningRef.current = true
     setSpinning(true)
     playSound('caseOpen')
+    playSound('goldFlip', { volumeScale: 0.8 })
     triggerHaptic('spinKick')
 
     // Compute smooth clockwise wheel rotation so `targetWheelAngleRad` stops at 12 o'clock
@@ -1129,6 +1119,7 @@ export function SkinJackpotGame() {
 
       rafRef.current = null
       setPointerKickRad(0)
+      playSound('goldFlip', { rate: 1.08, volumeScale: 0.85 })
 
       const winner = resolution.winner!
       const playerWon = winner.isPlayer
@@ -1156,6 +1147,7 @@ export function SkinJackpotGame() {
 
         if (wonMult >= getBigWinThreshold('cases') || wonMult >= 4 || resolution.totalPotGc >= 500) {
           playSound('caseKnife')
+          playSound('crowdCheer', { volumeScale: 0.92 })
           triggerHaptic('bigWin')
           confetti({ particleCount: 130, spread: 85, origin: { y: 0.5 } })
           setBigWin({
@@ -1166,6 +1158,7 @@ export function SkinJackpotGame() {
           })
         } else {
           playSound('win')
+          playSound('crowdCheer', { volumeScale: 0.78 })
           triggerHaptic('win')
           confetti({ particleCount: 70, spread: 68, origin: { y: 0.55 } })
         }
@@ -1497,9 +1490,9 @@ export function SkinJackpotGame() {
                             style={{ borderBottom: `2px solid ${accent}` }}
                           >
                             <img
-                              src={img || buildWeaponFallbackSvg(accent, drop.label)}
+                              src={img || WEAPON_FALLBACK_SRC}
                               alt=""
-                              onError={(e) => handleSkinImageError(e, accent, drop.label)}
+                              onError={handleSkinImageError}
                               className="max-h-9 max-w-12 object-contain"
                             />
                             {selected && (
@@ -1769,10 +1762,10 @@ export function SkinJackpotGame() {
                             className="flex shrink-0 items-center gap-1.5 rounded-lg border px-1.5 py-1"
                           >
                             <img
-                              src={skin.image || buildWeaponFallbackSvg(skin.color, skin.name)}
+                              src={skin.image || WEAPON_FALLBACK_SRC}
                               alt=""
                               loading="lazy"
-                              onError={(e) => handleSkinImageError(e, skin.color, skin.name)}
+                              onError={handleSkinImageError}
                               className="h-7 w-10 shrink-0 object-contain"
                             />
                             <div className="leading-tight">

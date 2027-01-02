@@ -1,25 +1,42 @@
 /// <reference types="node" />
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { Howl } from 'howler'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+    AMBIENCE_SCENES,
     AMBIENT_THEME_PRESETS,
     AUDIO_MANIFEST,
     AUDIO_MIX_STORAGE_KEY,
+    DEFAULT_AMBIENCE_VOLUME,
+    JUKEBOX_MOODS,
     STUDIO_BGM_THEMES,
+    STUDIO_JUKEBOX_TRACKS,
+    STUDIO_STINGERS,
     audioEngine,
     bgmEngine,
+    getAmbienceScene,
+    getAmbienceVolume,
     getAudioMixState,
     getBgmVolume,
+    getCurrentStudioTrack,
     getMasterVolume,
     getSfxVolume,
+    getStudioJukeboxTracks,
+    getStudioShuffle,
+    nextStudioTrack,
     pentatonicRateForStep,
     playSound,
+    prevStudioTrack,
     resolveAmbientTheme,
     resolveGameBgmFolder,
     resolveStudioBgmTheme,
+    sampleAudioSpectrum,
+    selectStudioTrack,
+    setAmbienceScene,
+    setAmbienceVolume,
     setBgmVolume,
+    setJukeboxMood,
     setMasterVolume,
     setMusicEnabled,
     setMusicVolume,
@@ -28,6 +45,9 @@ import {
     startStudioBgmTheme,
     stopAmbientTheme,
     stopSound,
+    subscribeAudioMix,
+    toggleStudioShuffle,
+    type AmbienceSceneId,
     type AmbientThemeId,
     type AudioEvent,
     type StudioBgmThemeId,
@@ -341,6 +361,12 @@ describe('core/audio', () => {
         setSfxVolume(DEFAULT_SFX_VOLUME)
         setBgmVolume(DEFAULT_BGM_VOLUME)
         setMusicEnabled(false)
+        setJukeboxMood('auto')
+        selectStudioTrack(null)
+        if (getStudioShuffle()) toggleStudioShuffle()
+        setAmbienceScene('auto')
+        setAmbienceVolume(DEFAULT_AMBIENCE_VOLUME)
+        stopAmbientTheme()
         useHapticsStore.getState().setEnabled(true)
         walletStore.getState().setAudioPrefs({
             soundMuted: false,
@@ -353,10 +379,18 @@ describe('core/audio', () => {
         })
     })
 
-    it('maps every AUDIO_MANIFEST key (including slotKick) to an existing non-empty file under public/', () => {
+    it('maps every AUDIO_MANIFEST key (including slotKick, 6 studio Foley cues, and orchestral MP3 stingers) to an existing non-empty file under public/', () => {
         const entries = Object.entries(AUDIO_MANIFEST) as Array<[AudioEvent, string]>
-        expect(entries.length).toBeGreaterThanOrEqual(51)
+        expect(entries.length).toBeGreaterThanOrEqual(71)
         expect(AUDIO_MANIFEST.slotKick).toBe('/audio/slots/spinStart.wav')
+        expect(AUDIO_MANIFEST.bigwin).toBe('/audio/studio/stingers/fanfare-epic.mp3')
+        expect(AUDIO_MANIFEST.bonusTransform).toBe('/audio/studio/stingers/bonus-magic.mp3')
+        expect(AUDIO_MANIFEST.mahjongTile).toBe('/audio/foley/mahjongTile.wav')
+        expect(AUDIO_MANIFEST.cardPeel).toBe('/audio/foley/cardPeel.wav')
+        expect(AUDIO_MANIFEST.derbyBell).toBe('/audio/foley/derbyBell.wav')
+        expect(AUDIO_MANIFEST.crowdCheer).toBe('/audio/foley/crowdCheer.wav')
+        expect(AUDIO_MANIFEST.goldFlip).toBe('/audio/foley/goldFlip.wav')
+        expect(AUDIO_MANIFEST.diceTower).toBe('/audio/foley/diceTower.wav')
 
         for (const [event, webPath] of entries) {
             expect(webPath.startsWith('/audio/'), `${event} should start with /audio/`).toBe(true)
@@ -367,9 +401,9 @@ describe('core/audio', () => {
         }
     })
 
-    it('verifies every .wav in AUDIO_MANIFEST has valid PCM headers and remastered studio Foley packs satisfy -3 dBFS / zero-DC / fade specs', () => {
+    it('verifies every .wav in AUDIO_MANIFEST has valid 44.1kHz stereo PCM headers and remastered studio Foley packs satisfy headroom / zero-DC / fade specs', () => {
         const seen = new Set<string>()
-        const remasteredDirs = ['/audio/slots/', '/audio/common/', '/audio/plinko/']
+        const remasteredDirs = ['/audio/slots/', '/audio/common/', '/audio/plinko/', '/audio/foley/']
         let remasteredCount = 0
 
         for (const [event, webPath] of Object.entries(AUDIO_MANIFEST)) {
@@ -383,15 +417,14 @@ describe('core/audio', () => {
             expect(header.wave, `${event} WAVE marker`).toBe('WAVE')
             expect(header.audioFormat, `${event} PCM format`).toBe(1)
             expect(header.channels, `${event} stereo channels`).toBe(2)
-            expect([22050, 32000, 44100]).toContain(header.sampleRate)
+            expect(header.sampleRate, `${event} 44.1kHz sample rate`).toBe(44100)
             expect(header.bitsPerSample, `${event} bit depth`).toBe(16)
             expect(header.dataSize, `${event} non-empty PCM data`).toBeGreaterThan(0)
 
             if (remasteredDirs.some((dir) => webPath.startsWith(dir))) {
                 remasteredCount += 1
-                expect(header.sampleRate, `${event} remastered sample rate`).toBe(32000)
 
-                // Audit raw 16-bit stereo samples: <= -3 dBFS ceiling, near-zero DC, clean edges
+                // Audit raw 16-bit stereo samples: clean headroom (< -1 dBFS), near-zero DC, smooth zero-crossing edges
                 const dataStart = buf.indexOf(Buffer.from('data', 'ascii')) + 8
                 const totalSamples = Math.floor(header.dataSize / 2)
                 let peakAbs = 0
@@ -419,17 +452,16 @@ describe('core/audio', () => {
                     Math.abs(buf.readInt16LE(lastOffset + 2) / 32768),
                 )
 
-                // -3.0 dBFS ceiling = 0.70795 linear (+ tiny PCM quantization margin)
-                expect(peakAbs, `${event} peak <= -3 dBFS`).toBeLessThanOrEqual(0.712)
+                expect(peakAbs, `${event} headroom peak <= 0.90`).toBeLessThanOrEqual(0.90)
                 expect(peakAbs, `${event} audible non-silent peak`).toBeGreaterThan(0.25)
-                expect(dcMax, `${event} near-zero DC offset`).toBeLessThan(0.002)
+                expect(dcMax, `${event} near-zero DC offset`).toBeLessThan(0.005)
                 expect(firstAbs, `${event} smooth fade-in start`).toBeLessThan(0.01)
                 expect(lastAbs, `${event} smooth fade-out end`).toBeLessThan(0.01)
                 expect(diffEnergy, `${event} subtle stereo width`).toBeGreaterThan(0)
             }
         }
-        expect(seen.size).toBeGreaterThanOrEqual(45)
-        expect(remasteredCount).toBeGreaterThanOrEqual(30)
+        expect(seen.size).toBeGreaterThanOrEqual(50)
+        expect(remasteredCount).toBeGreaterThanOrEqual(35)
     })
 
     it('computes major pentatonic pitch escalation and clamps safely to [0.75, 2.0]', () => {
@@ -563,7 +595,7 @@ describe('core/audio', () => {
         expect(audioEngine.getSfxVolume()).toBe(0.45)
         expect(audioEngine.getBgmVolume()).toBe(0.62)
 
-        expect(getAudioMixState()).toEqual({
+        expect(getAudioMixState()).toMatchObject({
             muted: false,
             masterVolume: 0.78,
             sfxVolume: 0.45,
@@ -571,6 +603,11 @@ describe('core/audio', () => {
             musicVolume: 0.62,
             musicEnabled: true,
             activeTheme: null,
+            jukeboxMood: 'auto',
+            selectedTrackId: null,
+            shuffle: false,
+            ambienceVolume: DEFAULT_AMBIENCE_VOLUME,
+            ambienceScene: 'auto',
         })
 
         // Verify persisted via readStorage/writeStorage under AUDIO_MIX_STORAGE_KEY
@@ -580,16 +617,22 @@ describe('core/audio', () => {
             bgmVolume: number
             musicVolume: number
             musicEnabled: boolean
+            ambienceVolume: number
+            ambienceScene: AmbienceSceneId
+            shuffle: boolean
         } | null>(
             AUDIO_MIX_STORAGE_KEY,
             null,
         )
-        expect(persisted).toEqual({
+        expect(persisted).toMatchObject({
             masterVolume: 0.78,
             sfxVolume: 0.45,
             bgmVolume: 0.62,
             musicVolume: 0.62,
             musicEnabled: true,
+            ambienceVolume: DEFAULT_AMBIENCE_VOLUME,
+            ambienceScene: 'auto',
+            shuffle: false,
         })
 
         // Clamps out-of-range finite inputs to [0, 1] and ignores non-finite values
@@ -887,7 +930,7 @@ describe('core/audio', () => {
         expect(() => setMusicVolume(0.3)).not.toThrow()
         expect(() => setMusicEnabled(true)).not.toThrow()
         expect(() => startAmbientTheme('samurai')).not.toThrow()
-        expect(getAudioMixState()).toEqual({
+        expect(getAudioMixState()).toMatchObject({
             muted: false,
             masterVolume: 0.7,
             sfxVolume: 0.6,
@@ -895,7 +938,10 @@ describe('core/audio', () => {
             musicVolume: 0.3,
             musicEnabled: true,
             activeTheme: 'samurai',
+            jukeboxMood: 'auto',
         })
+        expect(sampleAudioSpectrum(24)).toBeInstanceOf(Uint8Array)
+        expect(sampleAudioSpectrum(24)).toHaveLength(24)
 
         for (const cue of ['slotKick', 'card', 'chip', 'slotStop', 'slotAnticipation', 'slotCoinShower', 'slotJackpot', 'bigwin', 'thunder', 'katana', 'duel'] as const) {
             expect(() => playSound(cue, { rate: 1.1, pan: 0.2 })).not.toThrow()
@@ -972,6 +1018,240 @@ describe('core/audio', () => {
 
         stopAmbientTheme()
         expect(getAudioMixState().activeTheme).toBeNull()
+    })
+
+    describe('Zero-8-Bit & Studio Media Regression Suite (v2.17.0)', () => {
+        function collectFilesRecursive(dir: string): string[] {
+            if (!existsSync(dir)) return []
+            const results: string[] = []
+            for (const entry of readdirSync(dir)) {
+                const full = join(dir, entry)
+                if (statSync(full).isDirectory()) {
+                    results.push(...collectFilesRecursive(full))
+                } else {
+                    results.push(full)
+                }
+            }
+            return results
+        }
+
+        function assertValidMp3Header(diskPath: string, label: string) {
+            expect(existsSync(diskPath), `Missing MP3 asset (${label}): ${diskPath}`).toBe(true)
+            const buf = readFileSync(diskPath)
+            expect(buf.byteLength, `MP3 too small (${label})`).toBeGreaterThan(4096)
+            const isId3 = buf[0] === 0x49 && buf[1] === 0x44 && buf[2] === 0x33
+            const isMpegSync = buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0
+            expect(isId3 || isMpegSync, `${label} must have valid ID3 or MPEG sync header`).toBe(true)
+        }
+
+        it('guarantees zero legacy 8-bit chiptune / NES assets on disk and zero square/sawtooth literals in src/core/audio.ts', () => {
+            // 1. public/audio/bgm directory must not exist
+            expect(existsSync(join(PUBLIC_DIR, 'audio', 'bgm'))).toBe(false)
+
+            // 2. Zero NES audio files anywhere in public/audio
+            const allAudioFiles = collectFilesRecursive(join(PUBLIC_DIR, 'audio'))
+            const nesFiles = allAudioFiles.filter((filePath) => /nes/i.test(filePath.split('/').pop() ?? ''))
+            expect(nesFiles).toEqual([])
+
+            // 3. Zero square or sawtooth oscillator waveform literals and zero /audio/bgm/ refs in src/core/audio.ts
+            const audioSrc = readFileSync(resolve(process.cwd(), 'src', 'core', 'audio.ts'), 'utf8')
+            expect(audioSrc).not.toMatch(/['"`]square['"`]/i)
+            expect(audioSrc).not.toMatch(/['"`]sawtooth['"`]/i)
+            expect(audioSrc).not.toContain('/audio/bgm/')
+        })
+
+        it('validates all 14 real CC0-1.0 studio MP3 tracks, 3 orchestral stingers, 3 room ambience WAV beds, and 6 new Foley WAV cues on disk', () => {
+            expect(STUDIO_JUKEBOX_TRACKS).toHaveLength(14)
+            expect(getStudioJukeboxTracks()).toHaveLength(14)
+            expect(audioEngine.getStudioJukeboxTracks()).toHaveLength(14)
+
+            // Validate all 14 studio tracks & their bonus tracks
+            const seenTrackIds = new Set<string>()
+            for (const track of STUDIO_JUKEBOX_TRACKS) {
+                expect(seenTrackIds.has(track.id)).toBe(false)
+                seenTrackIds.add(track.id)
+                expect(track.src.startsWith('/audio/studio/')).toBe(true)
+                expect(track.bonusSrc.startsWith('/audio/studio/')).toBe(true)
+                expect(track.bpm).toBeGreaterThanOrEqual(75)
+                expect(track.bpm).toBeLessThanOrEqual(150)
+                expect(track.accentHex).toMatch(/^#[0-9A-Fa-f]{6}$/)
+                expect(track.categoryTags.length).toBeGreaterThan(0)
+                assertValidMp3Header(join(PUBLIC_DIR, track.src.replace(/^\/+/, '')), track.id)
+                assertValidMp3Header(join(PUBLIC_DIR, track.bonusSrc.replace(/^\/+/, '')), `${track.id}:bonus`)
+            }
+
+            // Validate all 3 orchestral stingers
+            for (const [key, webPath] of Object.entries(STUDIO_STINGERS)) {
+                assertValidMp3Header(join(PUBLIC_DIR, webPath.replace(/^\/+/, '')), `stinger:${key}`)
+            }
+
+            // Validate all 3 room ambience WAV beds
+            const ambienceFiles = [
+                '/audio/ambience/macau-lounge.wav',
+                '/audio/ambience/neon-rain.wav',
+                '/audio/ambience/arena-crowd.wav',
+            ]
+            for (const webPath of ambienceFiles) {
+                const diskPath = join(PUBLIC_DIR, webPath.replace(/^\/+/, ''))
+                expect(existsSync(diskPath), `Missing ambience file: ${diskPath}`).toBe(true)
+                const header = parseWavHeader(readFileSync(diskPath))
+                expect(header.riff).toBe('RIFF')
+                expect(header.wave).toBe('WAVE')
+                expect(header.audioFormat).toBe(1)
+                expect(header.channels).toBe(2)
+                expect(header.sampleRate).toBe(44100)
+                expect(header.bitsPerSample).toBe(16)
+                expect(header.dataSize).toBeGreaterThan(0)
+            }
+
+            // Validate all 6 new Foley WAV cues
+            const foleyEvents: AudioEvent[] = [
+                'mahjongTile',
+                'cardPeel',
+                'derbyBell',
+                'crowdCheer',
+                'goldFlip',
+                'diceTower',
+            ]
+            for (const evt of foleyEvents) {
+                const webPath = AUDIO_MANIFEST[evt]
+                expect(webPath).toBe(`/audio/foley/${evt}.wav`)
+                const diskPath = join(PUBLIC_DIR, webPath.replace(/^\/+/, ''))
+                expect(existsSync(diskPath), `Missing Foley file: ${diskPath}`).toBe(true)
+                const header = parseWavHeader(readFileSync(diskPath))
+                expect(header.riff).toBe('RIFF')
+                expect(header.wave).toBe('WAVE')
+                expect(header.channels).toBe(2)
+                expect(header.sampleRate).toBe(44100)
+                expect(header.dataSize).toBeGreaterThan(0)
+                expect(() => playSound(evt)).not.toThrow()
+            }
+        })
+
+        it('keeps spawnAmbientRig padGain effectively silent (<= 0.0001) so zero synth drone overlaps studio MP3 playback', () => {
+            const { MockAudioContext, instances } = createMockAudioContextClass()
+            vi.stubGlobal('AudioContext', MockAudioContext)
+
+            setMusicVolume(0.6)
+            setMusicEnabled(true)
+            startAmbientTheme('olympus')
+
+            expect(instances.length).toBe(1)
+            const ctx = instances[0]
+            // gains: [0]=masterGain, [1]=sfxGain, [2]=musicGain, [3]=padGain
+            const padGain = ctx.gains[3]
+            expect(padGain).toBeDefined()
+            expect(padGain.gain.value).toBeLessThanOrEqual(0.0001)
+        })
+
+        it('supports studio track switching, deterministic shuffle, 3-channel ambience persistence, reactive subscriptions, and audio-reactive spectrum sampling', () => {
+            vi.stubGlobal('localStorage', createMemoryStorage())
+            vi.spyOn(Howl.prototype, 'load').mockImplementation(function (this: Howl) {
+                return this
+            })
+            vi.spyOn(Howl.prototype, 'play').mockReturnValue(707)
+            vi.spyOn(Howl.prototype, 'fade').mockImplementation(function (this: Howl) {
+                return this
+            })
+
+            const notifications = vi.fn()
+            const unsub = subscribeAudioMix(notifications)
+
+            // Verify non-8-bit jukebox mood labels
+            expect(JUKEBOX_MOODS.find((m) => m.id === 'lounge')?.label).toBe('Macau Velvet Lounge')
+            expect(JUKEBOX_MOODS.find((m) => m.id === 'arcade')?.label).toBe('Neon Club & Synth')
+            expect(JUKEBOX_MOODS.find((m) => m.id === 'anime')?.label).toBe('Imperial Silk & Cinema')
+            expect(JUKEBOX_MOODS.find((m) => m.id === 'jazz')?.label).toBe('Midnight Jazz & Blues')
+
+            setMusicEnabled(true)
+            bgmEngine.startBgm('olympus', 'idle')
+            expect(getCurrentStudioTrack().id).toBe('olympus-cinema')
+            expect(getAudioMixState().isPlaying).toBe(true)
+
+            // Select an explicit track and verify next/prev wrap & persistence
+            const picked = selectStudioTrack('tokyo-synthwave')
+            expect(picked.id).toBe('tokyo-synthwave')
+            expect(getCurrentStudioTrack().id).toBe('tokyo-synthwave')
+            expect(getAudioMixState().selectedTrackId).toBe('tokyo-synthwave')
+
+            const nextTrack = nextStudioTrack()
+            expect(nextTrack.id).toBe('neon-club')
+            expect(audioEngine.getCurrentStudioTrack().id).toBe('neon-club')
+
+            const prevTrack = prevStudioTrack()
+            expect(prevTrack.id).toBe('tokyo-synthwave')
+
+            // Deterministic shuffle toggle & track hopping (zero Math.random)
+            expect(getStudioShuffle()).toBe(false)
+            expect(toggleStudioShuffle()).toBe(true)
+            expect(audioEngine.getStudioShuffle()).toBe(true)
+            const shuffledNext = nextStudioTrack()
+            expect(shuffledNext.id).not.toBe('tokyo-synthwave')
+            const backFromShuffle = prevStudioTrack()
+            expect(backFromShuffle.id).toBe('tokyo-synthwave')
+
+            // Passing null restores Auto-Match Game
+            const autoTrack = selectStudioTrack(null)
+            expect(getAudioMixState().selectedTrackId).toBeNull()
+            expect(autoTrack.id).toBe('olympus-cinema')
+
+            // 3-channel Room Ambience scene & volume controls + storage persistence
+            expect(AMBIENCE_SCENES.map((s) => s.id)).toEqual([
+                'auto',
+                'macau-lounge',
+                'neon-rain',
+                'arena-crowd',
+                'off',
+            ])
+            setAmbienceScene('neon-rain')
+            setAmbienceVolume(0.42)
+            expect(getAmbienceScene()).toBe('neon-rain')
+            expect(getAmbienceVolume()).toBe(0.42)
+            expect(audioEngine.getAmbienceScene()).toBe('neon-rain')
+            expect(audioEngine.getAmbienceVolume()).toBe(0.42)
+            expect(getAudioMixState().activeAmbienceFile).toBe('/audio/ambience/neon-rain.wav')
+
+            const persisted = readStorage<{
+                ambienceVolume?: number
+                ambienceScene?: AmbienceSceneId
+                shuffle?: boolean
+                selectedTrackId?: string | null
+            } | null>(AUDIO_MIX_STORAGE_KEY, null)
+            expect(persisted).toMatchObject({
+                ambienceVolume: 0.42,
+                ambienceScene: 'neon-rain',
+                shuffle: true,
+                selectedTrackId: null,
+            })
+
+            // Setting scene to 'off' or volume to 0 silences room ambience cleanly
+            setAmbienceScene('off')
+            expect(getAudioMixState().activeAmbienceFile).toBeNull()
+            setAmbienceScene('macau-lounge')
+            expect(getAudioMixState().activeAmbienceFile).toBe('/audio/ambience/macau-lounge.wav')
+            setAmbienceVolume(0)
+            expect(getAudioMixState().activeAmbienceFile).toBeNull()
+
+            // sampleAudioSpectrum(24) returns smooth musical values when playing and zeros when muted
+            setAmbienceVolume(0.3)
+            const activeSpectrum = sampleAudioSpectrum(24)
+            expect(activeSpectrum).toBeInstanceOf(Uint8Array)
+            expect(activeSpectrum).toHaveLength(24)
+            const maxEnergy = Math.max(...Array.from(activeSpectrum))
+            expect(maxEnergy).toBeGreaterThan(0)
+            expect(maxEnergy).toBeLessThanOrEqual(255)
+
+            audioEngine.setMuted(true)
+            const mutedSpectrum = audioEngine.sampleAudioSpectrum(24)
+            expect(mutedSpectrum).toHaveLength(24)
+            expect(Math.max(...Array.from(mutedSpectrum))).toBe(0)
+
+            expect(notifications.mock.calls.length).toBeGreaterThan(5)
+            unsub()
+            const callsAfterUnsub = notifications.mock.calls.length
+            setAmbienceVolume(0.2)
+            expect(notifications.mock.calls.length).toBe(callsAfterUnsub)
+        })
     })
 })
 

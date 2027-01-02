@@ -5,6 +5,7 @@ import { playSound } from '../core/audio'
 import { catalog, catalogBySlug } from '../core/catalog'
 import { walletStore } from '../core/walletStore'
 import type { GameCatalogEntry, GameCategory } from '../core/types'
+import { StudioAtmosphereBanner } from '../ui/StudioAtmosphereBanner'
 
 const FEATURED_TABLE_SLUGS = [
   'mahjong-vip',
@@ -156,6 +157,9 @@ export function LiveTablesPage() {
             </span>
           </div>
         </header>
+
+        {/* Studio Atmosphere Audio Strip below header */}
+        <StudioAtmosphereBanner contextLabel="VIP Salon" className="mt-4" />
 
         {/* Featured VIP Live Tables Spotlight (Craps Live + Bac Bo + Lightning Roulette) */}
         {spotlightTables.length > 0 && (

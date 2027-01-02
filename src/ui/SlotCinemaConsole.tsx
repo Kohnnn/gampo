@@ -14,6 +14,7 @@ import {
   Repeat,
   RotateCw,
   Search,
+  Sliders,
   Sparkles,
   Square,
   Trophy,
@@ -30,7 +31,9 @@ import {
   setMusicEnabled,
   startAmbientTheme,
   stopAmbientTheme,
+  subscribeAudioMix,
 } from '../core/audio'
+import { openStudioJukebox } from './StudioJukeboxModal'
 import { computeHuntSummary, useBonusHuntStore } from '../core/bonusHuntStore'
 import { formatCredits, round2 } from '../core/format'
 import { triggerHaptic } from '../core/haptics'
@@ -103,7 +106,8 @@ export interface SlotCinemaConsoleProps {
   onStopAuto: () => void
 }
 
-const ALL_21_SLOT_IDS: readonly SlotTemplateId[] = [...STANDALONE_SLOT_IDS, 'tome-of-life']
+const ALL_SLOT_IDS: readonly SlotTemplateId[] = [...STANDALONE_SLOT_IDS, 'tome-of-life']
+const totalSlotsCount = Object.keys(slotTemplates).length
 const AUTO_COUNTS: readonly AutoSpinCount[] = [10, 25, 50, 100, 'infinite']
 const STAKE_STEPS = [
   0.5, 1, 2, 5, 10, 20, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000,
@@ -259,6 +263,11 @@ export function SlotCinemaConsole({
     setMixSnapshot(getAudioMixState())
   }, [bgmEnabled, currentSlotId, soundMuted])
 
+  useEffect(() => {
+    const syncMix = () => setMixSnapshot(getAudioMixState())
+    return subscribeAudioMix(syncMix)
+  }, [])
+
   useEffect(() => () => {
     stopAmbientTheme()
     if (slamRingTimerRef.current) clearTimeout(slamRingTimerRef.current)
@@ -311,8 +320,8 @@ export function SlotCinemaConsole({
 
   const filteredSlots = useMemo(() => {
     const q = switcherQuery.trim().toLowerCase()
-    if (!q) return ALL_21_SLOT_IDS
-    return ALL_21_SLOT_IDS.filter((id) => {
+    if (!q) return ALL_SLOT_IDS
+    return ALL_SLOT_IDS.filter((id) => {
       const tpl = slotTemplates[id]
       return (
         tpl.title.toLowerCase().includes(q) ||
@@ -455,7 +464,11 @@ export function SlotCinemaConsole({
   const handleCycleMobileSpeed = () => {
     playSound('click')
     const nextSpeed: SlotSpinSpeed =
-      speed === 'normal' ? 'turbo' : speed === 'turbo' ? 'instant' : 'normal'
+      speed === 'normal'
+        ? 'turbo'
+        : speed === 'turbo'
+          ? 'super-turbo'
+          : 'normal'
     onSelectSpeed(nextSpeed)
   }
 
@@ -673,7 +686,7 @@ export function SlotCinemaConsole({
                   playSound('click')
                   setSwitcherOpen(true)
                 }}
-                aria-label="Open 25 slots quick switcher"
+                aria-label={`Open ${totalSlotsCount} slots quick switcher`}
                 className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-1.5 text-[10px] font-bold text-slate-200"
               >
                 <Grid3X3 className="h-3.5 w-3.5 text-sky-300" />
@@ -725,6 +738,18 @@ export function SlotCinemaConsole({
                 }`}
               >
                 <Music className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  playSound('click')
+                  openStudioJukebox()
+                }}
+                aria-label="Open Studio Jukebox & Audio Mixer"
+                title="Studio Jukebox & Audio Mixer"
+                className="grid h-7 w-7 place-items-center rounded-lg border border-amber-400/30 bg-amber-400/10 text-amber-300"
+              >
+                <Sliders className="h-3.5 w-3.5" />
               </button>
               {onToggleFullscreen && (
                 <button
@@ -904,15 +929,27 @@ export function SlotCinemaConsole({
               <button
                 type="button"
                 onClick={handleCycleMobileSpeed}
-                aria-label={`Spin speed: ${speed}. Tap to cycle`}
-                className={`inline-flex h-8 min-w-0 items-center justify-center gap-1 rounded-xl border px-2 text-[11px] font-extrabold capitalize active:scale-95 ${
+                aria-label={`Spin speed: ${
+                  speed === 'super-turbo' || speed === 'instant'
+                    ? 'Super Turbo'
+                    : speed === 'turbo'
+                      ? 'Turbo'
+                      : 'Normal'
+                }. Tap to cycle`}
+                className={`inline-flex h-8 min-w-0 items-center justify-center gap-1 rounded-xl border px-2 text-[11px] font-extrabold active:scale-95 ${
                   speed !== 'normal'
                     ? 'border-amber-400/65 bg-amber-400/20 text-amber-200'
                     : 'border-white/12 bg-white/[0.05] text-slate-200'
                 }`}
               >
                 <Zap className={`h-3 w-3 shrink-0 ${speed !== 'normal' ? 'fill-current text-amber-300' : 'text-slate-400'}`} />
-                <span className="truncate">{speed === 'normal' ? 'Turbo' : speed}</span>
+                <span className="truncate">
+                  {speed === 'normal'
+                    ? 'Normal'
+                    : speed === 'turbo'
+                      ? 'Turbo'
+                      : 'Super Turbo'}
+                </span>
               </button>
 
               <button
@@ -1064,7 +1101,7 @@ export function SlotCinemaConsole({
 
         {/* DESKTOP / TABLET FULL CINEMA CONSOLE (>= 640px) */}
         <div className="hidden flex-col gap-1.5 sm:flex xl:flex-row xl:items-center xl:justify-between xl:gap-2">
-          {/* LEFT CONTROLS: Rules, Audio/BGM, Bonus Hunt, 25 Slots, Fullscreen */}
+          {/* LEFT CONTROLS: Rules, Audio/BGM, Jukebox, Bonus Hunt, Slots, Fullscreen */}
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-1 xl:justify-start">
             <div className="flex items-center gap-1">
               <button
@@ -1131,6 +1168,19 @@ export function SlotCinemaConsole({
                 type="button"
                 onClick={() => {
                   playSound('click')
+                  openStudioJukebox()
+                }}
+                title="Studio Jukebox & Audio Mixer"
+                aria-label="Open Studio Jukebox & Audio Mixer"
+                className="grid h-8 w-8 place-items-center rounded-xl border border-amber-400/30 bg-amber-400/10 text-amber-300 transition hover:border-amber-300/65 hover:bg-amber-400/20 hover:text-amber-200"
+              >
+                <Sliders className="h-3.5 w-3.5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  playSound('click')
                   onOpenBonusHunt()
                 }}
                 title="Session Telemetry & Multi-Slot Bonus Hunt"
@@ -1159,12 +1209,12 @@ export function SlotCinemaConsole({
                   playSound('click')
                   setSwitcherOpen(true)
                 }}
-                title="Switch between all 25 slots"
-                aria-label="Open 25 slots quick switcher"
+                title={`Switch between all ${totalSlotsCount} slots`}
+                aria-label={`Open ${totalSlotsCount} slots quick switcher`}
                 className="inline-flex h-8 items-center gap-1 rounded-xl border border-white/10 bg-white/[0.04] px-2 text-[11px] font-bold text-slate-200 transition hover:border-sky-400/45 hover:bg-sky-500/10 hover:text-sky-200"
               >
                 <Grid3X3 className="h-3.5 w-3.5 text-sky-300" />
-                <span className="hidden sm:inline">25 Slots</span>
+                <span className="hidden sm:inline">{totalSlotsCount} Slots</span>
               </button>
 
               {onToggleFullscreen && (
@@ -1385,26 +1435,38 @@ export function SlotCinemaConsole({
           {/* RIGHT SPIN CLUSTER: Speed Pills, Smart Auto-Spin Popover, Circular Spin Button */}
           <div className="flex shrink-0 items-center justify-between gap-2 xl:justify-end">
             <div className="flex flex-wrap items-center gap-1.5">
-              {/* Speed Pills */}
+              {/* Unified 3-Mode Speed Pills (Normal / Turbo / Super Turbo) */}
               <div
+                data-cabinet-speed-strip="true"
                 className="inline-flex items-center rounded-xl border border-white/10 bg-[#050811]/90 p-0.5"
                 role="group"
                 aria-label="Spin speed"
               >
-                {(['normal', 'turbo', 'instant'] as const).map((opt) => (
+                {(
+                  [
+                    { id: 'normal' as const, label: 'Normal', active: speed === 'normal' },
+                    { id: 'turbo' as const, label: 'Turbo', active: speed === 'turbo' },
+                    {
+                      id: 'super-turbo' as const,
+                      label: 'Super Turbo',
+                      active: speed === 'super-turbo' || speed === 'instant',
+                    },
+                  ] as const
+                ).map((opt) => (
                   <button
-                    key={opt}
+                    key={opt.id}
                     type="button"
-                    onClick={() => onSelectSpeed(opt)}
-                    aria-pressed={speed === opt}
-                    className={`inline-flex h-7 items-center gap-0.5 rounded-lg px-2 text-[10.5px] font-extrabold capitalize transition ${
-                      speed === opt
+                    data-speed-mode={opt.id}
+                    onClick={() => onSelectSpeed(opt.id)}
+                    aria-pressed={opt.active}
+                    className={`inline-flex h-7 items-center gap-0.5 whitespace-nowrap rounded-lg px-2 text-[10.5px] font-extrabold transition ${
+                      opt.active
                         ? 'bg-amber-400/20 text-amber-200 ring-1 ring-amber-400/55'
                         : 'text-slate-400 hover:text-slate-100'
                     }`}
                   >
-                    {opt === 'turbo' && <Zap className="h-3 w-3 fill-current" />}
-                    {opt}
+                    {opt.id !== 'normal' && <Zap className="h-3 w-3 fill-current" />}
+                    {opt.label}
                   </button>
                 ))}
               </div>
@@ -1590,13 +1652,13 @@ export function SlotCinemaConsole({
         </div>
       </div>
 
-      {/* 25 SLOTS QUICK-SWITCHER DRAWER */}
+      {/* DYNAMIC SLOTS QUICK-SWITCHER DRAWER */}
       {switcherOpen && (
         <div
           className="fixed inset-0 z-[75] flex justify-start bg-black/70 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
-          aria-label="25 slots quick switcher"
+          aria-label={`${totalSlotsCount} slots quick switcher`}
           onClick={() => setSwitcherOpen(false)}
         >
           <aside
@@ -1620,7 +1682,7 @@ export function SlotCinemaConsole({
                     {oddsCfg.shortLabel} Odds
                   </span>
                 </div>
-                <h2 className="text-base font-black text-white">All 25 Slots</h2>
+                <h2 className="text-base font-black text-white">All {totalSlotsCount} Slots</h2>
               </div>
               <button
                 type="button"
@@ -1639,7 +1701,7 @@ export function SlotCinemaConsole({
                   type="text"
                   value={switcherQuery}
                   onChange={(e) => setSwitcherQuery(e.target.value)}
-                  placeholder="Search 25 slots or mechanics..."
+                  placeholder={`Search ${totalSlotsCount} slots or mechanics...`}
                   className="w-full bg-transparent text-xs text-white placeholder:text-slate-500 outline-none"
                 />
               </div>

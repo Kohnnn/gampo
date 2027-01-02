@@ -1799,6 +1799,7 @@ export function MahjongVipGame() {
           setHostMood('bigwin')
           setHostCallout(`${summary.tierName.toUpperCase()}! ${appliedMult}× PARLOR JACKPOT!`)
           playSound(appliedMult >= 16 ? 'megaFanfare' : 'bigwin')
+          playSound('crowdCheer', { volumeScale: 0.9 })
           triggerHaptic('bigWin')
           setBigWin({
             amount: payout,
@@ -1821,6 +1822,7 @@ export function MahjongVipGame() {
             `${summary.winMethod === 'tsumo' ? 'TSUMO!' : 'HU!'} ${summary.tierName} pays ${appliedMult}× (+${formatCompactGc(payout)})!`,
           )
           playSound('win')
+          playSound('crowdCheer', { volumeScale: 0.72 })
           triggerHaptic('win')
         }
       } else if (summary.winMethod === 'tenpai-draw') {
@@ -1915,6 +1917,7 @@ export function MahjongVipGame() {
       })
 
       playSound('tick', { volumeScale: 0.62 })
+      playSound('mahjongTile', { volumeScale: 0.62 })
 
       // Check if Player (East) can claim Hu / Kong / Pong / Chow
       const canHu = isWinningMahjongHand([...e.hands.east, discarded], e.melds.east)
@@ -1993,6 +1996,7 @@ export function MahjongVipGame() {
             setHostCallout(`Drew ${drawn.label}. Tap any tile to discard.`)
           }
           playSound('card', { volumeScale: 0.72 })
+          playSound('mahjongTile', { volumeScale: 0.8 })
         }
         return
       }
@@ -2058,6 +2062,7 @@ export function MahjongVipGame() {
       syncUiFromEngine()
 
       playSound('deal')
+      playSound('mahjongTile')
       triggerHaptic('spinKick')
 
       if (isWinningMahjongHand(engineRef.current.hands.east, [])) {
@@ -2090,6 +2095,7 @@ export function MahjongVipGame() {
       })
 
       playSound('reelClack')
+      playSound('mahjongTile')
       triggerHaptic('tap')
 
       // Check if any AI rival claims Ron on player's discard
@@ -2158,6 +2164,7 @@ export function MahjongVipGame() {
       e.drawnTileId = replacement.id
 
       playSound('slotStickyLock')
+      playSound('mahjongTile', { rate: 1.08 })
       triggerHaptic('reelStop')
       setHostMood('tension')
       setHostCallout(`CONCEALED KONG (${TILE_META[code].label})! Drew replacement ${replacement.label}!`)
@@ -2210,6 +2217,7 @@ export function MahjongVipGame() {
     e.phase = 'player-discard'
     syncUiFromEngine()
     playSound('slotStickyLock')
+    playSound('mahjongTile', { rate: 1.08 })
     triggerHaptic('reelStop')
     setHostMood('deal')
     setHostCallout(`PONG! Claimed ${tile.label} — now tap a tile to discard.`)
@@ -2240,6 +2248,7 @@ export function MahjongVipGame() {
     e.phase = 'player-discard'
     syncUiFromEngine()
     playSound('slotStickyLock')
+    playSound('mahjongTile', { rate: 1.12 })
     triggerHaptic('reelStop')
     setHostMood('tension')
     setHostCallout(`KONG! Claimed ${tile.label} & drew replacement ${replacement.label}!`)
@@ -2273,6 +2282,7 @@ export function MahjongVipGame() {
       e.phase = 'player-discard'
       syncUiFromEngine()
       playSound('slotStickyLock')
+      playSound('mahjongTile', { rate: 1.04 })
       triggerHaptic('reelStop')
       setHostMood('deal')
       setHostCallout(`CHOW ${chowTiles.map((t) => t.label).join('-')}! Tap a tile to discard.`)

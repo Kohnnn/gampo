@@ -43,6 +43,7 @@ import type { BetResult, CaseDrop, FairnessReceipt, GameSlug } from '../../core/
 import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { useWalletStore } from '../../core/walletStore'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { Live2DTableHost, type TableHostMood } from '../../ui/Live2DTableHost'
 
 // ---------------------------------------------------------------------------
 // Constants & Exported Types
@@ -568,36 +569,61 @@ function coinflipSkinToCaseDrop(
   return drop
 }
 
-function buildWeaponFallbackSvg(rarityHex: string, label?: string): string {
-  const safeHex = /^#[0-9a-fA-F]{3,8}$/.test(rarityHex) ? rarityHex : '#8847ff'
-  const tag =
-    (label ?? 'CS2')
-      .replace(/[^a-zA-Z0-9★\- ]/g, '')
-      .trim()
-      .slice(0, 14) || 'CS2'
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 84" width="120" height="84"><defs><radialGradient id="g" cx="50%" cy="42%" r="60%"><stop offset="0%" stop-color="${safeHex}" stop-opacity="0.35"/><stop offset="100%" stop-color="#0b141e" stop-opacity="0.96"/></radialGradient></defs><rect width="120" height="84" rx="10" fill="url(#g)" stroke="${safeHex}" stroke-opacity="0.55" stroke-width="1.5"/><path d="M18 47l14-8h34l9-6h18l9 5-4 6H80l-5 8h-9l2-8H44l-8 10h-9l4-10H20z" fill="${safeHex}" fill-opacity="0.28" stroke="${safeHex}" stroke-width="2" stroke-linejoin="round"/><text x="60" y="74" text-anchor="middle" fill="#e2e8f0" font-family="system-ui,sans-serif" font-size="8" font-weight="800" letter-spacing="0.8">${tag}</text></svg>`
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+const WEAPON_FALLBACK_SRC = '/assets/games/covers/cases.webp'
+const COINFLIP_BACKDROP_SRC = '/assets/games/covers/skin-coinflip.webp'
+
+let coinflipBackdropImage: HTMLImageElement | null = null
+let coinflipBackdropReady = false
+const coinflipBackdropListeners = new Set<() => void>()
+
+function getCoinflipBackdropImage(onReady?: () => void): HTMLImageElement | null {
+  if (typeof window === 'undefined' || typeof Image === 'undefined') return null
+  if (!coinflipBackdropImage) {
+    const img = new Image()
+    img.decoding = 'async'
+    img.onload = () => {
+      coinflipBackdropReady = true
+      for (const listener of coinflipBackdropListeners) listener()
+      coinflipBackdropListeners.clear()
+    }
+    img.onerror = () => {
+      coinflipBackdropReady = false
+      coinflipBackdropListeners.clear()
+    }
+    img.src = COINFLIP_BACKDROP_SRC
+    coinflipBackdropImage = img
+  }
+  if (!coinflipBackdropReady && onReady) {
+    coinflipBackdropListeners.add(onReady)
+  }
+  return coinflipBackdropReady && coinflipBackdropImage.naturalWidth > 0
+    ? coinflipBackdropImage
+    : null
+}
+
+/** Deterministic unit hash in [0, 1) for tactical embers & spark VFX. */
+function detUnit(seed: number): number {
+  const raw = Math.sin(seed * 12.9898 + 78.233) * 43758.5453123
+  return raw - Math.floor(raw)
 }
 
 function handleSkinImageError(
   e: React.SyntheticEvent<HTMLImageElement>,
-  rarityHex: string,
-  label?: string,
 ) {
   const img = e.currentTarget
   if (img.dataset.fallbackApplied === '1') return
   img.dataset.fallbackApplied = '1'
-  img.src = buildWeaponFallbackSvg(rarityHex, label)
+  img.src = WEAPON_FALLBACK_SRC
 }
 
 // ---------------------------------------------------------------------------
-// 3D-Feel Metallic CS2 Coin Canvas Renderer (with Specular & Electric Sparks)
+// Next-Gen 3D-Lit Metallic CS2 Coinflip Arena Canvas Renderer
 // ---------------------------------------------------------------------------
 
 interface CoinAnimFrame {
   flipAngleRad: number // 0 = CT face, Math.PI = T face
   liftPx: number // parabolic altitude during flip
-  sparkBurst: number // 0..1 intensity of electric sparks
+  sparkBurst: number // 0..1 intensity of impact / launch sparks
   settledSide: CoinflipSide | null
 }
 
@@ -605,14 +631,17 @@ function drawMetallicCoinCanvas(
   canvas: HTMLCanvasElement,
   frame: CoinAnimFrame,
   idleSide: CoinflipSide,
+  nowMs = 0,
+  reducedMotion = false,
+  onBackdropReady?: () => void,
 ) {
   const ctx = canvas.getContext('2d')
   if (!ctx) return
 
   const dpr = typeof window !== 'undefined' ? Math.min(2, window.devicePixelRatio || 1) : 1
   const rect = canvas.getBoundingClientRect()
-  const cssW = Math.max(210, Math.floor(rect.width || 260))
-  const cssH = Math.max(210, Math.floor(rect.height || 260))
+  const cssW = Math.max(210, Math.floor(rect.width || 240))
+  const cssH = Math.max(210, Math.floor(rect.height || 240))
   const pxW = Math.round(cssW * dpr)
   const pxH = Math.round(cssH * dpr)
   if (canvas.width !== pxW || canvas.height !== pxH) {
@@ -626,7 +655,7 @@ function drawMetallicCoinCanvas(
 
   const cx = cssW / 2
   const baseCy = cssH * 0.52
-  const coinR = Math.min(cssW, cssH) * 0.34
+  const coinR = Math.min(cssW, cssH) * 0.32
   const cy = baseCy - frame.liftPx
 
   const cosA = Math.cos(frame.flipAngleRad)
@@ -640,168 +669,539 @@ function drawMetallicCoinCanvas(
 
   const isCt = showingSide === 'ct'
   const primaryHex = isCt ? '#00e701' : '#f5c451'
-  const rimDarkHex = isCt ? '#0a5e18' : '#78510d'
-  const faceDarkHex = isCt ? '#071b10' : '#1b1507'
+  const brightHex = isCt ? '#86efac' : '#fef08a'
+  const faceDarkHex = isCt ? '#06150e' : '#181004'
 
-  // Ambient aura halo behind coin
-  const aura = ctx.createRadialGradient(cx, cy, coinR * 0.25, cx, cy, coinR * 1.45)
-  aura.addColorStop(0, isCt ? 'rgba(0, 231, 1, 0.28)' : 'rgba(245, 196, 81, 0.3)')
-  aura.addColorStop(1, 'rgba(13, 17, 23, 0)')
-  ctx.fillStyle = aura
+  // 1. Real Studio Backdrop & Radial Mask Vignette
+  const bgBase = ctx.createRadialGradient(cx, cssH * 0.45, 10, cx, cssH * 0.5, cssW * 0.72)
+  bgBase.addColorStop(0, '#101926')
+  bgBase.addColorStop(0.65, '#09101a')
+  bgBase.addColorStop(1, '#04070d')
+  ctx.fillStyle = bgBase
+  ctx.fillRect(0, 0, cssW, cssH)
+
+  const backdrop = getCoinflipBackdropImage(onBackdropReady)
+  if (backdrop) {
+    const imgAspect = backdrop.naturalWidth / Math.max(1, backdrop.naturalHeight)
+    const stageAspect = cssW / cssH
+    let drawW = cssW
+    let drawH = cssH
+    let dx = 0
+    let dy = 0
+    if (imgAspect > stageAspect) {
+      drawW = cssH * imgAspect
+      dx = (cssW - drawW) * 0.5
+    } else {
+      drawH = cssW / imgAspect
+      dy = (cssH - drawH) * 0.5
+    }
+    ctx.save()
+    ctx.beginPath()
+    ctx.arc(cx, cssH * 0.5, Math.max(cssW, cssH) * 0.58, 0, Math.PI * 2)
+    ctx.clip()
+    ctx.globalAlpha = 0.24
+    ctx.drawImage(backdrop, dx, dy, drawW, drawH)
+    ctx.restore()
+  }
+
+  // Soft edge mask vignette so backdrop melts into the arena panel
+  const maskGrad = ctx.createRadialGradient(cx, cssH * 0.5, coinR * 0.45, cx, cssH * 0.5, cssW * 0.62)
+  maskGrad.addColorStop(0, 'rgba(6, 10, 17, 0.08)')
+  maskGrad.addColorStop(0.68, 'rgba(6, 10, 17, 0.62)')
+  maskGrad.addColorStop(1, 'rgba(6, 10, 17, 0.94)')
+  ctx.fillStyle = maskGrad
+  ctx.fillRect(0, 0, cssW, cssH)
+
+  // Dual Volumetric Diagonal Spotlights (Emerald CT left, Imperial Gold T right)
+  ctx.save()
+  const ctBeam = ctx.createLinearGradient(0, 0, cx + coinR * 0.5, cssH)
+  ctBeam.addColorStop(0, 'rgba(0, 231, 1, 0.18)')
+  ctBeam.addColorStop(1, 'rgba(0, 231, 1, 0)')
+  ctx.fillStyle = ctBeam
   ctx.beginPath()
-  ctx.arc(cx, cy, coinR * 1.45, 0, Math.PI * 2)
+  ctx.moveTo(0, 0)
+  ctx.lineTo(cssW * 0.42, 0)
+  ctx.lineTo(cx + coinR * 0.65, cssH)
+  ctx.lineTo(cx - coinR * 0.95, cssH)
+  ctx.closePath()
   ctx.fill()
 
-  // Ground shadow (scales & softens with altitude)
-  const shadowScale = clamp(1 - frame.liftPx / 120, 0.45, 1)
-  ctx.save()
-  ctx.translate(cx, baseCy + coinR + 12)
-  ctx.scale(shadowScale, shadowScale * 0.24)
-  const shGrad = ctx.createRadialGradient(0, 0, 4, 0, 0, coinR)
-  shGrad.addColorStop(0, 'rgba(0, 0, 0, 0.72)')
-  shGrad.addColorStop(1, 'rgba(0, 0, 0, 0)')
-  ctx.fillStyle = shGrad
+  const tBeam = ctx.createLinearGradient(cssW, 0, cx - coinR * 0.5, cssH)
+  tBeam.addColorStop(0, 'rgba(245, 196, 81, 0.20)')
+  tBeam.addColorStop(1, 'rgba(245, 196, 81, 0)')
+  ctx.fillStyle = tBeam
   ctx.beginPath()
-  ctx.arc(0, 0, coinR, 0, Math.PI * 2)
+  ctx.moveTo(cssW * 0.58, 0)
+  ctx.lineTo(cssW, 0)
+  ctx.lineTo(cx + coinR * 0.95, cssH)
+  ctx.lineTo(cx - coinR * 0.65, cssH)
+  ctx.closePath()
   ctx.fill()
   ctx.restore()
 
-  // Deterministic electric sparks radiating during flip & impact slam
+  // Floating Tactical Embers (deterministic)
+  const driftT = reducedMotion ? 0 : nowMs * 0.00055
+  for (let e = 0; e < 14; e += 1) {
+    const ex = detUnit(e * 13.7 + 1.9) * cssW
+    const ey = ((detUnit(e * 29.1 + 4.3) * cssH - driftT * (22 + (e % 4) * 9)) % cssH + cssH) % cssH
+    const er = 0.9 + detUnit(e * 7.3) * 1.4
+    const alpha = 0.22 + 0.5 * (0.5 + 0.5 * Math.sin(nowMs * 0.004 + e * 2.1))
+    ctx.beginPath()
+    ctx.arc(ex, ey, er, 0, Math.PI * 2)
+    ctx.fillStyle =
+      e % 2 === 0
+        ? `rgba(0, 231, 1, ${alpha * 0.65})`
+        : `rgba(245, 196, 81, ${alpha * 0.7})`
+    ctx.fill()
+  }
+
+  // 2. Illuminated Brushed-Steel Arena Floor Pedestal
+  const pedY = baseCy + coinR + 12
+  ctx.save()
+  ctx.translate(cx, pedY)
+  ctx.scale(1, 0.27)
+  // Outer steel pedestal rim
+  const pedGrad = ctx.createRadialGradient(0, 0, coinR * 0.2, 0, 0, coinR * 1.38)
+  pedGrad.addColorStop(0, isCt ? 'rgba(0, 231, 1, 0.24)' : 'rgba(245, 196, 81, 0.26)')
+  pedGrad.addColorStop(0.55, 'rgba(30, 41, 59, 0.72)')
+  pedGrad.addColorStop(0.85, 'rgba(15, 23, 42, 0.85)')
+  pedGrad.addColorStop(1, 'rgba(4, 7, 13, 0)')
+  ctx.fillStyle = pedGrad
+  ctx.beginPath()
+  ctx.arc(0, 0, coinR * 1.38, 0, Math.PI * 2)
+  ctx.fill()
+
+  // Illuminated tactical floor track ring
+  ctx.beginPath()
+  ctx.arc(0, 0, coinR * 1.06, 0, Math.PI * 2)
+  ctx.strokeStyle = isCt ? 'rgba(0, 231, 1, 0.48)' : 'rgba(245, 196, 81, 0.52)'
+  ctx.lineWidth = 2.2
+  ctx.stroke()
+
+  ctx.beginPath()
+  ctx.arc(0, 0, coinR * 0.74, 0, Math.PI * 2)
+  ctx.strokeStyle = 'rgba(226, 232, 240, 0.24)'
+  ctx.lineWidth = 1.2
+  ctx.stroke()
+  ctx.restore()
+
+  // Dynamic ground shadow (scales & softens with coin altitude)
+  const shadowScale = clamp(1 - frame.liftPx / 115, 0.38, 1)
+  ctx.save()
+  ctx.translate(cx, pedY)
+  ctx.scale(shadowScale, shadowScale * 0.24)
+  const shGrad = ctx.createRadialGradient(0, 0, 4, 0, 0, coinR * 0.96)
+  shGrad.addColorStop(0, `rgba(0, 0, 0, ${0.8 * shadowScale})`)
+  shGrad.addColorStop(0.7, `rgba(0, 0, 0, ${0.35 * shadowScale})`)
+  shGrad.addColorStop(1, 'rgba(0, 0, 0, 0)')
+  ctx.fillStyle = shGrad
+  ctx.beginPath()
+  ctx.arc(0, 0, coinR * 0.96, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.restore()
+
+  // Ambient aura halo behind the metallic coin
+  const aura = ctx.createRadialGradient(cx, cy, coinR * 0.2, cx, cy, coinR * 1.48)
+  aura.addColorStop(0, isCt ? 'rgba(0, 231, 1, 0.30)' : 'rgba(245, 196, 81, 0.34)')
+  aura.addColorStop(0.6, isCt ? 'rgba(16, 185, 129, 0.10)' : 'rgba(217, 119, 6, 0.12)')
+  aura.addColorStop(1, 'rgba(13, 17, 23, 0)')
+  ctx.fillStyle = aura
+  ctx.beginPath()
+  ctx.arc(cx, cy, coinR * 1.48, 0, Math.PI * 2)
+  ctx.fill()
+
+  // 3. High-Impact Flip VFX: Orbiting Plasma Spark Trails during Ascent
+  if (frame.liftPx > 3 && !reducedMotion) {
+    const liftFactor = clamp(frame.liftPx / 44, 0, 1)
+    ctx.save()
+    for (let strand = 0; strand < 2; strand += 1) {
+      const baseTheta = frame.flipAngleRad * 0.85 + strand * Math.PI
+      const trailColor = strand === 0 ? primaryHex : '#ffffff'
+      ctx.beginPath()
+      for (let seg = 0; seg <= 10; seg += 1) {
+        const t = seg / 10
+        const theta = baseTheta - t * 1.85
+        const radX = coinR * (1.16 + 0.14 * Math.sin(t * Math.PI))
+        const radY = coinR * 0.42
+        const px = cx + Math.cos(theta) * radX
+        const py = cy + Math.sin(theta) * radY + t * 20
+        if (seg === 0) ctx.moveTo(px, py)
+        else ctx.lineTo(px, py)
+      }
+      ctx.strokeStyle = trailColor
+      ctx.globalAlpha = 0.65 * liftFactor
+      ctx.lineWidth = strand === 0 ? 2.6 : 1.4
+      ctx.shadowColor = primaryHex
+      ctx.shadowBlur = 12
+      ctx.lineCap = 'round'
+      ctx.stroke()
+    }
+    ctx.restore()
+  }
+
+  // Impact Shockwave Ring + Radial Sparks on Launch / Settle Slam
   if (frame.sparkBurst > 0.02) {
-    const sparkCount = 16
+    const burst = clamp(frame.sparkBurst, 0, 1)
+    // Expanding radial shockwave ring around pedestal/coin
+    ctx.save()
+    const waveR = coinR * (0.95 + (1 - burst) * 0.65)
+    ctx.translate(cx, frame.settledSide ? pedY - 6 : cy)
+    ctx.scale(1, frame.settledSide ? 0.34 : 0.88)
+    ctx.beginPath()
+    ctx.arc(0, 0, waveR, 0, Math.PI * 2)
+    ctx.strokeStyle = primaryHex
+    ctx.globalAlpha = burst * 0.82
+    ctx.lineWidth = 2.8
+    ctx.shadowColor = primaryHex
+    ctx.shadowBlur = 16
+    ctx.stroke()
+    ctx.restore()
+
+    // Crisp metallic spark needles
+    const sparkCount = 18
     for (let i = 0; i < sparkCount; i += 1) {
       const baseAngle = (i / sparkCount) * Math.PI * 2 + frame.flipAngleRad * 0.25
       const wave = 0.65 + 0.35 * Math.sin(i * 2.7 + frame.flipAngleRad * 1.3)
-      const innerD = coinR * (0.98 + (1 - frame.sparkBurst) * 0.15)
-      const outerD = coinR * (1.12 + frame.sparkBurst * 0.42 * wave)
+      const innerD = coinR * (0.96 + (1 - burst) * 0.14)
+      const outerD = coinR * (1.14 + burst * 0.44 * wave)
       ctx.beginPath()
       ctx.moveTo(cx + Math.cos(baseAngle) * innerD, cy + Math.sin(baseAngle) * innerD)
       ctx.lineTo(cx + Math.cos(baseAngle) * outerD, cy + Math.sin(baseAngle) * outerD)
       ctx.strokeStyle = i % 2 === 0 ? primaryHex : '#ffffff'
-      ctx.globalAlpha = clamp(frame.sparkBurst * 0.9, 0, 1)
-      ctx.lineWidth = i % 3 === 0 ? 2.4 : 1.4
+      ctx.globalAlpha = burst * 0.92
+      ctx.lineWidth = i % 3 === 0 ? 2.4 : 1.3
       ctx.lineCap = 'round'
       ctx.stroke()
     }
     ctx.globalAlpha = 1
   }
 
-  // 3D Coin Disc Projection
-  const scaleY = Math.max(0.06, Math.abs(cosA))
-  const edgeThickness = Math.max(2, Math.abs(sinA) * 14)
+  // 4. True Multi-Slice 3D Extruded Milled Titanium / Gold Coin
+  const scaleY = Math.max(0.08, Math.abs(cosA))
+  const totalThickness = 3.5 + Math.abs(sinA) * 15
+  const sliceCount = 12
+  const edgeDir = sinA >= 0 ? 1 : -1
 
   ctx.save()
   ctx.translate(cx, cy)
 
-  // Extruded metallic rim edge visible as the coin tilts
-  const edgeOffsetY = sinA >= 0 ? edgeThickness * 0.5 : -edgeThickness * 0.5
-  ctx.save()
-  ctx.translate(0, edgeOffsetY)
-  ctx.scale(1, scaleY)
-  ctx.beginPath()
-  ctx.arc(0, 0, coinR, 0, Math.PI * 2)
-  ctx.fillStyle = rimDarkHex
-  ctx.fill()
-  ctx.lineWidth = 2
-  ctx.strokeStyle = primaryHex
-  ctx.stroke()
-  ctx.restore()
+  // Stacked 3D rim slices from back to front with visible milled notches
+  for (let s = sliceCount; s >= 1; s -= 1) {
+    const frac = s / sliceCount
+    const offsetY = edgeDir * totalThickness * frac
+    ctx.save()
+    ctx.translate(0, offsetY)
+    ctx.scale(1, scaleY)
+    ctx.beginPath()
+    ctx.arc(0, 0, coinR, 0, Math.PI * 2)
 
-  // Main front metallic coin face
+    const sliceGrad = ctx.createLinearGradient(-coinR, 0, coinR, 0)
+    if (isCt) {
+      sliceGrad.addColorStop(0, '#0f172a')
+      sliceGrad.addColorStop(0.22, '#64748b')
+      sliceGrad.addColorStop(0.45, s % 2 === 0 ? '#00e701' : '#cbd5e1')
+      sliceGrad.addColorStop(0.75, '#1e293b')
+      sliceGrad.addColorStop(1, '#05150c')
+    } else {
+      sliceGrad.addColorStop(0, '#3b2104')
+      sliceGrad.addColorStop(0.24, '#f5c451')
+      sliceGrad.addColorStop(0.48, s % 2 === 0 ? '#fef3c7' : '#d97706')
+      sliceGrad.addColorStop(0.78, '#78350f')
+      sliceGrad.addColorStop(1, '#261402')
+    }
+    ctx.fillStyle = sliceGrad
+    ctx.fill()
+
+    // Rim specular outline on outermost edge slice
+    if (s === sliceCount) {
+      ctx.strokeStyle = isCt ? 'rgba(0, 231, 1, 0.5)' : 'rgba(254, 240, 138, 0.5)'
+      ctx.lineWidth = 1.2
+      ctx.stroke()
+    }
+    ctx.restore()
+  }
+
+  // Visible vertical milled edge notches across the visible coin rim wall
+  if (totalThickness > 4.2) {
+    ctx.save()
+    const notchCount = 26
+    for (let n = 0; n < notchCount; n += 1) {
+      const theta = (n / notchCount) * Math.PI
+      const nx = Math.cos(theta) * coinR * 0.99
+      const nyTop = edgeDir * Math.sin(theta) * coinR * scaleY
+      const nyBot = nyTop + edgeDir * totalThickness
+      ctx.beginPath()
+      ctx.moveTo(nx, nyTop)
+      ctx.lineTo(nx, nyBot)
+      ctx.strokeStyle =
+        n % 2 === 0
+          ? isCt
+            ? 'rgba(226, 232, 240, 0.42)'
+            : 'rgba(254, 249, 195, 0.48)'
+          : 'rgba(2, 6, 23, 0.55)'
+      ctx.lineWidth = 1.25
+      ctx.stroke()
+    }
+    ctx.restore()
+  }
+
+  // 5. Sculpted Relief Front Metallic Coin Face
   ctx.save()
   ctx.scale(1, scaleY)
 
-  // Outer milled rim
+  // 5a. Outer machined bezel (Brushed Gunmetal-Titanium for CT / Forged 24K Gold for T)
   const rimGrad = ctx.createLinearGradient(-coinR, -coinR, coinR, coinR)
-  rimGrad.addColorStop(0, '#ffffff')
-  rimGrad.addColorStop(0.22, primaryHex)
-  rimGrad.addColorStop(0.55, rimDarkHex)
-  rimGrad.addColorStop(0.85, primaryHex)
-  rimGrad.addColorStop(1, '#fff9db')
-
+  if (isCt) {
+    rimGrad.addColorStop(0, '#f1f5f9')
+    rimGrad.addColorStop(0.2, '#64748b')
+    rimGrad.addColorStop(0.45, '#1e293b')
+    rimGrad.addColorStop(0.7, '#94a3b8')
+    rimGrad.addColorStop(0.88, '#e2e8f0')
+    rimGrad.addColorStop(1, '#334155')
+  } else {
+    rimGrad.addColorStop(0, '#fffbeb')
+    rimGrad.addColorStop(0.22, '#f5c451')
+    rimGrad.addColorStop(0.48, '#78350f')
+    rimGrad.addColorStop(0.72, '#fbbf24')
+    rimGrad.addColorStop(0.9, '#fef08a')
+    rimGrad.addColorStop(1, '#573607')
+  }
   ctx.beginPath()
   ctx.arc(0, 0, coinR, 0, Math.PI * 2)
   ctx.fillStyle = rimGrad
   ctx.fill()
 
-  // Inner brushed obsidian disc
-  const innerR = coinR * 0.85
-  const faceGrad = ctx.createRadialGradient(-innerR * 0.25, -innerR * 0.3, 4, 0, 0, innerR)
-  faceGrad.addColorStop(0, isCt ? '#143322' : '#33260f')
-  faceGrad.addColorStop(0.7, faceDarkHex)
-  faceGrad.addColorStop(1, '#05080d')
+  // Radial milled perimeter grooves (48 precision teeth)
+  ctx.save()
+  for (let g = 0; g < 48; g += 1) {
+    const a = (g / 48) * Math.PI * 2
+    ctx.beginPath()
+    ctx.moveTo(Math.cos(a) * coinR * 0.905, Math.sin(a) * coinR * 0.905)
+    ctx.lineTo(Math.cos(a) * coinR * 0.985, Math.sin(a) * coinR * 0.985)
+    ctx.strokeStyle = g % 2 === 0 ? 'rgba(255,255,255,0.28)' : 'rgba(2,6,23,0.48)'
+    ctx.lineWidth = 1.15
+    ctx.stroke()
+  }
+  ctx.restore()
 
+  // Glowing Energy Channel Ring (Emerald for CT / Molten Gold for T)
+  const channelR = coinR * 0.865
+  ctx.save()
+  ctx.beginPath()
+  ctx.arc(0, 0, channelR, 0, Math.PI * 2)
+  ctx.strokeStyle = primaryHex
+  ctx.lineWidth = 3.2
+  ctx.shadowColor = primaryHex
+  ctx.shadowBlur = 10
+  ctx.stroke()
+  ctx.restore()
+
+  // Recessed dark metallic coin field
+  const innerR = coinR * 0.815
+  const faceGrad = ctx.createRadialGradient(-innerR * 0.28, -innerR * 0.3, 4, 0, 0, innerR)
+  if (isCt) {
+    faceGrad.addColorStop(0, '#173828')
+    faceGrad.addColorStop(0.55, '#0b1c15')
+    faceGrad.addColorStop(1, '#040907')
+  } else {
+    faceGrad.addColorStop(0, '#3d280b')
+    faceGrad.addColorStop(0.55, '#1d1305')
+    faceGrad.addColorStop(1, '#090602')
+  }
   ctx.beginPath()
   ctx.arc(0, 0, innerR, 0, Math.PI * 2)
   ctx.fillStyle = faceGrad
   ctx.fill()
 
-  // Tactical concentric reticle ring
+  // Inner metallic rim chamfer
   ctx.beginPath()
-  ctx.arc(0, 0, innerR * 0.84, 0, Math.PI * 2)
-  ctx.strokeStyle = `${primaryHex}66`
-  ctx.lineWidth = 1.6
-  ctx.setLineDash([5, 4])
+  ctx.arc(0, 0, innerR, 0, Math.PI * 2)
+  ctx.strokeStyle = isCt ? 'rgba(148, 163, 184, 0.55)' : 'rgba(253, 224, 71, 0.55)'
+  ctx.lineWidth = 1.4
   ctx.stroke()
-  ctx.setLineDash([])
 
-  // Engraved CT or T Emblem
-  ctx.strokeStyle = primaryHex
-  ctx.fillStyle = primaryHex
-  ctx.lineWidth = 2.4
-
-  if (isCt) {
-    // CT Tactical Shield Crest
+  // Precision micro-reticle ticks around the recessed field
+  ctx.save()
+  for (let t = 0; t < 24; t += 1) {
+    const a = (t / 24) * Math.PI * 2
+    const major = t % 6 === 0
+    const r0 = innerR * (major ? 0.78 : 0.85)
+    const r1 = innerR * 0.94
     ctx.beginPath()
-    ctx.moveTo(0, -innerR * 0.56)
-    ctx.lineTo(innerR * 0.42, -innerR * 0.34)
-    ctx.lineTo(innerR * 0.36, innerR * 0.14)
-    ctx.quadraticCurveTo(0, innerR * 0.54, 0, innerR * 0.56)
-    ctx.quadraticCurveTo(0, innerR * 0.54, -innerR * 0.36, innerR * 0.14)
-    ctx.lineTo(-innerR * 0.42, -innerR * 0.34)
-    ctx.closePath()
-    ctx.fillStyle = 'rgba(0, 231, 1, 0.14)'
-    ctx.fill()
-    ctx.stroke()
-  } else {
-    // T Star / Tactical Diamond Crest
-    ctx.beginPath()
-    const pts = 5
-    for (let i = 0; i < pts * 2; i += 1) {
-      const r = i % 2 === 0 ? innerR * 0.54 : innerR * 0.24
-      const a = (i * Math.PI) / pts - Math.PI / 2
-      const px = Math.cos(a) * r
-      const py = Math.sin(a) * r
-      if (i === 0) ctx.moveTo(px, py)
-      else ctx.lineTo(px, py)
-    }
-    ctx.closePath()
-    ctx.fillStyle = 'rgba(245, 196, 81, 0.16)'
-    ctx.fill()
+    ctx.moveTo(Math.cos(a) * r0, Math.sin(a) * r0)
+    ctx.lineTo(Math.cos(a) * r1, Math.sin(a) * r1)
+    ctx.strokeStyle = major ? `${primaryHex}cc` : `${primaryHex}4d`
+    ctx.lineWidth = major ? 1.8 : 0.9
     ctx.stroke()
   }
+  ctx.restore()
 
-  // Bold metallic emblem typography
+  // 5b. Sculpted Relief Center Emblem
+  if (isCt) {
+    // CT: Layered Beveled Tactical Winged Shield Crest
+    ctx.save()
+    // Swept metallic wing blades (left & right)
+    for (const dir of [-1, 1] as const) {
+      for (let feather = 0; feather < 3; feather += 1) {
+        const yOff = -innerR * 0.14 + feather * innerR * 0.15
+        const reach = innerR * (0.74 - feather * 0.12)
+        ctx.beginPath()
+        ctx.moveTo(dir * innerR * 0.28, yOff)
+        ctx.lineTo(dir * reach, yOff - innerR * 0.13)
+        ctx.lineTo(dir * (reach - innerR * 0.08), yOff + innerR * 0.04)
+        ctx.lineTo(dir * innerR * 0.26, yOff + innerR * 0.1)
+        ctx.closePath()
+        const wingGrad = ctx.createLinearGradient(0, yOff - 10, dir * reach, yOff + 10)
+        wingGrad.addColorStop(0, '#e2e8f0')
+        wingGrad.addColorStop(0.5, '#00e701')
+        wingGrad.addColorStop(1, '#064e3b')
+        ctx.fillStyle = wingGrad
+        ctx.fill()
+        ctx.strokeStyle = 'rgba(240, 253, 244, 0.55)'
+        ctx.lineWidth = 0.8
+        ctx.stroke()
+      }
+    }
+
+    // Central Beveled Tactical Shield (recessed shadow + metallic beveled body)
+    ctx.beginPath()
+    ctx.moveTo(0, -innerR * 0.62)
+    ctx.lineTo(innerR * 0.44, -innerR * 0.4)
+    ctx.lineTo(innerR * 0.37, innerR * 0.15)
+    ctx.quadraticCurveTo(0, innerR * 0.6, 0, innerR * 0.62)
+    ctx.quadraticCurveTo(0, innerR * 0.6, -innerR * 0.37, innerR * 0.15)
+    ctx.lineTo(-innerR * 0.44, -innerR * 0.4)
+    ctx.closePath()
+    const shieldGrad = ctx.createLinearGradient(-innerR * 0.4, -innerR * 0.5, innerR * 0.4, innerR * 0.55)
+    shieldGrad.addColorStop(0, '#334155')
+    shieldGrad.addColorStop(0.35, '#0f291c')
+    shieldGrad.addColorStop(0.75, '#05150d')
+    shieldGrad.addColorStop(1, '#00e701')
+    ctx.fillStyle = shieldGrad
+    ctx.shadowColor = 'rgba(0, 231, 1, 0.45)'
+    ctx.shadowBlur = 10
+    ctx.fill()
+    ctx.shadowBlur = 0
+    ctx.strokeStyle = '#86efac'
+    ctx.lineWidth = 2.1
+    ctx.stroke()
+
+    // Upper left bevel specular facet on shield
+    ctx.beginPath()
+    ctx.moveTo(0, -innerR * 0.56)
+    ctx.lineTo(-innerR * 0.38, -innerR * 0.37)
+    ctx.lineTo(-innerR * 0.32, innerR * 0.1)
+    ctx.lineTo(0, innerR * 0.52)
+    ctx.closePath()
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.08)'
+    ctx.fill()
+    ctx.restore()
+  } else {
+    // T: Layered Beveled Crowned Phoenix-Star Emblem
+    ctx.save()
+    // 8-point faceted metallic phoenix-star with alternating bright & bronze facets
+    const points = 8
+    const outerRad = innerR * 0.6
+    const innerRad = innerR * 0.28
+    for (let i = 0; i < points; i += 1) {
+      const a0 = (i / points) * Math.PI * 2 - Math.PI / 2
+      const aMid = ((i + 0.5) / points) * Math.PI * 2 - Math.PI / 2
+      const aPrev = ((i - 0.5) / points) * Math.PI * 2 - Math.PI / 2
+      const tipX = Math.cos(a0) * outerRad
+      const tipY = Math.sin(a0) * outerRad + innerR * 0.08
+
+      // Bright facet half
+      ctx.beginPath()
+      ctx.moveTo(0, innerR * 0.08)
+      ctx.lineTo(Math.cos(aPrev) * innerRad, Math.sin(aPrev) * innerRad + innerR * 0.08)
+      ctx.lineTo(tipX, tipY)
+      ctx.closePath()
+      ctx.fillStyle = '#fde047'
+      ctx.fill()
+
+      // Shaded forged-bronze facet half
+      ctx.beginPath()
+      ctx.moveTo(0, innerR * 0.08)
+      ctx.lineTo(tipX, tipY)
+      ctx.lineTo(Math.cos(aMid) * innerRad, Math.sin(aMid) * innerRad + innerR * 0.08)
+      ctx.closePath()
+      ctx.fillStyle = '#92400e'
+      ctx.fill()
+    }
+
+    // Center obsidian medallion inset
+    ctx.beginPath()
+    ctx.arc(0, innerR * 0.08, innerR * 0.34, 0, Math.PI * 2)
+    ctx.fillStyle = faceDarkHex
+    ctx.fill()
+    ctx.strokeStyle = '#f5c451'
+    ctx.lineWidth = 2
+    ctx.stroke()
+
+    // Sculpted 3-Point Imperial Crown perched at top
+    ctx.beginPath()
+    ctx.moveTo(-innerR * 0.28, -innerR * 0.34)
+    ctx.lineTo(-innerR * 0.34, -innerR * 0.58)
+    ctx.lineTo(-innerR * 0.13, -innerR * 0.45)
+    ctx.lineTo(0, -innerR * 0.66)
+    ctx.lineTo(innerR * 0.13, -innerR * 0.45)
+    ctx.lineTo(innerR * 0.34, -innerR * 0.58)
+    ctx.lineTo(innerR * 0.28, -innerR * 0.34)
+    ctx.closePath()
+    const crownGrad = ctx.createLinearGradient(0, -innerR * 0.66, 0, -innerR * 0.34)
+    crownGrad.addColorStop(0, '#fffbeb')
+    crownGrad.addColorStop(0.55, '#f5c451')
+    crownGrad.addColorStop(1, '#b45309')
+    ctx.fillStyle = crownGrad
+    ctx.shadowColor = 'rgba(245, 196, 81, 0.65)'
+    ctx.shadowBlur = 8
+    ctx.fill()
+    ctx.shadowBlur = 0
+    ctx.strokeStyle = '#fef08a'
+    ctx.lineWidth = 1.2
+    ctx.stroke()
+    ctx.restore()
+  }
+
+  // 5c. Embossed Metallic CT / T Lettering (engraved shadow + brushed metallic gradient)
+  ctx.save()
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.font = `900 ${Math.round(coinR * 0.46)}px system-ui, -apple-system, sans-serif`
-  ctx.fillStyle = '#ffffff'
+  const fontSize = Math.round(coinR * 0.42)
+  ctx.font = `900 ${fontSize}px system-ui, -apple-system, sans-serif`
+  const textY = isCt ? 3 : innerR * 0.1
+  // Recessed drop shadow
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.85)'
+  ctx.fillText(isCt ? 'CT' : 'T', 1.2, textY + 1.8)
+  // Embossed metallic fill
+  const textGrad = ctx.createLinearGradient(0, textY - fontSize * 0.5, 0, textY + fontSize * 0.5)
+  textGrad.addColorStop(0, '#ffffff')
+  textGrad.addColorStop(0.5, brightHex)
+  textGrad.addColorStop(1, primaryHex)
+  ctx.fillStyle = textGrad
   ctx.shadowColor = primaryHex
   ctx.shadowBlur = 10
-  ctx.fillText(isCt ? 'CT' : 'T', 0, 2)
+  ctx.fillText(isCt ? 'CT' : 'T', 0, textY)
   ctx.shadowBlur = 0
+  ctx.lineWidth = 0.75
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)'
+  ctx.strokeText(isCt ? 'CT' : 'T', 0, textY)
+  ctx.restore()
 
-  // Moving specular light reflection sweep across coin face
-  const sweepPos = Math.sin(frame.flipAngleRad * 0.5) * coinR * 0.9
+  // 5d. Sweeping Anisotropic Specular Light Reflection across the Metallic Face
+  const ambientSweep = reducedMotion ? 0.35 : Math.sin(nowMs * 0.0018) * 0.55
+  const sweepPos = (Math.sin(frame.flipAngleRad * 0.5) + ambientSweep) * coinR * 0.72
   const specGrad = ctx.createLinearGradient(
     sweepPos - coinR * 0.65,
     -coinR,
     sweepPos + coinR * 0.65,
     coinR,
   )
-  specGrad.addColorStop(0, 'rgba(255,255,255,0)')
-  specGrad.addColorStop(0.5, 'rgba(255,255,255,0.28)')
-  specGrad.addColorStop(1, 'rgba(255,255,255,0)')
+  specGrad.addColorStop(0, 'rgba(255, 255, 255, 0)')
+  specGrad.addColorStop(0.44, 'rgba(255, 255, 255, 0.08)')
+  specGrad.addColorStop(0.5, 'rgba(255, 255, 255, 0.36)')
+  specGrad.addColorStop(0.56, 'rgba(255, 255, 255, 0.08)')
+  specGrad.addColorStop(1, 'rgba(255, 255, 255, 0)')
   ctx.beginPath()
   ctx.arc(0, 0, coinR, 0, Math.PI * 2)
   ctx.fillStyle = specGrad
@@ -809,6 +1209,36 @@ function drawMetallicCoinCanvas(
 
   ctx.restore()
   ctx.restore()
+
+  // 6. Metallic Star-Glint Cross-Flare on Settle Slam
+  if (frame.settledSide !== null && frame.sparkBurst > 0.05) {
+    const glintX = cx - coinR * 0.36
+    const glintY = cy - coinR * 0.34
+    const gSize = 18 + frame.sparkBurst * 16
+    ctx.save()
+    ctx.translate(glintX, glintY)
+    ctx.globalAlpha = clamp(frame.sparkBurst * 0.95, 0, 1)
+    for (const rot of [0, Math.PI / 4]) {
+      ctx.save()
+      ctx.rotate(rot)
+      const len = rot === 0 ? gSize : gSize * 0.55
+      const gGrad = ctx.createLinearGradient(-len, 0, len, 0)
+      gGrad.addColorStop(0, 'rgba(255,255,255,0)')
+      gGrad.addColorStop(0.5, '#ffffff')
+      gGrad.addColorStop(1, 'rgba(255,255,255,0)')
+      ctx.strokeStyle = gGrad
+      ctx.lineWidth = rot === 0 ? 2.2 : 1.4
+      ctx.beginPath()
+      ctx.moveTo(-len, 0)
+      ctx.lineTo(len, 0)
+      ctx.moveTo(0, -len)
+      ctx.lineTo(0, len)
+      ctx.stroke()
+      ctx.restore()
+    }
+    ctx.restore()
+  }
+
   ctx.restore()
 }
 
@@ -985,22 +1415,35 @@ export function SkinCoinflipGame() {
     [playerStakeGc, matchedRival.totalValueGc],
   )
 
-  // Render 3D Metallic Coin Canvas
+  // Render 3D Metallic Coin Arena Canvas (with ambient sheen & floating embers when idle)
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
-    drawMetallicCoinCanvas(canvas, animFrame, effectivePlayerSide)
-  }, [animFrame, effectivePlayerSide])
+    let active = true
+    let ambientRaf = 0
 
-  useEffect(() => {
+    const paint = (nowMs: number) => {
+      if (!active) return
+      drawMetallicCoinCanvas(canvas, animFrame, effectivePlayerSide, nowMs, reducedMotion, () => {
+        if (active) drawMetallicCoinCanvas(canvas, animFrame, effectivePlayerSide, performance.now(), reducedMotion)
+      })
+      if (!flipping && !reducedMotion) {
+        ambientRaf = window.requestAnimationFrame(paint)
+      }
+    }
+
+    paint(typeof performance !== 'undefined' ? performance.now() : Date.now())
     const onResize = () => {
-      const canvas = canvasRef.current
-      if (!canvas) return
-      drawMetallicCoinCanvas(canvas, animFrame, effectivePlayerSide)
+      if (!active) return
+      drawMetallicCoinCanvas(canvas, animFrame, effectivePlayerSide, performance.now(), reducedMotion)
     }
     window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
-  }, [animFrame, effectivePlayerSide])
+    return () => {
+      active = false
+      if (ambientRaf) window.cancelAnimationFrame(ambientRaf)
+      window.removeEventListener('resize', onResize)
+    }
+  }, [animFrame, effectivePlayerSide, flipping, reducedMotion])
 
   const toggleSkinSelect = useCallback((dropId: string) => {
     if (flippingRef.current) return
@@ -1127,6 +1570,7 @@ export function SkinCoinflipGame() {
     flippingRef.current = true
     setFlipping(true)
     playSound('flip')
+    playSound('goldFlip')
     triggerHaptic('spinKick')
 
     const totalHalfTurns = reducedMotion
@@ -1177,6 +1621,7 @@ export function SkinCoinflipGame() {
       }
 
       rafRef.current = null
+      playSound('goldFlip', { rate: 1.12, volumeScale: 0.82 })
       const rivalSkinsSnapshot = [...matchedRival.skins]
       const wonRivalValueGc = round2(rivalSkinsSnapshot.reduce((s, sk) => s + sk.valueGc, 0))
       const wonMult = playerStakeGc > 0 ? round2(outcome.odds.totalPotGc / playerStakeGc) : 0
@@ -1198,6 +1643,7 @@ export function SkinCoinflipGame() {
 
         if (outcome.odds.totalPotGc >= 500 || wonMult >= getBigWinThreshold('coinflip')) {
           playSound('bigwin')
+          playSound('crowdCheer', { volumeScale: 0.9 })
           triggerHaptic('bigWin')
           confetti({ particleCount: 110, spread: 80, origin: { y: 0.5 } })
           setBigWin({
@@ -1208,6 +1654,7 @@ export function SkinCoinflipGame() {
           })
         } else {
           playSound('win')
+          playSound('crowdCheer', { volumeScale: 0.76 })
           triggerHaptic('win')
           confetti({ particleCount: 60, spread: 64, origin: { y: 0.55 } })
         }
@@ -1297,12 +1744,38 @@ export function SkinCoinflipGame() {
   const playerSideMeta = SIDE_META[effectivePlayerSide]
   const rivalSideMeta = SIDE_META[matchedRival.side]
 
+  const hostMood: TableHostMood = useMemo(() => {
+    if (flipping) return 'tension'
+    if (settlement) {
+      if (settlement.won) {
+        const mult =
+          settlement.playerStakeGc > 0 ? settlement.totalPotGc / settlement.playerStakeGc : 0
+        return settlement.totalPotGc >= 500 || mult >= getBigWinThreshold('coinflip')
+          ? 'bigwin'
+          : 'win'
+      }
+      return 'bust'
+    }
+    return 'idle'
+  }, [flipping, settlement])
+
+  const hostCallout = useMemo(() => {
+    if (flipping) return `Coin airborne! Calling ${effectivePlayerSide.toUpperCase()} for ${formatCredits(odds.totalPotGc)}…`
+    if (settlement?.won) {
+      return `${settlement.winningSide.toUpperCase()} STRIKE! Claimed ${formatCredits(settlement.totalPotGc)} pot!`
+    }
+    if (settlement && !settlement.won) {
+      return `${settlement.winningSide.toUpperCase()} landed — re-roll rival or flip right back!`
+    }
+    return `1v1 Vault Duel live! ${effectivePlayerSide.toUpperCase()} vs ${matchedRival.rivalName}`
+  }, [effectivePlayerSide, flipping, matchedRival.rivalName, odds.totalPotGc, settlement])
+
   return (
     <GameWorkspace game={GAME_SLUG} hideBetDock activeRound={flipping} results={results}>
       <div className="flex w-full min-w-0 flex-col gap-3 overflow-x-clip text-slate-100">
-        {/* TOP HEADER + CREATE / OPEN LOBBY TOGGLE */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#00e701]/25 bg-gradient-to-r from-[#0b131d] via-[#101824] to-[#1a150b] p-3 shadow-[0_12px_32px_rgba(0,0,0,0.45)]">
-          <div className="flex min-w-0 items-center gap-2.5">
+        {/* TOP HEADER + LIVE2D VAULT HOST + CREATE / OPEN LOBBY TOGGLE */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-[#00e701]/25 bg-gradient-to-r from-[#0b131d] via-[#101824] to-[#1a150b] p-3 shadow-[0_12px_32px_rgba(0,0,0,0.45)]">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
             <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-[#f5c451]/45 bg-gradient-to-br from-[#00e701]/20 to-[#f5c451]/25 text-[#f5c451] shadow-[0_0_16px_rgba(245,196,81,0.22)]">
               <Swords className="h-5 w-5" />
             </div>
@@ -1321,38 +1794,48 @@ export function SkinCoinflipGame() {
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-[#0a1018] p-1">
-            <button
-              type="button"
-              disabled={flipping}
-              onClick={() => {
-                playSound('click')
-                setViewMode('create')
-              }}
-              className={`rounded-lg px-3 py-1.5 text-xs font-black transition ${
-                viewMode === 'create'
-                  ? 'bg-[#00e701] text-[#04180b]'
-                  : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              Create Match
-            </button>
-            <button
-              type="button"
-              disabled={flipping}
-              onClick={() => {
-                playSound('click')
-                setViewMode('lobby')
-              }}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-black transition ${
-                viewMode === 'lobby'
-                  ? 'bg-[#f5c451] text-[#171103]'
-                  : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              <Users className="h-3.5 w-3.5" />
-              <span>Open Rooms ({openRooms.length})</span>
-            </button>
+          <div className="flex w-full min-w-0 max-w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-end">
+            <Live2DTableHost
+              hostId="vault"
+              mood={hostMood}
+              callout={hostCallout}
+              compact
+              className="w-full min-w-0 max-w-full sm:w-auto sm:max-w-[290px]"
+            />
+
+            <div className="flex shrink-0 items-center gap-1.5 rounded-xl border border-white/10 bg-[#0a1018] p-1">
+              <button
+                type="button"
+                disabled={flipping}
+                onClick={() => {
+                  playSound('click')
+                  setViewMode('create')
+                }}
+                className={`rounded-lg px-3 py-1.5 text-xs font-black transition ${
+                  viewMode === 'create'
+                    ? 'bg-[#00e701] text-[#04180b]'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                Create Match
+              </button>
+              <button
+                type="button"
+                disabled={flipping}
+                onClick={() => {
+                  playSound('click')
+                  setViewMode('lobby')
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-black transition ${
+                  viewMode === 'lobby'
+                    ? 'bg-[#f5c451] text-[#171103]'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                <Users className="h-3.5 w-3.5" />
+                <span>Open Rooms ({openRooms.length})</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -1420,10 +1903,10 @@ export function SkinCoinflipGame() {
                           className="flex shrink-0 items-center gap-1.5 rounded-lg border px-1.5 py-1"
                         >
                           <img
-                            src={skin.image || buildWeaponFallbackSvg(skin.color, skin.name)}
+                            src={skin.image || WEAPON_FALLBACK_SRC}
                             alt=""
                             loading="lazy"
-                            onError={(e) => handleSkinImageError(e, skin.color, skin.name)}
+                            onError={handleSkinImageError}
                             className="h-7 w-10 shrink-0 object-contain"
                           />
                           <div className="leading-tight">
@@ -1680,9 +2163,9 @@ export function SkinCoinflipGame() {
                               style={{ borderBottom: `2px solid ${accent}` }}
                             >
                               <img
-                                src={img || buildWeaponFallbackSvg(accent, drop.label)}
+                                src={img || WEAPON_FALLBACK_SRC}
                                 alt=""
-                                onError={(e) => handleSkinImageError(e, accent, drop.label)}
+                                onError={handleSkinImageError}
                                 className="max-h-9 max-w-12 object-contain"
                               />
                               {selected && (
@@ -1769,9 +2252,9 @@ export function SkinCoinflipGame() {
                           className="flex items-center gap-2 rounded-lg border bg-[#090f17] p-1.5"
                         >
                           <img
-                            src={sk.image || buildWeaponFallbackSvg(sk.color, sk.name)}
+                            src={sk.image || WEAPON_FALLBACK_SRC}
                             alt=""
-                            onError={(e) => handleSkinImageError(e, sk.color, sk.name)}
+                            onError={handleSkinImageError}
                             className="h-8 w-11 shrink-0 object-contain"
                           />
                           <div className="min-w-0 flex-1">
@@ -1796,12 +2279,12 @@ export function SkinCoinflipGame() {
                   </div>
                 </div>
 
-                {/* Center 3D Metallic CS2 Coin Canvas */}
-                <div className="relative mx-auto flex h-[220px] w-[220px] items-center justify-center">
+                {/* Center 3D Metallic CS2 Coin Arena Canvas */}
+                <div className="relative mx-auto flex h-[232px] w-full max-w-[232px] items-center justify-center overflow-hidden rounded-2xl border border-white/12 bg-[#050911] shadow-[0_14px_34px_rgba(0,0,0,0.62)]">
                   <canvas
                     ref={canvasRef}
                     aria-label="CS2 Metallic Coin Flip"
-                    className="h-full w-full"
+                    className="block h-full w-full"
                   />
                 </div>
 
@@ -1840,9 +2323,9 @@ export function SkinCoinflipGame() {
                         className="flex items-center gap-2 rounded-lg border bg-[#090f17] p-1.5"
                       >
                         <img
-                          src={sk.image || buildWeaponFallbackSvg(sk.color, sk.name)}
+                          src={sk.image || WEAPON_FALLBACK_SRC}
                           alt=""
-                          onError={(e) => handleSkinImageError(e, sk.color, sk.name)}
+                          onError={handleSkinImageError}
                           className="h-8 w-11 shrink-0 object-contain"
                         />
                         <div className="min-w-0 flex-1">

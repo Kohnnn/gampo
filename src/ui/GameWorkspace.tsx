@@ -9,6 +9,7 @@ import {
   Minimize2,
   Music,
   ShieldCheck,
+  Sliders,
   Sparkles,
   Star,
   Volume2,
@@ -31,6 +32,7 @@ import {
 import { GamesForYouStrip } from './GamesForYouStrip'
 import { LiveBetsTable } from './LiveBetsTable'
 import { LiveStatsModal } from './LiveStatsModal'
+import { openStudioJukebox } from './StudioJukeboxModal'
 
 interface SettledGameRound {
   id: string
@@ -553,6 +555,20 @@ export function GameWorkspace({
                 }`}
               >
                 <Music className="h-4 w-4" />
+              </button>
+
+              {/* Studio Jukebox & Audio Mixer */}
+              <button
+                type="button"
+                onClick={() => {
+                  playSound('click')
+                  openStudioJukebox()
+                }}
+                aria-label="Open Studio Jukebox & Audio Mixer"
+                title="Studio Jukebox & Audio Mixer"
+                className="grid h-8 w-8 place-items-center rounded-lg text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface-hover)] hover:text-amber-300"
+              >
+                <Sliders className="h-4 w-4" />
               </button>
 
               {/* Theater Wide Mode toggle */}

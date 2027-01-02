@@ -1112,6 +1112,7 @@ function SqueezeCardCanvas({
           animRafRef.current = null
           if (completeReveal) {
             playSound('flip')
+            playSound('cardPeel')
             triggerHaptic('reelStop')
             onReveal()
           }
@@ -1160,6 +1161,7 @@ function SqueezeCardCanvas({
     }
     triggerHaptic('tap')
     playSound('card', { volumeScale: 0.45 })
+    playSound('cardPeel', { volumeScale: 0.55 })
   }
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -1202,6 +1204,7 @@ function SqueezeCardCanvas({
       dragMetaRef.current = null
       setDragging(false)
       playSound('flip')
+      playSound('cardPeel')
       triggerHaptic('reelStop')
       onReveal()
     }
@@ -1497,6 +1500,7 @@ export function BaccaratSqueezeGame() {
       if (round.net > 0) {
         if (mult >= bigThresholdMult || mult >= 8) {
           playSound('bigwin')
+          playSound('crowdCheer', { volumeScale: 0.9 })
           triggerHaptic('bigWin')
           setHostMood('bigwin')
           setHostCallout(`MACAU SENSATION! +${formatCompactGc(round.net)} GC!`)
@@ -1517,6 +1521,9 @@ export function BaccaratSqueezeGame() {
           })
         } else {
           playSound('win')
+          if (round.natural) {
+            playSound('crowdCheer', { volumeScale: 0.78 })
+          }
           triggerHaptic('win')
           setHostMood('win')
           setHostCallout(
@@ -1628,6 +1635,7 @@ export function BaccaratSqueezeGame() {
     clearTimers()
     triggerHaptic('slamStop')
     playSound('flip')
+    playSound('cardPeel')
     setRevealedPlayer(activeRound.playerCards.map(() => true))
     setRevealedBanker(activeRound.bankerCards.map(() => true))
   }, [activeRound, clearTimers, inSqueeze])

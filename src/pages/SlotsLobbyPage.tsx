@@ -31,6 +31,7 @@ import {
   VolatilityMiniBolts,
 } from '../ui/GamePortraitCard'
 import { PracticeJackpotBar } from '../ui/PracticeJackpotBar'
+import { StudioAtmosphereBanner } from '../ui/StudioAtmosphereBanner'
 
 type SignatureFilterId =
   | 'all'
@@ -1157,6 +1158,9 @@ export function SlotsLobbyPage() {
           </div>
         </div>
         </div>
+
+        {/* Studio Atmosphere Audio Strip between hero/filter controls and slot showcase */}
+        <StudioAtmosphereBanner contextLabel="Slots Floor" className="mt-3 md:mt-4" />
 
         {/* Rich Slot Cabinet Portrait Grid */}
         <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-4 md:mt-6 md:gap-3.5 lg:grid-cols-5">

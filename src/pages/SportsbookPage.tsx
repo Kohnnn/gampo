@@ -1274,6 +1274,7 @@ function MatchCenterDrawer({
     setMatchSettleResult(null)
     setSimCashoutResult(null)
     playSound('click')
+    playSound('derbyBell')
     triggerHaptic('spinKick')
 
     const beatIntervalMs = 1000 // 8 beats × ~1s = crisp ~8-second live theater simulation
@@ -1283,6 +1284,7 @@ function MatchCenterDrawer({
         if (beat.scored && (beat.attackerSide === 'home' || beat.attackerSide === 'away')) {
           setScoreFlash(beat.attackerSide)
           playSound('win')
+          playSound('crowdCheer', { volumeScale: 0.65 })
           triggerHaptic('win')
           const flashOffId = window.setTimeout(() => setScoreFlash(null), 650)
           kickoffTimersRef.current.push(flashOffId)
@@ -2231,6 +2233,7 @@ export default function SportsbookPage() {
       addOpenTickets(debitedTickets)
       setSlipTab('open')
       playSound('chip')
+      playSound('derbyBell', { volumeScale: 0.78 })
       triggerHaptic('tap')
       setNotice({
         text: `Placed ${debitedTickets.length} ${debitedTickets.length === 1 ? 'ticket' : 'tickets'} (${formatCompactGc(quote.stake)}). Live Early Cashout active!`,
@@ -2264,6 +2267,7 @@ export default function SportsbookPage() {
     setSlipTab('history')
     if (totalReturned > 0) {
       playSound(maxMult >= 5 ? 'bigwin' : 'win')
+      playSound('crowdCheer', { volumeScale: maxMult >= 5 ? 0.9 : 0.75 })
       triggerHaptic(maxMult >= 5 ? 'bigWin' : 'win')
       setNotice({
         text: `Sim settled! Returned ${formatCredits(totalReturned)} (${formatMultiplier(totalReturned / Math.max(1, quote.stake))}).`,
@@ -2356,6 +2360,7 @@ export default function SportsbookPage() {
         multiplier: mult,
       })
       playSound(mult >= 5 ? 'bigwin' : 'win')
+      playSound('crowdCheer', { volumeScale: mult >= 5 ? 0.9 : 0.75 })
       triggerHaptic(mult >= 5 ? 'bigWin' : 'win')
       setNotice({
         text: `${res.ticket.outcome === 'partial' ? 'Partial System Win' : 'Ticket Won'} · +${formatCredits(res.ticket.payout)} (${res.wonCount}/${res.totalLegs} legs)!`,
@@ -2395,6 +2400,7 @@ export default function SportsbookPage() {
 
       if (totalPayout > 0) {
         playSound('win')
+        playSound('crowdCheer', { volumeScale: 0.78 })
         triggerHaptic('win')
         setNotice({
           text: `Settled ${matching.length} ticket(s) on match · Credited ${formatCredits(totalPayout)}!`,
@@ -2519,6 +2525,7 @@ export default function SportsbookPage() {
     }
     if (totalWon > 0) {
       playSound('win')
+      playSound('crowdCheer', { volumeScale: 0.8 })
       triggerHaptic('win')
       setNotice({ text: `Settled all open tickets · Returned ${formatCredits(totalWon)}.`, tone: 'win' })
     } else {

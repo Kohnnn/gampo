@@ -38,6 +38,11 @@ const DRUM_BALLS = [
   { num: 27, color: '#f43f5e', cx: 124, cy: 86, dx: 28, dy: 28, dur: 1.8, delay: 0.31 },
 ] as const
 
+function detUnit(seed: number): number {
+  const x = Math.sin(seed * 127.1 + 311.7) * 43758.5453123
+  return x - Math.floor(x)
+}
+
 function readDockStake(fallback: number): number {
   if (typeof document === 'undefined') return fallback
   const el = document.getElementById('stake-lottery') as HTMLInputElement | null
@@ -45,19 +50,469 @@ function readDockStake(fallback: number): number {
   return Number.isFinite(val) && val > 0 ? val : fallback
 }
 
-/** Responsive Animated SVG Live Studio Ball Blower Drum */
+function roundedRectPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+) {
+  const rad = Math.min(r, w / 2, h / 2)
+  ctx.beginPath()
+  ctx.moveTo(x + rad, y)
+  ctx.lineTo(x + w - rad, y)
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rad)
+  ctx.lineTo(x + w, y + h - rad)
+  ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h)
+  ctx.lineTo(x + rad, y + h)
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rad)
+  ctx.lineTo(x, y + rad)
+  ctx.quadraticCurveTo(x, y, x + rad, y)
+  ctx.closePath()
+}
+
+/** 60fps Next-Gen HTML5 Canvas 3D Pressurized Glass Blower Sphere */
+function StudioBlowerDrumCanvas({
+  drawing,
+  reducedMotion,
+  latestBall,
+}: {
+  drawing: boolean
+  reducedMotion: boolean
+  latestBall: number | null
+}) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const stateRef = useRef({ drawing, reducedMotion })
+  stateRef.current = { drawing, reducedMotion }
+  const ejectFlashRef = useRef(0)
+  const lastBallRef = useRef<number | null>(latestBall)
+  const phaseTimeRef = useRef(0)
+  const kickDrawRef = useRef<(() => void) | null>(null)
+
+  useEffect(() => {
+    if (latestBall !== null && latestBall !== lastBallRef.current) {
+      ejectFlashRef.current = 1
+    }
+    lastBallRef.current = latestBall
+  }, [latestBall])
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+
+    const LOGICAL_W = 320
+    const LOGICAL_H = 192
+    const CX = 160
+    const CY = 96
+    const SPHERE_R = 72
+
+    // Precomputed deterministic vortex orbital parameters per ball
+    const ballOrbits = DRUM_BALLS.map((ball, idx) => {
+      const seed = ball.num * 71 + idx * 19
+      return {
+        num: ball.num,
+        color: ball.color,
+        baseX: ball.cx,
+        baseY: ball.cy,
+        orbitRx: 26 + detUnit(seed) * 28,
+        orbitRy: 22 + detUnit(seed + 2) * 30,
+        freqX: 1.55 + detUnit(seed + 5) * 1.15,
+        freqY: 1.85 + detUnit(seed + 7) * 1.2,
+        freqZ: 1.2 + detUnit(seed + 9) * 0.9,
+        phaseX: detUnit(seed + 11) * Math.PI * 2,
+        phaseY: detUnit(seed + 13) * Math.PI * 2,
+        phaseZ: detUnit(seed + 17) * Math.PI * 2,
+      }
+    })
+
+    // Deterministic pressurized air-vortex motes
+    const airMotes = Array.from({ length: 22 }, (_, i) => {
+      const seed = 401 + i * 29
+      return {
+        angleOffset: detUnit(seed) * Math.PI * 2,
+        radiusFrac: 0.22 + detUnit(seed + 3) * 0.72,
+        yOffset: detUnit(seed + 5),
+        speed: 0.65 + detUnit(seed + 7) * 0.85,
+        size: 1.1 + detUnit(seed + 9) * 1.4,
+        isGold: i % 3 === 0,
+      }
+    })
+
+    const syncSize = () => {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2)
+      const rect = canvas.getBoundingClientRect()
+      const cssW = Math.max(200, Math.round(rect.width || LOGICAL_W))
+      const cssH = Math.max(120, Math.round(rect.height || LOGICAL_H))
+      const targetW = Math.round(cssW * dpr)
+      const targetH = Math.round(cssH * dpr)
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW
+        canvas.height = targetH
+      }
+    }
+
+    syncSize()
+    let ro: ResizeObserver | null = null
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(syncSize)
+      ro.observe(canvas)
+    }
+
+    let rafId = 0
+    let lastTs = performance.now()
+
+    const render = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000))
+      lastTs = now
+
+      const { drawing: curDrawing, reducedMotion: curReduced } = stateRef.current
+      if (!curReduced) {
+        phaseTimeRef.current += dt * (curDrawing ? 2.55 : 0.45)
+      }
+      if (ejectFlashRef.current > 0) {
+        ejectFlashRef.current = Math.max(0, ejectFlashRef.current - dt * 2.4)
+      }
+
+      const t = phaseTimeRef.current
+      const fitScale = Math.min(canvas.width / LOGICAL_W, canvas.height / LOGICAL_H)
+      const offsetX = (canvas.width - LOGICAL_W * fitScale) * 0.5
+      const offsetY = (canvas.height - LOGICAL_H * fitScale) * 0.5
+      ctx.setTransform(1, 0, 0, 1, 0, 0)
+      ctx.clearRect(0, 0, canvas.width, canvas.height)
+      ctx.setTransform(fitScale, 0, 0, fitScale, offsetX, offsetY)
+
+      const makeGoldCollarGrad = (x0: number, x1: number) => {
+        const g = ctx.createLinearGradient(x0, 0, x1, 0)
+        g.addColorStop(0, '#78350f')
+        g.addColorStop(0.28, '#fde047')
+        g.addColorStop(0.5, '#fef9c3')
+        g.addColorStop(0.74, '#d97706')
+        g.addColorStop(1, '#78350f')
+        return g
+      }
+
+      // 1. Studio stage ambient pedestal shadow & subtle golden glow
+      const stageGlow = ctx.createRadialGradient(CX, CY, 34, CX, CY, 118)
+      stageGlow.addColorStop(0, curDrawing ? 'rgba(56, 189, 248, 0.16)' : 'rgba(251, 191, 36, 0.1)')
+      stageGlow.addColorStop(1, 'rgba(0, 0, 0, 0)')
+      ctx.fillStyle = stageGlow
+      ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H)
+
+      // 2. Brushed-gold studio pedestal base
+      ctx.beginPath()
+      ctx.moveTo(104, 166)
+      ctx.lineTo(216, 166)
+      ctx.lineTo(234, 187)
+      ctx.lineTo(86, 187)
+      ctx.closePath()
+      ctx.fillStyle = makeGoldCollarGrad(86, 234)
+      ctx.fill()
+      ctx.strokeStyle = '#fef08a'
+      ctx.lineWidth = 1.2
+      ctx.stroke()
+
+      // Pedestal beveled sheen strip
+      ctx.beginPath()
+      ctx.moveTo(108, 170)
+      ctx.lineTo(212, 170)
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)'
+      ctx.lineWidth = 1.2
+      ctx.stroke()
+
+      // Air-jet turbine nozzle housing
+      roundedRectPath(ctx, 133, 155, 54, 13, 4)
+      ctx.fillStyle = '#0f172a'
+      ctx.fill()
+      ctx.strokeStyle = '#fbbf24'
+      ctx.lineWidth = 1.4
+      ctx.stroke()
+
+      // Glowing turbine jet slits
+      const jetPulse = curReduced ? 0.65 : 0.6 + 0.4 * Math.sin(now * (curDrawing ? 0.018 : 0.005))
+      for (let v = 0; v < 5; v += 1) {
+        const vx = 142 + v * 9
+        ctx.fillStyle = curDrawing
+          ? `rgba(56, 189, 248, ${(0.55 + 0.4 * jetPulse).toFixed(3)})`
+          : 'rgba(251, 191, 36, 0.42)'
+        ctx.fillRect(vx - 1.5, 158.5, 3, 6)
+      }
+
+      // 3. Top golden suction chute collar
+      roundedRectPath(ctx, 141, 8, 38, 20, 6)
+      ctx.fillStyle = makeGoldCollarGrad(141, 179)
+      ctx.fill()
+      ctx.strokeStyle = '#fef08a'
+      ctx.lineWidth = 1.2
+      ctx.stroke()
+
+      // Chute suction ring inner glow
+      if (ejectFlashRef.current > 0 || curDrawing) {
+        const chuteAlpha = Math.max(curDrawing ? 0.32 : 0, ejectFlashRef.current * 0.85)
+        ctx.save()
+        ctx.shadowColor = '#fde047'
+        ctx.shadowBlur = 12
+        ctx.fillStyle = `rgba(254, 249, 195, ${chuteAlpha.toFixed(3)})`
+        ctx.beginPath()
+        ctx.ellipse(CX, 24, 13, 3.5, 0, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.restore()
+      }
+
+      // 4. Outer brass-gold sphere mounting frame + dark crystal interior
+      ctx.beginPath()
+      ctx.arc(CX, CY, SPHERE_R + 2.5, 0, Math.PI * 2)
+      const interiorGrad = ctx.createRadialGradient(CX - 18, CY - 24, 10, CX, CY, SPHERE_R + 4)
+      interiorGrad.addColorStop(0, '#10203d')
+      interiorGrad.addColorStop(0.55, '#081226')
+      interiorGrad.addColorStop(1, '#040915')
+      ctx.fillStyle = interiorGrad
+      ctx.fill()
+      ctx.strokeStyle = makeGoldCollarGrad(CX - SPHERE_R, CX + SPHERE_R)
+      ctx.lineWidth = 4
+      ctx.stroke()
+
+      // Clipped crystal chamber interior: pressurized air vortex + 3D balls
+      ctx.save()
+      ctx.beginPath()
+      ctx.arc(CX, CY, SPHERE_R, 0, Math.PI * 2)
+      ctx.clip()
+
+      // Upward pressurized air-jet plume from bottom turbine nozzle
+      const plumeGrad = ctx.createRadialGradient(CX, CY + 68, 4, CX, CY + 36, 74)
+      plumeGrad.addColorStop(
+        0,
+        curDrawing ? `rgba(56, 189, 248, ${(0.34 + 0.14 * jetPulse).toFixed(3)})` : 'rgba(56, 189, 248, 0.1)',
+      )
+      plumeGrad.addColorStop(0.5, curDrawing ? 'rgba(251, 191, 36, 0.14)' : 'rgba(251, 191, 36, 0.04)')
+      plumeGrad.addColorStop(1, 'rgba(0, 0, 0, 0)')
+      ctx.fillStyle = plumeGrad
+      ctx.fillRect(CX - SPHERE_R, CY - SPHERE_R, SPHERE_R * 2, SPHERE_R * 2)
+
+      // Swirling luminous cyan/gold pressurized air-vortex ribbons
+      const ribbonSpin = curReduced ? 0.5 : t * (curDrawing ? 1.85 : 0.45)
+      for (let r = 0; r < 3; r += 1) {
+        const isGold = r === 1
+        ctx.save()
+        ctx.translate(CX, CY)
+        ctx.rotate(ribbonSpin + (r * Math.PI * 2) / 3)
+        ctx.beginPath()
+        ctx.moveTo(-54, 18)
+        ctx.bezierCurveTo(-18, -46, 26, 44, 56, -14)
+        ctx.strokeStyle = isGold
+          ? `rgba(251, 191, 36, ${(curDrawing ? 0.46 : 0.16).toFixed(3)})`
+          : `rgba(56, 189, 248, ${(curDrawing ? 0.48 : 0.17).toFixed(3)})`
+        ctx.lineWidth = curDrawing ? 2.4 : 1.6
+        ctx.setLineDash([12, 9])
+        ctx.lineDashOffset = curReduced ? 0 : -now * (curDrawing ? 0.08 : 0.015)
+        ctx.stroke()
+        ctx.restore()
+      }
+
+      // Rising pressurized air motes
+      if (!curReduced) {
+        for (let i = 0; i < airMotes.length; i += 1) {
+          const m = airMotes[i]
+          const yProg = (m.yOffset + t * m.speed * (curDrawing ? 0.42 : 0.1)) % 1
+          const angle = m.angleOffset + t * m.speed * (curDrawing ? 2.4 : 0.6)
+          const rCur = Math.sin(yProg * Math.PI) * (SPHERE_R - 8) * m.radiusFrac
+          const mx = CX + Math.cos(angle) * rCur
+          const my = CY + 62 - yProg * 124
+          ctx.fillStyle = m.isGold
+            ? `rgba(253, 224, 71, ${(curDrawing ? 0.55 : 0.22).toFixed(3)})`
+            : `rgba(125, 211, 252, ${(curDrawing ? 0.58 : 0.22).toFixed(3)})`
+          ctx.beginPath()
+          ctx.arc(mx, my, m.size, 0, Math.PI * 2)
+          ctx.fill()
+        }
+      }
+
+      // Compute 3D vortex positions for all 9 glossy lottery balls and depth-sort (back -> front)
+      const projected = ballOrbits.map((b) => {
+        let bx: number
+        let by: number
+        let bz: number
+        if (curReduced) {
+          bx = b.baseX
+          by = b.baseY
+          bz = 0
+        } else if (curDrawing) {
+          const swirlX = Math.cos(t * b.freqX + b.phaseX) * b.orbitRx
+          const swirlY = Math.sin(t * b.freqY + b.phaseY) * b.orbitRy
+          bx = CX + swirlX
+          by = CY + swirlY
+          bz = Math.sin(t * b.freqZ + b.phaseZ)
+        } else {
+          // Gentle calm float when idle
+          bx = b.baseX + Math.sin(t * 1.15 + b.phaseX) * 5.5
+          by = b.baseY + Math.cos(t * 1.35 + b.phaseY) * 6.5
+          bz = Math.sin(t * 0.8 + b.phaseZ) * 0.35
+        }
+
+        // Clamp strictly inside glass sphere cavity
+        const dx = bx - CX
+        const dy = by - CY
+        const dist = Math.hypot(dx, dy)
+        const maxDist = SPHERE_R - 14.5
+        if (dist > maxDist && dist > 0.001) {
+          bx = CX + (dx / dist) * maxDist
+          by = CY + (dy / dist) * maxDist
+        }
+
+        return { num: b.num, color: b.color, x: bx, y: by, z: bz }
+      })
+
+      projected.sort((a, b) => a.z - b.z)
+
+      // Draw each 3D-shaded glossy lottery ball
+      for (let i = 0; i < projected.length; i += 1) {
+        const b = projected[i]
+        const depthScale = 0.88 + (b.z + 1) * 0.11 // 0.88..1.10
+        const r = 11.8 * depthScale
+
+        ctx.save()
+        ctx.translate(b.x, b.y)
+
+        // Subtle soft shadow underneath ball
+        ctx.beginPath()
+        ctx.arc(1.5, 2.2, r * 0.96, 0, Math.PI * 2)
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.38)'
+        ctx.fill()
+
+        // 3D spherical shaded body
+        const ballGrad = ctx.createRadialGradient(-r * 0.34, -r * 0.38, r * 0.12, 0, 0, r)
+        ballGrad.addColorStop(0, '#ffffff')
+        ballGrad.addColorStop(0.24, b.color)
+        ballGrad.addColorStop(0.82, b.color)
+        ballGrad.addColorStop(1, '#090d16')
+        ctx.beginPath()
+        ctx.arc(0, 0, r, 0, Math.PI * 2)
+        ctx.fillStyle = ballGrad
+        ctx.fill()
+
+        // Soft rim tint
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.38)'
+        ctx.lineWidth = 0.9
+        ctx.stroke()
+
+        // Bright white number medallion
+        const medR = r * 0.54
+        ctx.beginPath()
+        ctx.arc(0, 0.3, medR, 0, Math.PI * 2)
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.94)'
+        ctx.fill()
+
+        // Crisp lottery number
+        ctx.font = `900 ${(7.8 * depthScale).toFixed(1)}px Inter, system-ui, -apple-system, sans-serif`
+        ctx.fillStyle = '#0f172a'
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'middle'
+        ctx.fillText(String(b.num), 0, 0.6)
+
+        // Glossy overhead studio specular highlight on sphere
+        ctx.beginPath()
+        ctx.ellipse(-r * 0.32, -r * 0.36, r * 0.28, r * 0.16, -0.55, 0, Math.PI * 2)
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.62)'
+        ctx.fill()
+
+        ctx.restore()
+      }
+
+      ctx.restore() // End sphere clip
+
+      // 5. Translucent 3D crystal glass refraction & overhead specular crescent
+      const glassGrad = ctx.createRadialGradient(CX - 22, CY - 28, 6, CX, CY, SPHERE_R)
+      glassGrad.addColorStop(0, 'rgba(255, 255, 255, 0.22)')
+      glassGrad.addColorStop(0.42, 'rgba(56, 189, 248, 0.05)')
+      glassGrad.addColorStop(0.84, 'rgba(15, 23, 42, 0.26)')
+      glassGrad.addColorStop(0.95, 'rgba(56, 189, 248, 0.18)')
+      glassGrad.addColorStop(1, 'rgba(251, 191, 36, 0.32)')
+      ctx.beginPath()
+      ctx.arc(CX, CY, SPHERE_R, 0, Math.PI * 2)
+      ctx.fillStyle = glassGrad
+      ctx.fill()
+
+      // Curved overhead studio specular crescent
+      ctx.save()
+      ctx.beginPath()
+      ctx.arc(CX, CY, SPHERE_R - 11, -Math.PI * 0.84, -Math.PI * 0.42)
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.56)'
+      ctx.lineWidth = 3.2
+      ctx.lineCap = 'round'
+      ctx.stroke()
+
+      // Subtle warm lower-right crystal rim bounce
+      ctx.beginPath()
+      ctx.arc(CX, CY, SPHERE_R - 8, Math.PI * 0.16, Math.PI * 0.38)
+      ctx.strokeStyle = 'rgba(253, 224, 71, 0.34)'
+      ctx.lineWidth = 2
+      ctx.lineCap = 'round'
+      ctx.stroke()
+      ctx.restore()
+
+      if (!curReduced || ejectFlashRef.current > 0) {
+        rafId = window.requestAnimationFrame(render)
+      } else {
+        rafId = 0
+      }
+    }
+
+    const kickDraw = () => {
+      if (!rafId) {
+        lastTs = performance.now()
+        rafId = window.requestAnimationFrame(render)
+      }
+    }
+    kickDrawRef.current = kickDraw
+
+    if (ro) {
+      ro.disconnect()
+      ro = new ResizeObserver(() => {
+        syncSize()
+        kickDraw()
+      })
+      ro.observe(canvas)
+    }
+
+    rafId = window.requestAnimationFrame(render)
+    return () => {
+      kickDrawRef.current = null
+      if (rafId) window.cancelAnimationFrame(rafId)
+      ro?.disconnect()
+    }
+  }, [])
+
+  useEffect(() => {
+    kickDrawRef.current?.()
+  }, [drawing, reducedMotion, latestBall])
+
+  return (
+    <canvas
+      ref={canvasRef}
+      role="img"
+      aria-label="Live studio pressurized lottery ball blower drum"
+      className="block h-[156px] w-full max-w-[320px] select-none sm:h-[176px]"
+    />
+  )
+}
+
+/** Responsive Animated Canvas Live Studio Ball Blower Drum */
 function LiveBallBlowerDrum({
   drawing,
   revealedCount,
   latestBall,
   latestIsHit,
   latestIsBonus,
+  reducedMotion,
 }: {
   drawing: boolean
   revealedCount: number
   latestBall: number | null
   latestIsHit: boolean
   latestIsBonus: boolean
+  reducedMotion: boolean
 }) {
   return (
     <div className="relative overflow-hidden rounded-2xl border-2 border-amber-400/40 bg-[radial-gradient(ellipse_at_50%_18%,rgba(251,191,36,0.16)_0%,rgba(14,22,42,0.96)_52%,#070c18_100%)] px-4 py-3 shadow-[inset_0_1px_0_rgba(253,230,138,0.28),0_20px_46px_rgba(0,0,0,0.58)]">
@@ -73,104 +528,13 @@ function LiveBallBlowerDrum({
         </span>
       </div>
 
-      {/* Animated SVG Crystal Chamber */}
+      {/* Animated 3D Canvas Crystal Chamber */}
       <div className="relative mx-auto flex max-w-[340px] items-center justify-center">
-        <svg viewBox="0 0 320 192" className="h-[156px] w-full sm:h-[176px]" aria-hidden="true">
-          <defs>
-            <radialGradient id="drumGlass" cx="38%" cy="30%" r="68%">
-              <stop offset="0%" stopColor="#ffffff" stopOpacity="0.22" />
-              <stop offset="45%" stopColor="#38bdf8" stopOpacity="0.08" />
-              <stop offset="85%" stopColor="#0f172a" stopOpacity="0.45" />
-              <stop offset="100%" stopColor="#fbbf24" stopOpacity="0.28" />
-            </radialGradient>
-            <linearGradient id="goldCollar" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor="#92400e" />
-              <stop offset="30%" stopColor="#fde047" />
-              <stop offset="50%" stopColor="#fef9c3" />
-              <stop offset="72%" stopColor="#d97706" />
-              <stop offset="100%" stopColor="#78350f" />
-            </linearGradient>
-            <clipPath id="drumSphereClip">
-              <circle cx="160" cy="96" r="72" />
-            </clipPath>
-          </defs>
-
-          {/* Pedestal Base & Air Jet Turbine */}
-          <path d="M104 166 L216 166 L232 186 L88 186 Z" fill="url(#goldCollar)" stroke="#fef08a" strokeWidth="1.2" />
-          <rect x="134" y="156" width="52" height="12" rx="4" fill="#1e293b" stroke="#fbbf24" strokeWidth="1.4" />
-
-          {/* Top Golden Chute Collar */}
-          <rect x="142" y="10" width="36" height="18" rx="6" fill="url(#goldCollar)" stroke="#fef08a" strokeWidth="1.2" />
-
-          {/* Glass Sphere Interior + Swirling Air Vortex */}
-          <circle cx="160" cy="96" r="74" fill="#081224" stroke="url(#goldCollar)" strokeWidth="4" />
-          <g clipPath="url(#drumSphereClip)">
-            <motion.g
-              animate={{ rotate: drawing ? 360 : 120 }}
-              transition={{ duration: drawing ? 1.4 : 14, repeat: Infinity, ease: 'linear' }}
-              style={{ transformOrigin: '160px 96px' }}
-            >
-              <path
-                d="M106 118 Q160 58 216 108"
-                fill="none"
-                stroke="#38bdf8"
-                strokeOpacity={drawing ? 0.45 : 0.16}
-                strokeWidth="2.5"
-                strokeDasharray="10 8"
-              />
-              <path
-                d="M112 76 Q162 138 212 78"
-                fill="none"
-                stroke="#fbbf24"
-                strokeOpacity={drawing ? 0.45 : 0.16}
-                strokeWidth="2"
-                strokeDasharray="8 10"
-              />
-            </motion.g>
-
-            {/* Bouncing Animated Lottery Spheres */}
-            {DRUM_BALLS.map((ball) => (
-              <motion.g
-                key={ball.num}
-                animate={
-                  drawing
-                    ? {
-                        x: [0, ball.dx, -ball.dx * 0.7, ball.dx * 0.45, 0],
-                        y: [0, ball.dy, -ball.dy * 0.65, ball.dy * 0.35, 0],
-                      }
-                    : {
-                        x: [0, ball.dx * 0.16, 0],
-                        y: [0, -7, 0],
-                      }
-                }
-                transition={{
-                  duration: drawing ? ball.dur * 0.48 : ball.dur * 1.6,
-                  delay: ball.delay,
-                  repeat: Infinity,
-                  ease: 'easeInOut',
-                }}
-              >
-                <circle cx={ball.cx} cy={ball.cy} r="12" fill={ball.color} stroke="#ffffff" strokeOpacity="0.65" strokeWidth="1.2" />
-                <circle cx={ball.cx - 3.5} cy={ball.cy - 4} r="3.5" fill="#ffffff" fillOpacity="0.55" />
-                <circle cx={ball.cx} cy={ball.cy} r="6.5" fill="#ffffff" fillOpacity="0.92" />
-                <text
-                  x={ball.cx}
-                  y={ball.cy + 2.8}
-                  textAnchor="middle"
-                  fontSize="7.5"
-                  fontWeight="900"
-                  fill="#0f172a"
-                >
-                  {ball.num}
-                </text>
-              </motion.g>
-            ))}
-          </g>
-
-          {/* Outer Glass Specular Highlight */}
-          <circle cx="160" cy="96" r="72" fill="url(#drumGlass)" />
-          <path d="M114 54 A58 58 0 0 1 174 34" fill="none" stroke="#ffffff" strokeOpacity="0.5" strokeWidth="3" strokeLinecap="round" />
-        </svg>
+        <StudioBlowerDrumCanvas
+          drawing={drawing}
+          reducedMotion={reducedMotion}
+          latestBall={latestBall}
+        />
 
         {/* Live Ejected Ball Spotlight Callout */}
         <AnimatePresence mode="wait">
@@ -226,6 +590,7 @@ export function LotteryGame() {
   const placeStake = useWalletStore((state) => state.placeStake)
   const creditReturn = useWalletStore((state) => state.creditReturn)
   const turboMode = useWalletStore((state) => state.turboMode)
+  const reducedMotion = useWalletStore((state) => state.reducedMotion)
   const oddsMode = oddsModeStore((state) => state.mode)
   const tiers = useMemo(
     () =>
@@ -519,6 +884,7 @@ export function LotteryGame() {
           latestBall={latestBall}
           latestIsHit={latestIsHit}
           latestIsBonus={latestIsBonus}
+          reducedMotion={reducedMotion}
         />
 
         {/* Animated Drawn Ball Ribbon with Glowing Matched-Number Golden Spotlights */}
@@ -674,7 +1040,7 @@ export function LotteryGame() {
         </button>
       </div>
 
-      <AnimeCutInOverlay payload={cutIn} onComplete={() => setCutIn(null)} />
+      <AnimeCutInOverlay payload={cutIn} onComplete={() => setCutIn(null)} reducedMotion={reducedMotion} />
 
       <BigWinOverlay
         open={Boolean(bigWin)}

@@ -43,6 +43,7 @@ import { LiveBetsTable } from '../ui/LiveBetsTable'
 import { LiveWinsTicker } from '../ui/LiveWinsTicker'
 import { PracticeJackpotBar } from '../ui/PracticeJackpotBar'
 import { SeasonPassStrip } from '../ui/SeasonPassStrip'
+import { StudioAtmosphereBanner } from '../ui/StudioAtmosphereBanner'
 import type { GameCatalogEntry, LedgerEntry } from '../core/types'
 
 type LobbyFilter =
@@ -1631,6 +1632,9 @@ export function LobbyPage() {
           {/* 1b. Luxury 4-Tier Progressive Live Jackpots Bar */}
           <PracticeJackpotBar compact className="mt-4" />
         </div>
+
+        {/* 1b2. Studio Atmosphere Audio Strip (visible across desktop & mobile) */}
+        <StudioAtmosphereBanner contextLabel="Grand Floor" className="mt-3 md:mt-3.5" />
 
         {/* 1c. Collapsible Season Battle Pass Progress Strip (visible across desktop & mobile) */}
         <SeasonPassStrip className="mt-3 md:mt-4" />

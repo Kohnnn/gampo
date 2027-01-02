@@ -69,6 +69,12 @@ export type AudioEvent =
     | 'reelClack'
     | 'tensionPulse'
     | 'megaFanfare'
+    | 'mahjongTile'
+    | 'cardPeel'
+    | 'derbyBell'
+    | 'crowdCheer'
+    | 'goldFlip'
+    | 'diceTower'
 
 export type SoundName = AudioEvent
 
@@ -121,29 +127,29 @@ export const JUKEBOX_MOODS: readonly JukeboxMoodDef[] = [
     },
     {
         id: 'lounge',
-        label: 'Midnight Lounge',
-        subtitle: 'Velvet late-night VIP club atmosphere',
+        label: 'Macau Velvet Lounge',
+        subtitle: 'Warm VIP lounge bass & velvet late-night grooves',
         ambientTheme: 'lounge',
         bgmFolder: 'menu',
     },
     {
         id: 'arcade',
-        label: 'Neon Arcade',
-        subtitle: 'Upbeat retro-cyber synth groove',
+        label: 'Neon Club & Synth',
+        subtitle: 'Midnight Tokyo synthwave & neon club backbeats',
         ambientTheme: 'disco',
         bgmFolder: 'cyber',
     },
     {
         id: 'anime',
-        label: 'Anime Synth',
-        subtitle: 'Celestial moonlight anime soundtrack',
+        label: 'Imperial Silk & Cinema',
+        subtitle: 'Celestial orchestral scores & jade parlor melodies',
         ambientTheme: 'spirit',
         bgmFolder: 'spirit',
     },
     {
         id: 'jazz',
-        label: 'High-Roller Jazz',
-        subtitle: 'Smooth velvet floor & warm jazz chords',
+        label: 'Midnight Jazz & Blues',
+        subtitle: 'Smooth midnight jazz chords & noir bayou blues',
         ambientTheme: 'casino',
         bgmFolder: 'mansion',
     },
@@ -155,6 +161,271 @@ export const JUKEBOX_MOODS: readonly JukeboxMoodDef[] = [
         bgmFolder: null,
     },
 ] as const
+
+export interface StudioJukeboxTrack {
+    id: string
+    title: string
+    artist: string
+    genre: string
+    bpm: number
+    mood: Exclude<JukeboxMoodId, 'auto' | 'silent'>
+    accentHex: string
+    src: string
+    bonusSrc: string
+    categoryTags: readonly string[]
+}
+
+export const STUDIO_STINGERS = {
+    fanfareEpic: '/audio/studio/stingers/fanfare-epic.mp3',
+    bonusMagic: '/audio/studio/stingers/bonus-magic.mp3',
+    orchestralHit: '/audio/studio/stingers/orchestral-hit.mp3',
+} as const
+
+export const STUDIO_JUKEBOX_TRACKS: readonly StudioJukeboxTrack[] = [
+    {
+        id: 'macau-velvet',
+        title: 'A Good Bass for Gambling',
+        artist: 'FreePD Studio (CC0-1.0)',
+        genre: 'Macau Velvet Lounge',
+        bpm: 96,
+        mood: 'lounge',
+        accentHex: '#F59E0B',
+        src: '/audio/studio/macau-velvet.mp3',
+        bonusSrc: '/audio/studio/boss-overdrive.mp3',
+        categoryTags: ['lounge', 'tables', 'baccarat', 'mahjong', 'menu', 'vip'],
+    },
+    {
+        id: 'velvet-jazz',
+        title: 'Bass Meant Jazz',
+        artist: 'FreePD Studio (CC0-1.0)',
+        genre: 'Midnight Jazz',
+        bpm: 108,
+        mood: 'jazz',
+        accentHex: '#D97706',
+        src: '/audio/studio/velvet-jazz.mp3',
+        bonusSrc: '/audio/studio/showtime-funk.mp3',
+        categoryTags: ['jazz', 'tables', 'blackjack', 'poker', 'mansion', 'craps'],
+    },
+    {
+        id: 'jade-silk',
+        title: 'Coy Koi',
+        artist: 'FreePD Studio (CC0-1.0)',
+        genre: 'Imperial Jade & Silk',
+        bpm: 88,
+        mood: 'anime',
+        accentHex: '#10B981',
+        src: '/audio/studio/jade-silk.mp3',
+        bonusSrc: '/audio/studio/boss-overdrive.mp3',
+        categoryTags: ['asian', 'spirit', 'shrine', 'anime', 'slots', 'mahjong'],
+    },
+    {
+        id: 'imperial-flute',
+        title: 'Jade Bamboo Flute',
+        artist: 'SoundSafari Studio (CC0-1.0)',
+        genre: 'Oriental Parlor',
+        bpm: 84,
+        mood: 'anime',
+        accentHex: '#34D399',
+        src: '/audio/studio/imperial-flute.mp3',
+        bonusSrc: '/audio/studio/olympus-cinema.mp3',
+        categoryTags: ['asian', 'parlor', 'samurai', 'ronin', 'shrine'],
+    },
+    {
+        id: 'tokyo-synthwave',
+        title: 'City Run',
+        artist: 'FreePD Studio (CC0-1.0)',
+        genre: 'Midnight Tokyo Synth',
+        bpm: 122,
+        mood: 'arcade',
+        accentHex: '#06B6D4',
+        src: '/audio/studio/tokyo-synthwave.mp3',
+        bonusSrc: '/audio/studio/boss-overdrive.mp3',
+        categoryTags: ['cyber', 'synthwave', 'crash', 'space', 'tokyo', 'arcade'],
+    },
+    {
+        id: 'neon-club',
+        title: 'Backbeat',
+        artist: 'FreePD Studio (CC0-1.0)',
+        genre: 'Neon Club Groove',
+        bpm: 118,
+        mood: 'arcade',
+        accentHex: '#EC4899',
+        src: '/audio/studio/neon-club.mp3',
+        bonusSrc: '/audio/studio/boss-overdrive.mp3',
+        categoryTags: ['disco', 'neon', 'plinko', 'candy', 'gummy', 'arcade'],
+    },
+    {
+        id: 'tactical-heist',
+        title: 'Spec Ops',
+        artist: 'FreePD Studio (CC0-1.0)',
+        genre: 'CS2 Tactical Ops',
+        bpm: 126,
+        mood: 'arcade',
+        accentHex: '#EF4444',
+        src: '/audio/studio/tactical-heist.mp3',
+        bonusSrc: '/audio/studio/boss-overdrive.mp3',
+        categoryTags: ['cases', 'tactical', 'mines', 'forge', 'iron', 'tower'],
+    },
+    {
+        id: 'heist-lounge',
+        title: 'Patron Saint of Heists',
+        artist: 'FreePD Studio (CC0-1.0)',
+        genre: 'Vault Heist',
+        bpm: 104,
+        mood: 'lounge',
+        accentHex: '#8B5CF6',
+        src: '/audio/studio/heist-lounge.mp3',
+        bonusSrc: '/audio/studio/tactical-heist.mp3',
+        categoryTags: ['vault', 'noir', 'bank', 'tarot', 'lounge'],
+    },
+    {
+        id: 'olympus-cinema',
+        title: 'Strength of the Titans',
+        artist: 'FreePD Studio (CC0-1.0)',
+        genre: 'Cinematic Orchestra',
+        bpm: 112,
+        mood: 'anime',
+        accentHex: '#3B82F6',
+        src: '/audio/studio/olympus-cinema.mp3',
+        bonusSrc: '/audio/studio/boss-overdrive.mp3',
+        categoryTags: ['olympus', 'mythic', 'phoenix', 'cinema', 'slots'],
+    },
+    {
+        id: 'boss-overdrive',
+        title: 'Battle Ready',
+        artist: 'FreePD Studio (CC0-1.0)',
+        genre: 'Bonus Overdrive',
+        bpm: 132,
+        mood: 'arcade',
+        accentHex: '#F97316',
+        src: '/audio/studio/boss-overdrive.mp3',
+        bonusSrc: '/audio/studio/boss-overdrive.mp3',
+        categoryTags: ['bonus', 'overdrive', 'battles', 'rock', 'arena'],
+    },
+    {
+        id: 'showtime-funk',
+        title: 'Downtown Boogie',
+        artist: 'FreePD Studio (CC0-1.0)',
+        genre: 'VIP Showtime Funk',
+        bpm: 116,
+        mood: 'lounge',
+        accentHex: '#A855F7',
+        src: '/audio/studio/showtime-funk.mp3',
+        bonusSrc: '/audio/studio/boss-overdrive.mp3',
+        categoryTags: ['wheel', 'showtime', 'roulette', 'funk', 'live'],
+    },
+    {
+        id: 'western-duel',
+        title: 'Sun Up Gunned Down',
+        artist: 'FreePD Studio (CC0-1.0)',
+        genre: 'Frontier Guitar',
+        bpm: 100,
+        mood: 'jazz',
+        accentHex: '#EA580C',
+        src: '/audio/studio/western-duel.mp3',
+        bonusSrc: '/audio/studio/boss-overdrive.mp3',
+        categoryTags: ['western', 'wanted', 'frontier', 'duel', 'slots'],
+    },
+    {
+        id: 'bayou-blues',
+        title: 'Murder on the Bayou',
+        artist: 'FreePD Studio (CC0-1.0)',
+        genre: 'Bayou Noir Blues',
+        bpm: 94,
+        mood: 'jazz',
+        accentHex: '#14B8A6',
+        src: '/audio/studio/bayou-blues.mp3',
+        bonusSrc: '/audio/studio/showtime-funk.mp3',
+        categoryTags: ['bayou', 'catcher', 'blues', 'mummy', 'bars'],
+    },
+    {
+        id: 'chill-focus',
+        title: 'River Meditation',
+        artist: 'FreePD Studio (CC0-1.0)',
+        genre: 'Deep Chill Focus',
+        bpm: 80,
+        mood: 'lounge',
+        accentHex: '#38BDF8',
+        src: '/audio/studio/chill-focus.mp3',
+        bonusSrc: '/audio/studio/jade-silk.mp3',
+        categoryTags: ['chill', 'focus', 'keno', 'limbo', 'dice', 'originals'],
+    },
+] as const
+
+const STUDIO_TRACK_BY_ID: ReadonlyMap<string, StudioJukeboxTrack> = new Map(
+    STUDIO_JUKEBOX_TRACKS.map((track) => [track.id, track]),
+)
+
+export type AmbienceSceneId = 'auto' | 'macau-lounge' | 'neon-rain' | 'arena-crowd' | 'off'
+
+export interface AmbienceSceneDef {
+    id: AmbienceSceneId
+    label: string
+    subtitle: string
+    src: string | null
+}
+
+export const DEFAULT_AMBIENCE_VOLUME = 0.25
+
+export const AMBIENCE_SCENES: readonly AmbienceSceneDef[] = [
+    {
+        id: 'auto',
+        label: 'Auto (Match Room)',
+        subtitle: 'Matches stereo room acoustics to the active game floor',
+        src: null,
+    },
+    {
+        id: 'macau-lounge',
+        label: 'Macau VIP Lounge',
+        subtitle: 'Warm velvet salon murmur and gentle table acoustics',
+        src: '/audio/ambience/macau-lounge.wav',
+    },
+    {
+        id: 'neon-rain',
+        label: 'Midnight Neon Rain',
+        subtitle: 'Soft rainfall on glass above a midnight skyline',
+        src: '/audio/ambience/neon-rain.wav',
+    },
+    {
+        id: 'arena-crowd',
+        label: 'Showtime Arena Crowd',
+        subtitle: 'Live broadcast studio audience warmth & applause energy',
+        src: '/audio/ambience/arena-crowd.wav',
+    },
+    {
+        id: 'off',
+        label: 'Ambience Off',
+        subtitle: 'Silences the room ambience bed',
+        src: null,
+    },
+] as const
+
+const VALID_AMBIENCE_SCENES: ReadonlySet<AmbienceSceneId> = new Set<AmbienceSceneId>(
+    AMBIENCE_SCENES.map((scene) => scene.id),
+)
+
+function normalizeAmbienceScene(value: unknown): AmbienceSceneId {
+    if (typeof value === 'string') {
+        const trimmed = value.trim().toLowerCase() as AmbienceSceneId
+        if (VALID_AMBIENCE_SCENES.has(trimmed)) return trimmed
+    }
+    return 'auto'
+}
+
+function normalizeStudioTrackId(value: unknown): string | null {
+    if (typeof value !== 'string') return null
+    const trimmed = value.trim().toLowerCase()
+    if (!trimmed || trimmed === 'auto') return null
+    return STUDIO_TRACK_BY_ID.has(trimmed) ? trimmed : null
+}
+
+function findStudioTrackById(id: string | null | undefined): StudioJukeboxTrack {
+    if (id) {
+        const found = STUDIO_TRACK_BY_ID.get(id)
+        if (found) return found
+    }
+    return STUDIO_JUKEBOX_TRACKS[0]
+}
 
 const VALID_JUKEBOX_MOODS: ReadonlySet<JukeboxMoodId> = new Set<JukeboxMoodId>(
     JUKEBOX_MOODS.map((item) => item.id),
@@ -181,6 +452,13 @@ export type AudioMixState = {
     musicEnabled: boolean
     activeTheme: string | null
     jukeboxMood: JukeboxMoodId
+    currentTrackId: string
+    selectedTrackId: string | null
+    shuffle: boolean
+    ambienceVolume: number
+    ambienceScene: AmbienceSceneId
+    activeAmbienceFile: string | null
+    isPlaying: boolean
 }
 
 export const AUDIO_MIX_STORAGE_KEY = 'gampo_v2_audio_mix'
@@ -194,7 +472,7 @@ export const AUDIO_MANIFEST: Record<AudioEvent, string> = {
     spin: '/audio/slots/spinStart.wav',
     tick: '/audio/crash/tick.wav',
     win: '/audio/common/win.wav',
-    bigwin: '/audio/common/bigwin.ogg',
+    bigwin: '/audio/studio/stingers/fanfare-epic.mp3',
     lose: '/audio/common/lose.wav',
     explode: '/audio/cases/c4Boom.wav',
     cashout: '/audio/common/cashout.wav',
@@ -222,7 +500,7 @@ export const AUDIO_MANIFEST: Record<AudioEvent, string> = {
     slotScatter: '/audio/slots/scatter.wav',
     slotSlam: '/audio/slots/wantedSlam.wav',
     slotSlamStop: '/audio/slots/wantedSlam.wav',
-    bonusTransform: '/audio/slots/bonusIntro.wav',
+    bonusTransform: '/audio/studio/stingers/bonus-magic.mp3',
     slotWinLine: '/audio/slots/winLine.wav',
     slotCollect: '/audio/slots/moneyCollect.wav',
     slotStickyLock: '/audio/slots/stickyLock.wav',
@@ -252,6 +530,12 @@ export const AUDIO_MANIFEST: Record<AudioEvent, string> = {
     reelClack: '/audio/slots/reelStop.wav',
     tensionPulse: '/audio/slots/anticipation.wav',
     megaFanfare: '/audio/slots/jackpotFanfare.wav',
+    mahjongTile: '/audio/foley/mahjongTile.wav',
+    cardPeel: '/audio/foley/cardPeel.wav',
+    derbyBell: '/audio/foley/derbyBell.wav',
+    crowdCheer: '/audio/foley/crowdCheer.wav',
+    goldFlip: '/audio/foley/goldFlip.wav',
+    diceTower: '/audio/foley/diceTower.wav',
 }
 
 function clamp01(value: number): number {
@@ -374,6 +658,12 @@ const LAYERED_FOLEY_EVENTS: ReadonlySet<AudioEvent> = new Set<AudioEvent>([
     'reelClack',
     'tensionPulse',
     'megaFanfare',
+    'mahjongTile',
+    'cardPeel',
+    'derbyBell',
+    'crowdCheer',
+    'goldFlip',
+    'diceTower',
 ])
 
 const lastTickTimestamp = new Map<AudioEvent, number>()
@@ -398,6 +688,10 @@ type PersistedAudioMix = {
     musicVolume?: number
     musicEnabled?: boolean
     jukeboxMood?: JukeboxMoodId
+    selectedTrackId?: string | null
+    shuffle?: boolean
+    ambienceVolume?: number
+    ambienceScene?: AmbienceSceneId
 }
 
 function loadInitialMixState(): {
@@ -407,6 +701,10 @@ function loadInitialMixState(): {
     musicVolume: number
     musicEnabled: boolean
     jukeboxMood: JukeboxMoodId
+    selectedTrackId: string | null
+    shuffle: boolean
+    ambienceVolume: number
+    ambienceScene: AmbienceSceneId
     hasStoredMix: boolean
 } {
     const wallet = walletStore.getState()
@@ -436,6 +734,12 @@ function loadInitialMixState(): {
         ? stored.musicEnabled
         : Boolean(wallet.bgmEnabled)
     const jukeboxMood = stored ? normalizeJukeboxMood(stored.jukeboxMood) : 'auto'
+    const selectedTrackId = stored ? normalizeStudioTrackId(stored.selectedTrackId) : null
+    const shuffle = Boolean(stored?.shuffle)
+    const ambienceVolume = stored && typeof stored.ambienceVolume === 'number' && Number.isFinite(stored.ambienceVolume)
+        ? clamp01(stored.ambienceVolume)
+        : DEFAULT_AMBIENCE_VOLUME
+    const ambienceScene = stored ? normalizeAmbienceScene(stored.ambienceScene) : 'auto'
     return {
         muted: Boolean(wallet.soundMuted),
         masterVolume,
@@ -443,6 +747,10 @@ function loadInitialMixState(): {
         musicVolume,
         musicEnabled,
         jukeboxMood,
+        selectedTrackId,
+        shuffle,
+        ambienceVolume,
+        ambienceScene,
         hasStoredMix,
     }
 }
@@ -454,11 +762,39 @@ let mixSfxVolume = initialMix.sfxVolume
 let mixMusicVolume = initialMix.musicVolume
 let mixMusicEnabled = initialMix.musicEnabled
 let mixJukeboxMood: JukeboxMoodId = initialMix.jukeboxMood
+let mixSelectedTrackId: string | null = initialMix.selectedTrackId
+let mixCurrentTrackId: string = initialMix.selectedTrackId ?? STUDIO_JUKEBOX_TRACKS[0].id
+let mixShuffle = initialMix.shuffle
+let mixAmbienceVolume = initialMix.ambienceVolume
+let mixAmbienceScene: AmbienceSceneId = initialMix.ambienceScene
+let mixActiveAmbienceFile: string | null = null
+let mixIsPlaying = false
+let shuffleStepCounter = 0
+const trackHistoryStack: string[] = []
 let activeAmbientTheme: AmbientThemeId | null = null
 let ambientDuckFactor = 1
 let ambientTensionFactor = 1
 let tensionDuckActive = false
 let isSyncingStoreFromAudio = false
+
+const audioMixListeners = new Set<() => void>()
+
+function notifyAudioMixListeners(): void {
+    for (const listener of audioMixListeners) {
+        try {
+            listener()
+        } catch {
+            // Listener isolation: never let UI subscribers break audio playback.
+        }
+    }
+}
+
+export function subscribeAudioMix(listener: () => void): () => void {
+    audioMixListeners.add(listener)
+    return () => {
+        audioMixListeners.delete(listener)
+    }
+}
 
 function persistAudioMix(): void {
     const payload: PersistedAudioMix = {
@@ -467,9 +803,11 @@ function persistAudioMix(): void {
         bgmVolume: mixMusicVolume,
         musicVolume: mixMusicVolume,
         musicEnabled: mixMusicEnabled,
-    }
-    if (mixJukeboxMood !== 'auto') {
-        payload.jukeboxMood = mixJukeboxMood
+        jukeboxMood: mixJukeboxMood,
+        selectedTrackId: mixSelectedTrackId,
+        shuffle: mixShuffle,
+        ambienceVolume: mixAmbienceVolume,
+        ambienceScene: mixAmbienceScene,
     }
     writeStorage(AUDIO_MIX_STORAGE_KEY, payload)
 }
@@ -499,6 +837,8 @@ type AudioBusGraph = {
     musicGain: GainNode
     sfxPolishFilter: BiquadFilterNode | null
     sfxLimiter: DynamicsCompressorNode | null
+    analyser: AnalyserNode | null
+    analyserData: Uint8Array<ArrayBuffer> | null
     whiteNoiseBuffer: AudioBuffer | null
     pinkNoiseBuffer: AudioBuffer | null
 }
@@ -506,6 +846,8 @@ type AudioBusGraph = {
 let audioGraph: AudioBusGraph | null = null
 let activeAudioCtor: (typeof AudioContext) | null = null
 const masteredHowlerContexts = new WeakSet<AudioContext>()
+let howlerAnalyser: AnalyserNode | null = null
+let howlerAnalyserData: Uint8Array<ArrayBuffer> | null = null
 
 function ensureHowlerMasterChain(): void {
     try {
@@ -539,11 +881,104 @@ function ensureHowlerMasterChain(): void {
         } else {
             masterGain.connect(limiter)
         }
-        limiter.connect(ctx.destination)
+
+        if (typeof ctx.createAnalyser === 'function') {
+            try {
+                const analyser = ctx.createAnalyser()
+                analyser.fftSize = 256
+                analyser.smoothingTimeConstant = 0.78
+                limiter.connect(analyser)
+                analyser.connect(ctx.destination)
+                howlerAnalyser = analyser
+                howlerAnalyserData = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount))
+            } catch {
+                limiter.connect(ctx.destination)
+            }
+        } else {
+            limiter.connect(ctx.destination)
+        }
         masteredHowlerContexts.add(ctx)
     } catch {
         // Safe no-op in SSR/jsdom or HTML5 audio fallback.
     }
+}
+
+/**
+ * Samples live WebAudio spectrum bins (0..255) for Canvas audio-reactive
+ * visualizers, falling back smoothly to a BPM-locked musical envelope when
+ * running headless/suspended so visualizers never freeze or throw.
+ */
+export function sampleAudioSpectrum(bins = 24): Uint8Array {
+    const safeBins = Math.max(4, Math.min(128, Math.floor(Number.isFinite(bins) ? bins : 24)))
+    const output = new Uint8Array(safeBins)
+    if (mixMuted || resolveMasterVolume() <= 0) {
+        return output
+    }
+
+    const tryReadAnalyser = (
+        analyser: AnalyserNode | null,
+        buf: Uint8Array<ArrayBuffer> | null,
+    ): boolean => {
+        if (!analyser || !buf || typeof analyser.getByteFrequencyData !== 'function') return false
+        try {
+            analyser.getByteFrequencyData(buf)
+            let peak = 0
+            for (let i = 0; i < buf.length; i += 1) {
+                if (buf[i] > peak) peak = buf[i]
+            }
+            if (peak <= 0) return false
+            const usableBins = Math.max(safeBins, Math.floor(buf.length * 0.75))
+            const stride = usableBins / safeBins
+            for (let b = 0; b < safeBins; b += 1) {
+                const start = Math.floor(b * stride)
+                const end = Math.max(start + 1, Math.min(buf.length, Math.floor((b + 1) * stride)))
+                let sum = 0
+                for (let idx = start; idx < end; idx += 1) {
+                    sum += buf[idx]
+                }
+                output[b] = Math.min(255, Math.max(0, Math.round(sum / (end - start))))
+            }
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    if (tryReadAnalyser(howlerAnalyser, howlerAnalyserData)) {
+        return output
+    }
+    if (audioGraph && tryReadAnalyser(audioGraph.analyser, audioGraph.analyserData)) {
+        return output
+    }
+
+    const isAudiblyActive = mixIsPlaying
+        || (mixMusicEnabled && mixJukeboxMood !== 'silent')
+        || mixActiveAmbienceFile !== null
+    if (!isAudiblyActive) {
+        return output
+    }
+
+    const track = findStudioTrackById(mixCurrentTrackId)
+    const bpm = track.bpm > 0 ? track.bpm : 104
+    const tSec = Date.now() / 1000
+    const beatPhase = (tSec * bpm) / 60
+    const beatPulse = Math.pow(0.5 + 0.5 * Math.cos(beatPhase * Math.PI * 2), 2.2)
+    const subGroove = 0.5 + 0.5 * Math.sin(beatPhase * Math.PI * 0.5)
+    const energyGain = clamp01(
+        resolveMasterVolume() * Math.max(mixMusicEnabled && mixJukeboxMood !== 'silent' ? mixMusicVolume : 0, mixAmbienceVolume * 0.55) * 1.65,
+    )
+
+    for (let i = 0; i < safeBins; i += 1) {
+        const norm = i / Math.max(1, safeBins - 1)
+        const bassWeight = Math.exp(-norm * 3.1) * (0.52 + 0.48 * beatPulse)
+        const midWeight = Math.exp(-Math.pow((norm - 0.38) / 0.24, 2))
+            * (0.42 + 0.38 * (0.5 + 0.5 * Math.sin(tSec * 2.4 + i * 0.55)))
+        const airWeight = Math.exp(-Math.pow((norm - 0.78) / 0.22, 2))
+            * (0.22 + 0.28 * (0.5 + 0.5 * Math.cos(tSec * 4.1 + i * 0.85))) * subGroove
+        const combined = clamp01((bassWeight * 0.78 + midWeight * 0.62 + airWeight * 0.45) * energyGain)
+        output[i] = Math.min(255, Math.max(0, Math.round(combined * 235)))
+    }
+    return output
 }
 
 function getAudioContextCtor(): (typeof AudioContext) | null {
@@ -726,6 +1161,21 @@ function ensureAudioGraph(): AudioBusGraph | null {
         const whiteNoiseBuffer = createDeterministicNoiseBuffer(ctx, 0.5, 'white', 0x51a7f3c9)
         const pinkNoiseBuffer = createDeterministicNoiseBuffer(ctx, 0.75, 'pink', 0x9b4d2e71)
 
+        let analyser: AnalyserNode | null = null
+        let analyserData: Uint8Array<ArrayBuffer> | null = null
+        if (typeof ctx.createAnalyser === 'function') {
+            try {
+                analyser = ctx.createAnalyser()
+                analyser.fftSize = 256
+                analyser.smoothingTimeConstant = 0.78
+                masterGain.connect(analyser)
+                analyserData = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount))
+            } catch {
+                analyser = null
+                analyserData = null
+            }
+        }
+
         audioGraph = {
             ctx,
             masterGain,
@@ -733,6 +1183,8 @@ function ensureAudioGraph(): AudioBusGraph | null {
             musicGain,
             sfxPolishFilter,
             sfxLimiter,
+            analyser,
+            analyserData,
             whiteNoiseBuffer,
             pinkNoiseBuffer,
         }
@@ -824,6 +1276,12 @@ const FALLBACK_TONES: Record<AudioEvent, FallbackToneSpec> = {
     reelClack: { freq: 220, duration: 0.085, type: 'triangle', interval: 1.5 },
     tensionPulse: { freq: 58, duration: 0.28, type: 'sine', interval: 1.5 },
     megaFanfare: { freq: 523.25, duration: 0.42, type: 'triangle', interval: 1.5 },
+    mahjongTile: { freq: 1180, duration: 0.06, type: 'triangle', interval: 1.5 },
+    cardPeel: { freq: 390, duration: 0.095, type: 'triangle', interval: 1.5 },
+    derbyBell: { freq: 1046.5, duration: 0.34, type: 'sine', interval: 1.5 },
+    crowdCheer: { freq: 440, duration: 0.38, type: 'sine', interval: 1.5 },
+    goldFlip: { freq: 1567.98, duration: 0.22, type: 'sine', interval: 1.5 },
+    diceTower: { freq: 360, duration: 0.14, type: 'triangle', interval: 1.5 },
 }
 
 // ---------------------------------------------------------------------------
@@ -889,7 +1347,7 @@ type FmBellLayerParams = {
 
 /**
  * Warm 2-operator sine/triangle FM bell / celesta voice.
- * Produces glassy musical harmonics with smooth index decay (zero harsh square/saw).
+ * Produces glassy musical harmonics with smooth index decay (zero harsh buzzing waveforms).
  */
 function scheduleFmBellLayer(ctx: AudioContext, dest: AudioNode, params: FmBellLayerParams): void {
     const peak = clampRange(params.peak, 0, 0.28)
@@ -1951,6 +2409,212 @@ function playStudioSynth(
                 return
             }
 
+            case 'mahjongTile': {
+                // Crisp bone-and-jade tile click with warm hardwood resonance
+                scheduleToneLayer(ctx, dest, {
+                    freq: 1480 * safeRate,
+                    endFreq: 620 * safeRate,
+                    type: 'triangle',
+                    start: now,
+                    duration: 0.045,
+                    peak: 0.14 * g,
+                    attack: 0.0015,
+                })
+                scheduleToneLayer(ctx, dest, {
+                    freq: 260 * safeRate,
+                    endFreq: 165 * safeRate,
+                    type: 'sine',
+                    start: now,
+                    duration: 0.055,
+                    peak: 0.12 * g,
+                    attack: 0.002,
+                })
+                scheduleNoiseBurst(graph, dest, {
+                    color: 'white',
+                    start: now,
+                    duration: 0.022,
+                    peak: 0.16 * g,
+                    filterType: 'bandpass',
+                    freq: 3350 * safeRate,
+                    q: 8.5,
+                    attack: 0.001,
+                    offset: 0.04,
+                })
+                return
+            }
+
+            case 'cardPeel': {
+                // Silky linen card corner bend and slow velvet peel
+                scheduleNoiseBurst(graph, dest, {
+                    color: 'pink',
+                    start: now,
+                    duration: 0.12,
+                    peak: 0.15 * g,
+                    filterType: 'bandpass',
+                    freq: 920 * safeRate,
+                    endFreq: 2550 * safeRate,
+                    q: 2.1,
+                    attack: 0.015,
+                    offset: 0.06,
+                })
+                scheduleNoiseBurst(graph, dest, {
+                    color: 'white',
+                    start: now + 0.05,
+                    duration: 0.032,
+                    peak: 0.13 * g,
+                    filterType: 'highpass',
+                    freq: 2600 * safeRate,
+                    q: 1.0,
+                    attack: 0.002,
+                    offset: 0.14,
+                })
+                return
+            }
+
+            case 'derbyBell': {
+                // Resonant brass racetrack starting bell with bright metallic decay
+                scheduleFmBellLayer(ctx, dest, {
+                    freq: 1046.5 * safeRate,
+                    start: now,
+                    duration: 0.36,
+                    peak: 0.15 * g,
+                    carrierType: 'sine',
+                    modRatio: 2.4,
+                    modIndex: 0.45,
+                    detune: -3,
+                    attack: 0.002,
+                })
+                scheduleFmBellLayer(ctx, dest, {
+                    freq: 1567.98 * safeRate,
+                    start: now + 0.008,
+                    duration: 0.30,
+                    peak: 0.11 * g,
+                    carrierType: 'triangle',
+                    modRatio: 1.5,
+                    modIndex: 0.3,
+                    detune: 4,
+                    attack: 0.002,
+                })
+                scheduleNoiseBurst(graph, dest, {
+                    color: 'white',
+                    start: now,
+                    duration: 0.018,
+                    peak: 0.12 * g,
+                    filterType: 'bandpass',
+                    freq: 4200 * safeRate,
+                    q: 10,
+                    attack: 0.001,
+                    offset: 0.08,
+                })
+                return
+            }
+
+            case 'crowdCheer': {
+                // Warm studio audience cheer & applause swell
+                scheduleNoiseBurst(graph, dest, {
+                    color: 'pink',
+                    start: now,
+                    duration: 0.42,
+                    peak: 0.17 * g,
+                    filterType: 'bandpass',
+                    freq: 760 * safeRate,
+                    endFreq: 1650 * safeRate,
+                    q: 1.1,
+                    attack: 0.06,
+                    offset: 0.03,
+                })
+                scheduleNoiseBurst(graph, dest, {
+                    color: 'pink',
+                    start: now + 0.04,
+                    duration: 0.36,
+                    peak: 0.12 * g,
+                    filterType: 'bandpass',
+                    freq: 1850 * safeRate,
+                    endFreq: 2450 * safeRate,
+                    q: 1.5,
+                    attack: 0.08,
+                    offset: 0.16,
+                })
+                scheduleToneLayer(ctx, dest, {
+                    freq: 392.0 * safeRate,
+                    endFreq: 523.25 * safeRate,
+                    type: 'sine',
+                    start: now + 0.03,
+                    duration: 0.34,
+                    peak: 0.055 * g,
+                    attack: 0.05,
+                })
+                return
+            }
+
+            case 'goldFlip': {
+                // Bright solid-gold coin spin & harmonic ring
+                scheduleFmBellLayer(ctx, dest, {
+                    freq: 2637.02 * safeRate,
+                    start: now,
+                    duration: 0.24,
+                    peak: 0.12 * g,
+                    carrierType: 'sine',
+                    modRatio: 1.5,
+                    modIndex: 0.25,
+                    detune: -3,
+                    attack: 0.0015,
+                })
+                scheduleFmBellLayer(ctx, dest, {
+                    freq: 3951.07 * safeRate,
+                    start: now + 0.006,
+                    duration: 0.19,
+                    peak: 0.085 * g,
+                    carrierType: 'sine',
+                    modRatio: 2.0,
+                    modIndex: 0.2,
+                    detune: 4,
+                    attack: 0.0015,
+                })
+                scheduleNoiseBurst(graph, dest, {
+                    color: 'pink',
+                    start: now,
+                    duration: 0.045,
+                    peak: 0.075 * g,
+                    filterType: 'bandpass',
+                    freq: 2900 * safeRate,
+                    q: 3.5,
+                    attack: 0.003,
+                    offset: 0.1,
+                })
+                return
+            }
+
+            case 'diceTower': {
+                // Cascading wooden dice tower tumble & felt bounce
+                const knocks = [0, 0.042, 0.088]
+                const freqs = [460, 390, 310]
+                for (let i = 0; i < knocks.length; i += 1) {
+                    const t = now + knocks[i]
+                    scheduleToneLayer(ctx, dest, {
+                        freq: freqs[i] * safeRate,
+                        endFreq: freqs[i] * 0.55 * safeRate,
+                        type: 'triangle',
+                        start: t,
+                        duration: 0.036,
+                        peak: (0.14 - i * 0.018) * g,
+                        attack: 0.0015,
+                    })
+                    scheduleNoiseBurst(graph, dest, {
+                        color: 'pink',
+                        start: t,
+                        duration: 0.022,
+                        peak: 0.11 * g,
+                        filterType: 'bandpass',
+                        freq: (1650 - i * 240) * safeRate,
+                        q: 2.6,
+                        attack: 0.001,
+                        offset: 0.05 + i * 0.06,
+                    })
+                }
+                return
+            }
+
             default: {
                 // Warm dual-detuned triangle/sine FM bell + gentle harmonic fifth/octave voice
                 const spec = FALLBACK_TONES[event]
@@ -2331,6 +2995,9 @@ export function resolveStudioBgmTheme(slugOrTheme: string): StudioBgmThemeProfil
 export function startStudioBgmTheme(themeId: StudioBgmThemeId | string): StudioBgmThemeProfile {
     const profile = resolveStudioBgmTheme(themeId)
     startAmbientTheme(profile.id)
+    if (mixMusicEnabled && !mixMuted && mixJukeboxMood !== 'silent') {
+        bgmEngine.playSlotBgm(profile.bgmFolder, 'idle')
+    }
     return profile
 }
 
@@ -2519,6 +3186,8 @@ function teardownAmbientRig(): void {
     safeStopAndDisconnect(rig.padGain)
 }
 
+const SILENT_AMBIENT_PAD_GAIN = 0.00005
+
 function spawnAmbientRig(theme: AmbientThemeId): void {
     const graph = ensureAudioGraph()
     if (!graph) return
@@ -2539,13 +3208,10 @@ function spawnAmbientRig(theme: AmbientThemeId): void {
         const preset = AMBIENT_THEME_PRESETS[theme]
         const now = Number.isFinite(ctx.currentTime) ? ctx.currentTime : 0
 
+        // Keep WebAudio compatibility bus effectively silent (<= 0.0001) so zero raw synth drone
+        // ever layers over real CC0-1.0 studio MP3 music or stereo room ambience WAV loops.
         const padGain = ctx.createGain()
-        padGain.gain.setValueAtTime(0.0001, now)
-        if (typeof padGain.gain.linearRampToValueAtTime === 'function') {
-            padGain.gain.linearRampToValueAtTime(preset.padGain, now + 0.8)
-        } else {
-            padGain.gain.setValueAtTime(preset.padGain, now)
-        }
+        padGain.gain.setValueAtTime(SILENT_AMBIENT_PAD_GAIN, now)
         padGain.connect(graph.musicGain)
 
         let filter: BiquadFilterNode | null = null
@@ -2618,11 +3284,15 @@ function spawnAmbientRig(theme: AmbientThemeId): void {
 function handleVisibilityChange(): void {
     if (isDocumentHidden()) {
         teardownAmbientRig()
+        stopAmbienceHowl(true)
         syncWebAudioBuses()
         return
     }
     if (activeAmbientTheme && mixMusicEnabled && !mixMuted) {
         spawnAmbientRig(activeAmbientTheme)
+    }
+    if (!mixMuted && mixAmbienceScene !== 'off' && mixAmbienceVolume > 0 && (mixMusicEnabled || mixAmbienceScene !== 'auto')) {
+        syncAmbienceHowl(lastRequestedBgm.folder)
     }
     syncWebAudioBuses()
 }
@@ -2645,8 +3315,10 @@ export function startAmbientTheme(themeId: string): void {
     const resolved = moodDef.ambientTheme ?? resolveAmbientTheme(themeId)
     if (mixMuted) {
         teardownAmbientRig()
+        stopAmbienceHowl(true)
         activeAmbientTheme = null
         syncWebAudioBuses()
+        notifyAudioMixListeners()
         return
     }
 
@@ -2654,21 +3326,171 @@ export function startAmbientTheme(themeId: string): void {
     if (!mixMusicEnabled || mixJukeboxMood === 'silent' || isDocumentHidden()) {
         teardownAmbientRig()
         syncWebAudioBuses()
+        notifyAudioMixListeners()
         return
     }
 
     spawnAmbientRig(resolved)
+    syncAmbienceHowl(themeId)
+    notifyAudioMixListeners()
 }
 
 export function stopAmbientTheme(): void {
     activeAmbientTheme = null
     teardownAmbientRig()
+    stopAmbienceHowl(true)
     syncWebAudioBuses()
+    notifyAudioMixListeners()
 }
 
 // ---------------------------------------------------------------------------
-// Exported Independent Mix Controls (Persisted via readStorage / writeStorage)
+// Exported Independent Mix Controls & Studio Jukebox API (Persisted via Storage)
 // ---------------------------------------------------------------------------
+
+export function getStudioJukeboxTracks(): readonly StudioJukeboxTrack[] {
+    return STUDIO_JUKEBOX_TRACKS
+}
+
+export function getCurrentStudioTrack(): StudioJukeboxTrack {
+    return findStudioTrackById(mixCurrentTrackId)
+}
+
+export function getStudioShuffle(): boolean {
+    return mixShuffle
+}
+
+export function toggleStudioShuffle(): boolean {
+    mixShuffle = !mixShuffle
+    persistAudioMix()
+    notifyAudioMixListeners()
+    return mixShuffle
+}
+
+export function selectStudioTrack(trackId: string | null): StudioJukeboxTrack {
+    if (trackId === null || trackId === '' || trackId === 'auto') {
+        mixSelectedTrackId = null
+        const moodDef = getJukeboxMoodDef(mixJukeboxMood)
+        const folder = moodDef.bgmFolder ?? lastRequestedBgm.folder
+        const resolved = resolveStudioTrackForFolder(folder)
+        mixCurrentTrackId = resolved.id
+        persistAudioMix()
+        if (mixMusicEnabled && !mixMuted && mixJukeboxMood !== 'silent') {
+            bgmEngine.playSlotBgm(lastRequestedBgm.folder, lastRequestedBgm.mode)
+        }
+        notifyAudioMixListeners()
+        return resolved
+    }
+
+    const normalized = normalizeStudioTrackId(trackId)
+    if (!normalized) {
+        return getCurrentStudioTrack()
+    }
+
+    if (mixCurrentTrackId && mixCurrentTrackId !== normalized) {
+        trackHistoryStack.push(mixCurrentTrackId)
+        if (trackHistoryStack.length > 32) {
+            trackHistoryStack.shift()
+        }
+    }
+
+    mixSelectedTrackId = normalized
+    mixCurrentTrackId = normalized
+    if (mixJukeboxMood === 'silent') {
+        mixJukeboxMood = 'auto'
+    }
+    persistAudioMix()
+
+    if (mixMusicEnabled && !mixMuted) {
+        bgmEngine.playSlotBgm(lastRequestedBgm.folder, lastRequestedBgm.mode)
+    }
+    notifyAudioMixListeners()
+    return findStudioTrackById(normalized)
+}
+
+export function nextStudioTrack(): StudioJukeboxTrack {
+    const count = STUDIO_JUKEBOX_TRACKS.length
+    const activeId = mixSelectedTrackId ?? mixCurrentTrackId
+    const currentIdx = Math.max(
+        0,
+        STUDIO_JUKEBOX_TRACKS.findIndex((track) => track.id === activeId),
+    )
+
+    let nextIdx: number
+    if (mixShuffle && count > 1) {
+        shuffleStepCounter += 1
+        // Coprime stride produces deterministic non-repeating shuffle order without Math.random()
+        const stride = 5 + ((shuffleStepCounter * 3) % Math.max(1, count - 2))
+        nextIdx = (currentIdx + stride) % count
+        if (nextIdx === currentIdx) {
+            nextIdx = (currentIdx + 1) % count
+        }
+    } else {
+        nextIdx = (currentIdx + 1) % count
+    }
+
+    return selectStudioTrack(STUDIO_JUKEBOX_TRACKS[nextIdx].id)
+}
+
+export function prevStudioTrack(): StudioJukeboxTrack {
+    if (mixShuffle && trackHistoryStack.length > 0) {
+        const previousId = trackHistoryStack.pop()!
+        if (STUDIO_TRACK_BY_ID.has(previousId)) {
+            mixSelectedTrackId = previousId
+            mixCurrentTrackId = previousId
+            if (mixJukeboxMood === 'silent') {
+                mixJukeboxMood = 'auto'
+            }
+            persistAudioMix()
+            if (mixMusicEnabled && !mixMuted) {
+                bgmEngine.playSlotBgm(lastRequestedBgm.folder, lastRequestedBgm.mode)
+            }
+            notifyAudioMixListeners()
+            return findStudioTrackById(previousId)
+        }
+    }
+
+    const count = STUDIO_JUKEBOX_TRACKS.length
+    const activeId = mixSelectedTrackId ?? mixCurrentTrackId
+    const currentIdx = Math.max(
+        0,
+        STUDIO_JUKEBOX_TRACKS.findIndex((track) => track.id === activeId),
+    )
+    const prevIdx = (currentIdx - 1 + count) % count
+    return selectStudioTrack(STUDIO_JUKEBOX_TRACKS[prevIdx].id)
+}
+
+export function getAmbienceVolume(): number {
+    return clamp01(Number.isFinite(mixAmbienceVolume) ? mixAmbienceVolume : DEFAULT_AMBIENCE_VOLUME)
+}
+
+export function setAmbienceVolume(vol: number): void {
+    if (typeof vol !== 'number' || !Number.isFinite(vol)) return
+    const clamped = clamp01(vol)
+    mixAmbienceVolume = clamped
+    persistAudioMix()
+    if (clamped <= 0 || mixMuted || mixAmbienceScene === 'off') {
+        stopAmbienceHowl(true)
+    } else {
+        syncAmbienceHowl(lastRequestedBgm.folder)
+    }
+    notifyAudioMixListeners()
+}
+
+export function getAmbienceScene(): AmbienceSceneId {
+    return mixAmbienceScene
+}
+
+export function setAmbienceScene(scene: AmbienceSceneId): void {
+    const normalized = normalizeAmbienceScene(scene)
+    mixAmbienceScene = normalized
+    persistAudioMix()
+    if (normalized === 'off' || mixAmbienceVolume <= 0 || mixMuted) {
+        stopAmbienceHowl(true)
+    } else {
+        syncAmbienceHowl(lastRequestedBgm.folder)
+    }
+    notifyAudioMixListeners()
+}
 
 export function getMasterVolume(): number {
     return resolveMasterVolume()
@@ -2688,6 +3510,7 @@ export function setMasterVolume(vol: number): void {
         }
     }
     audioEngine.setVolume(clamped)
+    notifyAudioMixListeners()
 }
 
 export function getSfxVolume(): number {
@@ -2709,6 +3532,7 @@ export function setSfxVolume(vol: number): void {
             isSyncingStoreFromAudio = false
         }
     }
+    notifyAudioMixListeners()
 }
 
 export function getBgmVolume(): number {
@@ -2734,6 +3558,7 @@ export function setBgmVolume(vol: number): void {
         }
     }
     bgmEngine.syncVolume()
+    notifyAudioMixListeners()
 }
 
 export function setMusicVolume(vol: number): void {
@@ -2765,6 +3590,7 @@ export function setMusicEnabled(enabled: boolean): void {
         bgmEngine.playSlotBgm(moodDef.bgmFolder ?? lastRequestedBgm.folder, lastRequestedBgm.mode)
     }
     syncWebAudioBuses()
+    notifyAudioMixListeners()
 }
 
 export function getJukeboxMood(): JukeboxMoodId {
@@ -2774,21 +3600,29 @@ export function getJukeboxMood(): JukeboxMoodId {
 export function setJukeboxMood(mood: JukeboxMoodId): void {
     const normalized = normalizeJukeboxMood(mood)
     mixJukeboxMood = normalized
+    if (normalized !== 'auto') {
+        mixSelectedTrackId = null
+    }
+    const moodDef = getJukeboxMoodDef(normalized)
+    if (normalized !== 'silent') {
+        mixCurrentTrackId = resolveActiveStudioTrack(moodDef.bgmFolder ?? lastRequestedBgm.folder).id
+    }
     persistAudioMix()
 
     if (normalized === 'silent') {
         teardownAmbientRig()
         bgmEngine.stopBgm()
         syncWebAudioBuses()
+        notifyAudioMixListeners()
         return
     }
 
-    const moodDef = getJukeboxMoodDef(normalized)
     if (!mixMusicEnabled || mixMuted) {
         if (moodDef.ambientTheme) {
             activeAmbientTheme = moodDef.ambientTheme
         }
         syncWebAudioBuses()
+        notifyAudioMixListeners()
         return
     }
 
@@ -2803,10 +3637,11 @@ export function setJukeboxMood(mood: JukeboxMoodId): void {
 
     bgmEngine.playSlotBgm(moodDef.bgmFolder ?? lastRequestedBgm.folder, lastRequestedBgm.mode)
     syncWebAudioBuses()
+    notifyAudioMixListeners()
 }
 
 export function getAudioMixState(): AudioMixState {
-    const snapshot = {
+    return {
         muted: mixMuted,
         masterVolume: resolveMasterVolume(),
         sfxVolume: mixSfxVolume,
@@ -2814,14 +3649,15 @@ export function getAudioMixState(): AudioMixState {
         musicVolume: mixMusicVolume,
         musicEnabled: mixMusicEnabled,
         activeTheme: activeAmbientTheme,
-    } as AudioMixState
-    Object.defineProperty(snapshot, 'jukeboxMood', {
-        value: mixJukeboxMood,
-        enumerable: mixJukeboxMood !== 'auto',
-        configurable: true,
-        writable: true,
-    })
-    return snapshot
+        jukeboxMood: mixJukeboxMood,
+        currentTrackId: mixCurrentTrackId,
+        selectedTrackId: mixSelectedTrackId,
+        shuffle: mixShuffle,
+        ambienceVolume: mixAmbienceVolume,
+        ambienceScene: mixAmbienceScene,
+        activeAmbienceFile: mixActiveAmbienceFile,
+        isPlaying: mixIsPlaying,
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -2847,7 +3683,7 @@ function createSound(event: AudioEvent, src: string): SoundHandle | null {
         })
     } catch {
         // Audio is an enhancement. Browsers can reject construction when media
-        // is blocked, and the simulator should remain fully usable without it.
+        // is blocked, and the app should remain fully usable without it.
         failedEvents.add(event)
         return null
     }
@@ -2962,6 +3798,62 @@ export const audioEngine = {
         setJukeboxMood(mood)
     },
 
+    getStudioJukeboxTracks(): readonly StudioJukeboxTrack[] {
+        return getStudioJukeboxTracks()
+    },
+
+    getCurrentStudioTrack(): StudioJukeboxTrack {
+        return getCurrentStudioTrack()
+    },
+
+    selectStudioTrack(trackId: string | null): StudioJukeboxTrack {
+        return selectStudioTrack(trackId)
+    },
+
+    nextStudioTrack(): StudioJukeboxTrack {
+        return nextStudioTrack()
+    },
+
+    prevStudioTrack(): StudioJukeboxTrack {
+        return prevStudioTrack()
+    },
+
+    getStudioShuffle(): boolean {
+        return getStudioShuffle()
+    },
+
+    toggleStudioShuffle(): boolean {
+        return toggleStudioShuffle()
+    },
+
+    getAmbienceVolume(): number {
+        return getAmbienceVolume()
+    },
+
+    setAmbienceVolume(vol: number): void {
+        setAmbienceVolume(vol)
+    },
+
+    getAmbienceScene(): AmbienceSceneId {
+        return getAmbienceScene()
+    },
+
+    setAmbienceScene(scene: AmbienceSceneId): void {
+        setAmbienceScene(scene)
+    },
+
+    subscribeAudioMix(listener: () => void): () => void {
+        return subscribeAudioMix(listener)
+    },
+
+    sampleAudioSpectrum(bins?: number): Uint8Array {
+        return sampleAudioSpectrum(bins)
+    },
+
+    getAudioMixState(): AudioMixState {
+        return getAudioMixState()
+    },
+
     setVolume(volume: number) {
         const safeVolume = clamp01(Number.isFinite(volume) ? volume : 0)
         mixMasterVolume = safeVolume
@@ -2972,6 +3864,7 @@ export const audioEngine = {
             try { sound?.volume(effectiveSfx) } catch { /* silent fallback */ }
         }
         bgmEngine.syncVolume()
+        syncAmbienceVolume()
         syncWebAudioBuses()
     },
 
@@ -2994,6 +3887,9 @@ export const audioEngine = {
             stopAmbientTheme()
         } else {
             syncWebAudioBuses()
+            if (mixAmbienceScene !== 'off' && mixAmbienceVolume > 0 && mixAmbienceScene !== 'auto') {
+                syncAmbienceHowl(lastRequestedBgm.folder)
+            }
         }
         if (walletStore.getState().soundMuted !== nextMuted) {
             isSyncingStoreFromAudio = true
@@ -3003,6 +3899,7 @@ export const audioEngine = {
                 isSyncingStoreFromAudio = false
             }
         }
+        notifyAudioMixListeners()
     },
 }
 
@@ -3278,16 +4175,283 @@ export function resolveGameBgmFolder(slug: string): string {
     return sanitized.includes('/') ? sanitized : `games/${sanitized}`
 }
 
+const STUDIO_FOLDER_TRACK_MAP: Readonly<Record<string, string>> = {
+    menu: 'macau-velvet',
+    'games/baccarat': 'macau-velvet',
+    'macau-velvet': 'macau-velvet',
+    lounge: 'macau-velvet',
+    'games/blackjack': 'velvet-jazz',
+    'games/poker': 'velvet-jazz',
+    'games/videopoker': 'velvet-jazz',
+    mansion: 'velvet-jazz',
+    casino: 'velvet-jazz',
+    spirit: 'jade-silk',
+    shrine: 'jade-silk',
+    ronin: 'imperial-flute',
+    samurai: 'imperial-flute',
+    cyber: 'tokyo-synthwave',
+    'cyber-tokyo': 'tokyo-synthwave',
+    space: 'tokyo-synthwave',
+    'games/crash': 'tokyo-synthwave',
+    'games/slide': 'tokyo-synthwave',
+    'games/limbo': 'tokyo-synthwave',
+    gummy: 'neon-club',
+    candy: 'neon-club',
+    disco: 'neon-club',
+    coop: 'neon-club',
+    'games/plinko': 'neon-club',
+    'games/chickencross': 'neon-club',
+    'games/moles': 'neon-club',
+    'games/color': 'neon-club',
+    'games/rps': 'neon-club',
+    'games/snakes': 'neon-club',
+    'games/cases': 'tactical-heist',
+    'games/mines': 'tactical-heist',
+    'games/tower': 'tactical-heist',
+    'games/drill': 'tactical-heist',
+    forge: 'tactical-heist',
+    iron: 'tactical-heist',
+    vault: 'heist-lounge',
+    bank: 'heist-lounge',
+    noir: 'heist-lounge',
+    'games/tarot': 'heist-lounge',
+    'games/war': 'heist-lounge',
+    olympus: 'olympus-cinema',
+    'mythic-olympus': 'olympus-cinema',
+    mythic: 'olympus-cinema',
+    phoenix: 'olympus-cinema',
+    'games/tomeoflife': 'olympus-cinema',
+    rock: 'boss-overdrive',
+    classic: 'boss-overdrive',
+    'games/sports': 'boss-overdrive',
+    'games/dino': 'boss-overdrive',
+    'games/pump': 'boss-overdrive',
+    'games/wheel': 'showtime-funk',
+    'games/roulette': 'showtime-funk',
+    'games/lottery': 'showtime-funk',
+    'games/coinflip': 'showtime-funk',
+    'games/flip': 'showtime-funk',
+    'games/packs': 'showtime-funk',
+    'games/darts': 'showtime-funk',
+    'neon-showtime': 'showtime-funk',
+    wanted: 'western-duel',
+    western: 'western-duel',
+    'western-frontier': 'western-duel',
+    bayou: 'bayou-blues',
+    catcher: 'bayou-blues',
+    mummy: 'bayou-blues',
+    bars: 'bayou-blues',
+    'games/dice': 'chill-focus',
+    'games/sicbo': 'chill-focus',
+    'games/keno': 'chill-focus',
+    'games/hilo': 'chill-focus',
+    'games/diamonds': 'chill-focus',
+    'games/guess': 'chill-focus',
+}
+
+function resolveStudioTrackForFolder(folderOrSlug: string): StudioJukeboxTrack {
+    const raw = String(folderOrSlug ?? '').trim().toLowerCase()
+    if (STUDIO_TRACK_BY_ID.has(raw)) {
+        return STUDIO_TRACK_BY_ID.get(raw)!
+    }
+    const directId = STUDIO_FOLDER_TRACK_MAP[raw]
+    if (directId) {
+        return findStudioTrackById(directId)
+    }
+    const mappedFolder = GAME_BGM_FOLDER_MAP[raw] ?? SLOT_BGM_THEME_MAP[raw]
+    if (mappedFolder) {
+        const mappedId = STUDIO_FOLDER_TRACK_MAP[mappedFolder]
+        if (mappedId) return findStudioTrackById(mappedId)
+    }
+    const sanitized = sanitizeBgmFolder(raw)
+    const sanitizedId = STUDIO_FOLDER_TRACK_MAP[sanitized]
+    if (sanitizedId) {
+        return findStudioTrackById(sanitizedId)
+    }
+    return STUDIO_JUKEBOX_TRACKS[0]
+}
+
+function resolveActiveStudioTrack(folderOrSlug: string): StudioJukeboxTrack {
+    if (mixSelectedTrackId && STUDIO_TRACK_BY_ID.has(mixSelectedTrackId)) {
+        return STUDIO_TRACK_BY_ID.get(mixSelectedTrackId)!
+    }
+    const moodDef = getJukeboxMoodDef(mixJukeboxMood)
+    if (moodDef.bgmFolder) {
+        return resolveStudioTrackForFolder(moodDef.bgmFolder)
+    }
+    return resolveStudioTrackForFolder(folderOrSlug)
+}
+
 function buildBgmSources(folder: string, mode: BgmMode): string[] {
-    // Primary studio assets on disk are `.ogg` (38+ tracks under /audio/bgm/<folder>/{idle,bonus}.ogg),
-    // with `.wav` fallback if any pack provides WAV masters.
-    return [
-        `/audio/bgm/${folder}/${mode}.ogg`,
-        `/audio/bgm/${folder}/${mode}.wav`,
-    ]
+    const track = resolveActiveStudioTrack(folder)
+    if (mode === 'bonus') {
+        return track.bonusSrc !== track.src
+            ? [track.bonusSrc, track.src]
+            : [track.src]
+    }
+    return [track.src]
+}
+
+// ---------------------------------------------------------------------------
+// Dedicated Stereo Room Ambience Channel (Channel 3 of 3-Channel Studio Mixer)
+// ---------------------------------------------------------------------------
+
+const AMBIENCE_TARGET_VOLUME = 0.22
+const AMBIENCE_LOUNGE_KEYS = new Set([
+    'menu',
+    'lounge',
+    'casino',
+    'macau-velvet',
+    'mansion',
+    'spirit',
+    'shrine',
+    'vault',
+    'bank',
+    'bayou',
+    'catcher',
+    'games/baccarat',
+    'games/blackjack',
+    'games/poker',
+    'games/videopoker',
+    'games/sicbo',
+    'games/tarot',
+])
+
+const AMBIENCE_RAIN_KEYS = new Set([
+    'cyber',
+    'cyber-tokyo',
+    'samurai',
+    'ronin',
+    'space',
+    'noir',
+    'forge',
+    'iron',
+    'games/crash',
+    'games/limbo',
+    'games/slide',
+    'games/mines',
+    'games/cases',
+    'games/tower',
+    'games/drill',
+])
+
+let activeAmbienceHowl: Howl | null = null
+let activeAmbienceSrc: string | null = null
+
+function resolveAmbienceFileForFolder(folderOrSlug: string): string | null {
+    if (mixAmbienceScene === 'off' || mixAmbienceVolume <= 0 || mixMuted) {
+        return null
+    }
+    if (mixAmbienceScene !== 'auto') {
+        const sceneDef = AMBIENCE_SCENES.find((item) => item.id === mixAmbienceScene)
+        return sceneDef?.src ?? null
+    }
+    const raw = String(folderOrSlug ?? '').trim().toLowerCase()
+    const mapped = GAME_BGM_FOLDER_MAP[raw] ?? SLOT_BGM_THEME_MAP[raw] ?? sanitizeBgmFolder(raw)
+    if (AMBIENCE_RAIN_KEYS.has(raw) || AMBIENCE_RAIN_KEYS.has(mapped)) {
+        return '/audio/ambience/neon-rain.wav'
+    }
+    if (AMBIENCE_LOUNGE_KEYS.has(raw) || AMBIENCE_LOUNGE_KEYS.has(mapped)) {
+        return '/audio/ambience/macau-lounge.wav'
+    }
+    return '/audio/ambience/arena-crowd.wav'
+}
+
+function resolveAmbienceTargetVolume(): number {
+    const ambVol = Number.isFinite(mixAmbienceVolume)
+        ? clamp01(mixAmbienceVolume)
+        : DEFAULT_AMBIENCE_VOLUME
+    return clamp01((ambVol / DEFAULT_AMBIENCE_VOLUME) * AMBIENCE_TARGET_VOLUME)
+}
+
+function syncAmbienceVolume(): void {
+    if (!activeAmbienceHowl) return
+    if (mixMuted || mixAmbienceScene === 'off' || mixAmbienceVolume <= 0 || isDocumentHidden()) {
+        stopAmbienceHowl(true)
+        return
+    }
+    try {
+        activeAmbienceHowl.volume(resolveAmbienceTargetVolume())
+    } catch {
+        // Silent fail-safe.
+    }
+}
+
+function stopAmbienceHowl(immediate = true): void {
+    const outgoing = activeAmbienceHowl
+    activeAmbienceHowl = null
+    activeAmbienceSrc = null
+    mixActiveAmbienceFile = null
+    if (!outgoing) return
+    if (immediate) {
+        safeUnloadHowl(outgoing)
+    } else {
+        retireBgmHowl(outgoing, false)
+    }
+}
+
+function syncAmbienceHowl(folderOrSlug: string): void {
+    if (mixMuted || mixAmbienceScene === 'off' || mixAmbienceVolume <= 0 || isDocumentHidden()) {
+        stopAmbienceHowl(true)
+        return
+    }
+    const targetFile = resolveAmbienceFileForFolder(folderOrSlug)
+    if (!targetFile) {
+        stopAmbienceHowl(true)
+        return
+    }
+    mixActiveAmbienceFile = targetFile
+    const targetVol = resolveAmbienceTargetVolume()
+    if (activeAmbienceHowl && activeAmbienceSrc === targetFile) {
+        try {
+            activeAmbienceHowl.volume(targetVol)
+            if (!activeAmbienceHowl.playing()) {
+                activeAmbienceHowl.play()
+            }
+        } catch {
+            // Silent fail-safe.
+        }
+        return
+    }
+
+    const outgoing = activeAmbienceHowl
+    activeAmbienceHowl = null
+    activeAmbienceSrc = null
+    if (outgoing) {
+        safeUnloadHowl(outgoing)
+    }
+
+    try {
+        const nextHowl = new Howl({
+            src: [targetFile],
+            loop: true,
+            volume: targetVol,
+            onloaderror: () => {
+                if (activeAmbienceHowl === nextHowl) {
+                    activeAmbienceHowl = null
+                    activeAmbienceSrc = null
+                    mixActiveAmbienceFile = null
+                }
+                safeUnloadHowl(nextHowl)
+            },
+            onplayerror: () => {
+                // Autoplay gate: remain silent without throwing.
+            },
+        })
+        activeAmbienceHowl = nextHowl
+        activeAmbienceSrc = targetFile
+        nextHowl.play()
+    } catch {
+        activeAmbienceHowl = null
+        activeAmbienceSrc = null
+    }
 }
 
 export const bgmEngine = {
+    startBgm(folderOrSlug: string, mode: BgmMode = 'idle'): void {
+        this.playSlotBgm(folderOrSlug, mode)
+    },
+
     setSlotTheme(slotId: string, mode: BgmMode = 'idle'): void {
         const folder = resolveSlotBgmFolder(slotId)
         this.playSlotBgm(folder, mode)
@@ -3303,17 +4467,22 @@ export const bgmEngine = {
         const resolvedMode: BgmMode = mode === 'bonus' ? 'bonus' : 'idle'
         lastRequestedBgm = { folder: requestedFolder, mode: resolvedMode }
 
+        const moodDef = getJukeboxMoodDef(mixJukeboxMood)
+        const folder = moodDef.bgmFolder ?? requestedFolder
+        const resolvedTrack = resolveActiveStudioTrack(folder)
+        mixCurrentTrackId = resolvedTrack.id
+
         if (!mixMusicEnabled || mixMuted || mixJukeboxMood === 'silent' || walletStore.getState().soundMuted) {
             this.stopBgm()
             return
         }
 
-        const moodDef = getJukeboxMoodDef(mixJukeboxMood)
-        const folder = moodDef.bgmFolder ?? requestedFolder
-
-        const key = `${folder}:${resolvedMode}`
+        const sources = buildBgmSources(folder, resolvedMode)
+        const key = `${resolvedTrack.id}:${resolvedMode}:${sources[0]}`
         const targetVol = resolveBgmTargetVolume()
         if (activeBgmKey === key && activeBgmHowl) {
+            mixIsPlaying = true
+            syncAmbienceHowl(requestedFolder)
             try {
                 if (!activeBgmHowl.playing()) {
                     activeBgmHowl.volume(0)
@@ -3323,6 +4492,7 @@ export const bgmEngine = {
             } catch {
                 // Silent fail-safe.
             }
+            notifyAudioMixListeners()
             return
         }
 
@@ -3335,7 +4505,7 @@ export const bgmEngine = {
 
         try {
             const nextHowl = new Howl({
-                src: buildBgmSources(folder, resolvedMode),
+                src: sources,
                 loop: true,
                 volume: 0,
                 onloaderror: () => {
@@ -3344,6 +4514,8 @@ export const bgmEngine = {
                         detachBgmTensionFilter()
                         activeBgmHowl = null
                         activeBgmKey = null
+                        mixIsPlaying = false
+                        notifyAudioMixListeners()
                     }
                     safeUnloadHowl(nextHowl)
                 },
@@ -3354,15 +4526,21 @@ export const bgmEngine = {
 
             activeBgmHowl = nextHowl
             activeBgmKey = key
+            mixIsPlaying = true
+            ensureHowlerMasterChain()
             nextHowl.play()
             if (tensionDuckActive) {
                 ensureBgmTensionFilter(nextHowl)
             }
             nextHowl.fade(0, targetVol * resolveActiveBgmGainFactor(), BGM_FADE_MS)
+            syncAmbienceHowl(requestedFolder)
+            notifyAudioMixListeners()
         } catch {
             // Audio is strictly optional; never surface errors to gameplay.
             activeBgmHowl = null
             activeBgmKey = null
+            mixIsPlaying = false
+            notifyAudioMixListeners()
         }
     },
 
@@ -3485,7 +4663,9 @@ export const bgmEngine = {
         const outgoing = activeBgmHowl
         activeBgmHowl = null
         activeBgmKey = null
+        mixIsPlaying = false
         retireBgmHowl(outgoing, true)
+        notifyAudioMixListeners()
     },
 
     setEnabled(enabled: boolean): void {
@@ -3573,6 +4753,7 @@ walletStore.subscribe((state) => {
     }
     if (mixChanged) {
         persistAudioMix()
+        notifyAudioMixListeners()
     }
 })
 

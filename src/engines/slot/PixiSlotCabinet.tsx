@@ -4244,28 +4244,27 @@ function computeMascotBeamOrigin(
 ): { originX: number; originY: number } {
   const safeAspect = Math.max(0.45, Math.min(1.4, mascotTexAspect))
   if (stageW < 768) {
-    const cameoW = 96
-    const cameoH = 112
-    const boxLeft = Math.max(0, stageW - cameoW - 4)
-    const boxTop = Math.max(0, stageH - cameoH - 4)
+    const cameoSize = 56
+    const boxLeft = Math.max(0, stageW - cameoSize - 8)
+    const boxTop = 6
     return {
-      originX: boxLeft + cameoW * 0.24,
-      originY: boxTop + cameoH * 0.44,
+      originX: boxLeft + cameoSize * 0.42,
+      originY: boxTop + cameoSize * 0.55,
     }
   }
-  const wingW = Math.max(140, Math.min(240, stageW * 0.21))
-  const boxW = Math.max(48, wingW - 8)
-  const boxH = Math.max(48, (stageH - 8) * 0.88)
+  const wingW = Math.max(175, Math.min(310, stageW * 0.26))
+  const boxW = Math.max(48, wingW - 4)
+  const boxH = Math.max(48, (stageH - 4) * 0.96)
   const boxLeft = stageW - wingW
-  const boxTop = stageH - 8 - boxH
+  const boxTop = stageH - 4 - boxH
 
-  // Match PixiLive2DMascot layoutPlane exact portrait bounds inside the right-wing button
-  const padX = Math.max(6, boxW * 0.08)
-  const padTop = Math.max(8, boxH * 0.1)
-  const padBottom = Math.max(3, boxH * 0.025)
+  // Match PixiLive2DMascot opaque-bounds layoutPlane portrait bounds inside the widened right-wing button
+  const padX = Math.max(2, boxW * 0.015)
+  const padTop = Math.max(4, boxH * 0.025)
+  const padBottom = Math.max(2, boxH * 0.01)
   const availW = Math.max(24, boxW - padX * 2)
   const availH = Math.max(24, boxH - padTop - padBottom)
-  const drawH = Math.min(availH, availW / safeAspect)
+  const drawH = Math.min(availH, (availW * 1.16) / safeAspect)
   const drawW = drawH * safeAspect
   const spriteLeft = boxLeft + (boxW - drawW) * 0.5
   const spriteTop = boxTop + boxH - padBottom - drawH
@@ -4830,7 +4829,6 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
   templateId = 'vault-rush',
   stake = 1,
   spinSpeed = 'normal',
-  onSpinSpeedChange,
   freeSpins = 0,
   globalMultiplier = 1,
   holdAndWinState = null,
@@ -4892,18 +4890,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
   const reportedMilestoneKeysRef = useRef<Set<string>>(new Set())
   const prevBonusModeRef = useRef(false)
   const stakeRef = useRef(stake)
-  const [cabinetSpeed, setCabinetSpeed] = useState<SlotSpinSpeed>(spinSpeed)
   const speedRef = useRef<SlotSpinSpeed>(spinSpeed)
-  const selectCabinetSpeed = useCallback(
-    (next: SlotSpinSpeed) => {
-      setCabinetSpeed(next)
-      speedRef.current = next
-      onSpinSpeedChange?.(next)
-      playSound('click')
-      triggerHaptic('tap')
-    },
-    [onSpinSpeedChange],
-  )
   const freeSpinsRef = useRef(freeSpins)
   const globalMultRef = useRef(globalMultiplier)
   const holdAndWinPropRef = useRef<(HoldAndWinState & { active?: boolean }) | null>(holdAndWinState)
@@ -5465,7 +5452,6 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
   useEffect(() => { onMilestoneWinRef.current = onMilestoneWin }, [onMilestoneWin])
   useEffect(() => { stakeRef.current = stake }, [stake])
   useEffect(() => {
-    setCabinetSpeed(spinSpeed)
     speedRef.current = spinSpeed
   }, [spinSpeed])
   useEffect(() => { freeSpinsRef.current = freeSpins }, [freeSpins])
@@ -10061,8 +10047,15 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       const topReserve = (isWidescreenCinema ? 68 : isMobilePortrait ? 64 : 56) + topTrackerSpace
       // Compact mobile Live2D badge now docks neatly in the slim top pill, freeing bottom height for ~35% larger reels
       const bottomReserve = isMobilePortrait ? 22 : 34
+      // Reserve exact left-wing (19%, 144–204px) & widened right-wing (26%, 175–310px) clearances so reels NEVER overlap wings on 1024px–1440px
+      const leftWingW = isWidescreenCinema ? Math.max(144, Math.min(204, Math.round(width * 0.19))) : 0
+      const rightWingW = isWidescreenCinema ? Math.max(175, Math.min(310, Math.round(width * 0.26))) : 0
+      const wingBezelMargin = 16
+      const safeLeftX = leftWingW + wingBezelMargin
+      const safeRightX = width - rightWingW - wingBezelMargin
+      const safeCorridorW = Math.max(240, safeRightX - safeLeftX)
       const availW = isWidescreenCinema
-        ? Math.round(width * 0.58)
+        ? Math.min(Math.round(width * 0.58), safeCorridorW)
         : isMobilePortrait
           ? Math.max(260, Math.round(width * 0.96))
           : Math.max(260, width - 22)
@@ -10085,7 +10078,10 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       cellH = Math.max(28, Math.floor(nextCellH))
       frameW = Math.round(pad * 2 + template.reels * cellW + (template.reels - 1) * gap)
       frameH = Math.round(pad * 2 + template.rows * cellH + (template.rows - 1) * gap)
-      frameX = Math.round((width - frameW) / 2)
+      const centeredFrameX = Math.round((width - frameW) / 2)
+      frameX = isWidescreenCinema
+        ? Math.max(safeLeftX, Math.min(centeredFrameX, Math.max(safeLeftX, safeRightX - frameW)))
+        : centeredFrameX
       frameY = isMobilePortrait
         ? Math.round(topReserve + Math.max(0, (availH - frameH) * 0.45))
         : Math.round(topReserve + Math.max(0, (availH - frameH) / 2))
@@ -13007,7 +13003,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     <div
       ref={cabinetRootRef}
       data-slot-cabinet-root="true"
-      data-spin-speed={cabinetSpeed}
+      data-spin-speed={spinSpeed}
       onPointerMove={handleCabinetPointerMove}
       onPointerLeave={handleCabinetPointerLeave}
       className={[
@@ -13062,11 +13058,6 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             top: 2px !important;
             padding-left: 4px;
             padding-right: 4px;
-          }
-          [data-cabinet-speed-strip="true"] {
-            bottom: 4px !important;
-            left: 8px !important;
-            transform: none !important;
           }
           [data-landscape-spin-btn="true"] {
             display: inline-flex !important;
@@ -13331,17 +13322,17 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
               </button>
             )}
 
-            {/* Sleek Compact Top Character Badge (< 768px): compact lightweight CSS/img badge on balanced/lite perf tiers (pops out ONLY on bonus/big-win!) */}
+            {/* Sleek Compact Top Character Badge (< 768px): enlarged to 56px (60px on bonus/win) while staying strictly above topReserve (64px) for zero reel overlap on 390px mobile */}
             {!isDesktopViewport && !mascotFailed && (
               <div
                 data-mobile-mascot-cameo="true"
                 data-mascot-state={mascotRigState}
                 data-compact-mobile-mascot={perfProfile.compactMobileMascot ? 'css-badge' : 'pixi'}
-                className={`pointer-events-auto relative flex shrink-0 items-center justify-center overflow-hidden rounded-full border bg-slate-950/88 shadow-lg backdrop-blur-md transition-transform duration-300 ${
+                className={`pointer-events-auto relative flex shrink-0 items-center justify-center overflow-hidden rounded-full border-2 bg-slate-950/88 shadow-lg backdrop-blur-md transition-transform duration-300 ${
                   perfProfile.compactMobileMascot &&
                   (mascotRigState === 'celebrate' || mascotRigState === 'win' || mascotRigState === 'tease' || isBonusMode)
-                    ? 'h-12 w-12 scale-115'
-                    : 'h-11 w-11'
+                    ? 'h-[60px] w-[60px] scale-105'
+                    : 'h-14 w-14'
                 }`}
                 style={{
                   borderColor: mascotRigState === 'celebrate' || isBonusMode ? '#fde047' : `${accentHex}aa`,
@@ -13539,57 +13530,6 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         </div>
       )}
 
-      {/* COMPACT 3-SPEED CONTROL STRIP (Normal / Turbo / Super Turbo 0.2s) — Out-of-flow floating pill */}
-      {cinemaMode && !celebration && (
-        <div
-          data-cabinet-speed-strip="true"
-          role="group"
-          aria-label="Reel spin speed mode"
-          onClick={(e) => e.stopPropagation()}
-          className="pointer-events-auto absolute bottom-2 left-1/2 z-[22] inline-flex -translate-x-1/2 items-center gap-0.5 rounded-full border border-white/15 bg-[#060a14]/88 p-0.5 shadow-[0_6px_22px_rgba(0,0,0,0.65)] backdrop-blur-md"
-        >
-          {(
-            [
-              { id: 'normal', label: 'Normal' },
-              { id: 'turbo', label: 'Turbo' },
-              { id: 'super-turbo', label: 'Super Turbo' },
-            ] as const
-          ).map((opt) => {
-            const active =
-              cabinetSpeed === opt.id || (opt.id === 'super-turbo' && cabinetSpeed === 'instant')
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                aria-pressed={active}
-                title={opt.id === 'super-turbo' ? 'Super Turbo (0.2s spin)' : `${opt.label} spin speed`}
-                onClick={(e) => {
-                  e.stopPropagation()
-                  selectCabinetSpeed(opt.id)
-                }}
-                className={`rounded-full px-2 py-0.5 text-[9px] font-black uppercase tracking-[0.08em] transition ${
-                  active
-                    ? 'text-slate-950 shadow-sm'
-                    : 'text-slate-300 hover:bg-white/10 hover:text-white'
-                }`}
-                style={
-                  active
-                    ? {
-                        background:
-                          opt.id === 'super-turbo'
-                            ? 'linear-gradient(135deg, #fde047 0%, #f97316 100%)'
-                            : `linear-gradient(135deg, #fff3bf 0%, ${accentHex} 100%)`,
-                      }
-                    : undefined
-                }
-              >
-                {opt.label}
-              </button>
-            )
-          })}
-        </div>
-      )}
-
       {/* MOBILE LANDSCAPE PHONE QUICK-SPIN TRIGGER (strictly visible under max-height: 500px & orientation: landscape) */}
       {cinemaMode && onRequestSpin && !celebration && (
         <button
@@ -13614,16 +13554,16 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         </button>
       )}
 
-      {/* RIGHT WING (~21% stage width on widescreen): single active mascot mount when isDesktopViewport */}
+      {/* RIGHT WING (~26% stage width on widescreen): single active mascot mount when isDesktopViewport */}
       {cinemaMode && isDesktopViewport && !mascotFailed && (
         <div
           data-mascot-state={mascotRigState}
-          className="pointer-events-none absolute inset-y-0 right-0 z-[15] hidden w-[21%] max-w-[240px] min-w-[140px] items-end justify-center pb-2 pr-2 md:flex"
+          className="pointer-events-none absolute inset-y-0 right-0 z-[15] hidden w-[26%] max-w-[310px] min-w-[175px] items-end justify-center pb-1 pr-1 md:flex"
         >
           {/* Theme-tinted Ambient / Charging / Celebratory Halo Ring behind Mascot */}
           <div
             aria-hidden="true"
-            className="absolute bottom-8 h-48 w-44 rounded-full blur-2xl transition-all duration-200"
+            className="absolute bottom-6 h-64 w-56 rounded-full blur-2xl transition-all duration-200"
             style={{
               background:
                 mascotRigState === 'attack'
@@ -13648,7 +13588,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           {/* Theme-tinted Crisp Ambient Halo Ring */}
           <div
             aria-hidden="true"
-            className="absolute bottom-14 h-36 w-36 rounded-full border transition-all duration-200"
+            className="absolute bottom-12 h-48 w-48 rounded-full border transition-all duration-200"
             style={{
               borderColor:
                 mascotRigState === 'tease'
@@ -13766,7 +13706,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             aria-label="Hype Hero Mascot"
             title="Tap hero for hype!"
             onClick={handleMascotHypeTap}
-            className="pointer-events-auto relative z-10 flex h-[88%] w-full cursor-pointer items-end justify-center rounded-2xl border-0 bg-transparent p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/80"
+            className="pointer-events-auto relative z-10 flex h-[96%] w-full cursor-pointer items-end justify-center rounded-2xl border-0 bg-transparent p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/80"
           >
             <div className={`h-full w-full transition-opacity duration-300 ${isHadesRealmActive ? 'opacity-0' : 'opacity-100'}`}>
               <PixiLive2DMascot

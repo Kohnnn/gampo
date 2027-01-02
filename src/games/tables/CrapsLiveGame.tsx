@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { AnimeCutInOverlay, type AnimeCutInPayload } from '../../ui/AnimeCutInOverlay'
+import { CanvasCasinoDie } from '../../ui/CanvasCasinoDie'
 import { Live2DTableHost, type TableHostMood } from '../../ui/Live2DTableHost'
 import { playSound } from '../../core/audio'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
@@ -174,40 +175,6 @@ function fireMultiplierForPoints(count: number): number {
   return 0
 }
 
-const PIP_COORDS: Record<number, ReadonlyArray<readonly [number, number]>> = {
-  1: [[50, 50]],
-  2: [
-    [27, 27],
-    [73, 73],
-  ],
-  3: [
-    [27, 27],
-    [50, 50],
-    [73, 73],
-  ],
-  4: [
-    [27, 27],
-    [73, 27],
-    [27, 73],
-    [73, 73],
-  ],
-  5: [
-    [27, 27],
-    [73, 27],
-    [50, 50],
-    [27, 73],
-    [73, 73],
-  ],
-  6: [
-    [27, 24],
-    [73, 24],
-    [27, 50],
-    [73, 50],
-    [27, 76],
-    [73, 76],
-  ],
-}
-
 interface PrecisionCrimsonDieProps {
   value: number
   rolling: boolean
@@ -222,8 +189,6 @@ function PrecisionCrimsonDie({
   index,
 }: PrecisionCrimsonDieProps) {
   const safeVal = Math.min(6, Math.max(1, Math.round(value)))
-  const pips = PIP_COORDS[safeVal] ?? PIP_COORDS[1]
-  const gradId = `crimson-die-grad-${index}`
 
   return (
     <motion.div
@@ -233,66 +198,29 @@ function PrecisionCrimsonDie({
           ? { scale: 1 }
           : rolling
             ? {
-                x: index === 0 ? [-18, 12, -8, 10, -4, 0] : [18, -14, 10, -8, 5, 0],
-                y: index === 0 ? [-14, 10, -16, 6, -8, 0] : [-10, 14, -12, 8, -6, 0],
-                rotate: index === 0 ? [-32, 48, -28, 36, -18, 0] : [36, -44, 30, -24, 14, 0],
-                scale: [0.92, 1.12, 0.96, 1.08, 1],
+                x: index === 0 ? [-14, 10, -7, 8, -3, 0] : [14, -12, 8, -6, 4, 0],
+                y: index === 0 ? [-12, 8, -14, 5, -6, 0] : [-8, 12, -10, 6, -5, 0],
+                rotate: index === 0 ? [-18, 24, -16, 20, -10, 0] : [20, -24, 16, -14, 8, 0],
+                scale: [0.94, 1.1, 0.96, 1.08, 1],
               }
-            : { x: 0, y: 0, rotate: 0, scale: [1.14, 0.96, 1] }
+            : { x: 0, y: 0, rotate: 0, scale: [1.12, 0.97, 1] }
       }
       transition={
         rolling && !reducedMotion
           ? { duration: 0.42, repeat: Infinity, ease: 'easeInOut' }
           : { type: 'spring', stiffness: 420, damping: 22 }
       }
-      className="relative h-16 w-16 drop-shadow-[0_12px_20px_rgba(0,0,0,0.72)] sm:h-[74px] sm:w-[74px]"
+      className="relative h-16 w-16 sm:h-[78px] sm:w-[78px]"
     >
-      <svg viewBox="0 0 100 100" className="h-full w-full" aria-hidden="true">
-        <defs>
-          <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#ff4d6d" stopOpacity="0.94" />
-            <stop offset="48%" stopColor="#b91c1c" stopOpacity="0.92" />
-            <stop offset="100%" stopColor="#580814" stopOpacity="0.96" />
-          </linearGradient>
-        </defs>
-        {/* Translucent ruby precision acrylic body */}
-        <rect
-          x="5"
-          y="5"
-          width="90"
-          height="90"
-          rx="14"
-          fill={`url(#${gradId})`}
-          stroke="#fda4af"
-          strokeOpacity="0.62"
-          strokeWidth="2.4"
-        />
-        {/* Internal bevel depth */}
-        <rect
-          x="10"
-          y="10"
-          width="80"
-          height="80"
-          rx="10"
-          fill="none"
-          stroke="#fecdd3"
-          strokeOpacity="0.22"
-          strokeWidth="1.5"
-        />
-        {/* Top glossy acrylic specular highlight */}
-        <path
-          d="M16 14 H84 Q88 14 88 22 Q54 34 12 24 Q12 14 16 14 Z"
-          fill="rgba(255,255,255,0.28)"
-        />
-        {/* Recessed flush casino ivory pips */}
-        {pips.map(([cx, cy], idx) => (
-          <g key={idx}>
-            <circle cx={cx} cy={cy + 1.4} r="9.5" fill="rgba(40,0,8,0.45)" />
-            <circle cx={cx} cy={cy} r="8.8" fill="#fffaf5" />
-            <circle cx={cx - 2.2} cy={cy - 2.2} r="2.2" fill="#ffffff" />
-          </g>
-        ))}
-      </svg>
+      <CanvasCasinoDie
+        value={safeVal}
+        rolling={rolling}
+        variant="ruby"
+        active={rolling || true}
+        reducedMotion={reducedMotion}
+        className="h-full w-full"
+        ariaLabel=""
+      />
     </motion.div>
   )
 }

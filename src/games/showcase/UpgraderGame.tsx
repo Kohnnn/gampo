@@ -68,12 +68,11 @@ function polarToCartesian(cx: number, cy: number, r: number, angleDeg: number) {
   }
 }
 
-function describeArc(cx: number, cy: number, r: number, startAngle: number, endAngle: number): string {
-  const sweep = Math.max(0.5, Math.min(359.5, endAngle - startAngle))
-  const start = polarToCartesian(cx, cy, r, startAngle)
-  const end = polarToCartesian(cx, cy, r, startAngle + sweep)
-  const largeArc = sweep > 180 ? 1 : 0
-  return `M ${start.x.toFixed(2)} ${start.y.toFixed(2)} A ${r} ${r} 0 ${largeArc} 1 ${end.x.toFixed(2)} ${end.y.toFixed(2)}`
+const WEAPON_FALLBACK_SRC = '/assets/games/covers/cases.webp'
+
+function detUnit(seed: number): number {
+  const x = Math.sin(seed * 127.1 + 311.7) * 43758.5453123
+  return x - Math.floor(x)
 }
 
 function dropImage(drop: CaseDrop): string {
@@ -104,26 +103,591 @@ function phaseBadgeStyle(phase?: string): string {
   return 'bg-sky-500/20 text-sky-300 border-sky-400/40'
 }
 
-function buildWeaponFallbackSvg(rarityHex: string, label?: string): string {
-  const safeHex = /^#[0-9a-fA-F]{3,8}$/.test(rarityHex) ? rarityHex : '#8847ff'
-  const tag =
-    (label ?? 'CS2')
-      .replace(/[^a-zA-Z0-9★\- ]/g, '')
-      .trim()
-      .slice(0, 14) || 'CS2'
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 84" width="120" height="84"><defs><radialGradient id="g" cx="50%" cy="42%" r="60%"><stop offset="0%" stop-color="${safeHex}" stop-opacity="0.34"/><stop offset="100%" stop-color="#0b141e" stop-opacity="0.96"/></radialGradient></defs><rect width="120" height="84" rx="10" fill="url(#g)" stroke="${safeHex}" stroke-opacity="0.55" stroke-width="1.5"/><path d="M18 47l14-8h34l9-6h18l9 5-4 6H80l-5 8h-9l2-8H44l-8 10h-9l4-10H20z" fill="${safeHex}" fill-opacity="0.28" stroke="${safeHex}" stroke-width="2" stroke-linejoin="round"/><circle cx="60" cy="40" r="14" fill="none" stroke="${safeHex}" stroke-opacity="0.35" stroke-dasharray="3 3"/><text x="60" y="74" text-anchor="middle" fill="#e2e8f0" font-family="system-ui,sans-serif" font-size="8" font-weight="800" letter-spacing="0.8">${tag}</text></svg>`
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
-}
-
-function handleSkinImageError(
-  e: React.SyntheticEvent<HTMLImageElement>,
-  rarityHex: string,
-  label?: string,
-) {
+function handleSkinImageError(e: React.SyntheticEvent<HTMLImageElement>) {
   const img = e.currentTarget
   if (img.dataset.fallbackApplied === '1') return
   img.dataset.fallbackApplied = '1'
-  img.src = buildWeaponFallbackSvg(rarityHex, label)
+  img.src = WEAPON_FALLBACK_SRC
+}
+
+interface RadarSpark {
+  x: number
+  y: number
+  vx: number
+  vy: number
+  size: number
+  life: number
+  maxLife: number
+  color: string
+}
+
+function UpgraderRadarCanvas({
+  winChance,
+  mode,
+  pointerAngle,
+  spinning,
+  outcome,
+  outcomeKey,
+  reducedMotion,
+}: {
+  winChance: number
+  mode: RadarMode
+  pointerAngle: number
+  spinning: boolean
+  outcome: 'idle' | 'win' | 'miss'
+  outcomeKey: number
+  reducedMotion: boolean
+}) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const stateRef = useRef({
+    winChance,
+    mode,
+    pointerAngle,
+    spinning,
+    outcome,
+    reducedMotion,
+  })
+  const sonarAngleRef = useRef(0)
+  const prevPointerRef = useRef(pointerAngle)
+  const trailStrengthRef = useRef(0)
+  const burstProgressRef = useRef(1)
+  const burstTypeRef = useRef<'none' | 'win' | 'miss'>('none')
+  const sparksRef = useRef<RadarSpark[]>([])
+  const lastOutcomeKeyRef = useRef(outcomeKey)
+  const kickDrawRef = useRef<(() => void) | null>(null)
+
+  stateRef.current = {
+    winChance,
+    mode,
+    pointerAngle,
+    spinning,
+    outcome,
+    reducedMotion,
+  }
+
+  // Trigger deterministic radial spark-lock burst on win or crimson impact flash on miss
+  useEffect(() => {
+    if (outcomeKey === lastOutcomeKeyRef.current) return
+    lastOutcomeKeyRef.current = outcomeKey
+    if (outcome === 'idle') return
+
+    burstTypeRef.current = outcome
+    burstProgressRef.current = 0
+
+    if (reducedMotion) {
+      sparksRef.current = []
+      burstProgressRef.current = 1
+      return
+    }
+
+    const rad = ((pointerAngle - 90) * Math.PI) / 180
+    const originX = 140 + Math.cos(rad) * 107
+    const originY = 140 + Math.sin(rad) * 107
+    const count = outcome === 'win' ? 28 : 18
+    const nextSparks: RadarSpark[] = []
+    for (let i = 0; i < count; i += 1) {
+      const seed = outcomeKey * 131 + i * 17
+      const angle = detUnit(seed) * Math.PI * 2
+      const speed = 38 + detUnit(seed + 3) * (outcome === 'win' ? 112 : 76)
+      const palette =
+        outcome === 'win'
+          ? i % 3 === 0
+            ? '#fef9c3'
+            : i % 2 === 0
+              ? '#00e701'
+              : '#6ee7b7'
+          : i % 2 === 0
+            ? '#de4c41'
+            : '#fda4af'
+      nextSparks.push({
+        x: originX,
+        y: originY,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        size: 1.6 + detUnit(seed + 7) * 2.4,
+        life: 0,
+        maxLife: 0.42 + detUnit(seed + 11) * 0.38,
+        color: palette,
+      })
+    }
+    sparksRef.current = nextSparks
+  }, [outcome, outcomeKey, pointerAngle, reducedMotion])
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+
+    const LOGICAL = 280
+    const CX = 140
+    const CY = 140
+
+    const syncSize = () => {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2)
+      const rect = canvas.getBoundingClientRect()
+      const cssW = Math.max(160, Math.round(rect.width || LOGICAL))
+      const cssH = Math.max(160, Math.round(rect.height || LOGICAL))
+      const targetW = Math.round(cssW * dpr)
+      const targetH = Math.round(cssH * dpr)
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW
+        canvas.height = targetH
+      }
+    }
+
+    syncSize()
+    let ro: ResizeObserver | null = null
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(syncSize)
+      ro.observe(canvas)
+    }
+
+    let rafId = 0
+    let lastTs = performance.now()
+
+    const render = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000))
+      lastTs = now
+
+      const {
+        winChance: curChance,
+        mode: curMode,
+        pointerAngle: curAngle,
+        spinning: curSpinning,
+        outcome: curOutcome,
+        reducedMotion: curReduced,
+      } = stateRef.current
+
+      // Estimate angular speed for dynamic motion trail
+      const rawDelta = curAngle - prevPointerRef.current
+      prevPointerRef.current = curAngle
+      const instantSpeed = Math.abs(rawDelta) / Math.max(dt, 0.016)
+      const targetTrail = curReduced
+        ? 0
+        : curSpinning
+          ? clamp(instantSpeed / 420, 0.14, 1)
+          : 0
+      trailStrengthRef.current += (targetTrail - trailStrengthRef.current) * Math.min(1, dt * 10)
+
+      if (!curReduced) {
+        const sonarSpeed = curSpinning ? 2.65 : 0.72
+        sonarAngleRef.current = (sonarAngleRef.current + dt * sonarSpeed) % (Math.PI * 2)
+      }
+
+      if (burstProgressRef.current < 1) {
+        burstProgressRef.current = Math.min(1, burstProgressRef.current + dt * 1.65)
+      }
+
+      const activeSparks = sparksRef.current
+      if (activeSparks.length > 0) {
+        let aliveCount = 0
+        for (let i = 0; i < activeSparks.length; i += 1) {
+          const sp = activeSparks[i]
+          sp.life += dt
+          if (sp.life < sp.maxLife) {
+            sp.vx *= Math.pow(0.18, dt)
+            sp.vy *= Math.pow(0.18, dt)
+            sp.x += sp.vx * dt
+            sp.y += sp.vy * dt
+            activeSparks[aliveCount] = sp
+            aliveCount += 1
+          }
+        }
+        activeSparks.length = aliveCount
+      }
+
+      const scaleX = canvas.width / LOGICAL
+      const scaleY = canvas.height / LOGICAL
+      ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0)
+      ctx.clearRect(0, 0, LOGICAL, LOGICAL)
+
+      // 1. Machined dark-titanium outer bezel with metallic sheen
+      const bezelGrad = ctx.createLinearGradient(18, 12, 262, 268)
+      bezelGrad.addColorStop(0, '#2c3b4f')
+      bezelGrad.addColorStop(0.24, '#131c28')
+      bezelGrad.addColorStop(0.5, '#3b4e66')
+      bezelGrad.addColorStop(0.76, '#0d141f')
+      bezelGrad.addColorStop(1, '#273548')
+
+      ctx.beginPath()
+      ctx.arc(CX, CY, 137, 0, Math.PI * 2)
+      ctx.fillStyle = bezelGrad
+      ctx.fill()
+
+      // Outer chamfer rim stroke
+      ctx.beginPath()
+      ctx.arc(CX, CY, 136.2, 0, Math.PI * 2)
+      ctx.strokeStyle =
+        curOutcome === 'win' && !curSpinning
+          ? 'rgba(0, 231, 1, 0.55)'
+          : curOutcome === 'miss' && !curSpinning
+            ? 'rgba(222, 76, 65, 0.55)'
+            : 'rgba(148, 163, 184, 0.28)'
+      ctx.lineWidth = 1.4
+      ctx.stroke()
+
+      // Inner recessed titanium bezel lip
+      ctx.beginPath()
+      ctx.arc(CX, CY, 123, 0, Math.PI * 2)
+      ctx.fillStyle = '#090e16'
+      ctx.fill()
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)'
+      ctx.lineWidth = 1
+      ctx.stroke()
+
+      // 2. Holographic inner radar cavity
+      const cavityGrad = ctx.createRadialGradient(CX, CY - 14, 12, CX, CY, 118)
+      cavityGrad.addColorStop(0, '#121d2b')
+      cavityGrad.addColorStop(0.62, '#0c131d')
+      cavityGrad.addColorStop(1, '#060a11')
+      ctx.beginPath()
+      ctx.arc(CX, CY, 97, 0, Math.PI * 2)
+      ctx.fillStyle = cavityGrad
+      ctx.fill()
+
+      // 3. Sweeping emerald phosphor sonar beam inside radar cavity
+      if (!curReduced) {
+        ctx.save()
+        ctx.beginPath()
+        ctx.arc(CX, CY, 96, 0, Math.PI * 2)
+        ctx.clip()
+
+        const sweepHead = sonarAngleRef.current - Math.PI / 2
+        const sweepSpan = curSpinning ? 0.95 : 0.68
+        const slices = 14
+        for (let s = 0; s < slices; s += 1) {
+          const frac0 = s / slices
+          const frac1 = (s + 1) / slices
+          const a0 = sweepHead - sweepSpan * (1 - frac0)
+          const a1 = sweepHead - sweepSpan * (1 - frac1)
+          const alpha = Math.pow(frac1, 2.1) * (curSpinning ? 0.22 : 0.13)
+          ctx.beginPath()
+          ctx.moveTo(CX, CY)
+          ctx.arc(CX, CY, 96, a0, a1)
+          ctx.closePath()
+          ctx.fillStyle = `rgba(0, 231, 1, ${alpha.toFixed(4)})`
+          ctx.fill()
+        }
+
+        // Crisp leading phosphor sweep line
+        ctx.beginPath()
+        ctx.moveTo(CX, CY)
+        ctx.lineTo(CX + Math.cos(sweepHead) * 96, CY + Math.sin(sweepHead) * 96)
+        ctx.strokeStyle = curSpinning ? 'rgba(0, 231, 1, 0.42)' : 'rgba(0, 231, 1, 0.22)'
+        ctx.lineWidth = 1.2
+        ctx.stroke()
+        ctx.restore()
+      }
+
+      // 4. Concentric engraved tactical rings & crosshair hairlines
+      ctx.save()
+      ctx.strokeStyle = 'rgba(100, 116, 139, 0.28)'
+      ctx.lineWidth = 0.9
+      ctx.beginPath()
+      ctx.arc(CX, CY, 95, 0, Math.PI * 2)
+      ctx.stroke()
+
+      ctx.setLineDash([3, 4])
+      ctx.strokeStyle = 'rgba(100, 116, 139, 0.22)'
+      ctx.beginPath()
+      ctx.arc(CX, CY, 74, 0, Math.PI * 2)
+      ctx.stroke()
+      ctx.setLineDash([])
+
+      ctx.strokeStyle = 'rgba(100, 116, 139, 0.16)'
+      ctx.beginPath()
+      ctx.arc(CX, CY, 52, 0, Math.PI * 2)
+      ctx.stroke()
+
+      // Cardinal tactical crosshair hairlines
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)'
+      ctx.beginPath()
+      ctx.moveTo(CX, CY - 95)
+      ctx.lineTo(CX, CY + 95)
+      ctx.moveTo(CX - 95, CY)
+      ctx.lineTo(CX + 95, CY)
+      ctx.stroke()
+      ctx.restore()
+
+      // 5. Machined recessed track trench (r = 107, width 15)
+      const TRACK_R = 107
+      ctx.beginPath()
+      ctx.arc(CX, CY, TRACK_R, 0, Math.PI * 2)
+      ctx.strokeStyle = '#151e29'
+      ctx.lineWidth = 16
+      ctx.stroke()
+
+      // Subtle track inner/outer metallic grooves
+      ctx.beginPath()
+      ctx.arc(CX, CY, TRACK_R + 8, 0, Math.PI * 2)
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)'
+      ctx.lineWidth = 1
+      ctx.stroke()
+
+      ctx.beginPath()
+      ctx.arc(CX, CY, TRACK_R - 8, 0, Math.PI * 2)
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)'
+      ctx.lineWidth = 1.2
+      ctx.stroke()
+
+      // Precision engraved bezel tick marks (60 ticks)
+      for (let i = 0; i < 60; i += 1) {
+        const rad = (i / 60) * Math.PI * 2 - Math.PI / 2
+        const isMajor = i % 15 === 0
+        const isMid = i % 5 === 0
+        const rInner = isMajor ? 116 : isMid ? 118 : 119.5
+        const rOuter = 122.5
+        ctx.beginPath()
+        ctx.moveTo(CX + Math.cos(rad) * rInner, CY + Math.sin(rad) * rInner)
+        ctx.lineTo(CX + Math.cos(rad) * rOuter, CY + Math.sin(rad) * rOuter)
+        ctx.strokeStyle = isMajor
+          ? 'rgba(226, 232, 240, 0.6)'
+          : isMid
+            ? 'rgba(148, 163, 184, 0.36)'
+            : 'rgba(100, 116, 139, 0.22)'
+        ctx.lineWidth = isMajor ? 1.5 : 0.9
+        ctx.stroke()
+      }
+
+      // 0, 25, 50, 75 Engraved Bezel Labels
+      ctx.save()
+      ctx.font = '800 8.5px ui-monospace, SFMono-Regular, Menlo, monospace'
+      ctx.fillStyle = '#94a3b8'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      const marks = [0, 25, 50, 75] as const
+      for (const mark of marks) {
+        const pos = polarToCartesian(CX, CY, 130, mark * 3.6)
+        ctx.fillText(String(mark), pos.x, pos.y)
+      }
+      ctx.restore()
+
+      // 6. Multi-pass glowing neon emerald win sector arc (#00e701)
+      if (curChance > 0) {
+        const startDeg = curMode === 'under' ? 0 : Math.max(0, 360 - curChance * 3.6)
+        const endDeg = curMode === 'under' ? curChance * 3.6 : 360
+        const startRad = ((startDeg - 90) * Math.PI) / 180
+        const endRad = ((endDeg - 90) * Math.PI) / 180
+
+        // Pass 1: Ambient outer neon bloom
+        ctx.save()
+        ctx.beginPath()
+        ctx.arc(CX, CY, TRACK_R, startRad, endRad)
+        ctx.strokeStyle = 'rgba(0, 231, 1, 0.22)'
+        ctx.lineWidth = 22
+        ctx.lineCap = 'butt'
+        ctx.shadowColor = '#00e701'
+        ctx.shadowBlur = 16
+        ctx.stroke()
+        ctx.restore()
+
+        // Pass 2: Main vibrant neon emerald band
+        ctx.save()
+        ctx.beginPath()
+        ctx.arc(CX, CY, TRACK_R, startRad, endRad)
+        ctx.strokeStyle = '#00e701'
+        ctx.lineWidth = 14.5
+        ctx.lineCap = 'butt'
+        ctx.shadowColor = 'rgba(0, 231, 1, 0.85)'
+        ctx.shadowBlur = 8
+        ctx.stroke()
+        ctx.restore()
+
+        // Pass 3: Luminous plasma core filament
+        ctx.beginPath()
+        ctx.arc(CX, CY, TRACK_R, startRad, endRad)
+        ctx.strokeStyle = 'rgba(218, 255, 224, 0.78)'
+        ctx.lineWidth = 3
+        ctx.stroke()
+
+        // Luminous edge boundary ticks
+        for (const edgeRad of [startRad, endRad]) {
+          ctx.beginPath()
+          ctx.moveTo(CX + Math.cos(edgeRad) * (TRACK_R - 9), CY + Math.sin(edgeRad) * (TRACK_R - 9))
+          ctx.lineTo(CX + Math.cos(edgeRad) * (TRACK_R + 9), CY + Math.sin(edgeRad) * (TRACK_R + 9))
+          ctx.strokeStyle = '#ecfdf5'
+          ctx.lineWidth = 2
+          ctx.stroke()
+        }
+      }
+
+      // 7. Outcome flash ring / crimson miss pulse
+      if (burstTypeRef.current !== 'none' && burstProgressRef.current < 1 && !curReduced) {
+        const p = burstProgressRef.current
+        const fade = 1 - p
+        if (burstTypeRef.current === 'win') {
+          ctx.save()
+          ctx.beginPath()
+          ctx.arc(CX, CY, 74 + p * 60, 0, Math.PI * 2)
+          ctx.strokeStyle = `rgba(0, 231, 1, ${(fade * 0.78).toFixed(3)})`
+          ctx.lineWidth = 4.5 * fade + 1
+          ctx.shadowColor = '#00e701'
+          ctx.shadowBlur = 14
+          ctx.stroke()
+          ctx.restore()
+        } else {
+          ctx.save()
+          const missFlash = ctx.createRadialGradient(CX, CY, 20, CX, CY, 128)
+          missFlash.addColorStop(0, 'rgba(222, 76, 65, 0)')
+          missFlash.addColorStop(0.75, `rgba(222, 76, 65, ${(fade * 0.28).toFixed(3)})`)
+          missFlash.addColorStop(1, `rgba(222, 76, 65, ${(fade * 0.06).toFixed(3)})`)
+          ctx.beginPath()
+          ctx.arc(CX, CY, 128, 0, Math.PI * 2)
+          ctx.fillStyle = missFlash
+          ctx.fill()
+
+          ctx.beginPath()
+          ctx.arc(CX, CY, TRACK_R + p * 22, 0, Math.PI * 2)
+          ctx.strokeStyle = `rgba(222, 76, 65, ${(fade * 0.85).toFixed(3)})`
+          ctx.lineWidth = 3.5 * fade + 0.8
+          ctx.stroke()
+          ctx.restore()
+        }
+      } else if (curOutcome !== 'idle' && !curSpinning) {
+        // Subtle settled status halo around inner hub
+        ctx.beginPath()
+        ctx.arc(CX, CY, 94, 0, Math.PI * 2)
+        ctx.strokeStyle =
+          curOutcome === 'win' ? 'rgba(0, 231, 1, 0.35)' : 'rgba(222, 76, 65, 0.35)'
+        ctx.lineWidth = 2
+        ctx.stroke()
+      }
+
+      // 8. High-energy rotating laser pointer needle + fading motion trail
+      const needleRad = ((curAngle - 90) * Math.PI) / 180
+      const needleColor =
+        curOutcome !== 'idle' && !curSpinning
+          ? curOutcome === 'win'
+            ? '#00e701'
+            : '#de4c41'
+          : '#f5a623'
+
+      // Motion comet trail behind needle during spin
+      if (trailStrengthRef.current > 0.02) {
+        const trailArc = 0.62 * trailStrengthRef.current
+        const steps = 12
+        for (let t = 0; t < steps; t += 1) {
+          const f0 = t / steps
+          const f1 = (t + 1) / steps
+          const a0 = needleRad - trailArc * (1 - f0)
+          const a1 = needleRad - trailArc * (1 - f1)
+          const alpha = Math.pow(f1, 1.9) * 0.48 * trailStrengthRef.current
+          ctx.beginPath()
+          ctx.arc(CX, CY, TRACK_R, a0, a1)
+          ctx.strokeStyle = `rgba(245, 166, 35, ${alpha.toFixed(4)})`
+          ctx.lineWidth = 14 * f1 + 2
+          ctx.stroke()
+        }
+      }
+
+      // Laser pointer shaft + precision head
+      ctx.save()
+      ctx.translate(CX, CY)
+      ctx.rotate(needleRad + Math.PI / 2)
+
+      // Outer laser beam from inner rim through track
+      ctx.shadowColor = needleColor
+      ctx.shadowBlur = 12
+      const beamGrad = ctx.createLinearGradient(0, -124, 0, -64)
+      beamGrad.addColorStop(0, '#ffffff')
+      beamGrad.addColorStop(0.28, needleColor)
+      beamGrad.addColorStop(1, 'rgba(245, 166, 35, 0.04)')
+      ctx.beginPath()
+      ctx.moveTo(0, -122)
+      ctx.lineTo(0, -66)
+      ctx.strokeStyle = beamGrad
+      ctx.lineWidth = 3.2
+      ctx.lineCap = 'round'
+      ctx.stroke()
+
+      // Machined holographic arrowhead pointing inward at track
+      ctx.beginPath()
+      ctx.moveTo(0, -112)
+      ctx.lineTo(-6.5, -126)
+      ctx.lineTo(0, -123)
+      ctx.lineTo(6.5, -126)
+      ctx.closePath()
+      ctx.fillStyle = needleColor
+      ctx.fill()
+      ctx.strokeStyle = '#ffffff'
+      ctx.lineWidth = 1
+      ctx.stroke()
+
+      // Bright laser lock contact dot on the track ring
+      ctx.beginPath()
+      ctx.arc(0, -TRACK_R, 3.6, 0, Math.PI * 2)
+      ctx.fillStyle = '#ffffff'
+      ctx.fill()
+      ctx.restore()
+
+      // 9. Outcome radial sparks
+      if (activeSparks.length > 0) {
+        ctx.save()
+        for (let i = 0; i < activeSparks.length; i += 1) {
+          const sp = activeSparks[i]
+          const alpha = Math.max(0, 1 - sp.life / sp.maxLife)
+          ctx.globalAlpha = alpha
+          ctx.fillStyle = sp.color
+          ctx.shadowColor = sp.color
+          ctx.shadowBlur = 6
+          ctx.beginPath()
+          ctx.arc(sp.x, sp.y, sp.size * (0.4 + 0.6 * alpha), 0, Math.PI * 2)
+          ctx.fill()
+        }
+        ctx.restore()
+      }
+
+      if (
+        !curReduced ||
+        curSpinning ||
+        activeSparks.length > 0 ||
+        burstProgressRef.current < 1
+      ) {
+        rafId = window.requestAnimationFrame(render)
+      } else {
+        rafId = 0
+      }
+    }
+
+    const kickDraw = () => {
+      if (!rafId) {
+        lastTs = performance.now()
+        rafId = window.requestAnimationFrame(render)
+      }
+    }
+    kickDrawRef.current = kickDraw
+
+    const handleResize = () => {
+      syncSize()
+      kickDraw()
+    }
+    if (ro) {
+      ro.disconnect()
+      ro = new ResizeObserver(handleResize)
+      ro.observe(canvas)
+    }
+
+    rafId = window.requestAnimationFrame(render)
+    return () => {
+      kickDrawRef.current = null
+      if (rafId) window.cancelAnimationFrame(rafId)
+      ro?.disconnect()
+    }
+  }, [])
+
+  useEffect(() => {
+    kickDrawRef.current?.()
+  }, [winChance, mode, pointerAngle, spinning, outcome, outcomeKey, reducedMotion])
+
+  return (
+    <canvas
+      ref={canvasRef}
+      role="img"
+      aria-label="Upgrader radar dial"
+      className="block h-full w-full select-none"
+    />
+  )
 }
 
 export function UpgraderGame() {
@@ -134,6 +698,7 @@ export function UpgraderGame() {
   const creditReturn = useWalletStore((s) => s.creditReturn)
   const updateCaseInventory = useWalletStore((s) => s.updateCaseInventory)
   const turboMode = useWalletStore((s) => s.turboMode)
+  const reducedMotion = useWalletStore((s) => s.reducedMotion)
   const oddsMode = oddsModeStore((s) => s.mode)
   const oddsCfg = getOddsModeConfig(oddsMode)
   const effectiveRtpPct = oddsBoostedRtp(95, oddsMode)
@@ -154,6 +719,7 @@ export function UpgraderGame() {
 
   const [spinning, setSpinning] = useState(false)
   const [pointerAngle, setPointerAngle] = useState(0)
+  const [outcomeKey, setOutcomeKey] = useState(0)
   const [lastRoll, setLastRoll] = useState<number | null>(null)
   const [lastOutcome, setLastOutcome] = useState<{
     won: boolean
@@ -421,6 +987,7 @@ export function UpgraderGame() {
 
         rafRef.current = null
         setLastRoll(rolledVal)
+        setOutcomeKey((k) => k + 1)
 
         if (won) {
           // Mint authentic CS2 float & wear inside target skin's wear band
@@ -556,10 +1123,8 @@ export function UpgraderGame() {
     ],
   )
 
-  // Radar SVG arc math (0–360 degrees clockwise from 12 o'clock)
-  const arcStartDeg = mode === 'under' ? 0 : Math.max(0, 360 - winChance * 3.6)
-  const arcEndDeg = mode === 'under' ? winChance * 3.6 : 360
-  const winArcPath = winChance > 0 ? describeArc(140, 140, 112, arcStartDeg, arcEndDeg) : ''
+  const radarOutcome: 'idle' | 'win' | 'miss' =
+    lastOutcome && !spinning ? (lastOutcome.won ? 'win' : 'miss') : 'idle'
 
   useGameSpacebar(() => {
     if (bigWin) {
@@ -760,12 +1325,12 @@ export function UpgraderGame() {
                         <img
                           src={img}
                           alt=""
-                          onError={(e) => handleSkinImageError(e, accent, drop.label)}
+                          onError={handleSkinImageError}
                           className="max-h-9 max-w-12 object-contain"
                         />
                       ) : (
                         <img
-                          src={buildWeaponFallbackSvg(accent, drop.label)}
+                          src={WEAPON_FALLBACK_SRC}
                           alt=""
                           className="max-h-9 max-w-12 object-contain"
                         />
@@ -841,99 +1406,26 @@ export function UpgraderGame() {
             </div>
           </div>
 
-          {/* 360° Neon Circular Radar Dial SVG (compact 208px on phones so wheel + spin CTA fit above the fold!) */}
+          {/* 360° Next-Gen Tactical Holographic Radar Dial Canvas (compact 204px on phones so wheel + spin CTA fit above the fold!) */}
           <div className="relative my-1.5 flex h-[204px] w-[204px] items-center justify-center sm:my-2 sm:h-[248px] sm:w-[248px]">
-            <svg viewBox="0 0 280 280" className="h-full w-full overflow-visible" aria-label="Upgrader radar dial">
-              <defs>
-                <filter id="radar-glow" x="-25%" y="-25%" width="150%" height="150%">
-                  <feGaussianBlur stdDeviation="4" result="blur" />
-                  <feMerge>
-                    <feMergeNode in="blur" />
-                    <feMergeNode in="SourceGraphic" />
-                  </feMerge>
-                </filter>
-              </defs>
-
-              {/* Concentric tactical radar rings */}
-              <circle cx="140" cy="140" r="126" fill="none" stroke="#26303d" strokeWidth="1" strokeDasharray="3 5" />
-              <circle cx="140" cy="140" r="92" fill="#111720" stroke="#26303d" strokeWidth="1.2" />
-              <circle cx="140" cy="140" r="64" fill="none" stroke="#26303d" strokeOpacity="0.65" strokeWidth="1" />
-              <line x1="140" y1="20" x2="140" y2="260" stroke="#26303d" strokeOpacity="0.4" strokeWidth="1" />
-              <line x1="20" y1="140" x2="260" y2="140" stroke="#26303d" strokeOpacity="0.4" strokeWidth="1" />
-
-              {/* Base Track Ring */}
-              <circle cx="140" cy="140" r="112" fill="none" stroke="#1e2733" strokeWidth="16" />
-
-              {/* Glowing Green Win Arc */}
-              {winArcPath && (
-                <path
-                  d={winArcPath}
-                  fill="none"
-                  stroke="#00e701"
-                  strokeWidth="16"
-                  strokeLinecap="butt"
-                  filter="url(#radar-glow)"
-                />
-              )}
-
-              {/* 0, 25, 50, 75 Radar Ticks */}
-              {[0, 25, 50, 75].map((mark) => {
-                const pos = polarToCartesian(140, 140, 132, mark * 3.6)
-                return (
-                  <text
-                    key={mark}
-                    x={pos.x}
-                    y={pos.y + 3}
-                    textAnchor="middle"
-                    fill="#768599"
-                    fontSize="9"
-                    fontWeight="800"
-                    fontFamily="monospace"
-                  >
-                    {mark}
-                  </text>
-                )
-              })}
-
-              {/* Rotating Laser Pointer Needle */}
-              <g transform={`rotate(${pointerAngle} 140 140)`}>
-                <line
-                  x1="140"
-                  y1="140"
-                  x2="140"
-                  y2="24"
-                  stroke={
-                    lastOutcome && !spinning
-                      ? lastOutcome.won
-                        ? '#00e701'
-                        : '#de4c41'
-                      : '#f5a623'
-                  }
-                  strokeWidth="3"
-                  strokeLinecap="round"
-                  filter="url(#radar-glow)"
-                />
-                <polygon
-                  points="140,14 134,28 146,28"
-                  fill={
-                    lastOutcome && !spinning
-                      ? lastOutcome.won
-                        ? '#00e701'
-                        : '#de4c41'
-                      : '#f5a623'
-                  }
-                />
-              </g>
-            </svg>
+            <UpgraderRadarCanvas
+              winChance={winChance}
+              mode={mode}
+              pointerAngle={pointerAngle}
+              spinning={spinning}
+              outcome={radarOutcome}
+              outcomeKey={outcomeKey}
+              reducedMotion={reducedMotion}
+            />
 
             {/* Center Target Skin & Chance Hub */}
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-12 text-center">
               {targetSkin && (
                 <img
                   key={targetSkin.id}
-                  src={targetSkin.image || buildWeaponFallbackSvg(targetSkin.color, targetSkin.name)}
+                  src={targetSkin.image || WEAPON_FALLBACK_SRC}
                   alt={targetSkin.name}
-                  onError={(e) => handleSkinImageError(e, targetSkin.color, targetSkin.name)}
+                  onError={handleSkinImageError}
                   className="h-16 w-24 object-contain drop-shadow-[0_6px_14px_rgba(0,0,0,0.75)]"
                 />
               )}
@@ -1213,10 +1705,10 @@ export function UpgraderGame() {
 
                         <div className="my-1.5 flex h-12 items-center justify-center">
                           <img
-                            src={skin.image || buildWeaponFallbackSvg(skin.color, skin.name)}
+                            src={skin.image || WEAPON_FALLBACK_SRC}
                             alt=""
                             loading="lazy"
-                            onError={(e) => handleSkinImageError(e, skin.color, skin.name)}
+                            onError={handleSkinImageError}
                             className="max-h-12 max-w-full object-contain transition-transform group-hover:scale-105"
                           />
                         </div>
@@ -1258,7 +1750,7 @@ export function UpgraderGame() {
         onClose={() => setBigWin(null)}
       />
 
-      <AnimeCutInOverlay payload={cutIn} onComplete={() => setCutIn(null)} />
+      <AnimeCutInOverlay payload={cutIn} onComplete={() => setCutIn(null)} reducedMotion={reducedMotion} />
     </GameWorkspace>
   )
 }

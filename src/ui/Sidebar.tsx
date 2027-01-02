@@ -58,6 +58,19 @@ interface ExploreItem {
   children?: readonly SubNavItem[]
 }
 
+const CS2_ARENA_SLUGS: ReadonlySet<string> = new Set([
+  'cases',
+  'case-battles',
+  'skin-jackpot',
+  'skin-coinflip',
+  'skin-roulette',
+  'upgrader',
+  'roll',
+  'packs',
+  'diceduels',
+  'clucknboom',
+])
+
 const SPORTS_ITEMS: ReadonlyArray<{ label: string; to: string; icon: LucideIcon; live?: boolean }> = [
   { label: 'Sports Home', to: '/sportsbook', icon: Trophy },
   { label: 'In-Play', to: '/sportsbook?view=live', icon: Flame, live: true },
@@ -119,7 +132,6 @@ function SidebarContent({
   const favorites = walletStore((s) => s.favorites)
   const recentlyPlayed = walletStore((s) => s.recentlyPlayed)
   const flexVaultCount = walletStore((s) => s.flexVaultHits.length)
-  const inventoryCount = walletStore((s) => s.caseInventory.length)
   const togglePinnedGame = walletStore((s) => s.togglePinnedGame)
 
   const displayName = useProfileStore((s) => s.displayName)
@@ -183,12 +195,14 @@ function SidebarContent({
     let slots = 0
     let originals = 0
     let liveTables = 0
+    let cs2Arena = 0
     for (const entry of GAME_CATALOG) {
       if (entry.category === 'slots') slots += 1
       else if (entry.category === 'originals') originals += 1
       else if (entry.category === 'tables' || entry.category === 'arcade') liveTables += 1
+      if (CS2_ARENA_SLUGS.has(entry.slug)) cs2Arena += 1
     }
-    return { slots, originals, liveTables }
+    return { slots, originals, liveTables, cs2Arena }
   }, [])
 
   const exploreItems: ExploreItem[] = useMemo(
@@ -249,7 +263,7 @@ function SidebarContent({
         label: 'CS2 Arena',
         to: '/cases',
         icon: Package,
-        count: inventoryCount > 0 ? inventoryCount : 10,
+        count: categoryCounts.cs2Arena,
         matchPaths: [
           '/cases',
           '/case-battles',
@@ -259,6 +273,7 @@ function SidebarContent({
           '/inventory',
           '/upgrader',
           '/roll',
+          '/packs',
           '/clucknboom',
           '/diceduels',
         ],
@@ -276,7 +291,7 @@ function SidebarContent({
         icon: Trophy,
       },
     ],
-    [categoryCounts, inventoryCount],
+    [categoryCounts],
   )
 
   const resolvedPins = useMemo(

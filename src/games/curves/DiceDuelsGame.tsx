@@ -11,6 +11,7 @@ import { oddsBoostedRtp, oddsModeStore } from '../../core/oddsModeStore'
 import { useWalletStore } from '../../core/walletStore'
 import { useGameSpacebar } from '../../core/useGameSpacebar'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { CanvasCasinoDie } from '../../ui/CanvasCasinoDie'
 
 function readDockStake(fallback: number): number {
   if (typeof document === 'undefined') return fallback
@@ -59,15 +60,6 @@ const FORMAT_OPTIONS: ReadonlyArray<{ seats: ArenaFormat; label: string; short: 
   { seats: 4, label: '4-Way Arena', short: '4-Way' },
 ]
 
-const PIP_MAP: Record<number, ReadonlyArray<[number, number]>> = {
-  1: [[50, 50]],
-  2: [[28, 28], [72, 72]],
-  3: [[28, 28], [50, 50], [72, 72]],
-  4: [[28, 28], [72, 28], [28, 72], [72, 72]],
-  5: [[28, 28], [72, 28], [50, 50], [28, 72], [72, 72]],
-  6: [[28, 24], [72, 24], [28, 50], [72, 50], [28, 76], [72, 76]],
-}
-
 function buildSeats(format: ArenaFormat): DuelSeat[] {
   const seats: DuelSeat[] = [
     {
@@ -106,59 +98,6 @@ function diceFacesFromScore(score: number): [number, number] {
   const d1 = (Math.floor(scaled / 17) % 6) + 1
   const d2 = (scaled % 6) + 1
   return [d1, d2]
-}
-
-function NeonDieSvg({
-  value,
-  accent,
-  active,
-}: {
-  value: number
-  accent: string
-  active: boolean
-}) {
-  const pips = PIP_MAP[value] ?? PIP_MAP[1]
-  return (
-    <svg
-      viewBox="0 0 100 100"
-      aria-hidden="true"
-      className="h-11 w-11 shrink-0 transition-transform duration-150"
-      style={{
-        filter: active ? `drop-shadow(0 0 10px ${accent}99)` : 'none',
-      }}
-    >
-      <rect
-        x="7"
-        y="7"
-        width="86"
-        height="86"
-        rx="18"
-        fill="#0d1117"
-        stroke={active ? accent : '#344254'}
-        strokeWidth="5"
-      />
-      <rect
-        x="14"
-        y="14"
-        width="72"
-        height="72"
-        rx="13"
-        fill="#151b23"
-        stroke={accent}
-        strokeOpacity={active ? '0.45' : '0.16'}
-        strokeWidth="2"
-      />
-      {pips.map(([cx, cy], idx) => (
-        <circle
-          key={idx}
-          cx={cx}
-          cy={cy}
-          r="8.5"
-          fill={active ? accent : '#94a3b8'}
-        />
-      ))}
-    </svg>
-  )
 }
 
 function rollHundred(receipt: FairnessReceipt): number {
@@ -652,15 +591,27 @@ export function DiceDuelsGame() {
 
                 {/* Twin Neon Dice Faces */}
                 <div className="my-5 flex items-center justify-center gap-3">
-                  <NeonDieSvg
+                  <CanvasCasinoDie
                     value={dieA}
-                    accent={seat.isWinner ? '#00e701' : seat.accent}
+                    rolling={rolling && !seat.eliminatedInTiebreak}
+                    variant="obsidian"
+                    size={50}
+                    accentHex={seat.isWinner ? '#00e701' : seat.accent}
                     active={rolling || isHighlighted}
+                    reducedMotion={reducedMotion}
+                    className="shrink-0"
+                    ariaLabel=""
                   />
-                  <NeonDieSvg
+                  <CanvasCasinoDie
                     value={dieB}
-                    accent={seat.isWinner ? '#00e701' : seat.accent}
+                    rolling={rolling && !seat.eliminatedInTiebreak}
+                    variant="obsidian"
+                    size={50}
+                    accentHex={seat.isWinner ? '#00e701' : seat.accent}
                     active={rolling || isHighlighted}
+                    reducedMotion={reducedMotion}
+                    className="shrink-0"
+                    ariaLabel=""
                   />
                 </div>
 

@@ -739,6 +739,333 @@ function drawCrazyMegaWheel(
   ctx.restore()
 }
 
+interface NeonPachinkoWallCanvasProps {
+  puckPath: number[]
+  currentRow: number
+  stage: PachinkoBonusState['stage']
+  landedSlot: number | null
+  dropNumber: number
+  reducedMotion: boolean
+}
+
+function NeonPachinkoWallCanvas({
+  puckPath,
+  currentRow,
+  stage,
+  landedSlot,
+  dropNumber,
+  reducedMotion,
+}: NeonPachinkoWallCanvasProps) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const animStateRef = useRef({
+    fromX: 160,
+    fromY: 12,
+    toX: 160,
+    toY: 12,
+    curX: 160,
+    curY: 12,
+    hopStart: 0,
+    lastRow: -1,
+    lastDrop: -1,
+    trail: [] as Array<{ x: number; y: number }>,
+    ripples: [] as Array<{ x: number; y: number; born: number; color: string }>,
+    pegGlow: new Map<string, number>(),
+  })
+
+  useEffect(() => {
+    const curPos = puckPath[Math.min(currentRow, puckPath.length - 1)] ?? 4
+    const targetX = (curPos / 8) * 320
+    const targetY = 12 + currentRow * 22
+    const st = animStateRef.current
+    const now = performance.now()
+
+    if (st.lastDrop !== dropNumber || currentRow <= 0 || st.lastRow < 0) {
+      st.fromX = targetX
+      st.fromY = targetY
+      st.toX = targetX
+      st.toY = targetY
+      st.curX = targetX
+      st.curY = targetY
+      st.hopStart = now
+      st.trail = [{ x: targetX, y: targetY }]
+      st.ripples = []
+      st.pegGlow.clear()
+    } else if (st.lastRow !== currentRow || st.toX !== targetX || st.toY !== targetY) {
+      st.fromX = st.curX
+      st.fromY = st.curY
+      st.toX = targetX
+      st.toY = targetY
+      st.hopStart = now
+
+      // Emit shockwave rings on nearest struck pegs along this hop
+      const hitRow = Math.min(5, Math.max(0, currentRow - 1))
+      const pegCount = hitRow % 2 === 0 ? 8 : 7
+      const py = 24 + hitRow * 24
+      const offsetX = hitRow % 2 === 0 ? 20 : 40
+      let bestDist = Infinity
+      let bestKey = ''
+      let bestPx = targetX
+      for (let p = 0; p < pegCount; p += 1) {
+        const px = offsetX + p * 40
+        const d = Math.hypot(px - (st.fromX + targetX) * 0.5, py - (st.fromY + targetY) * 0.5)
+        if (d < bestDist) {
+          bestDist = d
+          bestKey = `${hitRow}-${p}`
+          bestPx = px
+        }
+      }
+      if (bestKey) {
+        st.pegGlow.set(bestKey, now)
+        st.ripples.push({
+          x: bestPx,
+          y: py,
+          born: now,
+          color: hitRow % 2 === 0 ? '#22d3ee' : '#f472b6',
+        })
+        if (st.ripples.length > 14) {
+          st.ripples.splice(0, st.ripples.length - 14)
+        }
+      }
+    }
+
+    st.lastRow = currentRow
+    st.lastDrop = dropNumber
+  }, [puckPath, currentRow, dropNumber])
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return undefined
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return undefined
+
+    let rafId: number | null = null
+    let cssW = 320
+    let cssH = 176
+
+    const syncSize = () => {
+      const rect = canvas.getBoundingClientRect()
+      cssW = rect.width > 8 ? rect.width : 320
+      cssH = rect.height > 8 ? rect.height : 176
+      const dpr = Math.min(window.devicePixelRatio || 1, 2)
+      const bw = Math.max(1, Math.round(cssW * dpr))
+      const bh = Math.max(1, Math.round(cssH * dpr))
+      if (canvas.width !== bw || canvas.height !== bh) {
+        canvas.width = bw
+        canvas.height = bh
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    }
+
+    const draw = (now: number) => {
+      const st = animStateRef.current
+      const sx = cssW / 320
+      const sy = cssH / 180
+
+      ctx.save()
+      ctx.clearRect(0, 0, cssW, cssH)
+      ctx.scale(sx, sy)
+
+      // Deep neon synthwave pegboard backdrop
+      const bgGrad = ctx.createLinearGradient(0, 0, 0, 180)
+      bgGrad.addColorStop(0, '#180729')
+      bgGrad.addColorStop(0.55, '#10041c')
+      bgGrad.addColorStop(1, '#1d072b')
+      ctx.fillStyle = bgGrad
+      ctx.fillRect(0, 0, 320, 180)
+
+      // Subtle vertical column guide rails matching the 8 bottom slots
+      for (let col = 0; col <= 8; col += 1) {
+        const gx = col * 40
+        ctx.strokeStyle = col === 0 || col === 8 ? 'rgba(244, 114, 182, 0.25)' : 'rgba(168, 85, 247, 0.1)'
+        ctx.lineWidth = 1
+        ctx.beginPath()
+        ctx.moveTo(gx, 4)
+        ctx.lineTo(gx, 178)
+        ctx.stroke()
+      }
+
+      // Compute physics-arc puck position
+      const hopDur = reducedMotion ? 1 : 210
+      const rawT = Math.min(1, Math.max(0, (now - st.hopStart) / hopDur))
+      const easeX = 1 - Math.pow(1 - rawT, 2.4)
+      const easeY = rawT * rawT * (3 - 2 * rawT)
+      const arcLift = reducedMotion ? 0 : -Math.sin(rawT * Math.PI) * 8.5
+      st.curX = st.fromX + (st.toX - st.fromX) * easeX
+      st.curY = st.fromY + (st.toY - st.fromY) * easeY + arcLift
+
+      // Record luminous plasma ribbon trail
+      if (!reducedMotion) {
+        const last = st.trail[st.trail.length - 1]
+        if (!last || Math.hypot(last.x - st.curX, last.y - st.curY) > 1.8) {
+          st.trail.push({ x: st.curX, y: st.curY })
+          if (st.trail.length > 18) st.trail.shift()
+        }
+      }
+
+      // Subtle bottom neon cabinet glow aligned under puck / landed slot
+      const glowCenterX =
+        landedSlot !== null ? landedSlot * 40 + 20 : st.curX
+      const bottomColor =
+        stage === 'doubling'
+          ? 'rgba(232, 121, 249, 0.42)'
+          : stage === 'revealed'
+            ? 'rgba(250, 204, 21, 0.42)'
+            : 'rgba(34, 211, 238, 0.24)'
+      const floorGrad = ctx.createRadialGradient(glowCenterX, 180, 4, glowCenterX, 180, 96)
+      floorGrad.addColorStop(0, bottomColor)
+      floorGrad.addColorStop(0.55, 'rgba(244, 114, 182, 0.14)')
+      floorGrad.addColorStop(1, 'rgba(18, 6, 30, 0)')
+      ctx.fillStyle = floorGrad
+      ctx.fillRect(0, 108, 320, 72)
+
+      // Expanding neon shockwave rings on struck pegs
+      for (let i = st.ripples.length - 1; i >= 0; i -= 1) {
+        const rp = st.ripples[i]
+        const age = (now - rp.born) / 560
+        if (age >= 1) {
+          st.ripples.splice(i, 1)
+          continue
+        }
+        const inv = 1 - age
+        const rad = 5 + age * 26
+        ctx.beginPath()
+        ctx.arc(rp.x, rp.y, rad, 0, Math.PI * 2)
+        ctx.strokeStyle = rp.color === '#22d3ee'
+          ? `rgba(34, 211, 238, ${(inv * 0.85).toFixed(3)})`
+          : `rgba(244, 114, 182, ${(inv * 0.85).toFixed(3)})`
+        ctx.lineWidth = 2.2 * inv + 0.5
+        ctx.stroke()
+
+        // Deterministic micro-sparks radiating from impact
+        for (let s = 0; s < 5; s += 1) {
+          const ang = (s * Math.PI * 2) / 5 + rp.x * 0.05 + age * 1.4
+          const dist = 5 + age * 18
+          ctx.beginPath()
+          ctx.arc(rp.x + Math.cos(ang) * dist, rp.y + Math.sin(ang) * dist, 1.4 * inv, 0, Math.PI * 2)
+          ctx.fillStyle = `rgba(254, 240, 138, ${(inv * 0.9).toFixed(3)})`
+          ctx.fill()
+        }
+      }
+
+      // 6 Staggered Neon Magenta / Cyan LED Peg Rows
+      for (let row = 0; row < 6; row += 1) {
+        const pegCount = row % 2 === 0 ? 8 : 7
+        const py = 24 + row * 24
+        const offsetX = row % 2 === 0 ? 20 : 40
+        for (let p = 0; p < pegCount; p += 1) {
+          const px = offsetX + p * 40
+          const key = `${row}-${p}`
+          const hitBorn = st.pegGlow.get(key)
+          const hitEnergy = hitBorn !== undefined ? Math.max(0, 1 - (now - hitBorn) / 620) : 0
+          const prox = Math.max(0, 1 - Math.hypot(px - st.curX, py - st.curY) / 34)
+          const energy = Math.max(hitEnergy, prox * 0.75)
+
+          const isCyan = (row + p) % 2 === 0
+          const pulse = reducedMotion ? 0.5 : 0.5 + 0.5 * Math.sin(now * 0.004 + row * 0.9 + p * 0.7)
+
+          // Outer LED halo
+          const haloR = 7.5 + energy * 7
+          const halo = ctx.createRadialGradient(px, py, 1, px, py, haloR)
+          if (isCyan) {
+            halo.addColorStop(0, `rgba(34, 211, 238, ${(0.38 + energy * 0.5 + pulse * 0.12).toFixed(3)})`)
+            halo.addColorStop(1, 'rgba(34, 211, 238, 0)')
+          } else {
+            halo.addColorStop(0, `rgba(244, 114, 182, ${(0.42 + energy * 0.5 + pulse * 0.12).toFixed(3)})`)
+            halo.addColorStop(1, 'rgba(244, 114, 182, 0)')
+          }
+          ctx.fillStyle = halo
+          ctx.beginPath()
+          ctx.arc(px, py, haloR, 0, Math.PI * 2)
+          ctx.fill()
+
+          // Solid glowing peg cap
+          ctx.beginPath()
+          ctx.arc(px, py, 3.2 + energy * 1.1, 0, Math.PI * 2)
+          ctx.fillStyle = energy > 0.45 ? '#fef08a' : isCyan ? '#67e8f9' : '#f472b6'
+          ctx.fill()
+
+          // Tiny chrome specular dot
+          ctx.beginPath()
+          ctx.arc(px - 1, py - 1, 1.05, 0, Math.PI * 2)
+          ctx.fillStyle = '#ffffff'
+          ctx.fill()
+        }
+      }
+
+      // Luminous plasma ribbon trail behind puck
+      if (st.trail.length > 1) {
+        for (let i = 1; i < st.trail.length; i += 1) {
+          const frac = i / st.trail.length
+          const prev = st.trail[i - 1]
+          const curr = st.trail[i]
+          ctx.beginPath()
+          ctx.moveTo(prev.x, prev.y)
+          ctx.lineTo(curr.x, curr.y)
+          ctx.strokeStyle =
+            i > st.trail.length - 5
+              ? `rgba(254, 240, 138, ${(frac * 0.78).toFixed(3)})`
+              : `rgba(244, 114, 182, ${(frac * 0.55).toFixed(3)})`
+          ctx.lineWidth = Math.max(1.2, frac * 8.5)
+          ctx.lineCap = 'round'
+          ctx.stroke()
+        }
+      }
+
+      // Luminous Plasma Puck
+      const puckPulse = reducedMotion ? 1 : 0.94 + 0.1 * Math.sin(now * 0.012)
+      const auraGrad = ctx.createRadialGradient(st.curX, st.curY, 2, st.curX, st.curY, 19 * puckPulse)
+      auraGrad.addColorStop(0, 'rgba(254, 240, 138, 0.85)')
+      auraGrad.addColorStop(0.45, 'rgba(244, 114, 182, 0.38)')
+      auraGrad.addColorStop(1, 'rgba(244, 114, 182, 0)')
+      ctx.fillStyle = auraGrad
+      ctx.beginPath()
+      ctx.arc(st.curX, st.curY, 19 * puckPulse, 0, Math.PI * 2)
+      ctx.fill()
+
+      const coreGrad = ctx.createRadialGradient(st.curX - 2, st.curY - 2, 1, st.curX, st.curY, 7.2)
+      coreGrad.addColorStop(0, '#ffffff')
+      coreGrad.addColorStop(0.45, '#fef08a')
+      coreGrad.addColorStop(1, '#f59e0b')
+      ctx.beginPath()
+      ctx.arc(st.curX, st.curY, 7, 0, Math.PI * 2)
+      ctx.fillStyle = coreGrad
+      ctx.fill()
+      ctx.lineWidth = 1.6
+      ctx.strokeStyle = '#ffffff'
+      ctx.stroke()
+
+      ctx.restore()
+
+      if (!reducedMotion) {
+        rafId = window.requestAnimationFrame(draw)
+      }
+    }
+
+    syncSize()
+    draw(performance.now())
+
+    const ro = new ResizeObserver(() => {
+      syncSize()
+      if (reducedMotion) draw(performance.now())
+    })
+    ro.observe(canvas)
+
+    return () => {
+      ro.disconnect()
+      if (rafId !== null) window.cancelAnimationFrame(rafId)
+    }
+  }, [stage, landedSlot, reducedMotion, currentRow, dropNumber])
+
+  return (
+    <canvas
+      ref={canvasRef}
+      role="img"
+      aria-label="Pachinko peg wall"
+      className="block h-44 w-full select-none rounded-lg"
+    />
+  )
+}
+
 export function CrazyWheelGame() {
   const balance = useWalletStore((s) => s.balance)
   const turboMode = useWalletStore((s) => s.turboMode)
@@ -2193,54 +2520,16 @@ export function CrazyWheelGame() {
                         )}
                       </div>
 
-                      {/* Glowing SVG Pachinko Peg Wall */}
+                      {/* Glowing 60fps HTML5 Canvas Neon Pachinko Peg Wall */}
                       <div className="relative overflow-hidden rounded-xl border border-pink-400/35 bg-[#12061e] p-2">
-                        <svg viewBox="0 0 320 180" className="h-44 w-full" aria-label="Pachinko peg wall">
-                          {/* Peg rows */}
-                          {Array.from({ length: 6 }).map((_, row) => {
-                            const pegCount = row % 2 === 0 ? 8 : 7
-                            const y = 24 + row * 24
-                            return Array.from({ length: pegCount }).map((__, p) => {
-                              const offsetX = row % 2 === 0 ? 20 : 40
-                              const x = offsetX + p * 40
-                              return (
-                                <circle
-                                  key={`${row}-${p}`}
-                                  cx={x}
-                                  cy={y}
-                                  r={3.2}
-                                  fill="#f472b6"
-                                  opacity={0.85}
-                                />
-                              )
-                            })
-                          })}
-                          {/* Glowing Puck */}
-                          {(() => {
-                            const curPos =
-                              activeBonus.puckPath[
-                                Math.min(activeBonus.currentRow, activeBonus.puckPath.length - 1)
-                              ] ?? 4
-                            const px = (curPos / 8) * 320
-                            const py = 12 + activeBonus.currentRow * 22
-                            return (
-                              <motion.g
-                                animate={{ x: px, y: py }}
-                                transition={{ type: 'spring', stiffness: 320, damping: 20 }}
-                              >
-                                <circle cx={0} cy={0} r={11} fill="rgba(250,204,21,0.28)" />
-                                <circle
-                                  cx={0}
-                                  cy={0}
-                                  r={6.5}
-                                  fill="#fef08a"
-                                  stroke="#ffffff"
-                                  strokeWidth={2}
-                                />
-                              </motion.g>
-                            )
-                          })()}
-                        </svg>
+                        <NeonPachinkoWallCanvas
+                          puckPath={activeBonus.puckPath}
+                          currentRow={activeBonus.currentRow}
+                          stage={activeBonus.stage}
+                          landedSlot={activeBonus.landedSlot}
+                          dropNumber={activeBonus.dropNumber}
+                          reducedMotion={reducedMotion}
+                        />
 
                         {/* 8 Bottom Multiplier & DOUBLE Slots aligned 1:1 with peg columns */}
                         <div className="mt-1 grid grid-cols-8 gap-1">

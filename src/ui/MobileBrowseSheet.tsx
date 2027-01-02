@@ -17,6 +17,7 @@ import {
   Search,
   Settings,
   ShieldCheck,
+  Sliders,
   Sparkles,
   Star,
   Target,
@@ -32,12 +33,15 @@ import { GAME_CATALOG, catalogBySlug, type CatalogEntry } from '../core/catalog'
 import {
   JUKEBOX_MOODS,
   audioEngine,
+  getCurrentStudioTrack,
   getJukeboxMood,
   playSound,
   setJukeboxMood,
   setMusicEnabled,
+  subscribeAudioMix,
   type JukeboxMoodId,
 } from '../core/audio'
+import { openStudioJukebox } from './StudioJukeboxModal'
 import {
   dailyVaultStore,
   hasAnyDailyRewardReady,
@@ -232,6 +236,7 @@ export function MobileBrowseSheet({ open: controlledOpen, onClose }: MobileBrows
   })
 
   const [jukeboxMood, setLocalJukeboxMood] = useState<JukeboxMoodId>(() => getJukeboxMood())
+  const [currentStudioTrack, setCurrentStudioTrack] = useState(() => getCurrentStudioTrack())
   const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null)
   const [installTipVisible, setInstallTipVisible] = useState(false)
   const [installDone, setInstallDone] = useState(false)
@@ -286,11 +291,16 @@ export function MobileBrowseSheet({ open: controlledOpen, onClose }: MobileBrows
     }
   }, [isControlled])
 
-  // Sync jukebox mood when sheet opens
+  // Sync jukebox mood & active track when sheet opens or mix changes
   useEffect(() => {
-    if (isOpen) {
+    const sync = () => {
       setLocalJukeboxMood(getJukeboxMood())
+      setCurrentStudioTrack(getCurrentStudioTrack())
     }
+    if (isOpen) {
+      sync()
+    }
+    return subscribeAudioMix(sync)
   }, [isOpen])
 
   // Listen cleanly for PWA beforeinstallprompt without ever auto-popping
@@ -1035,8 +1045,8 @@ export function MobileBrowseSheet({ open: controlledOpen, onClose }: MobileBrows
                         <Music className="h-3 w-3 text-sky-300" />
                         Studio BGM Jukebox
                       </h3>
-                      <span className="text-[10px] font-bold text-sky-300">
-                        {JUKEBOX_SHORT_LABELS[jukeboxMood]}
+                      <span className="truncate text-[10px] font-bold text-amber-300">
+                        {currentStudioTrack.title} · {JUKEBOX_SHORT_LABELS[jukeboxMood]}
                       </span>
                     </div>
                     <div className="no-scrollbar -mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1">
@@ -1059,6 +1069,26 @@ export function MobileBrowseSheet({ open: controlledOpen, onClose }: MobileBrows
                         )
                       })}
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playSound('click')
+                        triggerHaptic('tap')
+                        closeSheet()
+                        openStudioJukebox()
+                      }}
+                      className="mt-2 flex min-h-[40px] w-full items-center justify-between gap-2 rounded-xl border border-amber-400/35 bg-gradient-to-r from-amber-500/12 via-amber-400/8 to-transparent px-3 py-2 text-left transition active:scale-[0.98] hover:border-amber-300/60"
+                    >
+                      <span className="inline-flex min-w-0 items-center gap-2">
+                        <Sliders className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                        <span className="truncate text-[11px] font-black text-amber-200">
+                          Studio Jukebox &amp; Mixer
+                        </span>
+                      </span>
+                      <span className="shrink-0 truncate text-[10px] font-bold text-[var(--text-muted)]">
+                        {currentStudioTrack.bpm} BPM · Open
+                      </span>
+                    </button>
                   </section>
 
                   {/* Casino Skin Quick Swatches */}

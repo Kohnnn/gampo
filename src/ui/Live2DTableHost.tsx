@@ -184,6 +184,7 @@ export function Live2DTableHost({
   const hypeActive = hypeQuip !== null
   const isExcited = hypeActive || mood === 'win' || mood === 'bigwin'
   const isBust = !hypeActive && mood === 'bust'
+  const isMoodReactive = mood === 'deal' || mood === 'tension' || mood === 'win' || mood === 'bigwin'
   const statusMeta = MOOD_STATUS[mood]
   const mascotMood = TABLE_TO_MASCOT_MOOD[mood]
   const mascotStreakLevel = mood === 'bigwin' ? 3 : mood === 'win' ? 1 : 0
@@ -194,7 +195,17 @@ export function Live2DTableHost({
       ? '#fde047'
       : isExcited
         ? profile.secondaryHex
-        : profile.accentHex
+        : mood === 'tension'
+          ? '#f59e0b'
+          : mood === 'deal'
+            ? '#38bdf8'
+            : profile.accentHex
+
+  const studioRimGlow = isExcited
+    ? `0 0 22px ${ringColor}48, inset 0 1px 0 rgba(255,255,255,0.24), inset 0 0 18px ${ringColor}1f`
+    : isMoodReactive
+      ? `0 6px 20px rgba(0,0,0,0.44), 0 0 14px ${ringColor}36, inset 0 1px 0 rgba(255,255,255,0.18)`
+      : `0 6px 18px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255,255,255,0.14)`
 
   return (
     <button
@@ -206,39 +217,68 @@ export function Live2DTableHost({
       title={`Tap ${profile.name} (${profile.title}) for hype`}
       style={{
         background: profile.surfaceBg,
-        borderColor: `${ringColor}75`,
-        boxShadow: isExcited
-          ? `0 0 22px ${ringColor}45, inset 0 1px 0 rgba(255,255,255,0.22)`
-          : `0 6px 18px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255,255,255,0.14)`,
+        borderColor: `${ringColor}${isMoodReactive || isExcited ? '99' : '75'}`,
+        boxShadow: studioRimGlow,
       }}
-      className={`group relative flex max-w-full min-w-0 cursor-pointer items-center rounded-2xl border text-left transition-shadow duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fde68a] ${
-        compact ? 'gap-2 px-2 py-1.5' : 'gap-2.5 px-2.5 py-2'
+      className={`group relative flex min-w-0 max-w-full touch-manipulation cursor-pointer items-center overflow-hidden rounded-2xl border text-left transition-shadow duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fde68a] ${
+        compact ? 'gap-1.5 px-1.5 py-1 sm:gap-2 sm:px-2 sm:py-1.5' : 'gap-2 px-2 py-1.5 sm:gap-2.5 sm:px-2.5 sm:py-2'
       } ${className}`}
     >
-      {/* True WebGL Live2D Rig 2.0 Portrait Medallion */}
+      {/* Subtle mood-reactive top studio sheen sweep on deal/tension/win/bigwin */}
+      {(isMoodReactive || hypeActive) && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-3 top-0 h-px opacity-80"
+          style={{
+            background: `linear-gradient(90deg, transparent 0%, ${ringColor} 50%, transparent 100%)`,
+          }}
+        />
+      )}
+
+      {/* True WebGL Live2D Rig 3.0 Portrait Medallion */}
       <div
         className={`relative shrink-0 overflow-hidden rounded-xl border-2 bg-black/55 ${
-          compact ? 'h-12 w-12 sm:h-14 sm:w-14' : 'h-14 w-14 sm:h-16 sm:w-16'
+          compact
+            ? 'h-14 w-14 min-[400px]:h-16 min-[400px]:w-16 sm:h-[72px] sm:w-[72px]'
+            : 'h-[72px] w-[72px] min-[400px]:h-20 min-[400px]:w-20 sm:h-24 sm:w-24'
         }`}
         style={{
           borderColor: ringColor,
           boxShadow: isExcited
-            ? `0 0 16px ${ringColor}88, inset 0 0 12px ${ringColor}33`
-            : `0 0 10px ${ringColor}33`,
+            ? `0 0 18px ${ringColor}94, inset 0 0 14px ${ringColor}40`
+            : isMoodReactive
+              ? `0 0 14px ${ringColor}66, inset 0 0 10px ${ringColor}2e`
+              : `0 0 10px ${ringColor}33`,
         }}
       >
         {/* Ambient radial host aura behind WebGL mascot */}
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 opacity-75"
+          className="pointer-events-none absolute inset-0 opacity-80"
           style={{
-            background: `radial-gradient(circle at 50% 28%, ${ringColor}44 0%, transparent 72%)`,
+            background: `radial-gradient(circle at 50% 28%, ${ringColor}4d 0%, transparent 72%)`,
           }}
         />
 
+        {/* Animated radial tap-to-hype shockwave ring burst (respects reducedMotion) */}
+        {!reducedMotion && hypeSeq > 0 && (
+          <motion.span
+            key={`hype-ring-${hypeSeq}`}
+            aria-hidden="true"
+            initial={{ opacity: 0.92, scale: 0.56 }}
+            animate={{ opacity: 0, scale: 1.72 }}
+            transition={{ duration: 0.62, ease: [0.16, 1, 0.3, 1] }}
+            className="pointer-events-none absolute inset-1 z-20 rounded-full border-2"
+            style={{
+              borderColor: ringColor,
+              boxShadow: `0 0 14px ${ringColor}, inset 0 0 10px ${ringColor}88`,
+            }}
+          />
+        )}
+
         {/* WebGL Live2D Mascot Stage (bust-framed portrait crop for crisp face/head 2.5D life) */}
         {!imgFailed ? (
-          <div className="pointer-events-none absolute top-0 left-1/2 h-[152%] w-[122%] -translate-x-1/2">
+          <div className="pointer-events-none absolute top-0 left-1/2 h-[138%] w-[116%] -translate-x-1/2">
             <PixiLive2DMascot
               src={profile.mascotSrc}
               winPoseAsset={profile.winPoseSrc}
@@ -272,25 +312,81 @@ export function Live2DTableHost({
           </div>
         )}
 
-        {/* Big Win Golden Outer Pulse Ring */}
-        {!reducedMotion && mood === 'bigwin' && (
-          <motion.span
-            aria-hidden="true"
-            animate={{ opacity: [0.25, 0.8, 0.25] }}
-            transition={{ duration: 0.85, repeat: Infinity, ease: 'easeInOut' }}
-            className="pointer-events-none absolute inset-0 rounded-[10px] ring-2 ring-inset ring-[#fde047]"
-          />
+        {/* Mood-reactive glowing studio rim + ambient corner glint dots on deal/tension/win/bigwin */}
+        {isMoodReactive && (
+          <>
+            <motion.span
+              aria-hidden="true"
+              animate={
+                reducedMotion
+                  ? { opacity: mood === 'bigwin' ? 0.72 : 0.45 }
+                  : {
+                      opacity:
+                        mood === 'bigwin'
+                          ? [0.32, 0.9, 0.32]
+                          : mood === 'win'
+                            ? [0.24, 0.68, 0.24]
+                            : [0.18, 0.52, 0.18],
+                    }
+              }
+              transition={
+                reducedMotion
+                  ? { duration: 0 }
+                  : {
+                      duration: mood === 'bigwin' ? 0.85 : mood === 'tension' ? 1.1 : 1.45,
+                      repeat: Infinity,
+                      ease: 'easeInOut',
+                    }
+              }
+              className="pointer-events-none absolute inset-0 z-10 rounded-[10px]"
+              style={{
+                boxShadow: `inset 0 0 0 ${mood === 'bigwin' ? 2 : 1.5}px ${ringColor}, inset 0 0 12px ${ringColor}66`,
+              }}
+            />
+
+            {[
+              { pos: 'top-1.5 left-1.5', delay: 0 },
+              { pos: 'top-1.5 right-1.5', delay: 0.35 },
+              { pos: 'bottom-1.5 left-1.5', delay: 0.7 },
+              { pos: 'bottom-1.5 right-1.5', delay: 1.05 },
+            ].map((dot, idx) => (
+              <motion.span
+                key={`glint-${idx}`}
+                aria-hidden="true"
+                animate={
+                  reducedMotion
+                    ? { opacity: 0.72, scale: 1 }
+                    : { opacity: [0.28, 0.96, 0.28], scale: [0.75, 1.25, 0.75] }
+                }
+                transition={
+                  reducedMotion
+                    ? { duration: 0 }
+                    : {
+                        duration: mood === 'bigwin' ? 0.95 : 1.55,
+                        delay: dot.delay,
+                        repeat: Infinity,
+                        ease: 'easeInOut',
+                      }
+                }
+                className={`pointer-events-none absolute ${dot.pos} z-10 h-1.5 w-1.5 rounded-full`}
+                style={{
+                  backgroundColor: idx % 2 === 0 ? '#fef3c7' : ringColor,
+                  boxShadow: `0 0 6px ${ringColor}`,
+                }}
+              />
+            ))}
+          </>
         )}
       </div>
 
       {/* Host Identity + Reactive Speech Bubble */}
-      <div className="min-w-0 flex-1 space-y-1">
-        <div className="flex items-center gap-1.5">
-          <span className="truncate text-xs font-black leading-none tracking-tight text-white">
+      <div className="min-w-0 flex-1 space-y-1 overflow-hidden">
+        <div className="flex min-w-0 items-center gap-1 sm:gap-1.5">
+          <span className="truncate text-[12.5px] font-black leading-none tracking-tight text-white sm:text-sm">
             {profile.name}
           </span>
           <span
-            className="shrink-0 rounded-full border px-1.5 py-0.5 text-[8.5px] font-black uppercase tracking-wider leading-none"
+            className="min-w-0 max-w-[54%] truncate rounded-full border px-1.5 py-0.5 text-[8.5px] font-black uppercase tracking-wider leading-none sm:max-w-none sm:shrink-0"
             style={{
               borderColor: `${profile.accentHex}55`,
               backgroundColor: `${profile.accentHex}1c`,

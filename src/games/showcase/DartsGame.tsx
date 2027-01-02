@@ -33,18 +33,681 @@ function readDockStake(fallback: number): number {
   return Number.isFinite(val) && val > 0 ? val : fallback
 }
 
-function sectorPath(cx: number, cy: number, rInner: number, rOuter: number, startDeg: number, endDeg: number): string {
-  const s = (startDeg * Math.PI) / 180
-  const e = (endDeg * Math.PI) / 180
-  const x1 = cx + Math.cos(s) * rOuter
-  const y1 = cy + Math.sin(s) * rOuter
-  const x2 = cx + Math.cos(e) * rOuter
-  const y2 = cy + Math.sin(e) * rOuter
-  const x3 = cx + Math.cos(e) * rInner
-  const y3 = cy + Math.sin(e) * rInner
-  const x4 = cx + Math.cos(s) * rInner
-  const y4 = cy + Math.sin(s) * rInner
-  return `M ${x1.toFixed(2)} ${y1.toFixed(2)} A ${rOuter} ${rOuter} 0 0 1 ${x2.toFixed(2)} ${y2.toFixed(2)} L ${x3.toFixed(2)} ${y3.toFixed(2)} A ${rInner} ${rInner} 0 0 0 ${x4.toFixed(2)} ${y4.toFixed(2)} Z`
+function detUnit(seed: number): number {
+  const x = Math.sin(seed * 127.1 + 311.7) * 43758.5453123
+  return x - Math.floor(x)
+}
+
+interface DartSpark {
+  x: number
+  y: number
+  vx: number
+  vy: number
+  size: number
+  life: number
+  maxLife: number
+  color: string
+}
+
+function buildStaticDartboardLayer(sizePx: number): HTMLCanvasElement {
+  const off = document.createElement('canvas')
+  off.width = sizePx
+  off.height = sizePx
+  const ctx = off.getContext('2d')
+  if (!ctx) return off
+
+  const LOGICAL = 360
+  const CX = 180
+  const CY = 180
+  const scale = sizePx / LOGICAL
+  ctx.setTransform(scale, 0, 0, scale, 0, 0)
+
+  // 1. Brushed obsidian-gold outer championship bezel
+  const cabinetGrad = ctx.createRadialGradient(CX - 28, CY - 34, 118, CX, CY, 176)
+  cabinetGrad.addColorStop(0, '#1e293b')
+  cabinetGrad.addColorStop(0.76, '#0b111c')
+  cabinetGrad.addColorStop(0.93, '#1e293b')
+  cabinetGrad.addColorStop(0.975, '#f59e0b')
+  cabinetGrad.addColorStop(1, '#78350f')
+
+  ctx.beginPath()
+  ctx.arc(CX, CY, 175, 0, Math.PI * 2)
+  ctx.fillStyle = cabinetGrad
+  ctx.fill()
+
+  // Outer brass bezel trim
+  ctx.beginPath()
+  ctx.arc(CX, CY, 173.5, 0, Math.PI * 2)
+  ctx.strokeStyle = 'rgba(253, 224, 71, 0.72)'
+  ctx.lineWidth = 2
+  ctx.stroke()
+
+  // Inner number-ring recessed channel
+  ctx.beginPath()
+  ctx.arc(CX, CY, 144, 0, Math.PI * 2)
+  ctx.fillStyle = '#070c14'
+  ctx.fill()
+
+  // Subtle metallic number wire ring
+  ctx.beginPath()
+  ctx.arc(CX, CY, 159, 0, Math.PI * 2)
+  ctx.strokeStyle = 'rgba(251, 191, 36, 0.22)'
+  ctx.lineWidth = 1.2
+  ctx.stroke()
+
+  // 2. 20 Textured Sisal Bristle Sectors + Ruby/Emerald Double & Triple Rings
+  const drawAnnularSector = (
+    rInner: number,
+    rOuter: number,
+    startRad: number,
+    endRad: number,
+    fill: string | CanvasGradient,
+  ) => {
+    ctx.beginPath()
+    ctx.arc(CX, CY, rOuter, startRad, endRad, false)
+    ctx.arc(CX, CY, rInner, endRad, startRad, true)
+    ctx.closePath()
+    ctx.fillStyle = fill
+    ctx.fill()
+  }
+
+  for (let idx = 0; idx < DARTBOARD_NUMBERS.length; idx += 1) {
+    const startDeg = -99 + idx * 18
+    const endDeg = startDeg + 18
+    const startRad = (startDeg * Math.PI) / 180
+    const endRad = (endDeg * Math.PI) / 180
+    const midRad = ((startDeg + endDeg) * 0.5 * Math.PI) / 180
+    const isEven = idx % 2 === 0
+
+    // Sisal bristle bed radial gradient
+    const bedGrad = ctx.createRadialGradient(CX, CY, 22, CX, CY, 142)
+    if (isEven) {
+      bedGrad.addColorStop(0, '#0c1320')
+      bedGrad.addColorStop(0.55, '#111927')
+      bedGrad.addColorStop(1, '#090e18')
+    } else {
+      bedGrad.addColorStop(0, '#273449')
+      bedGrad.addColorStop(0.55, '#1d283a')
+      bedGrad.addColorStop(1, '#141d2c')
+    }
+    drawAnnularSector(26, 140, startRad, endRad, bedGrad)
+
+    // Subtle deterministic sisal fiber shading inside each sector
+    ctx.save()
+    ctx.beginPath()
+    ctx.arc(CX, CY, 139, startRad, endRad, false)
+    ctx.arc(CX, CY, 26, endRad, startRad, true)
+    ctx.closePath()
+    ctx.clip()
+    for (let f = 0; f < 16; f += 1) {
+      const seed = idx * 97 + f * 13
+      const t = detUnit(seed)
+      const fiberRad = startRad + t * (endRad - startRad)
+      const r0 = 28 + detUnit(seed + 1) * 44
+      const r1 = r0 + 36 + detUnit(seed + 2) * 52
+      ctx.beginPath()
+      ctx.moveTo(CX + Math.cos(fiberRad) * r0, CY + Math.sin(fiberRad) * r0)
+      ctx.lineTo(CX + Math.cos(fiberRad) * Math.min(139, r1), CY + Math.sin(fiberRad) * Math.min(139, r1))
+      ctx.strokeStyle = isEven
+        ? `rgba(148, 163, 184, ${(0.025 + detUnit(seed + 3) * 0.035).toFixed(3)})`
+        : `rgba(248, 250, 252, ${(0.035 + detUnit(seed + 3) * 0.045).toFixed(3)})`
+      ctx.lineWidth = 0.85
+      ctx.stroke()
+    }
+    ctx.restore()
+
+    // Vibrant Ruby & Emerald Double Ring (128..140)
+    const doubleGrad = ctx.createRadialGradient(CX, CY, 126, CX, CY, 141)
+    if (isEven) {
+      doubleGrad.addColorStop(0, '#be123c')
+      doubleGrad.addColorStop(0.55, '#ef4444')
+      doubleGrad.addColorStop(1, '#991b1b')
+    } else {
+      doubleGrad.addColorStop(0, '#047857')
+      doubleGrad.addColorStop(0.55, '#00e701')
+      doubleGrad.addColorStop(1, '#065f46')
+    }
+    drawAnnularSector(128, 140, startRad, endRad, doubleGrad)
+
+    // Vibrant Ruby & Emerald Triple Ring (76..88)
+    const tripleGrad = ctx.createRadialGradient(CX, CY, 74, CX, CY, 89)
+    if (isEven) {
+      tripleGrad.addColorStop(0, '#be123c')
+      tripleGrad.addColorStop(0.55, '#ef4444')
+      tripleGrad.addColorStop(1, '#991b1b')
+    } else {
+      tripleGrad.addColorStop(0, '#047857')
+      tripleGrad.addColorStop(0.55, '#00e701')
+      tripleGrad.addColorStop(1, '#065f46')
+    }
+    drawAnnularSector(76, 88, startRad, endRad, tripleGrad)
+
+    // Glowing championship ring numbers
+    const numX = CX + Math.cos(midRad) * 159
+    const numY = CY + Math.sin(midRad) * 159
+    ctx.save()
+    ctx.font = '900 11.5px Inter, system-ui, -apple-system, sans-serif'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.shadowColor = 'rgba(251, 191, 36, 0.5)'
+    ctx.shadowBlur = 5
+    ctx.fillStyle = '#fef08a'
+    ctx.fillText(String(DARTBOARD_NUMBERS[idx]), numX, numY)
+    ctx.restore()
+  }
+
+  // 3. Metallic Outer Bull & Radiant Gold-Trimmed Bullseye
+  const outerBullGrad = ctx.createRadialGradient(CX - 5, CY - 5, 4, CX, CY, 26)
+  outerBullGrad.addColorStop(0, '#10b981')
+  outerBullGrad.addColorStop(0.65, '#065f46')
+  outerBullGrad.addColorStop(1, '#022c22')
+  ctx.beginPath()
+  ctx.arc(CX, CY, 26, 0, Math.PI * 2)
+  ctx.fillStyle = outerBullGrad
+  ctx.fill()
+
+  const bullGrad = ctx.createRadialGradient(CX - 3, CY - 3, 1.5, CX, CY, 13)
+  bullGrad.addColorStop(0, '#fb7185')
+  bullGrad.addColorStop(0.5, '#ef4444')
+  bullGrad.addColorStop(1, '#991b1b')
+  ctx.beginPath()
+  ctx.arc(CX, CY, 13, 0, Math.PI * 2)
+  ctx.fillStyle = bullGrad
+  ctx.fill()
+
+  // 4. Raised Beveled Golden Metallic Spider Wires (shadow pass + brass pass + highlight)
+  const wireRings = [140, 128, 88, 76, 26, 13]
+  const strokeSpider = (dx: number, dy: number, color: string, width: number) => {
+    ctx.save()
+    ctx.translate(dx, dy)
+    ctx.strokeStyle = color
+    ctx.lineWidth = width
+
+    for (let idx = 0; idx < 20; idx += 1) {
+      const rad = ((-99 + idx * 18) * Math.PI) / 180
+      ctx.beginPath()
+      ctx.moveTo(CX + Math.cos(rad) * 26, CY + Math.sin(rad) * 26)
+      ctx.lineTo(CX + Math.cos(rad) * 140, CY + Math.sin(rad) * 140)
+      ctx.stroke()
+    }
+    for (const r of wireRings) {
+      ctx.beginPath()
+      ctx.arc(CX, CY, r, 0, Math.PI * 2)
+      ctx.stroke()
+    }
+    ctx.restore()
+  }
+
+  strokeSpider(1.1, 1.4, 'rgba(0, 0, 0, 0.72)', 2.2)
+  strokeSpider(0, 0, '#d97706', 1.65)
+  strokeSpider(-0.45, -0.45, 'rgba(254, 249, 195, 0.72)', 0.75)
+
+  // Radiant gold center bullseye pin
+  const centerPin = ctx.createRadialGradient(CX - 1, CY - 1, 0.5, CX, CY, 4.2)
+  centerPin.addColorStop(0, '#ffffff')
+  centerPin.addColorStop(0.45, '#fef08a')
+  centerPin.addColorStop(1, '#b45309')
+  ctx.beginPath()
+  ctx.arc(CX, CY, 4, 0, Math.PI * 2)
+  ctx.fillStyle = centerPin
+  ctx.fill()
+
+  // 5. Overhead stadium spotlight vignette
+  const spotGrad = ctx.createRadialGradient(CX, CY - 64, 18, CX, CY, 185)
+  spotGrad.addColorStop(0, 'rgba(254, 249, 195, 0.11)')
+  spotGrad.addColorStop(0.48, 'rgba(251, 191, 36, 0.02)')
+  spotGrad.addColorStop(0.84, 'rgba(2, 6, 18, 0.16)')
+  spotGrad.addColorStop(1, 'rgba(2, 6, 18, 0.42)')
+  ctx.beginPath()
+  ctx.arc(CX, CY, 174, 0, Math.PI * 2)
+  ctx.fillStyle = spotGrad
+  ctx.fill()
+
+  return off
+}
+
+function ChampionshipDartboardCanvas({
+  targetRadius,
+  tierId,
+  tierLabel,
+  throwing,
+  hit,
+  throwKey,
+  dartCoords,
+  reducedMotion,
+  turboMode,
+}: {
+  targetRadius: number
+  tierId: (typeof tiers)[number]['id']
+  tierLabel: string
+  throwing: boolean
+  hit: number | null
+  throwKey: number
+  dartCoords: { x: number; y: number } | null
+  reducedMotion: boolean
+  turboMode: boolean
+}) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const staticBoardRef = useRef<HTMLCanvasElement | null>(null)
+  const flightStartRef = useRef<number>(0)
+  const impactStartRef = useRef<number>(0)
+  const lastThrowKeyRef = useRef<number>(0)
+  const lastImpactKeyRef = useRef<number>(0)
+  const sparksRef = useRef<DartSpark[]>([])
+  const kickDrawRef = useRef<(() => void) | null>(null)
+
+  const stateRef = useRef({
+    targetRadius,
+    tierId,
+    throwing,
+    hit,
+    throwKey,
+    dartCoords,
+    reducedMotion,
+    turboMode,
+  })
+  stateRef.current = {
+    targetRadius,
+    tierId,
+    throwing,
+    hit,
+    throwKey,
+    dartCoords,
+    reducedMotion,
+    turboMode,
+  }
+
+  // Track throw flight start
+  useEffect(() => {
+    if (throwKey > 0 && throwKey !== lastThrowKeyRef.current) {
+      lastThrowKeyRef.current = throwKey
+      flightStartRef.current = performance.now()
+      sparksRef.current = []
+    }
+  }, [throwKey])
+
+  // Trigger deterministic radial spark burst & shockwave when dart impacts
+  useEffect(() => {
+    const showImpact = !throwing && hit !== null && dartCoords !== null
+    if (!showImpact || throwKey === 0 || throwKey === lastImpactKeyRef.current) return
+    lastImpactKeyRef.current = throwKey
+    impactStartRef.current = performance.now()
+
+    if (reducedMotion) {
+      sparksRef.current = []
+      return
+    }
+
+    const isWin = hit > 0
+    const count = isWin ? 30 : 18
+    const burst: DartSpark[] = []
+    for (let i = 0; i < count; i += 1) {
+      const seed = throwKey * 149 + i * 23
+      const angle = detUnit(seed) * Math.PI * 2
+      const speed = 44 + detUnit(seed + 4) * (isWin ? 132 : 84)
+      const color = isWin
+        ? i % 3 === 0
+          ? '#fef9c3'
+          : i % 2 === 0
+            ? '#00e701'
+            : '#fbbf24'
+        : i % 2 === 0
+          ? '#f43f5e'
+          : '#fda4af'
+      burst.push({
+        x: dartCoords.x,
+        y: dartCoords.y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        size: 1.8 + detUnit(seed + 9) * 2.5,
+        life: 0,
+        maxLife: 0.4 + detUnit(seed + 13) * 0.42,
+        color,
+      })
+    }
+    sparksRef.current = burst
+  }, [dartCoords, hit, reducedMotion, throwKey, throwing])
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+
+    const LOGICAL = 360
+    const CX = 180
+    const CY = 180
+
+    const syncSize = () => {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2)
+      const rect = canvas.getBoundingClientRect()
+      const cssSize = Math.max(200, Math.round(rect.width || 330))
+      const px = Math.round(cssSize * dpr)
+      if (canvas.width !== px || canvas.height !== px) {
+        canvas.width = px
+        canvas.height = px
+        staticBoardRef.current = buildStaticDartboardLayer(px)
+      } else if (!staticBoardRef.current) {
+        staticBoardRef.current = buildStaticDartboardLayer(px)
+      }
+    }
+
+    syncSize()
+    let ro: ResizeObserver | null = null
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(syncSize)
+      ro.observe(canvas)
+    }
+
+    let rafId = 0
+    let lastTs = performance.now()
+
+    const drawDart3D = (
+      x: number,
+      y: number,
+      scale: number,
+      tiltOffset: number,
+      flightAccent: string,
+      flightSecondary: string,
+      shadowDist: number,
+    ) => {
+      ctx.save()
+      ctx.translate(x, y)
+      ctx.scale(scale, scale)
+
+      // Cast shadow on sisal board
+      ctx.beginPath()
+      ctx.ellipse(4 + shadowDist * 0.55, 5 + shadowDist * 0.7, 7 + shadowDist * 0.14, 3.2, 0.25, 0, Math.PI * 2)
+      ctx.fillStyle = `rgba(0, 0, 0, ${Math.max(0.22, 0.62 - shadowDist * 0.008).toFixed(3)})`
+      ctx.fill()
+
+      const tailX = 24 + tiltOffset
+      const tailY = -31 - Math.abs(tiltOffset) * 0.3
+
+      // Steel needle pin point
+      ctx.beginPath()
+      ctx.arc(0, 0, 3.6, 0, Math.PI * 2)
+      ctx.fillStyle = '#fef9c3'
+      ctx.fill()
+      ctx.strokeStyle = '#090d14'
+      ctx.lineWidth = 1.2
+      ctx.stroke()
+
+      // Knurled gold-brass barrel shaft
+      const barrelGrad = ctx.createLinearGradient(0, 0, tailX, tailY)
+      barrelGrad.addColorStop(0, '#92400e')
+      barrelGrad.addColorStop(0.25, '#fde047')
+      barrelGrad.addColorStop(0.6, '#f59e0b')
+      barrelGrad.addColorStop(1, '#78350f')
+      ctx.beginPath()
+      ctx.moveTo(0, 0)
+      ctx.lineTo(tailX, tailY)
+      ctx.strokeStyle = barrelGrad
+      ctx.lineWidth = 4.6
+      ctx.lineCap = 'round'
+      ctx.stroke()
+
+      // Specular metallic highlight line along barrel
+      ctx.beginPath()
+      ctx.moveTo(2, -3)
+      ctx.lineTo(tailX * 0.72, tailY * 0.72)
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)'
+      ctx.lineWidth = 1.1
+      ctx.stroke()
+
+      // Dual 3D angled neon championship flights
+      ctx.beginPath()
+      ctx.moveTo(tailX * 0.74, tailY * 0.74)
+      ctx.lineTo(tailX + 12, tailY + 2)
+      ctx.lineTo(tailX + 7, tailY - 12)
+      ctx.lineTo(tailX - 5, tailY - 4)
+      ctx.closePath()
+      ctx.fillStyle = flightAccent
+      ctx.fill()
+      ctx.strokeStyle = '#ffffff'
+      ctx.lineWidth = 1.1
+      ctx.stroke()
+
+      ctx.beginPath()
+      ctx.moveTo(tailX * 0.68, tailY * 0.68)
+      ctx.lineTo(tailX - 3, tailY - 12)
+      ctx.lineTo(tailX + 10, tailY - 9)
+      ctx.lineTo(tailX + 1, tailY + 3)
+      ctx.closePath()
+      ctx.fillStyle = flightSecondary
+      ctx.fill()
+      ctx.strokeStyle = '#fef08a'
+      ctx.lineWidth = 0.9
+      ctx.stroke()
+
+      ctx.restore()
+    }
+
+    const render = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000))
+      lastTs = now
+
+      const {
+        targetRadius: curR,
+        tierId: curTier,
+        throwing: curThrowing,
+        hit: curHit,
+        dartCoords: curCoords,
+        reducedMotion: curReduced,
+        turboMode: curTurbo,
+      } = stateRef.current
+
+      const showImpact = !curThrowing && curHit !== null && curCoords !== null
+      const scale = canvas.width / LOGICAL
+      ctx.setTransform(scale, 0, 0, scale, 0, 0)
+      ctx.clearRect(0, 0, LOGICAL, LOGICAL)
+
+      // 1. Blit pre-rendered championship bristle & brass-spider board
+      if (staticBoardRef.current) {
+        ctx.drawImage(staticBoardRef.current, 0, 0, LOGICAL, LOGICAL)
+      }
+
+      // 2. Glowing active difficulty target zone ring
+      const pulse = curReduced ? 0.5 : 0.5 + 0.5 * Math.sin(now * 0.0055)
+      const zoneColor = showImpact && curHit && curHit > 0 ? '#00e701' : '#fbbf24'
+      ctx.save()
+      ctx.beginPath()
+      ctx.arc(CX, CY, curR, 0, Math.PI * 2)
+      ctx.fillStyle = curThrowing
+        ? 'rgba(251, 191, 36, 0.12)'
+        : showImpact && curHit && curHit > 0
+          ? 'rgba(0, 231, 1, 0.11)'
+          : 'rgba(0, 231, 1, 0.055)'
+      ctx.fill()
+
+      ctx.shadowColor = zoneColor
+      ctx.shadowBlur = 10 + pulse * 6
+      ctx.strokeStyle = zoneColor
+      ctx.lineWidth = showImpact ? 3.8 : 2.8
+      if (curTier !== 'expert') {
+        ctx.setLineDash([9, 5])
+        if (!curReduced) {
+          ctx.lineDashOffset = -(now * 0.025)
+        }
+      }
+      ctx.stroke()
+      ctx.restore()
+
+      // 3. Impact shockwave ring & radial flash at exact dartCoords
+      if (showImpact && curCoords) {
+        const impactAge = (now - impactStartRef.current) / 1000
+        const isWin = Boolean(curHit && curHit > 0)
+        const waveP = curReduced ? 0.35 : Math.min(1, impactAge / 0.52)
+
+        // Glowing impact bloom
+        const flashAlpha = curReduced ? 0.45 : Math.max(0.18, 0.85 * (1 - waveP * 0.72))
+        const flashGrad = ctx.createRadialGradient(curCoords.x, curCoords.y, 2, curCoords.x, curCoords.y, 34)
+        flashGrad.addColorStop(
+          0,
+          isWin ? `rgba(0, 231, 1, ${flashAlpha.toFixed(3)})` : `rgba(239, 68, 68, ${flashAlpha.toFixed(3)})`,
+        )
+        flashGrad.addColorStop(
+          0.55,
+          isWin
+            ? `rgba(251, 191, 36, ${(flashAlpha * 0.35).toFixed(3)})`
+            : `rgba(244, 63, 94, ${(flashAlpha * 0.35).toFixed(3)})`,
+        )
+        flashGrad.addColorStop(1, 'rgba(0, 0, 0, 0)')
+        ctx.beginPath()
+        ctx.arc(curCoords.x, curCoords.y, 34, 0, Math.PI * 2)
+        ctx.fillStyle = flashGrad
+        ctx.fill()
+
+        // Expanding shockwave ring
+        if (!curReduced && impactAge < 0.58) {
+          const fade = Math.max(0, 1 - impactAge / 0.58)
+          ctx.save()
+          ctx.beginPath()
+          ctx.arc(curCoords.x, curCoords.y, 8 + waveP * 38, 0, Math.PI * 2)
+          ctx.strokeStyle = isWin
+            ? `rgba(0, 231, 1, ${(fade * 0.92).toFixed(3)})`
+            : `rgba(244, 63, 94, ${(fade * 0.92).toFixed(3)})`
+          ctx.lineWidth = 3.2 * fade + 0.8
+          ctx.shadowColor = isWin ? '#00e701' : '#f43f5e'
+          ctx.shadowBlur = 12
+          ctx.stroke()
+          ctx.restore()
+        } else {
+          ctx.beginPath()
+          ctx.arc(curCoords.x, curCoords.y, 16, 0, Math.PI * 2)
+          ctx.strokeStyle = isWin ? 'rgba(0, 231, 1, 0.55)' : 'rgba(244, 63, 94, 0.55)'
+          ctx.lineWidth = 2
+          ctx.stroke()
+        }
+      }
+
+      // 4. Animated 3D Flying Dart Trajectory with Motion Streak OR Stuck Pin
+      if (curCoords && (curThrowing || showImpact)) {
+        if (curThrowing && !curReduced) {
+          const flightDuration = curTurbo ? 230 : 600
+          const rawT = Math.min(1, (now - flightStartRef.current) / flightDuration)
+          const easeT = 1 - Math.pow(1 - rawT, 2.4)
+          const startX = CX + (curCoords.x - CX) * 0.18
+          const startY = 352
+          const arcLift = Math.sin(easeT * Math.PI) * 44
+          const curX = startX + (curCoords.x - startX) * easeT
+          const curY = startY + (curCoords.y - startY) * easeT - arcLift
+          const curScale = 1.95 - 0.95 * easeT
+          const altitude = (1 - easeT) * 34 + arcLift * 0.4
+
+          // Luminous motion streak ribbon behind flying dart
+          ctx.save()
+          const streakGrad = ctx.createLinearGradient(startX, startY, curX, curY)
+          streakGrad.addColorStop(0, 'rgba(251, 191, 36, 0)')
+          streakGrad.addColorStop(0.55, 'rgba(251, 191, 36, 0.28)')
+          streakGrad.addColorStop(1, 'rgba(254, 249, 195, 0.85)')
+          ctx.beginPath()
+          ctx.moveTo(
+            startX + (curCoords.x - startX) * Math.max(0, easeT - 0.35),
+            startY + (curCoords.y - startY) * Math.max(0, easeT - 0.35) - Math.sin(Math.max(0, easeT - 0.35) * Math.PI) * 44,
+          )
+          ctx.quadraticCurveTo(curX + 6, curY + 18, curX, curY)
+          ctx.strokeStyle = streakGrad
+          ctx.lineWidth = 4.5 * (1 - easeT * 0.45)
+          ctx.lineCap = 'round'
+          ctx.stroke()
+          ctx.restore()
+
+          drawDart3D(curX, curY, curScale, (1 - easeT) * 8, '#fbbf24', '#f59e0b', altitude)
+        } else {
+          // Stuck dart with subtle damped impact vibration
+          const impactAge = (now - impactStartRef.current) / 1000
+          const wobble =
+            !curReduced && impactAge < 0.36
+              ? Math.sin(impactAge * 58) * Math.exp(-impactAge * 10) * 5.2
+              : 0
+          const isWin = Boolean(curHit && curHit > 0)
+          drawDart3D(
+            curCoords.x,
+            curCoords.y,
+            1,
+            wobble,
+            isWin ? '#00e701' : '#f43f5e',
+            isWin ? '#22c55e' : '#ef4444',
+            0,
+          )
+        }
+      }
+
+      // 5. Radial Impact Spark Burst
+      const sparks = sparksRef.current
+      if (sparks.length > 0) {
+        let alive = 0
+        ctx.save()
+        for (let i = 0; i < sparks.length; i += 1) {
+          const sp = sparks[i]
+          sp.life += dt
+          if (sp.life < sp.maxLife) {
+            sp.vx *= Math.pow(0.14, dt)
+            sp.vy *= Math.pow(0.14, dt)
+            sp.vy += 42 * dt
+            sp.x += sp.vx * dt
+            sp.y += sp.vy * dt
+            const alpha = Math.max(0, 1 - sp.life / sp.maxLife)
+            ctx.globalAlpha = alpha
+            ctx.fillStyle = sp.color
+            ctx.shadowColor = sp.color
+            ctx.shadowBlur = 7
+            ctx.beginPath()
+            ctx.arc(sp.x, sp.y, sp.size * (0.4 + 0.6 * alpha), 0, Math.PI * 2)
+            ctx.fill()
+            sparks[alive] = sp
+            alive += 1
+          }
+        }
+        sparks.length = alive
+        ctx.restore()
+      }
+
+      if (!curReduced || curThrowing || sparks.length > 0) {
+        rafId = window.requestAnimationFrame(render)
+      } else {
+        rafId = 0
+      }
+    }
+
+    const kickDraw = () => {
+      if (!rafId) {
+        lastTs = performance.now()
+        rafId = window.requestAnimationFrame(render)
+      }
+    }
+    kickDrawRef.current = kickDraw
+
+    if (ro) {
+      ro.disconnect()
+      ro = new ResizeObserver(() => {
+        syncSize()
+        kickDraw()
+      })
+      ro.observe(canvas)
+    }
+
+    rafId = window.requestAnimationFrame(render)
+    return () => {
+      kickDrawRef.current = null
+      if (rafId) window.cancelAnimationFrame(rafId)
+      ro?.disconnect()
+    }
+  }, [])
+
+  useEffect(() => {
+    kickDrawRef.current?.()
+  }, [targetRadius, tierId, throwing, hit, throwKey, dartCoords, reducedMotion, turboMode])
+
+  return (
+    <canvas
+      ref={canvasRef}
+      role="img"
+      aria-label={`VIP Neon Championship Dartboard, ${tierLabel} target zone`}
+      className="block aspect-square h-auto w-full select-none"
+    />
+  )
 }
 
 // Deterministic visual landing coordinate derived strictly from throwKey + outcome
@@ -336,7 +999,7 @@ export function DartsGame() {
           ))}
         </div>
 
-        {/* VIP Neon Championship SVG Dartboard Stage */}
+        {/* VIP Neon Championship Canvas Dartboard Stage */}
         <div className="relative flex flex-col items-center justify-center overflow-hidden rounded-3xl border border-amber-400/35 bg-[radial-gradient(circle_at_50%_45%,rgba(251,191,36,0.14),rgba(7,12,20,0.96)_68%)] p-4 shadow-[0_24px_60px_rgba(0,0,0,0.62)] sm:p-5">
           {/* Hit-Multiplier Ribbon */}
           <div className="mb-3 flex w-full max-w-md items-center justify-between rounded-full border border-amber-400/30 bg-black/55 px-4 py-1.5 text-[11px]">
@@ -368,160 +1031,17 @@ export function DartsGame() {
                 />
               )}
             </AnimatePresence>
-            <svg
-              viewBox="0 0 360 360"
-              className="h-auto w-full select-none"
-              role="img"
-              aria-label={`VIP Neon Championship Dartboard, ${tier.label} target zone`}
-            >
-              <defs>
-                <radialGradient id="dart-cabinet-rim" cx="50%" cy="50%" r="50%">
-                  <stop offset="80%" stopColor="#090e17" />
-                  <stop offset="94%" stopColor="#1e293b" />
-                  <stop offset="100%" stopColor="#fbbf24" />
-                </radialGradient>
-                <radialGradient id="dart-hit-flash" cx="50%" cy="50%" r="50%">
-                  <stop offset="0%" stopColor={hit && hit > 0 ? '#00e701' : '#ef4444'} stopOpacity="0.85" />
-                  <stop offset="60%" stopColor={hit && hit > 0 ? '#fbbf24' : '#f43f5e'} stopOpacity="0.28" />
-                  <stop offset="100%" stopColor="#000000" stopOpacity="0" />
-                </radialGradient>
-              </defs>
-
-              {/* Outer brushed obsidian-gold championship bezel */}
-              <circle cx="180" cy="180" r="174" fill="url(#dart-cabinet-rim)" stroke="#fbbf24" strokeOpacity="0.65" strokeWidth="2.5" />
-              <circle cx="180" cy="180" r="144" fill="#0b111b" stroke="#fbbf24" strokeOpacity="0.35" strokeWidth="1.5" />
-
-              {/* 20 Crisp Alternating Sectors + Double & Triple Rings */}
-              {DARTBOARD_NUMBERS.map((num, idx) => {
-                const startDeg = -99 + idx * 18
-                const endDeg = startDeg + 18
-                const midRad = (((startDeg + endDeg) / 2) * Math.PI) / 180
-                const isEven = idx % 2 === 0
-                const bedFill = isEven ? '#0f172a' : '#1e293b'
-                const ringFill = isEven ? '#ef4444' : '#00e701'
-                const numX = 180 + Math.cos(midRad) * 159
-                const numY = 180 + Math.sin(midRad) * 159
-
-                return (
-                  <g key={num}>
-                    {/* Main Single Wedge */}
-                    <path
-                      d={sectorPath(180, 180, 26, 140, startDeg, endDeg)}
-                      fill={bedFill}
-                      stroke="#334155"
-                      strokeWidth="0.9"
-                    />
-                    {/* Double Outer Ring */}
-                    <path
-                      d={sectorPath(180, 180, 128, 140, startDeg, endDeg)}
-                      fill={ringFill}
-                      fillOpacity="0.88"
-                      stroke="#090d14"
-                      strokeWidth="0.9"
-                    />
-                    {/* Triple Inner Ring */}
-                    <path
-                      d={sectorPath(180, 180, 76, 88, startDeg, endDeg)}
-                      fill={ringFill}
-                      fillOpacity="0.88"
-                      stroke="#090d14"
-                      strokeWidth="0.9"
-                    />
-                    {/* Sector Championship Number */}
-                    <text
-                      x={numX}
-                      y={numY + 4}
-                      textAnchor="middle"
-                      fill="#fde68a"
-                      fontSize="11"
-                      fontWeight="900"
-                      fontFamily="Inter, system-ui, sans-serif"
-                    >
-                      {num}
-                    </text>
-                  </g>
-                )
-              })}
-
-              {/* Outer Bull & Radiant Gold Bullseye */}
-              <circle cx="180" cy="180" r="26" fill="#065f46" stroke="#fbbf24" strokeWidth="1.6" />
-              <circle cx="180" cy="180" r="13" fill="#ef4444" stroke="#fef08a" strokeWidth="2.2" />
-              <circle cx="180" cy="180" r="4" fill="#fef08a" />
-
-              {/* Glowing Active Difficulty Target Zone Ring */}
-              <circle
-                cx="180"
-                cy="180"
-                r={tier.targetRadius}
-                fill={throwing ? 'rgba(251,191,36,0.1)' : 'rgba(0,231,1,0.06)'}
-                stroke={showImpact && hit && hit > 0 ? '#00e701' : '#fbbf24'}
-                strokeWidth={showImpact ? 4 : 3}
-                strokeDasharray={tier.id === 'expert' ? undefined : '8 5'}
-              />
-
-              {/* Glowing Ring Flash on Impact */}
-              {showImpact && dartCoords && (
-                <motion.g
-                  key={`flash-${throwKey}`}
-                  initial={reducedMotion ? { opacity: 0.7 } : { opacity: 1, scale: 0.45 }}
-                  animate={{ opacity: [0.95, 0.35], scale: [0.6, 1.25] }}
-                  transition={{ duration: 0.45, ease: 'easeOut' }}
-                  style={{ transformOrigin: `${dartCoords.x}px ${dartCoords.y}px` }}
-                >
-                  <circle cx={dartCoords.x} cy={dartCoords.y} r="32" fill="url(#dart-hit-flash)" />
-                  <circle
-                    cx={dartCoords.x}
-                    cy={dartCoords.y}
-                    r="18"
-                    fill="none"
-                    stroke={hit && hit > 0 ? '#00e701' : '#ef4444'}
-                    strokeWidth="2.5"
-                  />
-                </motion.g>
-              )}
-
-              {/* Animated Dart Impact Pin flying in and sticking */}
-              {dartCoords && (throwing || showImpact) && (
-                <motion.g
-                  key={`dart-pin-${throwKey}`}
-                  initial={
-                    reducedMotion
-                      ? { x: dartCoords.x, y: dartCoords.y, scale: 1, opacity: 1 }
-                      : { x: 180, y: 340, scale: 1.75, opacity: 0.25 }
-                  }
-                  animate={
-                    throwing
-                      ? { x: dartCoords.x + 12, y: dartCoords.y + 38, scale: 1.3, opacity: 0.9 }
-                      : { x: dartCoords.x, y: dartCoords.y, scale: 1, opacity: 1 }
-                  }
-                  transition={
-                    reducedMotion
-                      ? { duration: 0 }
-                      : { type: 'spring', stiffness: 460, damping: 24 }
-                  }
-                >
-                  {/* Impact pin shadow */}
-                  <ellipse cx="4" cy="5" rx="6" ry="3" fill="rgba(0,0,0,0.6)" />
-                  {/* Steel tip */}
-                  <circle cx="0" cy="0" r="3.5" fill="#fef08a" stroke="#090d14" strokeWidth="1.2" />
-                  {/* Gold barrel shaft angled outward */}
-                  <line x1="0" y1="0" x2="22" y2="-28" stroke="#fbbf24" strokeWidth="4.2" strokeLinecap="round" />
-                  {/* Neon flights */}
-                  <polygon
-                    points="18,-23 32,-26 28,-38 16,-31"
-                    fill={hit && hit > 0 ? '#00e701' : '#f43f5e'}
-                    stroke="#ffffff"
-                    strokeWidth="1.2"
-                  />
-                  <polygon
-                    points="16,-21 20,-37 31,-35 23,-22"
-                    fill={hit && hit > 0 ? '#22c55e' : '#ef4444'}
-                    stroke="#fef08a"
-                    strokeWidth="1"
-                  />
-                </motion.g>
-              )}
-            </svg>
+            <ChampionshipDartboardCanvas
+              targetRadius={tier.targetRadius}
+              tierId={tier.id}
+              tierLabel={tier.label}
+              throwing={throwing}
+              hit={hit}
+              throwKey={throwKey}
+              dartCoords={dartCoords}
+              reducedMotion={reducedMotion}
+              turboMode={turboMode}
+            />
           </div>
 
           {/* Animated Hit-Multiplier Ribbon Overlay */}
