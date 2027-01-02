@@ -139,7 +139,7 @@ type SlotUniqueEvent = {
   accentHex?: string
 }
 
-export type SlotSpinSpeed = 'normal' | 'turbo' | 'instant'
+export type SlotSpinSpeed = 'normal' | 'turbo' | 'super-turbo' | 'instant'
 
 export interface PixiSlotCabinetHandle {
   spin: (speed?: SlotSpinSpeed, options?: SpinSlotOptions) => void
@@ -151,6 +151,7 @@ export interface PixiSlotCabinetProps {
   templateId?: SlotTemplateId | string
   stake?: number
   spinSpeed?: SlotSpinSpeed
+  onSpinSpeedChange?: (speed: SlotSpinSpeed) => void
   freeSpins?: number
   globalMultiplier?: number
   holdAndWinState?: (HoldAndWinState & { active?: boolean }) | null
@@ -862,11 +863,24 @@ const MECHANIC_CALLOUT_META: Record<
     primaryNum: 0xf97316,
     secondaryNum: 0xfbbf24,
   },
+  'gold-plated-ways': {
+    label: 'GOLD → WILD!',
+    primaryHex: '#34d399',
+    secondaryHex: '#fbbf24',
+    primaryNum: 0x34d399,
+    secondaryNum: 0xfbbf24,
+  },
 }
 
-const speedDurations: Record<SlotSpinSpeed, number> = { normal: 1.75, turbo: 0.72, instant: 0 }
+const speedDurations: Record<SlotSpinSpeed, number> = {
+  normal: 1.75,
+  turbo: 0.72,
+  'super-turbo': 0.2,
+  instant: 0,
+}
 const TEASE_STAGGER_NORMAL = 0.65
 const TEASE_STAGGER_TURBO = 0.18
+const TEASE_STAGGER_SUPER_TURBO = 0.04
 
 function computeTeaseCols(template: SlotTemplate, result: SlotEvaluation): number[] {
   const scatterIds = new Set(
@@ -924,8 +938,9 @@ const MASCOT_CELEBRATE_CALLOUTS: Partial<Record<SlotSignatureMechanic, string>> 
   'roaming-lanterns': 'SPIRIT BLESSING!',
   'sandstorm-chain': 'PHARAOH FURY!',
   'vegas-wheel': 'VEGAS GOLD!',
-  'cluster-jumping-wilds': 'PRISM SYNERGY!',
-  'xbomb-row-shatter': 'VAULT SHATTERED!',
+  'cluster-jumping-wilds': 'WILD JUMPED → 8×!',
+  'xbomb-row-shatter': 'ROW SHATTERED! 46,656 WAYS!',
+  'gold-plated-ways': 'GOLD → WILD! 10× LANTERN!',
 }
 
 const MASCOT_IDLE_SPARKS: ReadonlyArray<{ leftPct: number; bottomPct: number; size: number; delaySec: number; durationSec: number }> =
@@ -955,8 +970,9 @@ const MASCOT_HYPE_CALLOUTS: Partial<Record<SlotSignatureMechanic, readonly strin
   'roaming-lanterns': ['FORTUNE FAVORS US!', 'SPIRITS ALIGNED!', 'GLOW BRIGHT!'],
   'sandstorm-chain': ['FORTUNE FAVORS US!', 'SANDS SHIFTING!', 'VAULT READY!'],
   'vegas-wheel': ["LET'S RIDE!", 'SPIN FOR GOLD!', 'FORTUNE FAVORS US!'],
-  'cluster-jumping-wilds': ['HOP & DOUBLE!', 'PRISM SYNERGY!', 'CRYSTAL CASCADE!'],
-  'xbomb-row-shatter': ['BLOW THE LOCKS!', '46,656 WAYS READY!', 'SHATTER ALL ROWS!'],
+  'cluster-jumping-wilds': ['HOP & DOUBLE!', 'WILD JUMPED → 8×!', 'CRYSTAL CASCADE!'],
+  'xbomb-row-shatter': ['BLOW THE LOCKS!', 'ROW SHATTERED! 46,656 WAYS!', 'SHATTER ALL ROWS!'],
+  'gold-plated-ways': ['GOLD → WILD! 10× LANTERN!', '2,000 WAYS READY!', 'IMPERIAL LANTERN TRAIL!'],
 }
 
 const DEFAULT_MASCOT_HYPE_CALLOUTS: readonly string[] = [
@@ -984,6 +1000,10 @@ function tierForRatio(ratio: number): WinTierId | null {
 
 function computeBeat2Duration(template: SlotTemplate, res: SlotEvaluation, speed: SlotSpinSpeed): number {
   if (speed === 'instant') return 0
+  if (speed === 'super-turbo') {
+    const hasBonusPortal = res.freeSpinsAwarded > 0 || (res.bonusTriggered && res.scatterCount >= 3)
+    return hasBonusPortal ? 0.24 : 0.12
+  }
   const isTurbo = speed === 'turbo'
   const sig = template.signatureMechanic
   const hasBonusPortal = res.freeSpinsAwarded > 0 || (res.bonusTriggered && res.scatterCount >= 3)
@@ -1011,6 +1031,7 @@ function computeBeat2Duration(template: SlotTemplate, res: SlotEvaluation, speed
     Boolean(res.sandstormTriggered) ||
     Boolean(res.mysteryRevealedSymbolId) ||
     (res.chargeMeter?.stage ?? 0) > 0 ||
+    (res.goldWildFlips?.length ?? 0) > 0 ||
     res.collectorTotal > 0 ||
     res.duelMultipliers.length > 0
   if (hasOtherFeature) {
@@ -1021,6 +1042,7 @@ function computeBeat2Duration(template: SlotTemplate, res: SlotEvaluation, speed
 
 function computeBeat3Duration(res: SlotEvaluation, speed: SlotSpinSpeed): number {
   if (speed === 'instant' || res.totalPayout <= 0) return 0
+  if (speed === 'super-turbo') return 0.2
   const multRatio = res.stake > 0 ? res.totalPayout / res.stake : 1
   const normalDur = Math.min(2.6, Math.max(1.1, 1.1 + Math.log2(Math.max(1, multRatio)) * 0.32))
   return speed === 'turbo' ? Math.min(1.2, Math.max(0.55, normalDur * 0.48)) : normalDur
@@ -4808,6 +4830,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
   templateId = 'vault-rush',
   stake = 1,
   spinSpeed = 'normal',
+  onSpinSpeedChange,
   freeSpins = 0,
   globalMultiplier = 1,
   holdAndWinState = null,
@@ -4869,7 +4892,18 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
   const reportedMilestoneKeysRef = useRef<Set<string>>(new Set())
   const prevBonusModeRef = useRef(false)
   const stakeRef = useRef(stake)
+  const [cabinetSpeed, setCabinetSpeed] = useState<SlotSpinSpeed>(spinSpeed)
   const speedRef = useRef<SlotSpinSpeed>(spinSpeed)
+  const selectCabinetSpeed = useCallback(
+    (next: SlotSpinSpeed) => {
+      setCabinetSpeed(next)
+      speedRef.current = next
+      onSpinSpeedChange?.(next)
+      playSound('click')
+      triggerHaptic('tap')
+    },
+    [onSpinSpeedChange],
+  )
   const freeSpinsRef = useRef(freeSpins)
   const globalMultRef = useRef(globalMultiplier)
   const holdAndWinPropRef = useRef<(HoldAndWinState & { active?: boolean }) | null>(holdAndWinState)
@@ -5430,7 +5464,10 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
   useEffect(() => { onWinCountUpRef.current = onWinCountUp }, [onWinCountUp])
   useEffect(() => { onMilestoneWinRef.current = onMilestoneWin }, [onMilestoneWin])
   useEffect(() => { stakeRef.current = stake }, [stake])
-  useEffect(() => { speedRef.current = spinSpeed }, [spinSpeed])
+  useEffect(() => {
+    setCabinetSpeed(spinSpeed)
+    speedRef.current = spinSpeed
+  }, [spinSpeed])
   useEffect(() => { freeSpinsRef.current = freeSpins }, [freeSpins])
   useEffect(() => { globalMultRef.current = globalMultiplier }, [globalMultiplier])
   useEffect(() => { holdAndWinPropRef.current = holdAndWinState }, [holdAndWinState])
@@ -5490,7 +5527,14 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     isReplay = false,
   ) => {
     const teaseCols = computeTeaseCols(template, result)
-    const teaseStep = speed === 'instant' ? 0 : speed === 'turbo' ? TEASE_STAGGER_TURBO : TEASE_STAGGER_NORMAL
+    const teaseStep =
+      speed === 'instant'
+        ? 0
+        : speed === 'super-turbo'
+          ? TEASE_STAGGER_SUPER_TURBO
+          : speed === 'turbo'
+            ? TEASE_STAGGER_TURBO
+            : TEASE_STAGGER_NORMAL
     const anticipationExtra = teaseCols.length * teaseStep
     spinRef.current = {
       result,
@@ -6769,8 +6813,9 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
     }
 
     const spawnRadialSparks = (cx: number, cy: number, count: number, colorA: number, colorB: number) => {
-      for (let i = 0; i < count; i += 1) {
-        const angle = (Math.PI * 2 * i) / count + ((i % 3) - 1) * 0.14
+      const scaledCount = Math.max(2, Math.round(count * perfProfileRef.current.particleScale))
+      for (let i = 0; i < scaledCount; i += 1) {
+        const angle = (Math.PI * 2 * i) / scaledCount + ((i % 3) - 1) * 0.14
         const spd = 65 + (i % 4) * 34
         const g = new Graphics()
         const r = 2 + (i % 3) * 0.9
@@ -6942,11 +6987,30 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
 
     const spawnCascadeShatterBurst = (cells: Array<[number, number]>, heights: number[]) => {
       const seen = new Set<string>()
+      const pScale = perfProfileRef.current.particleScale
       const isCandy = template.id === 'gummy-drops'
-      const isForge = template.id === 'forge-anvil'
+      const isForge = template.id === 'forge-anvil' || template.id === 'obsidian-shatter'
       const isMummy = template.id === 'mummy-cascade'
-      const shardPrimary = isCandy ? 0xff66c4 : isForge ? 0xff6b35 : isMummy ? 0xffcf5a : atm.rim
-      const shardSecondary = isCandy ? 0x65e7ff : isForge ? 0xfef08a : isMummy ? 0x55d79b : atm.glow
+      const isJade = template.signatureMechanic === 'gold-plated-ways'
+      const shardPrimary = isJade
+        ? 0xffd43b
+        : isCandy
+          ? 0xff66c4
+          : isForge
+            ? 0xff6b35
+            : isMummy
+              ? 0xffcf5a
+              : atm.rim
+      const shardSecondary = isJade
+        ? 0x34d399
+        : isCandy
+          ? 0x65e7ff
+          : isForge
+            ? 0xfef08a
+            : isMummy
+              ? 0x55d79b
+              : atm.glow
+      const shardCount = Math.max(4, Math.round(12 * pScale))
 
       for (const [col, row] of cells) {
         const key = `${col}:${row}`
@@ -6992,9 +7056,9 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           isRing: true,
         })
 
-        // Crisp angular flying outward crystal shards (12 shards per clearing cell)
-        for (let i = 0; i < 12; i += 1) {
-          const angle = (Math.PI * 2 * i) / 12 + deterministicUnit(col * 17 + row * 31 + i * 7) * 0.32
+        // Crisp angular flying outward crystal shards (scaled by perf.particleScale)
+        for (let i = 0; i < shardCount; i += 1) {
+          const angle = (Math.PI * 2 * i) / shardCount + deterministicUnit(col * 17 + row * 31 + i * 7) * 0.32
           const spd = 104 + (i % 4) * 44
           const shard = new Graphics()
           const sSize = 3.8 + (i % 3) * 1.5
@@ -7015,6 +7079,102 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         }
 
         spawnRadialSparks(cx, cy, 10, shardPrimary, shardSecondary)
+      }
+    }
+
+    /** Steel-row shatter debris & expanding molten shockwave ring for obsidian-shatter unlocks (scaled by perf.particleScale). */
+    const spawnRowUnlockShatterBurst = (rowIndex: number) => {
+      const pScale = perfProfileRef.current.particleScale
+      const winX = frameX + pad
+      const winW = frameW - pad * 2
+      const ry = frameY + pad + rowIndex * (cellH + gap) + cellH * 0.5
+      const centerX = winX + winW * 0.5
+
+      const shockRing = new Graphics()
+      shockRing.ellipse(0, 0, Math.max(36, winW * 0.16), Math.max(14, cellH * 0.42))
+      shockRing.stroke({ color: 0xf97316, width: 4.0, alpha: 0.96 })
+      shockRing.ellipse(0, 0, Math.max(22, winW * 0.09), Math.max(9, cellH * 0.25))
+      shockRing.stroke({ color: 0xfef08a, width: 2.2, alpha: 0.94 })
+      shockRing.position.set(centerX, ry)
+      particles.addChild(shockRing)
+      pushBurstParticle({
+        gfx: shockRing,
+        vx: 0,
+        vy: 0,
+        life: 0,
+        maxLife: 0.36,
+        gravity: 0,
+        isRing: true,
+      })
+
+      const debrisCount = Math.max(6, Math.round(22 * pScale))
+      for (let i = 0; i < debrisCount; i += 1) {
+        const u = (i + 0.5) / debrisCount
+        const px = winX + u * winW
+        const shard = new Graphics()
+        const wShard = 5 + (i % 3) * 2.4
+        const hShard = 3.2 + (i % 2) * 2
+        shard.poly([-wShard, -hShard * 0.6, wShard * 0.7, -hShard, wShard, hShard * 0.7, -wShard * 0.6, hShard])
+        shard.fill({ color: i % 3 === 0 ? 0xf97316 : i % 2 === 0 ? 0x94a3b8 : 0xfbbf24, alpha: 0.98 })
+        shard.stroke({ color: 0xfffbeb, width: 0.9, alpha: 0.85 })
+        shard.position.set(px, ry)
+        particles.addChild(shard)
+        const dir = u < 0.5 ? -1 : 1
+        pushBurstParticle({
+          gfx: shard,
+          vx: dir * (70 + (i % 5) * 32) + (deterministicUnit(i * 19 + rowIndex * 7) - 0.5) * 80,
+          vy: -(95 + (i % 4) * 38),
+          life: 0,
+          maxLife: 0.48 + (i % 4) * 0.08,
+          gravity: 420,
+          rotSpeed: dir * (10 + (i % 4) * 4),
+        })
+      }
+    }
+
+    /** Golden lotus shockwave + emerald-gold shard burst when a Gold-Plated tile flips into a Wild on jade-qipao-ways. */
+    const spawnGoldWildFlipBurst = (cells: Array<[number, number]>, heights: number[]) => {
+      const pScale = perfProfileRef.current.particleScale
+      const shardsPerCell = Math.max(4, Math.round(14 * pScale))
+      for (const [col, row] of cells) {
+        const { cx, cy, dynH } = getCellCenter(col, row, heights)
+        const lotusRing = new Graphics()
+        const baseR = Math.min(cellW, dynH) * 0.30
+        lotusRing.circle(0, 0, baseR)
+        lotusRing.stroke({ color: 0xffd43b, width: 3.8, alpha: 0.98 })
+        lotusRing.circle(0, 0, baseR * 0.62)
+        lotusRing.stroke({ color: 0x34d399, width: 2.2, alpha: 0.94 })
+        lotusRing.position.set(cx, cy)
+        particles.addChild(lotusRing)
+        pushBurstParticle({
+          gfx: lotusRing,
+          vx: 0,
+          vy: 0,
+          life: 0,
+          maxLife: 0.36,
+          gravity: 0,
+          isRing: true,
+        })
+
+        for (let i = 0; i < shardsPerCell; i += 1) {
+          const angle = (Math.PI * 2 * i) / shardsPerCell + deterministicUnit(col * 23 + row * 17 + i * 11) * 0.25
+          const spd = 88 + (i % 4) * 36
+          const g = new Graphics()
+          const sz = 3.4 + (i % 3) * 1.4
+          g.poly([0, -sz * 1.4, sz * 0.8, 0, 0, sz * 1.1, -sz * 0.8, 0])
+          g.fill({ color: i % 3 === 0 ? 0xfffbeb : i % 2 === 0 ? 0xffd43b : 0x34d399, alpha: 0.98 })
+          g.position.set(cx, cy)
+          particles.addChild(g)
+          pushBurstParticle({
+            gfx: g,
+            vx: Math.cos(angle) * spd,
+            vy: Math.sin(angle) * spd - 44,
+            life: 0,
+            maxLife: 0.44 + (i % 3) * 0.08,
+            gravity: 250,
+            rotSpeed: (i % 2 === 0 ? 1 : -1) * (10 + (i % 3) * 3),
+          })
+        }
       }
     }
 
@@ -7362,6 +7522,21 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             extraLaunched += 1
           }
         }
+        if (result.goldWildFlips && result.goldWildFlips.length > 0 && result.lanternTrail) {
+          const firstFlip = result.goldWildFlips[0]
+          const { cx, cy } = getCellCenter(firstFlip.col, firstFlip.row, heights)
+          spawnWingedOrb(
+            cx,
+            cy,
+            result.lanternTrail.currentMultiplier,
+            0x34d399,
+            extraLaunched * stagger,
+            speed === 'turbo' || speed === 'super-turbo' ? 0.34 : 0.56,
+            extraLaunched,
+          )
+          spawnRadialSparks(cx, cy, 10, 0xffd43b, 0x34d399)
+          extraLaunched += 1
+        }
         if (result.duelMultipliers && result.duelMultipliers.length > 0 && result.totalPayout > 0) {
           for (const dm of result.duelMultipliers) {
             const { cx, cy } = getCellCenter(dm.column, Math.floor((heights[dm.column] ?? template.rows) / 2), heights)
@@ -7509,7 +7684,79 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         }
 
         if (anchors.length >= 2) {
-          const ribbonColor = ribbonColors[winIdx % ribbonColors.length]
+          const isGoldWays = template.signatureMechanic === 'gold-plated-ways'
+          const isClusterMech =
+            template.signatureMechanic === 'cluster-jumping-wilds' || template.mechanicFamily === 'tumble'
+          const ribbonColor = isGoldWays
+            ? (winIdx % 2 === 0 ? 0xffd43b : 0x34d399)
+            : ribbonColors[winIdx % ribbonColors.length]
+
+          // For 7x7 Prism Pop clusters & tumble clusters: draw crackling glowing Bezier plasma web connecting adjacent winning cells!
+          if (isClusterMech && win.cells.length >= 4) {
+            const uniquePts = new Map<string, { col: number; row: number; cx: number; cy: number }>()
+            for (const [c, r] of win.cells) {
+              const key = `${c}:${r}`
+              if (!uniquePts.has(key)) {
+                const pt = getCellCenter(c, r, heights)
+                uniquePts.set(key, { col: c, row: r, cx: pt.cx, cy: pt.cy })
+              }
+            }
+            const drawnEdges = new Set<string>()
+            for (const pt of uniquePts.values()) {
+              for (const [dc, dr] of [[1, 0], [0, 1]] as const) {
+                const neighbor = uniquePts.get(`${pt.col + dc}:${pt.row + dr}`)
+                if (!neighbor) continue
+                const edgeKey = `${pt.col}:${pt.row}->${neighbor.col}:${neighbor.row}`
+                if (drawnEdges.has(edgeKey)) continue
+                drawnEdges.add(edgeKey)
+                const bend = Math.sin(pulseTime * 11 + pt.col * 2.1 + pt.row * 1.7) * 6.5
+                const mx = (pt.cx + neighbor.cx) * 0.5 + (dr === 1 ? bend : 0)
+                const my = (pt.cy + neighbor.cy) * 0.5 + (dc === 1 ? bend : 0)
+                winLineOverlay.moveTo(pt.cx, pt.cy)
+                winLineOverlay.quadraticCurveTo(mx, my, neighbor.cx, neighbor.cy)
+                winLineOverlay.stroke({
+                  color: ribbonColor,
+                  width: 6.8 + pulse * 2.4,
+                  alpha: (0.28 + pulse * 0.16) * alphaScale,
+                  cap: 'round',
+                })
+                winLineOverlay.moveTo(pt.cx, pt.cy)
+                winLineOverlay.quadraticCurveTo(mx, my, neighbor.cx, neighbor.cy)
+                winLineOverlay.stroke({
+                  color: 0xfffef0,
+                  width: 1.9,
+                  alpha: (0.86 + pulse * 0.12) * alphaScale,
+                  cap: 'round',
+                })
+              }
+            }
+          }
+
+          // For 2,000-Ways gold-plated-ways & Megaways multi-row columns: draw branching Bezier plasma arcs to every winning cell in each column!
+          if (orderedCols.length >= 2) {
+            for (let cIdx = 0; cIdx < orderedCols.length - 1; cIdx += 1) {
+              const fromPts = byCol.get(orderedCols[cIdx]) ?? []
+              const toPts = byCol.get(orderedCols[cIdx + 1]) ?? []
+              if (fromPts.length > 1 || toPts.length > 1) {
+                for (let a = 0; a < Math.min(3, fromPts.length); a += 1) {
+                  for (let b = 0; b < Math.min(3, toPts.length); b += 1) {
+                    const pa = fromPts[a]
+                    const pb = toPts[b]
+                    const midX = (pa.cx + pb.cx) * 0.5
+                    const midY = (pa.cy + pb.cy) * 0.5 + ((a - b) * 9)
+                    winLineOverlay.moveTo(pa.cx, pa.cy)
+                    winLineOverlay.quadraticCurveTo(midX, midY, pb.cx, pb.cy)
+                    winLineOverlay.stroke({
+                      color: ribbonColor,
+                      width: 3.4 + pulse * 1.1,
+                      alpha: (0.34 + pulse * 0.16) * alphaScale,
+                      cap: 'round',
+                    })
+                  }
+                }
+              }
+            }
+          }
 
           const strokeBezierRibbon = (strokeWidth: number, color: number, alpha: number) => {
             winLineOverlay.moveTo(anchors[0].cx, anchors[0].cy)
@@ -7533,6 +7780,32 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           strokeBezierRibbon(9 + pulse * 3 + lockRimStrength * 3, ribbonColor, 0.16 + pulse * 0.14 + lockRimStrength * 0.22)
           strokeBezierRibbon(4.2 + lockRimStrength * 1.4, ribbonColor, 0.56 + pulse * 0.25)
           strokeBezierRibbon(1.9 + lockRimStrength * 0.8, 0xffffff, 0.85 + pulse * 0.14)
+
+          // Crackling neon plasma arc flicker along focused Bezier payline/ways chain
+          if (isFocused && !reducedMotionRef.current) {
+            for (let i = 0; i < anchors.length - 1; i += 1) {
+              const a = anchors[i]
+              const b = anchors[i + 1]
+              const subSegs = 4
+              winLineOverlay.moveTo(a.cx, a.cy)
+              for (let s = 1; s < subSegs; s += 1) {
+                const frac = s / subSegs
+                const jag =
+                  Math.sin(pulseTime * 26 + i * 3.7 + s * 5.3 + winIdx * 1.9) * (3.2 + pulse * 2.2)
+                winLineOverlay.lineTo(
+                  a.cx + (b.cx - a.cx) * frac,
+                  a.cy + (b.cy - a.cy) * frac + jag,
+                )
+              }
+              winLineOverlay.lineTo(b.cx, b.cy)
+              winLineOverlay.stroke({
+                color: isGoldWays ? 0xfff3bf : ribbonColor,
+                width: 1.5,
+                alpha: 0.68 * alphaScale,
+                cap: 'round',
+              })
+            }
+          }
 
           // 1-2 bright animated traveling energy comets (luminous white-gold core + 4 tapering trail dots)
           if (!reducedMotionRef.current) {
@@ -8902,6 +9175,8 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         result?.mysteryRevealedSymbolId ?? '',
         result?.jumpingWilds?.map((w) => `${w.col}:${w.row}:${w.multiplier}`).join(',') ?? '',
         result?.unlockedRows ?? '',
+        result?.goldPlatedCells?.map(([c, r]) => `${c}:${r}`).join(',') ?? '',
+        result?.lanternTrail?.currentMultiplier ?? '',
       ].join('|')
 
       const rebuildCards = nextKey !== lastSignatureKey
@@ -8963,6 +9238,69 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
               const rowWrap = new Container()
               rowWrap.addChild(lockBar, lockTxt)
               signatureCards.addChild(rowWrap)
+            }
+          }
+        }
+
+        // Jade Qipao Ways: render subtle Imperial Lantern Trail badge on Gold-Plated middle reel cells
+        if (sig === 'gold-plated-ways' && result?.goldPlatedCells?.length) {
+          for (const [gc, gr] of result.goldPlatedCells) {
+            const dynH = getColumnCellHeight(gc, heights)
+            const gx = frameX + pad + gc * (cellW + gap)
+            const gy = frameY + pad + gr * (dynH + gap)
+            const tag = new Text({
+              text: 'GOLD',
+              style: new TextStyle({
+                fontFamily: '"Arial Black", Arial, sans-serif',
+                fontSize: 7.5,
+                fontWeight: '900',
+                fill: 0x1a0e00,
+                letterSpacing: 0.6,
+              }),
+            })
+            tag.anchor.set(0.5)
+            tag.position.set(gx + cellW - 18, gy + 9)
+            signatureCards.addChild(tag)
+          }
+        }
+      }
+
+      // 0. GOLD-PLATED SHIMMERING BORDER FRAMES & SPECULAR SHEEN (Jade Qipao Ways)
+      if (sig === 'gold-plated-ways' && result?.goldPlatedCells?.length) {
+        for (const [gc, gr] of result.goldPlatedCells) {
+          const dynH = getColumnCellHeight(gc, heights)
+          const gx = frameX + pad + gc * (cellW + gap)
+          const gy = frameY + pad + gr * (dynH + gap)
+          // Ornate glowing gold-plated outer & inner border frame
+          signatureGfx.roundRect(gx + 1, gy + 1, cellW - 2, dynH - 2, 10)
+          signatureGfx.fill({ color: 0xffd43b, alpha: 0.14 + pulse * 0.08 })
+          signatureGfx.stroke({ color: 0xffd43b, width: 2.6 + pulse * 0.8, alpha: 0.86 + pulse * 0.14 })
+          signatureGfx.roundRect(gx + 3.5, gy + 3.5, cellW - 7, dynH - 7, 8)
+          signatureGfx.stroke({ color: 0xfff3bf, width: 1.1, alpha: 0.62 + pulse * 0.25 })
+          // Top-right gold stamp pill
+          signatureGfx.roundRect(gx + cellW - 33, gy + 3, 30, 12, 5)
+          signatureGfx.fill({ color: 0xffd43b, alpha: 0.96 })
+          // Animated diagonal gold specular sheen sweeping across every Gold-Plated tile
+          if (!reducedMotionRef.current) {
+            const span = cellW + dynH
+            const band = Math.min(cellW, dynH) * 0.28
+            const rawCyc = (clock * 1.1 - gc * 0.19 - gr * 0.13) % 1.9
+            const cyc = rawCyc < 0 ? rawCyc + 1.9 : rawCyc
+            if (cyc < 0.82) {
+              const u = cyc / 0.82
+              const env = Math.sin(u * Math.PI)
+              const cPos = -band * 0.5 + u * (span + band)
+              drawClippedDiagonalGleam(
+                signatureGfx,
+                gx + 3,
+                gy + 3,
+                cellW - 6,
+                dynH - 6,
+                cPos - band * 0.5,
+                cPos + band * 0.5,
+                0xfff3bf,
+                0.22 * env,
+              )
             }
           }
         }
@@ -10434,13 +10772,14 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         const anticipationSet = new Set(active.teaseCols)
         const scatterIds = new Set(template.symbols.filter((s) => s.kind === 'scatter').map((s) => s.id))
         const multiplierIds = new Set(template.symbols.filter((s) => s.kind === 'multiplier').map((s) => s.id))
-        const isTurboSpin = active.speed === 'turbo'
-        const kickStagger = isTurboSpin ? 0.016 : 0.032
-        const kickDur = isTurboSpin ? 0.048 : 0.075
-        const accelDur = isTurboSpin ? 0.055 : 0.095
-        const decelDur = isTurboSpin ? 0.075 : 0.135
-        const colStagger = isTurboSpin ? 0.040 : 0.090
-        const baseStopAt = isTurboSpin ? 0.34 : 0.72
+        const isSuperTurboSpin = active.speed === 'super-turbo'
+        const isTurboSpin = active.speed === 'turbo' || isSuperTurboSpin
+        const kickStagger = isSuperTurboSpin ? 0.005 : isTurboSpin ? 0.016 : 0.032
+        const kickDur = isSuperTurboSpin ? 0.016 : isTurboSpin ? 0.048 : 0.075
+        const accelDur = isSuperTurboSpin ? 0.018 : isTurboSpin ? 0.055 : 0.095
+        const decelDur = isSuperTurboSpin ? 0.025 : isTurboSpin ? 0.075 : 0.135
+        const colStagger = isSuperTurboSpin ? 0.018 : isTurboSpin ? 0.040 : 0.090
+        const baseStopAt = isSuperTurboSpin ? 0.08 : isTurboSpin ? 0.34 : 0.72
         let allStopped = true
         let primaryAnticipationCol = -1
         const activeAnticipationCols: number[] = []
@@ -10523,7 +10862,11 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             active.speed === 'instant' || active.slammed
               ? 0
               : active.teaseCols.filter((c) => c <= column).length *
-                (isTurboSpin ? TEASE_STAGGER_TURBO : TEASE_STAGGER_NORMAL)
+                (isSuperTurboSpin
+                  ? TEASE_STAGGER_SUPER_TURBO
+                  : isTurboSpin
+                    ? TEASE_STAGGER_TURBO
+                    : TEASE_STAGGER_NORMAL)
           const scheduledStopAt = active.speed === 'instant' ? 0 : baseStopAt + column * colStagger + extraWait
           const wasStopped = active.stopped[column]
           if (!wasStopped && active.elapsed >= scheduledStopAt) {
@@ -10613,7 +10956,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
                 columnContainer.position.y = reelTop
               } else {
                 // Phase 3: Real underdamped spring overshoot (+15px past rest -> smooth settle to 0px over 140ms)
-                const settleDur = isTurboSpin ? 0.115 : 0.14
+                const settleDur = isSuperTurboSpin ? 0.055 : isTurboSpin ? 0.115 : 0.14
                 const u = Math.min(1, Math.max(0, (active.elapsed - stopAt) / settleDur))
                 if (u < 1) {
                   const overshootPx = isStepperSlot ? 17 : 15
@@ -10958,7 +11301,8 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
 
         const cascades = active.result.cascades
         const runCascadePhysics = allStopped && cascades.length > 0 && active.speed !== 'instant'
-        const turboScale = active.speed === 'turbo' ? 0.65 : 1.0
+        const turboScale =
+          active.speed === 'super-turbo' ? 0.34 : active.speed === 'turbo' ? 0.65 : 1.0
         // Part 4: 2-Stage Cascade Shatter (Stage 1 highlight + 90ms white-hot flash -> Stage 2 outward crystal shatter & column-staggered gravity refill)
         const phaseADur = 0.34 * turboScale
         const phaseBDur = 0.30 * turboScale
@@ -11381,10 +11725,11 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
               } else if (tCell < fallDur) {
                 dropRem = Math.max(0, maxDropPx - 0.5 * gravityAccel * tCell * tCell)
               } else {
+                // Staggered spring-overshoot bounce landing (easeOutBack recoil + crisp squash-and-stretch)
                 const bounceU = Math.min(1, (tCell - fallDur) / Math.max(0.02, bounceDur))
-                const bounceArc = Math.sin(bounceU * Math.PI) * (1 - bounceU * 0.42)
-                dropRem = Math.min(12, maxDropPx * 0.12) * bounceArc
-                dropBounceScale.set(key, Math.sin(bounceU * Math.PI * 1.45) * (1 - bounceU))
+                const springOvershoot = (1 - easeOutBack(bounceU, 2.05)) * Math.min(15, maxDropPx * 0.14)
+                dropRem = -springOvershoot
+                dropBounceScale.set(key, Math.sin(bounceU * Math.PI * 1.6) * (1 - bounceU) * 1.15)
               }
               animatedDrops.set(key, dropRem)
             }
@@ -11426,6 +11771,22 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             if (phaseU >= 0.62 && !active.cascadeBurstPlayed.has(activeStepIdx)) {
               active.cascadeBurstPlayed.add(activeStepIdx)
               spawnCascadeShatterBurst(step.winningCells, heights)
+              if (template.signatureMechanic === 'xbomb-row-shatter') {
+                const detRow = active.result.xbombDetonations?.[activeStepIdx]?.shatteredRow
+                const targetRow =
+                  detRow ?? Math.min((template.maxRows ?? 6) - 1, (template.minRows ?? 3) + activeStepIdx)
+                if (targetRow >= (template.minRows ?? 3) && targetRow < (active.result.unlockedRows ?? 6)) {
+                  spawnRowUnlockShatterBurst(targetRow)
+                }
+              }
+              if (template.signatureMechanic === 'gold-plated-ways' && active.result.goldWildFlips?.length) {
+                const stepFlips = active.result.goldWildFlips
+                  .filter((f) => f.step === activeStepIdx + 1)
+                  .map((f) => [f.col, f.row] as [number, number])
+                if (stepFlips.length > 0) {
+                  spawnGoldWildFlipBurst(stepFlips, heights)
+                }
+              }
               if (step.stepPayout > 0 && step.winningCells.length > 0) {
                 const mid = step.winningCells[Math.floor(step.winningCells.length / 2)]
                 const pt = getCellCenter(mid[0], mid[1], heights)
@@ -12084,18 +12445,77 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
       : mascotRigState
   const isMascotWinMood =
     mascotLiveMood === 'celebrate' || mascotLiveMood === 'win' || mascotLiveMood === 'overdrive'
-  const mascotBubbleText =
-    mascotHypeCallout ??
-    (isMascotWinMood
-      ? getMascotCelebrateCallout(template.signatureMechanic)
-      : mascotRigState === 'tease'
-        ? 'SCATTER TEASE!'
-        : mascotRigState === 'near-miss'
-          ? 'SO CLOSE!'
-          : null)
+  const mascotBubbleText = (() => {
+    if (mascotHypeCallout) return mascotHypeCallout
+    if (mascotRigState === 'tease') return '2 SCATTERS! ONE MORE!'
+    if (mascotRigState === 'near-miss') return 'SO CLOSE!'
+    if (isMascotWinMood) {
+      const sig = template.signatureMechanic
+      if (sig === 'xbomb-row-shatter') {
+        const ways = Math.max(729, hudTelemetry.waysToWin)
+        return ways >= 46656
+          ? 'ROW SHATTERED! 46,656 WAYS!'
+          : `ROW SHATTERED! ${ways.toLocaleString()} WAYS!`
+      }
+      if (sig === 'gold-plated-ways') {
+        const trailPeak = Math.max(isBonusMode ? 2 : 1, hudTelemetry.cascadeMult)
+        return trailPeak >= 10
+          ? 'GOLD → WILD! 10× LANTERN!'
+          : `GOLD → WILD! ${Math.max(2, trailPeak)}× LANTERN!`
+      }
+      if (sig === 'cluster-jumping-wilds') {
+        const jumpPeak = Math.max(2, hudTelemetry.cascadeMult, globalMultiplier)
+        return `WILD JUMPED → ${jumpPeak}×!`
+      }
+      return getMascotCelebrateCallout(sig)
+    }
+    return null
+  })()
 
   const renderLeftWingMechanicTower = () => {
     const sig = template.signatureMechanic
+
+    if (sig === 'gold-plated-ways') {
+      const ladder = isBonusMode ? [2, 4, 6, 10] : [1, 2, 3, 5]
+      const currentTrail = Math.max(ladder[0], hudTelemetry.cascadeMult)
+      return (
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-emerald-200">
+            <span>LANTERN TRAIL</span>
+            <span className="rounded bg-amber-400/25 px-1.5 py-0.5 text-amber-200 tabular-nums">
+              {currentTrail}×
+            </span>
+          </div>
+          <div className="grid grid-cols-4 gap-1 text-center">
+            {ladder.map((stepVal) => {
+              const lit = currentTrail >= stepVal
+              return (
+                <div
+                  key={stepVal}
+                  className="rounded-md border px-1 py-1 text-[10px] font-black tabular-nums transition-all"
+                  style={{
+                    borderColor: lit ? '#fbbf24' : 'rgba(52,211,153,0.22)',
+                    background: lit
+                      ? 'linear-gradient(180deg, rgba(251,191,36,0.34), rgba(16,185,129,0.26))'
+                      : 'rgba(4,15,11,0.72)',
+                    color: lit ? '#fef3c7' : '#64748b',
+                    boxShadow: lit ? '0 0 10px rgba(251,191,36,0.35)' : 'none',
+                  }}
+                >
+                  {stepVal}×
+                </div>
+              )
+            })}
+          </div>
+          <div className="rounded-lg border border-emerald-400/25 bg-slate-950/65 px-2 py-1 text-center">
+            <div className="text-[8.5px] font-bold uppercase text-emerald-200/90">
+              {isBonusMode ? 'REEL 3 · 100% GOLD' : '4-5-5-5-4 · 2,000 WAYS'}
+            </div>
+            <div className="text-[10px] font-black text-amber-300">GOLD → WILD FLIP</div>
+          </div>
+        </div>
+      )
+    }
 
     if (sig === 'cluster-jumping-wilds') {
       const peakPrism = Math.max(1, globalMultiplier)
@@ -12586,11 +13006,15 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
   return (
     <div
       ref={cabinetRootRef}
+      data-slot-cabinet-root="true"
+      data-spin-speed={cabinetSpeed}
       onPointerMove={handleCabinetPointerMove}
       onPointerLeave={handleCabinetPointerLeave}
       className={[
         'relative w-full overflow-hidden select-none',
-        cinemaMode ? 'min-h-[320px] md:min-h-[340px]' : 'min-h-[340px]',
+        cinemaMode
+          ? 'min-h-[320px] md:min-h-[340px] [@media(max-height:500px)_and_(orientation:landscape)]:min-h-[220px] [@media(max-height:500px)_and_(orientation:landscape)]:h-[calc(100dvh-52px)]'
+          : 'min-h-[340px]',
         className ?? '',
       ].join(' ')}
       style={{
@@ -12598,7 +13022,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
         boxShadow: isBonusMode ? `inset 0 0 64px ${accentHex}55` : undefined,
       }}
     >
-      {/* Inline scoped keyframes for hero mascot idle breathing & bonus radiance */}
+      {/* Inline scoped keyframes for hero mascot idle breathing, bonus radiance & compact landscape phone layout */}
       <style>{`
         @keyframes gampoMascotFloat {
           0%, 100% { transform: translateY(0px); }
@@ -12625,6 +13049,28 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
           26% { transform: scale(1.02) translateY(0px); opacity: 1; }
           80% { transform: scale(1) translateY(0px); opacity: 1; }
           100% { transform: scale(0.96) translateY(-6px); opacity: 0; }
+        }
+        [data-landscape-spin-btn="true"] {
+          display: none;
+        }
+        @media (max-height: 500px) and (orientation: landscape) {
+          [data-slot-cabinet-root="true"] {
+            min-height: 220px !important;
+            max-height: 100dvh;
+          }
+          [data-mobile-top-pill="true"] {
+            top: 2px !important;
+            padding-left: 4px;
+            padding-right: 4px;
+          }
+          [data-cabinet-speed-strip="true"] {
+            bottom: 4px !important;
+            left: 8px !important;
+            transform: none !important;
+          }
+          [data-landscape-spin-btn="true"] {
+            display: inline-flex !important;
+          }
         }
       `}</style>
 
@@ -13091,6 +13537,81 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             </div>
           </div>
         </div>
+      )}
+
+      {/* COMPACT 3-SPEED CONTROL STRIP (Normal / Turbo / Super Turbo 0.2s) — Out-of-flow floating pill */}
+      {cinemaMode && !celebration && (
+        <div
+          data-cabinet-speed-strip="true"
+          role="group"
+          aria-label="Reel spin speed mode"
+          onClick={(e) => e.stopPropagation()}
+          className="pointer-events-auto absolute bottom-2 left-1/2 z-[22] inline-flex -translate-x-1/2 items-center gap-0.5 rounded-full border border-white/15 bg-[#060a14]/88 p-0.5 shadow-[0_6px_22px_rgba(0,0,0,0.65)] backdrop-blur-md"
+        >
+          {(
+            [
+              { id: 'normal', label: 'Normal' },
+              { id: 'turbo', label: 'Turbo' },
+              { id: 'super-turbo', label: 'Super Turbo' },
+            ] as const
+          ).map((opt) => {
+            const active =
+              cabinetSpeed === opt.id || (opt.id === 'super-turbo' && cabinetSpeed === 'instant')
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                aria-pressed={active}
+                title={opt.id === 'super-turbo' ? 'Super Turbo (0.2s spin)' : `${opt.label} spin speed`}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  selectCabinetSpeed(opt.id)
+                }}
+                className={`rounded-full px-2 py-0.5 text-[9px] font-black uppercase tracking-[0.08em] transition ${
+                  active
+                    ? 'text-slate-950 shadow-sm'
+                    : 'text-slate-300 hover:bg-white/10 hover:text-white'
+                }`}
+                style={
+                  active
+                    ? {
+                        background:
+                          opt.id === 'super-turbo'
+                            ? 'linear-gradient(135deg, #fde047 0%, #f97316 100%)'
+                            : `linear-gradient(135deg, #fff3bf 0%, ${accentHex} 100%)`,
+                      }
+                    : undefined
+                }
+              >
+                {opt.label}
+              </button>
+            )
+          })}
+        </div>
+      )}
+
+      {/* MOBILE LANDSCAPE PHONE QUICK-SPIN TRIGGER (strictly visible under max-height: 500px & orientation: landscape) */}
+      {cinemaMode && onRequestSpin && !celebration && (
+        <button
+          type="button"
+          data-landscape-spin-btn="true"
+          aria-label={`Spin ${template.title}`}
+          onClick={(e) => {
+            e.stopPropagation()
+            if (spinRef.current) {
+              slamStopInternal()
+            } else {
+              onRequestSpinRef.current?.()
+            }
+          }}
+          className="pointer-events-auto absolute bottom-2 right-2.5 z-[23] items-center justify-center gap-1 rounded-full border-2 border-amber-200 px-3.5 py-2 text-[10.5px] font-black uppercase tracking-[0.14em] text-slate-950 shadow-[0_0_24px_rgba(251,191,36,0.65)] active:scale-95"
+          style={{
+            background: `linear-gradient(135deg, #fef08a 0%, ${accentHex} 100%)`,
+          }}
+        >
+          <Zap className="h-3.5 w-3.5 fill-current" />
+          <span>SPIN</span>
+        </button>
       )}
 
       {/* RIGHT WING (~21% stage width on widescreen): single active mascot mount when isDesktopViewport */}

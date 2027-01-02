@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { motion } from 'framer-motion'
+import { AnimatePresence, motion } from 'framer-motion'
 import { Flame, Gem, Layers, Zap } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { AnimeCutInOverlay, type AnimeCutInPayload } from '../../ui/AnimeCutInOverlay'
@@ -107,11 +107,12 @@ function getStratum(progress: number): StratumLayer {
   return STRATA_LAYERS[0]
 }
 
-const GAUGE_SIZE = 296
-const GAUGE_CENTER = GAUGE_SIZE / 2
-const GAUGE_RADIUS = 116
-const GAUGE_CIRCUMFERENCE = 2 * Math.PI * GAUGE_RADIUS
-const ARC_SPAN = 0.78
+const STRATA_ZONES = [
+  { id: 'crust', label: 'CRUST', pct: 25, bg: 'bg-[#25201f]', accent: 'text-amber-200' },
+  { id: 'obsidian', label: 'OBSIDIAN', pct: 30, bg: 'bg-[#171534]', accent: 'text-violet-200' },
+  { id: 'magma', label: 'MAGMA', pct: 27, bg: 'bg-[#45120b]', accent: 'text-orange-200' },
+  { id: 'diamond', label: 'DIAMOND', pct: 18, bg: 'bg-[#082f49]', accent: 'text-cyan-200' },
+] as const
 
 export function DrillGame() {
   const placeStake = useWalletStore((state) => state.placeStake)
@@ -280,10 +281,9 @@ export function DrillGame() {
 
   const depthProgress = Math.min(1, Math.max(0, depth / Math.max(1, depthTarget)))
   const stratum = useMemo(() => getStratum(depthProgress), [depthProgress])
-  const arcTrackLen = GAUGE_CIRCUMFERENCE * ARC_SPAN
-  const arcFilledLen = arcTrackLen * Math.max(depthProgress, active ? 0.03 : 0)
   const moltenIntensity = Math.min(1, 0.25 + depthProgress * 0.75)
-  const boreTipX = 36 + depthProgress * 488
+  const boreProgressPct = Math.min(96, Math.max(4, Math.round(depthProgress * 100)))
+  const gaugeDeg = Math.round(Math.max(depthProgress, active ? 0.04 : 0) * 280)
 
   const status = useMemo(
     () =>
@@ -362,10 +362,53 @@ export function DrillGame() {
         </div>
 
         <div className="grid gap-4 lg:grid-cols-[1fr_256px]">
-          <section className="overflow-hidden rounded-3xl border border-amber-400/30 bg-[radial-gradient(circle_at_50%_40%,rgba(245,158,11,0.14),transparent_68%),var(--bg-panel)] p-4 shadow-[0_24px_60px_rgba(0,0,0,0.58)]">
-            {/* Responsive SVG Subterranean Strata Shaft (Crust -> Obsidian -> Magma -> Diamond Core) */}
-            <div className="mb-4 overflow-hidden rounded-2xl border border-amber-400/25 bg-[#090c14] p-2">
-              <div className="mb-1.5 flex items-center justify-between px-1 text-[10px] font-black uppercase tracking-widest text-amber-200/90">
+          <section
+            className={`relative overflow-hidden rounded-3xl border bg-[radial-gradient(circle_at_50%_40%,rgba(245,158,11,0.14),transparent_68%),var(--bg-panel)] p-4 shadow-[0_24px_60px_rgba(0,0,0,0.58)] transition-colors duration-300 ${
+              burst
+                ? 'border-rose-500/80'
+                : cashoutFlash
+                  ? 'border-[#00e701]/80'
+                  : pressure >= 0.72 && active
+                    ? 'border-orange-400/75'
+                    : 'border-amber-400/30'
+            }`}
+          >
+            {/* Pressure-Heat Edge Vignette */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 rounded-3xl transition-opacity duration-300"
+              style={{
+                opacity: burst ? 0.9 : cashoutFlash ? 0.75 : active ? Math.min(0.85, pressure * 0.85) : 0,
+                boxShadow: burst
+                  ? 'inset 0 0 72px rgba(239,68,68,0.68)'
+                  : cashoutFlash
+                    ? 'inset 0 0 68px rgba(0,231,1,0.52)'
+                    : `inset 0 0 ${Math.round(32 + pressure * 48)}px ${pressure >= 0.7 ? 'rgba(249,115,22,0.52)' : 'rgba(251,191,36,0.28)'}`,
+              }}
+            />
+
+            {/* Shockwave Flash Ring on Cashout or Seismic Burst */}
+            <AnimatePresence>
+              {(burst || cashoutFlash) && !reducedMotion && (
+                <motion.div
+                  key={burst ? `drill-burst-${roundNonce}` : `drill-cash-${roundNonce}`}
+                  aria-hidden="true"
+                  initial={{ scale: 0.4, opacity: 0.95 }}
+                  animate={{ scale: 2.1, opacity: 0 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.6, ease: 'easeOut' }}
+                  className={`pointer-events-none absolute left-1/2 top-1/2 z-30 h-40 w-40 -translate-x-1/2 -translate-y-1/2 rounded-full border-4 ${
+                    burst
+                      ? 'border-rose-500 shadow-[0_0_40px_rgba(239,68,68,0.85)]'
+                      : 'border-[#00e701] shadow-[0_0_40px_rgba(0,231,1,0.8)]'
+                  }`}
+                />
+              )}
+            </AnimatePresence>
+
+            {/* Layered Subterranean Strata Shaft (Zero-SVG: Crust -> Obsidian -> Magma -> Diamond Core) */}
+            <div className="relative z-10 mb-4 overflow-hidden rounded-2xl border border-amber-400/25 bg-[#090c14] p-2.5">
+              <div className="mb-2 flex items-center justify-between px-1 text-[10px] font-black uppercase tracking-widest text-amber-200/90">
                 <span className="inline-flex items-center gap-1">
                   <Zap className="h-3 w-3 text-cyan-300" /> Subterranean Plasma Bore
                 </span>
@@ -373,271 +416,159 @@ export function DrillGame() {
                   {Math.round(depth)}m / {depthTarget}m
                 </span>
               </div>
-              <svg
-                viewBox="0 0 560 156"
-                className="h-auto w-full select-none"
+
+              <div
                 role="img"
                 aria-label={`Subterranean strata layers from Crust to Diamond Core, currently at ${Math.round(depth)} meters`}
+                className="relative h-24 overflow-hidden rounded-xl border border-white/10"
               >
-                <defs>
-                  <linearGradient id="drill-plasma-beam" x1="0%" y1="0%" x2="100%" y2="0%">
-                    <stop offset="0%" stopColor="#fbbf24" stopOpacity="0.35" />
-                    <stop offset="70%" stopColor="#f97316" stopOpacity="0.9" />
-                    <stop offset="100%" stopColor="#22d3ee" stopOpacity="1" />
-                  </linearGradient>
-                </defs>
-
-                {/* 4 Geological Strata Zones */}
-                {/* Crust: 0% - 25% */}
-                <rect x="0" y="0" width="140" height="156" fill="#231f20" />
-                <path d="M0 32 L140 24 L140 60 L0 68 Z" fill="#2e2824" opacity="0.7" />
-                <path d="M0 112 L140 102 L140 132 L0 140 Z" fill="#1c1917" opacity="0.85" />
-
-                {/* Obsidian: 25% - 55% */}
-                <rect x="140" y="0" width="168" height="156" fill="#161433" />
-                <polygon points="155,16 196,42 178,66 146,44" fill="#312e81" opacity="0.55" />
-                <polygon points="240,104 288,120 264,148 228,132" fill="#4c1d95" opacity="0.45" />
-
-                {/* Magma: 55% - 82% */}
-                <rect x="308" y="0" width="151" height="156" fill="#45120b" />
-                <path d="M308 38 Q360 18 410 42 T459 30 L459 64 Q400 76 308 58 Z" fill="#9a3412" opacity="0.65" />
-                <path d="M308 118 Q365 98 424 124 T459 112 L459 144 L308 144 Z" fill="#ea580c" opacity="0.45" />
-
-                {/* Diamond Core: 82% - 100% */}
-                <rect x="459" y="0" width="101" height="156" fill="#082f49" />
-                <polygon points="484,22 502,38 484,54 466,38" fill="#22d3ee" fillOpacity="0.38" stroke="#67e8f9" strokeWidth="1.2" />
-                <polygon points="528,104 544,122 528,140 512,122" fill="#38bdf8" fillOpacity="0.42" stroke="#bae6fd" strokeWidth="1.2" />
-
-                {/* Stratum boundary lines & labels */}
-                {[
-                  { x: 140, label: 'CRUST', lx: 70, color: '#fde68a' },
-                  { x: 308, label: 'OBSIDIAN', lx: 224, color: '#c4b5fd' },
-                  { x: 459, label: 'MAGMA', lx: 384, color: '#fdba74' },
-                  { x: 560, label: 'DIAMOND', lx: 510, color: '#67e8f9' },
-                ].map((zone) => (
-                  <g key={zone.label}>
-                    {zone.x < 560 && (
-                      <line x1={zone.x} y1="0" x2={zone.x} y2="156" stroke="#ffffff" strokeOpacity="0.14" strokeDasharray="4 4" />
-                    )}
-                    <text
-                      x={zone.lx}
-                      y="18"
-                      textAnchor="middle"
-                      fill={zone.color}
-                      fontSize="9.5"
-                      fontWeight="900"
-                      letterSpacing="0.12em"
-                      fontFamily="Inter, system-ui, sans-serif"
+                {/* 4 Geological Strata Bands */}
+                <div className="flex h-full w-full">
+                  {STRATA_ZONES.map((zone, idx) => (
+                    <div
+                      key={zone.id}
+                      style={{ width: `${zone.pct}%` }}
+                      className={`relative flex h-full flex-col justify-between px-1.5 py-1.5 ${zone.bg} ${
+                        idx < STRATA_ZONES.length - 1 ? 'border-r border-dashed border-white/15' : ''
+                      }`}
                     >
-                      {zone.label}
-                    </text>
-                  </g>
-                ))}
+                      <span className={`truncate text-center text-[9px] font-black tracking-[0.12em] ${zone.accent}`}>
+                        {zone.label}
+                      </span>
+                    </div>
+                  ))}
+                </div>
 
-                {/* Central Bore Tunnel Shaft */}
-                <rect x="20" y="64" width="520" height="32" rx="16" fill="#050810" stroke="#ffffff" strokeOpacity="0.14" strokeWidth="1.5" />
-
-                {/* Excavated Glowing Plasma Bore Trail */}
-                <rect
-                  x="24"
-                  y="70"
-                  width={Math.max(18, boreTipX - 24)}
-                  height="20"
-                  rx="10"
-                  fill={burst ? '#ef4444' : 'url(#drill-plasma-beam)'}
-                />
-
-                {/* Rotary Plasma Drill Head SVG Tip */}
-                <motion.g
-                  animate={
-                    active && !reducedMotion
-                      ? { x: [0, 2.5, -1.5, 2, 0], y: [0, -1.2, 1.2, 0] }
-                      : { x: 0, y: 0 }
-                  }
-                  transition={{ duration: 0.16, repeat: active ? Infinity : 0 }}
-                >
-                  <polygon
-                    points={`${boreTipX - 10},65 ${boreTipX + 22},80 ${boreTipX - 10},95`}
-                    fill={burst ? '#fca5a5' : '#fef08a'}
-                    stroke={burst ? '#ef4444' : '#22d3ee'}
-                    strokeWidth="2.2"
-                  />
-                  {/* Plasma sparks around auger tip */}
-                  {active && !burst && (
-                    <>
-                      <circle cx={boreTipX + 24} cy="72" r="2.8" fill="#67e8f9" />
-                      <circle cx={boreTipX + 27} cy="80" r="3.4" fill="#fef08a" />
-                      <circle cx={boreTipX + 23} cy="89" r="2.4" fill="#fb923c" />
-                    </>
-                  )}
-                </motion.g>
-
-                {/* Depth ruler ticks along bottom */}
-                {[0, 0.25, 0.5, 0.75, 1].map((frac) => (
-                  <text
-                    key={frac}
-                    x={28 + frac * 504}
-                    y="148"
-                    textAnchor="middle"
-                    fill="#94a3b8"
-                    fontSize="9.5"
-                    fontWeight="800"
-                    fontFamily="Inter, system-ui, sans-serif"
+                {/* Central Excavated Plasma Bore Tunnel */}
+                <div className="pointer-events-none absolute inset-x-3 top-1/2 h-7 -translate-y-1/2 overflow-hidden rounded-full border border-white/15 bg-[#050810] p-1 shadow-inner">
+                  <motion.div
+                    className="relative h-full rounded-full"
+                    animate={{ width: `${boreProgressPct}%` }}
+                    transition={{ duration: 0.25, ease: 'easeOut' }}
+                    style={{
+                      background: burst
+                        ? 'linear-gradient(90deg, #991b1b 0%, #ef4444 100%)'
+                        : 'linear-gradient(90deg, rgba(251,191,36,0.55) 0%, #f97316 65%, #22d3ee 100%)',
+                      boxShadow: burst
+                        ? '0 0 18px rgba(239,68,68,0.85)'
+                        : '0 0 18px rgba(34,211,238,0.75)',
+                    }}
                   >
-                    {Math.round(depthTarget * frac)}m
-                  </text>
-                ))}
-              </svg>
+                    {/* Plasma auger tip spark flare */}
+                    <span
+                      className={`absolute -right-1 top-1/2 h-4 w-4 -translate-y-1/2 rotate-45 rounded-xs border ${
+                        burst
+                          ? 'border-rose-200 bg-rose-400 shadow-[0_0_12px_#ef4444]'
+                          : 'border-cyan-100 bg-yellow-200 shadow-[0_0_14px_#22d3ee]'
+                      }`}
+                    />
+                  </motion.div>
+                </div>
+
+                {/* Depth Ruler Footer */}
+                <div className="pointer-events-none absolute inset-x-3 bottom-1 flex items-center justify-between text-[9px] font-extrabold text-slate-400 tabular-nums">
+                  {[0, 0.25, 0.5, 0.75, 1].map((frac) => (
+                    <span key={frac}>{Math.round(depthTarget * frac)}m</span>
+                  ))}
+                </div>
+              </div>
             </div>
 
-            {/* Circular Brass-Gold Plasma Depth Gauge + Rotary Diamond Drill Bit */}
-            <div className="relative mx-auto flex aspect-square w-full max-w-[260px] items-center justify-center">
+            {/* Circular Brass-Gold Plasma Depth Gauge + Rotary Diamond Drill Bit (Zero-SVG) */}
+            <div className="relative z-10 mx-auto flex aspect-square w-full max-w-[262px] items-center justify-center">
               <div
-                className="pointer-events-none absolute inset-6 rounded-full transition-all duration-300"
+                className="pointer-events-none absolute inset-4 rounded-full transition-all duration-300"
                 style={{
                   background: burst
-                    ? 'radial-gradient(circle, rgba(239,68,68,0.48) 0%, rgba(127,29,29,0.22) 52%, transparent 72%)'
+                    ? 'radial-gradient(circle, rgba(239,68,68,0.5) 0%, rgba(127,29,29,0.22) 52%, transparent 72%)'
                     : cashoutFlash
-                      ? 'radial-gradient(circle, rgba(52,211,153,0.42) 0%, rgba(16,185,129,0.16) 55%, transparent 74%)'
-                      : `radial-gradient(circle, rgba(34,211,238,${0.14 + moltenIntensity * 0.22}) 0%, rgba(245,158,11,${0.12 + moltenIntensity * 0.2}) 50%, transparent 72%)`,
+                      ? 'radial-gradient(circle, rgba(0,231,1,0.44) 0%, rgba(16,185,129,0.16) 55%, transparent 74%)'
+                      : `radial-gradient(circle, rgba(34,211,238,${0.16 + moltenIntensity * 0.24}) 0%, rgba(245,158,11,${0.14 + moltenIntensity * 0.22}) 50%, transparent 72%)`,
                 }}
               />
 
-              <svg
-                viewBox={`0 0 ${GAUGE_SIZE} ${GAUGE_SIZE}`}
-                className="h-auto w-full overflow-visible"
+              {/* Outer Brushed Brass & Conic Plasma Arc Ring */}
+              <div
                 aria-label="Deep-core plasma depth gauge"
+                className="relative flex h-[242px] w-[242px] items-center justify-center rounded-full border-[3px] border-amber-400/70 bg-[#0b0f17]/95 p-2.5 shadow-[0_0_32px_rgba(0,0,0,0.72),inset_0_0_24px_rgba(251,191,36,0.12)]"
               >
-                <defs>
-                  <linearGradient id="drill-brass-ring" x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop offset="0%" stopColor="#fde68a" />
-                    <stop offset="45%" stopColor="#d97706" />
-                    <stop offset="100%" stopColor="#78350f" />
-                  </linearGradient>
-                  <linearGradient id="drill-molten-arc" x1="0%" y1="100%" x2="100%" y2="0%">
-                    <stop offset="0%" stopColor="#fbbf24" />
-                    <stop offset="55%" stopColor="#f97316" />
-                    <stop offset="100%" stopColor={burst ? '#ef4444' : '#22d3ee'} />
-                  </linearGradient>
-                </defs>
-
-                <circle
-                  cx={GAUGE_CENTER}
-                  cy={GAUGE_CENTER}
-                  r={138}
-                  fill="#0b0f17"
-                  fillOpacity={0.88}
-                  stroke="url(#drill-brass-ring)"
-                  strokeWidth={3}
+                {/* Live Conic Depth Progress Arc */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-2.5 rounded-full transition-all duration-200"
+                  style={{
+                    background: `conic-gradient(from 220deg, ${
+                      burst ? '#ef4444' : cashoutFlash ? '#00e701' : '#fbbf24, #f97316, #22d3ee'
+                    } ${gaugeDeg}deg, rgba(30,41,59,0.75) ${gaugeDeg}deg 280deg, transparent 280deg)`,
+                    WebkitMask: 'radial-gradient(farthest-side, transparent calc(100% - 11px), #000 calc(100% - 10px))',
+                    mask: 'radial-gradient(farthest-side, transparent calc(100% - 11px), #000 calc(100% - 10px))',
+                  }}
                 />
 
-                <motion.g
-                  style={{ transformOrigin: `${GAUGE_CENTER}px ${GAUGE_CENTER}px` }}
-                  animate={active && !reducedMotion ? { rotate: [0, 360] } : { rotate: 0 }}
+                {/* Rotating Dashed Plasma Telemetry Ring */}
+                <motion.div
+                  aria-hidden="true"
+                  animate={active && !reducedMotion ? { rotate: 360 } : { rotate: 0 }}
                   transition={
                     active && !reducedMotion
-                      ? { duration: Math.max(2.0, 6.4 - pressure * 4), repeat: Infinity, ease: 'linear' }
+                      ? { duration: Math.max(1.8, 5.8 - pressure * 3.8), repeat: Infinity, ease: 'linear' }
                       : { duration: 0.4 }
                   }
+                  className="pointer-events-none absolute inset-6 rounded-full border-2 border-dashed"
+                  style={{ borderColor: `${stratum.accentHex}70` }}
+                />
+
+                {/* Glowing Rotary Diamond Drill Bit with Vibration */}
+                <motion.div
+                  className="pointer-events-none relative z-10 flex items-center justify-center pb-5"
+                  animate={
+                    active && !reducedMotion
+                      ? {
+                          y: [0, 4, -1.5, 4.5, 0],
+                          x: [0, -2, 2, -1.5, 0],
+                          rotate: [-3.5, 3.5, -2.5, 2.5, -3.5],
+                        }
+                      : burst && !reducedMotion
+                        ? { x: [-6, 6, -4, 4, 0], rotate: [-9, 9, -4, 0] }
+                        : { y: 0, x: 0, rotate: 0 }
+                  }
+                  transition={
+                    active && !reducedMotion
+                      ? { duration: Math.max(0.16, 0.42 - pressure * 0.24), repeat: Infinity, ease: 'easeInOut' }
+                      : { duration: 0.35 }
+                  }
                 >
-                  <circle
-                    cx={GAUGE_CENTER}
-                    cy={GAUGE_CENTER}
-                    r={129}
-                    fill="none"
-                    stroke={stratum.accentHex}
-                    strokeOpacity={0.5}
-                    strokeWidth={2}
-                    strokeDasharray="6 10"
-                  />
-                </motion.g>
-
-                {Array.from({ length: 21 }, (_, idx) => {
-                  const angleDeg = 130 + (idx / 20) * 280
-                  const rad = (angleDeg * Math.PI) / 180
-                  const inner = idx % 5 === 0 ? 96 : 101
-                  const outer = 106
-                  return (
-                    <line
-                      key={idx}
-                      x1={GAUGE_CENTER + Math.cos(rad) * inner}
-                      y1={GAUGE_CENTER + Math.sin(rad) * inner}
-                      x2={GAUGE_CENTER + Math.cos(rad) * outer}
-                      y2={GAUGE_CENTER + Math.sin(rad) * outer}
-                      stroke={idx / 20 <= depthProgress ? stratum.accentHex : '#475569'}
-                      strokeWidth={idx % 5 === 0 ? 2 : 1}
-                      strokeLinecap="round"
+                  {!drillArtFallback ? (
+                    <img
+                      src="/assets/games/drill/drill-bit.webp"
+                      alt="Deep-core rotary diamond drill bit"
+                      onError={() => setDrillArtFallback(true)}
+                      className="h-36 w-auto object-contain drop-shadow-[0_0_24px_rgba(34,211,238,0.6)]"
+                      draggable={false}
                     />
-                  )
-                })}
+                  ) : (
+                    <div className="flex flex-col items-center">
+                      <span className="h-6 w-10 rounded-t-md border-2 border-amber-200 bg-gradient-to-b from-amber-400 to-amber-700" />
+                      <span
+                        className="h-24 w-14 bg-gradient-to-b from-cyan-300 via-slate-700 to-cyan-400 shadow-[0_0_20px_rgba(34,211,238,0.7)]"
+                        style={{ clipPath: 'polygon(0 0, 100% 0, 50% 100%)' }}
+                      />
+                    </div>
+                  )}
+                </motion.div>
 
-                <circle
-                  cx={GAUGE_CENTER}
-                  cy={GAUGE_CENTER}
-                  r={GAUGE_RADIUS}
-                  fill="none"
-                  stroke="#1e293b"
-                  strokeWidth={12}
-                  strokeLinecap="round"
-                  strokeDasharray={`${arcTrackLen} ${GAUGE_CIRCUMFERENCE}`}
-                  transform={`rotate(130 ${GAUGE_CENTER} ${GAUGE_CENTER})`}
-                />
-
-                <circle
-                  cx={GAUGE_CENTER}
-                  cy={GAUGE_CENTER}
-                  r={GAUGE_RADIUS}
-                  fill="none"
-                  stroke={burst ? '#ef4444' : cashoutFlash ? '#34d399' : 'url(#drill-molten-arc)'}
-                  strokeWidth={12}
-                  strokeLinecap="round"
-                  strokeDasharray={`${arcFilledLen} ${GAUGE_CIRCUMFERENCE}`}
-                  transform={`rotate(130 ${GAUGE_CENTER} ${GAUGE_CENTER})`}
-                  style={{ transition: 'stroke-dasharray 280ms ease-out' }}
-                />
-              </svg>
-
-              {/* Glowing Rotary Diamond Drill Bit with Vibration */}
-              <motion.div
-                className="pointer-events-none absolute inset-0 flex items-center justify-center pb-3"
-                animate={
-                  active && !reducedMotion
-                    ? {
-                        y: [0, 4, -1.5, 4.5, 0],
-                        x: [0, -2, 2, -1.5, 0],
-                        rotate: [-3.5, 3.5, -2.5, 2.5, -3.5],
-                      }
-                    : burst && !reducedMotion
-                      ? { x: [-6, 6, -4, 4, 0], rotate: [-9, 9, -4, 0] }
-                      : { y: 0, x: 0, rotate: 0 }
-                }
-                transition={
-                  active && !reducedMotion
-                    ? { duration: Math.max(0.16, 0.42 - pressure * 0.24), repeat: Infinity, ease: 'easeInOut' }
-                    : { duration: 0.35 }
-                }
-              >
-                {!drillArtFallback ? (
-                  <img
-                    src="/assets/games/drill/drill-bit.webp"
-                    alt="Deep-core rotary diamond drill bit"
-                    onError={() => setDrillArtFallback(true)}
-                    className="h-44 w-auto object-contain drop-shadow-[0_0_24px_rgba(34,211,238,0.55)]"
-                    draggable={false}
-                  />
-                ) : (
-                  <svg viewBox="0 0 100 140" className="h-auto w-full max-w-[96px] select-none" aria-hidden="true">
-                    <rect x="34" y="8" width="32" height="26" rx="5" fill="#d97706" stroke="#fef08a" strokeWidth="2" />
-                    <polygon points="26,34 74,34 50,132" fill="#0f172a" stroke="#22d3ee" strokeWidth="2.8" />
-                    <path d="M31 54 L69 44 M35 76 L65 66 M40 98 L60 90" stroke="#fbbf24" strokeWidth="3.5" strokeLinecap="round" />
-                  </svg>
-                )}
-              </motion.div>
-
-              <div className="absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full border border-amber-300/40 bg-[#080d16]/95 px-3.5 py-1 text-center shadow-lg">
-                <span className="text-xs font-black tabular-nums text-amber-200">{Math.round(depth)}m</span>
-                <span className="mx-1 text-[10px] text-slate-500">/</span>
-                <span className="text-[11px] font-semibold tabular-nums text-slate-400">{depthTarget}m</span>
+                {/* High-Contrast Multiplier & Depth Callout Pill */}
+                <div className="absolute -bottom-1 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border-2 border-amber-300/70 bg-[#080d16]/95 px-4 py-1 text-center shadow-[0_8px_24px_rgba(0,0,0,0.75)]">
+                  <span
+                    className={`text-sm font-black tabular-nums ${
+                      burst ? 'text-rose-400' : cashoutFlash ? 'text-[#00e701]' : 'text-amber-200'
+                    }`}
+                  >
+                    {burst ? 'COLLAPSE' : formatMultiplier(multiplier)}
+                  </span>
+                  <span className="text-[10px] text-slate-500">·</span>
+                  <span className="text-xs font-extrabold tabular-nums text-cyan-200">{Math.round(depth)}m</span>
+                </div>
               </div>
             </div>
 

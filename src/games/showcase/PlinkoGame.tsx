@@ -27,7 +27,73 @@ import type { BetResult } from '../../core/types'
 
 const RISKS: readonly PlinkoRisk[] = ['low', 'medium', 'high']
 const ROW_OPTIONS: readonly PlinkoRows[] = [8, 9, 10, 11, 12, 13, 14, 15, 16]
-const BALL_BURSTS = [1, 5, 10] as const
+const BALL_BURSTS = [1, 5, 10, 25] as const
+
+// C-major pentatonic frequency ladder (Hz) for crisp pitch-rising marimba peg hits
+const MARIMBA_PENTATONIC_HZ = [
+  523.25, 587.33, 659.25, 783.99, 880.0,
+  1046.5, 1174.66, 1318.51, 1567.98, 1760.0, 2093.0,
+] as const
+
+let plinkoMarimbaCtx: AudioContext | null = null
+
+function playMarimbaPegTone(step: number, pan: number, muted: boolean, volume: number) {
+  if (muted || volume <= 0 || typeof window === 'undefined') return
+  try {
+    const AudioCtor =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+    if (!AudioCtor) return
+    if (!plinkoMarimbaCtx) plinkoMarimbaCtx = new AudioCtor()
+    if (plinkoMarimbaCtx.state === 'suspended') {
+      void plinkoMarimbaCtx.resume().catch(() => {})
+    }
+    const ctx = plinkoMarimbaCtx
+    const now = ctx.currentTime
+    const freq = MARIMBA_PENTATONIC_HZ[Math.max(0, Math.min(MARIMBA_PENTATONIC_HZ.length - 1, step))]
+
+    // Fundamental warm sine + woody 4th-harmonic marimba attack transient
+    const osc = ctx.createOscillator()
+    const overtone = ctx.createOscillator()
+    const gain = ctx.createGain()
+    const overGain = ctx.createGain()
+
+    osc.type = 'sine'
+    osc.frequency.setValueAtTime(freq, now)
+    overtone.type = 'triangle'
+    overtone.frequency.setValueAtTime(freq * 4, now)
+
+    const peak = Math.min(0.11, volume * 0.12)
+    gain.gain.setValueAtTime(0.0001, now)
+    gain.gain.linearRampToValueAtTime(peak, now + 0.004)
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.13)
+
+    overGain.gain.setValueAtTime(peak * 0.28, now)
+    overGain.gain.exponentialRampToValueAtTime(0.0004, now + 0.032)
+
+    if (typeof ctx.createStereoPanner === 'function') {
+      const panner = ctx.createStereoPanner()
+      panner.pan.setValueAtTime(Math.max(-0.7, Math.min(0.7, pan)), now)
+      osc.connect(gain)
+      overtone.connect(overGain)
+      overGain.connect(gain)
+      gain.connect(panner)
+      panner.connect(ctx.destination)
+    } else {
+      osc.connect(gain)
+      overtone.connect(overGain)
+      overGain.connect(gain)
+      gain.connect(ctx.destination)
+    }
+
+    osc.start(now)
+    overtone.start(now)
+    osc.stop(now + 0.14)
+    overtone.stop(now + 0.04)
+  } catch {
+    // Optional WebAudio marimba layer
+  }
+}
 
 type RecentPill = {
   id: string
@@ -113,6 +179,12 @@ export function PlinkoGame() {
   const [lastLanded, setLastLanded] = useState<{ bucket: number; seq: number; multiplier: number } | null>(null)
   const [activePegRow, setActivePegRow] = useState<number | null>(null)
   const [barrageAlert, setBarrageAlert] = useState<string | null>(null)
+  const [burstTelemetry, setBurstTelemetry] = useState<{
+    totalBalls: number
+    landedBalls: number
+    totalStake: number
+    totalReturn: number
+  } | null>(null)
   const [strategyStake, setStrategyStake] = useState(10)
   const [lastOutcome, setLastOutcome] = useState<{ id: number; won: boolean; profit: number } | null>(null)
 
@@ -155,6 +227,8 @@ export function PlinkoGame() {
   const creditReturn = useWalletStore((state) => state.creditReturn)
   const turboMode = useWalletStore((state) => state.turboMode)
   const reducedMotion = useWalletStore((state) => state.reducedMotion)
+  const soundMuted = useWalletStore((state) => state.soundMuted)
+  const volume = useWalletStore((state) => state.volume)
   const oddsMode = oddsModeStore((state) => state.mode)
   const oddsCfg = getOddsModeConfig(oddsMode)
   const effectiveRtpPct = oddsBoostedRtp(97, oddsMode)
@@ -232,17 +306,27 @@ export function PlinkoGame() {
           ctx.restore()
         }
 
-        // Expanding luminous ripple ring
-        const ringR = geom.pegRadius * (1.3 + prog * (isReduced ? 2.6 : 5.4))
+        // Expanding double concentric neon shockwave ripple rings
+        const ringR = geom.pegRadius * (1.35 + prog * (isReduced ? 2.8 : 6.2))
         ctx.save()
-        ctx.globalAlpha = inv * 0.85
+        ctx.globalAlpha = inv * 0.9
         ctx.strokeStyle = prog < 0.35 ? '#ffffff' : palette.ripple
-        ctx.lineWidth = Math.max(1, (2.4 - prog * 1.4))
+        ctx.lineWidth = Math.max(1, 2.5 - prog * 1.45)
         ctx.shadowColor = palette.main
-        ctx.shadowBlur = isReduced ? 4 : 10
+        ctx.shadowBlur = isReduced ? 4 : 12
         ctx.beginPath()
         ctx.arc(px, py, ringR, 0, Math.PI * 2)
         ctx.stroke()
+
+        if (!isReduced && prog > 0.12) {
+          const innerR = geom.pegRadius * (1.0 + (prog - 0.12) * 3.8)
+          ctx.globalAlpha = inv * 0.55
+          ctx.strokeStyle = palette.main
+          ctx.lineWidth = 1.2
+          ctx.beginPath()
+          ctx.arc(px, py, innerR, 0, Math.PI * 2)
+          ctx.stroke()
+        }
         ctx.restore()
       }
 
@@ -385,19 +469,20 @@ export function PlinkoGame() {
         lastHarmonicMsRef.current = now
         const rowCols = row + 3
         const pan = rowCols > 1 ? ((col / (rowCols - 1)) - 0.5) * 0.7 : 0
-        // Crisp pentatonic pitch ladder climbing harmoniously as balls descend deeper rows
+        // Crisp pentatonic pitch-rising marimba ladder climbing harmoniously down rows
         const scaleStep = Math.min(10, Math.round((row / Math.max(1, rows - 1)) * 10))
         const harmonicRate = pentatonicRateForStep(scaleStep)
+        playMarimbaPegTone(scaleStep, pan, soundMuted, volume)
         playSound('minesReveal', {
           step: scaleStep,
           rate: harmonicRate,
           pan,
-          volumeScale: 0.22,
+          volumeScale: 0.16,
         })
       }
 
       // Spawn expanding luminous pin impact ripple ring + bright pin glow
-      if (pinRipplesRef.current.length < 48) {
+      if (pinRipplesRef.current.length < 64) {
         pinRipplesRef.current.push({
           row,
           col,
@@ -416,7 +501,7 @@ export function PlinkoGame() {
         pegRowResetTimerRef.current = null
       }, 280)
     },
-    [rows, startFxLoop, turboMode],
+    [rows, soundMuted, startFxLoop, turboMode, volume],
   )
 
   const launchDrop = useCallback(
@@ -438,11 +523,33 @@ export function PlinkoGame() {
         oddsPayoutMultiplier(m, 0.97, oddsMode),
       )
       const droppedIds: string[] = []
-      const staggerMs = turboMode ? 45 : 95
+      const staggerMs =
+        count >= 25
+          ? turboMode
+            ? 20
+            : 42
+          : turboMode
+            ? 45
+            : 90
       const batch = { remaining: count, stake: totalStake, payout: 0 }
 
       setInFlight((c) => c + count)
-      playSound('chip', { rate: count >= 10 ? 1.18 : count >= 5 ? 1.08 : 1 })
+      setBurstTelemetry((prev) =>
+        inFlight > 0 && prev
+          ? {
+              totalBalls: prev.totalBalls + count,
+              landedBalls: prev.landedBalls,
+              totalStake: round2(prev.totalStake + totalStake),
+              totalReturn: prev.totalReturn,
+            }
+          : {
+              totalBalls: count,
+              landedBalls: 0,
+              totalStake,
+              totalReturn: 0,
+            },
+      )
+      playSound('chip', { rate: count >= 25 ? 1.26 : count >= 10 ? 1.18 : count >= 5 ? 1.08 : 1 })
       triggerHaptic(count > 1 ? 'spinKick' : 'tap')
 
       for (let b = 0; b < count; b += 1) {
@@ -493,7 +600,7 @@ export function PlinkoGame() {
       }
       return droppedIds
     },
-    [balls, oddsMode, placeStake, risk, rows, showAlert, startFxLoop, turboMode],
+    [balls, inFlight, oddsMode, placeStake, risk, rows, showAlert, startFxLoop, turboMode],
   )
 
   const onPlay = useCallback(
@@ -568,6 +675,15 @@ export function PlinkoGame() {
         ...prev,
         [payload.bucket]: (prev[payload.bucket] ?? 0) + 1,
       }))
+      setBurstTelemetry((prev) =>
+        prev
+          ? {
+              ...prev,
+              landedBalls: Math.min(prev.totalBalls, prev.landedBalls + 1),
+              totalReturn: round2(prev.totalReturn + payout),
+            }
+          : null,
+      )
 
       setRecentPills((prev) =>
         [
@@ -710,12 +826,12 @@ export function PlinkoGame() {
         />
       </div>
 
-      {/* Multi-Ball Turbo Rain Selector (1× | 5× | 10×) */}
+      {/* Multi-Ball Rapid Burst Drop (1× | 5× | 10× | 25× cascade) */}
       <div className="relative space-y-2 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/70 p-2.5">
         <div className="flex items-center justify-between text-[11px]">
           <span className="inline-flex items-center gap-1 font-bold text-[var(--text-secondary)]">
             <Zap className="h-3.5 w-3.5 text-amber-300" />
-            <span>Turbo Rain</span>
+            <span>Rapid Burst Cascade</span>
           </span>
           <span
             className={`font-extrabold tabular-nums ${
@@ -726,7 +842,7 @@ export function PlinkoGame() {
           </span>
         </div>
 
-        <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Plinko Turbo Rain burst selector">
+        <div className="grid grid-cols-4 gap-1" role="group" aria-label="Plinko rapid burst cascade selector">
           {BALL_BURSTS.map((count) => {
             const cost = round2(strategyStake * count)
             const affordable = cost <= balance
@@ -754,9 +870,9 @@ export function PlinkoGame() {
           })}
         </div>
 
-        {/* 1-Click Instant Turbo Rain Fire Buttons */}
-        <div className="grid grid-cols-2 gap-1.5">
-          {([5, 10] as const).map((burst) => {
+        {/* 1-Click Instant Rapid Burst Fire Buttons */}
+        <div className="grid grid-cols-3 gap-1">
+          {([5, 10, 25] as const).map((burst) => {
             const stakeNow = readDockStake('plinko', strategyStake)
             const cost = round2(stakeNow * burst)
             const disabled = cost > balance
@@ -769,9 +885,9 @@ export function PlinkoGame() {
                   setBalls(burst)
                   launchDrop(stakeNow, false, burst)
                 }}
-                className="rounded-lg border border-amber-400/35 bg-amber-400/10 py-1.5 text-[10.5px] font-black uppercase tracking-wide text-amber-200 transition hover:border-amber-300/70 hover:bg-amber-400/20 disabled:cursor-not-allowed disabled:opacity-40"
+                className="rounded-lg border border-amber-400/35 bg-amber-400/10 py-1.5 text-[10px] font-black uppercase tracking-wide text-amber-200 transition hover:border-amber-300/70 hover:bg-amber-400/20 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                Drop {burst}× Rain
+                Drop {burst}×
               </button>
             )
           })}
@@ -897,10 +1013,26 @@ export function PlinkoGame() {
               })}
             </div>
 
+            {burstTelemetry && (
+              <span
+                data-plinko-burst-readout="true"
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10.5px] font-black tabular-nums ${
+                  burstTelemetry.totalReturn >= burstTelemetry.totalStake
+                    ? 'border-[#00e701]/50 bg-[#00e701]/14 text-[#86efac]'
+                    : 'border-cyan-400/40 bg-cyan-500/12 text-cyan-200'
+                }`}
+              >
+                <span>
+                  {burstTelemetry.landedBalls}/{burstTelemetry.totalBalls}
+                </span>
+                <span className="opacity-60">·</span>
+                <span>Ret {formatCredits(burstTelemetry.totalReturn)}</span>
+              </span>
+            )}
             {inFlight > 0 && (
               <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/50 bg-amber-400/15 px-2.5 py-0.5 text-amber-200">
                 <Zap className={`h-3 w-3 ${reducedMotion ? '' : 'animate-pulse'}`} />
-                <span>{inFlight} In Flight</span>
+                <span>{inFlight} Live</span>
               </span>
             )}
             <span className="rounded-full border border-white/10 bg-[var(--bg-canvas)]/70 px-2.5 py-0.5 text-[var(--text-muted)]">
@@ -963,37 +1095,47 @@ export function PlinkoGame() {
           )}
         </div>
 
-        {/* Glowing Recent-Bucket Heat-Trail Bar with Live ×N Hit Badges */}
+        {/* Compact Live Bucket Hit-Distribution Mini-Histogram beneath slots */}
         <div
-          aria-label="Bucket heat trail hit counters"
+          data-plinko-histogram="true"
+          aria-label="Live bucket hit distribution mini histogram"
           className="w-full min-w-0 max-w-full rounded-xl border border-[var(--border)] bg-[var(--bg-panel)]/85 px-2.5 py-2"
         >
-          <div className="mb-1.5 flex min-h-[16px] items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
+          <div className="mb-1.5 flex min-h-[16px] flex-wrap items-center justify-between gap-2 text-[10px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
             <span className="inline-flex items-center gap-1">
               <Flame className="h-3 w-3 text-amber-400" />
-              <span>Bucket Heat-Trail</span>
+              <span>Live Bucket Hit-Distribution</span>
             </span>
-            {lastLanded && (
-              <span className="text-amber-200 tabular-nums">
-                Last Hit: Slot #{lastLanded.bucket + 1} · {formatPillMultiplier(lastLanded.multiplier)}
-              </span>
-            )}
+            <div className="flex items-center gap-2 tabular-nums">
+              {burstTelemetry && (
+                <span className="text-emerald-300">
+                  Burst Return: {formatCredits(burstTelemetry.totalReturn)} / {formatCredits(burstTelemetry.totalStake)}
+                </span>
+              )}
+              {lastLanded && (
+                <span className="text-amber-200">
+                  Last: #{lastLanded.bucket + 1} · {formatPillMultiplier(lastLanded.multiplier)}
+                </span>
+              )}
+            </div>
           </div>
 
-          <div className="no-scrollbar flex w-full items-stretch gap-1 overflow-x-auto pb-0.5">
+          <div className="no-scrollbar flex w-full items-end gap-1 overflow-x-auto pb-0.5">
             {multipliers.map((mult, idx) => {
               const hits = bucketHits[idx] ?? 0
               const heatColor = plinkoHeatHex(idx, multipliers.length)
               const isLatest = lastLanded?.bucket === idx
               const isHot = hits >= 2 && hits >= maxBucketHit * 0.65
-              const heatPct = totalBucketDrops > 0 ? Math.min(100, Math.round((hits / maxBucketHit) * 100)) : 0
+              const barPct = totalBucketDrops > 0 ? Math.max(hits > 0 ? 12 : 4, Math.round((hits / maxBucketHit) * 100)) : 4
+              const sharePct = totalBucketDrops > 0 ? Math.round((hits / totalBucketDrops) * 100) : 0
 
               return (
                 <div
                   key={`heat-slot-${rows}-${idx}`}
-                  className={`relative flex min-w-[36px] flex-1 flex-col items-center justify-between rounded-lg border px-1 py-1 text-center transition-all duration-200 ${
+                  title={`Slot #${idx + 1} (${formatPillMultiplier(mult)}): ${hits} hits (${sharePct}%)`}
+                  className={`relative flex min-w-[34px] flex-1 flex-col items-center justify-end rounded-lg border px-1 py-1 text-center transition-all duration-200 ${
                     isLatest
-                      ? 'scale-[1.04] border-white/80 bg-white/12'
+                      ? 'scale-[1.03] border-white/80 bg-white/12'
                       : isHot
                         ? 'border-amber-400/55 bg-amber-500/12'
                         : 'border-white/10 bg-[var(--bg-canvas)]/75'
@@ -1004,15 +1146,28 @@ export function PlinkoGame() {
                       : undefined
                   }
                 >
+                  {/* Vertical Animated Neon Histogram Bar */}
+                  <div className="mb-1 flex h-8 w-full items-end justify-center rounded bg-black/35 px-1 pt-1">
+                    <span
+                      className="block w-full rounded-t transition-[height] duration-300"
+                      style={{
+                        height: `${barPct}%`,
+                        backgroundColor: heatColor,
+                        boxShadow: hits > 0 ? `0 0 8px ${heatColor}88` : undefined,
+                        opacity: hits > 0 ? 0.95 : 0.2,
+                      }}
+                    />
+                  </div>
+
                   <span
-                    className="text-[10px] font-black leading-none tabular-nums"
+                    className="text-[9.5px] font-black leading-none tabular-nums"
                     style={{ color: heatColor }}
                   >
                     {formatPillMultiplier(mult)}
                   </span>
 
                   <span
-                    className={`mt-1 inline-flex min-w-[22px] items-center justify-center rounded-full px-1 py-0.5 text-[9px] font-black leading-none tabular-nums ${
+                    className={`mt-1 inline-flex min-w-[22px] items-center justify-center rounded-full px-1 py-0.5 text-[8.5px] font-black leading-none tabular-nums ${
                       hits >= 3
                         ? 'bg-amber-400 text-slate-950 shadow-[0_0_8px_rgba(251,191,36,0.65)]'
                         : hits > 0
@@ -1021,17 +1176,6 @@ export function PlinkoGame() {
                     }`}
                   >
                     ×{hits}
-                  </span>
-
-                  {/* Subtle Bottom Thermal Fill Bar */}
-                  <span className="mt-1 block h-1 w-full overflow-hidden rounded-full bg-black/40">
-                    <span
-                      className="block h-full rounded-full transition-[width] duration-300"
-                      style={{
-                        width: `${heatPct}%`,
-                        backgroundColor: heatColor,
-                      }}
-                    />
                   </span>
                 </div>
               )

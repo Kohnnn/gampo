@@ -101,10 +101,6 @@ function resolvePressureZone(p: number): PressureZoneMeta {
 const BURST_FLOOR: Record<PumpMode, number> = { Easy: 0.86, Medium: 0.74, Hard: 0.62, Expert: 0.5 }
 const MULTIPLIER_SCALE: Record<PumpMode, number> = { Easy: 4.4, Medium: 5.5, Hard: 7.2, Expert: 9.5 }
 
-const GAUGE_R = 128
-const GAUGE_CIRC = 2 * Math.PI * GAUGE_R
-const ARC_RATIO = 0.78
-
 function makeResult(
   stake: number,
   payout: number,
@@ -294,9 +290,8 @@ export function PumpGame() {
     return Math.min(99, Math.max(1, Math.round((hazardOverlap / remainingSpan) * 100)))
   }, [clampedPressure, mode, oddsMode])
 
-  const arcTotal = GAUGE_CIRC * ARC_RATIO
-  const arcFilled = arcTotal * Math.max(clampedPressure, active ? 0.04 : 0)
-  const balloonRadius = burst ? 86 : 44 + clampedPressure * 46
+  const psiArcDeg = Math.round(Math.max(clampedPressure, active ? 0.04 : 0) * 280)
+  const sphereDiameter = burst ? 166 : Math.round(108 + clampedPressure * 68)
 
   const status = useMemo(
     () =>
@@ -492,7 +487,39 @@ export function PumpGame() {
               })}
             </div>
 
-            {/* Responsive Glowing Radial SVG Reactor Balloon & Pressure Gauge */}
+            {/* Escalating Pressure-Heat Edge Vignette + Cashout/Burst Shockwave */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 rounded-3xl transition-all duration-300"
+              style={{
+                boxShadow: burst
+                  ? 'inset 0 0 82px rgba(239,68,68,0.72)'
+                  : cashoutFlash
+                    ? 'inset 0 0 76px rgba(0,231,1,0.55)'
+                    : active
+                      ? `inset 0 0 ${Math.round(28 + clampedPressure * 54)}px ${pressureZone.accentHex}58`
+                      : 'none',
+              }}
+            />
+            <AnimatePresence>
+              {(burst || cashoutFlash) && !reducedMotion && (
+                <motion.div
+                  key={burst ? `pump-burst-wave-${roundNonce}` : `pump-cash-wave-${roundNonce}`}
+                  aria-hidden="true"
+                  initial={{ scale: 0.45, opacity: 0.95 }}
+                  animate={{ scale: 2.15, opacity: 0 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.58, ease: 'easeOut' }}
+                  className={`pointer-events-none absolute left-1/2 top-1/2 z-30 h-44 w-44 -translate-x-1/2 -translate-y-1/2 rounded-full border-4 ${
+                    burst
+                      ? 'border-rose-500 shadow-[0_0_42px_rgba(239,68,68,0.85)]'
+                      : 'border-[#00e701] shadow-[0_0_42px_rgba(0,231,1,0.85)]'
+                  }`}
+                />
+              )}
+            </AnimatePresence>
+
+            {/* Zero-SVG Neon Plasma Reactor Sphere & Precision PSI Arc */}
             <motion.div
               animate={
                 isOverdriveShake
@@ -518,163 +545,83 @@ export function PumpGame() {
                     }
                   : { duration: 0.15 }
               }
-              className="relative z-10 mx-auto flex w-full max-w-[330px] items-center justify-center"
+              className="relative z-10 mx-auto flex h-[284px] w-full max-w-[300px] flex-col items-center justify-center"
             >
-              <svg
-                viewBox="0 0 360 320"
-                className="h-auto w-full select-none"
+              <div
                 role="img"
                 aria-label={`Neon reactor pressure gauge at ${Math.round(clampedPressure * 100)} percent, ${formatMultiplier(multiplier)}`}
+                className="relative flex h-[256px] w-[256px] items-center justify-center rounded-full border-2 border-amber-400/35 bg-[#070d16]/95 shadow-[0_0_36px_rgba(0,0,0,0.75)]"
               >
-                <defs>
-                  <radialGradient id="pump-balloon-core" cx="38%" cy="32%" r="65%">
-                    <stop offset="0%" stopColor={burst ? '#fecaca' : collectedBadge ? '#bbf7d0' : pressureZone.coreStopA} />
-                    <stop offset="55%" stopColor={burst ? '#ef4444' : collectedBadge ? '#00e701' : pressureZone.accentHex} />
-                    <stop offset="100%" stopColor={burst ? '#450a0a' : collectedBadge ? '#064e3b' : pressureZone.coreStopB} />
-                  </radialGradient>
-                  <linearGradient id="pump-arc-grad" x1="0%" y1="100%" x2="100%" y2="0%">
-                    <stop offset="0%" stopColor="#00e701" />
-                    <stop offset="48%" stopColor="#fbbf24" />
-                    <stop offset="82%" stopColor="#f97316" />
-                    <stop offset="100%" stopColor="#ef4444" />
-                  </linearGradient>
-                </defs>
-
-                {/* Outer brushed gold reactor bezel */}
-                <circle cx="180" cy="160" r="144" fill="#070d16" fillOpacity="0.92" stroke="#fbbf24" strokeOpacity="0.28" strokeWidth="2.5" />
-
-                {/* 28 precision PSI radial tick marks */}
-                {Array.from({ length: 29 }, (_, idx) => {
-                  const deg = 130 + (idx / 28) * 280
-                  const rad = (deg * Math.PI) / 180
-                  const isMajor = idx % 7 === 0
-                  const r1 = isMajor ? 111 : 115
-                  const r2 = 121
-                  const lit = idx / 28 <= clampedPressure
-                  return (
-                    <line
-                      key={idx}
-                      x1={180 + Math.cos(rad) * r1}
-                      y1={160 + Math.sin(rad) * r1}
-                      x2={180 + Math.cos(rad) * r2}
-                      y2={160 + Math.sin(rad) * r2}
-                      stroke={lit ? (burst ? '#ef4444' : pressureZone.accentHex) : '#334155'}
-                      strokeWidth={isMajor ? 2.4 : 1.3}
-                      strokeLinecap="round"
-                    />
-                  )
-                })}
-
-                {/* Gauge background track */}
-                <circle
-                  cx="180"
-                  cy="160"
-                  r={GAUGE_R}
-                  fill="none"
-                  stroke="#1e293b"
-                  strokeWidth="12"
-                  strokeLinecap="round"
-                  strokeDasharray={`${arcTotal} ${GAUGE_CIRC}`}
-                  transform="rotate(130 180 160)"
+                {/* Live Precision Conic PSI Arc */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-2.5 rounded-full transition-all duration-200"
+                  style={{
+                    background: `conic-gradient(from 220deg, ${
+                      burst
+                        ? '#ef4444'
+                        : collectedBadge
+                          ? '#00e701'
+                          : '#00e701, #fbbf24, #f97316, #ef4444'
+                    } ${psiArcDeg}deg, rgba(30,41,59,0.75) ${psiArcDeg}deg 280deg, transparent 280deg)`,
+                    WebkitMask: 'radial-gradient(farthest-side, transparent calc(100% - 11px), #000 calc(100% - 10px))',
+                    mask: 'radial-gradient(farthest-side, transparent calc(100% - 11px), #000 calc(100% - 10px))',
+                  }}
                 />
 
-                {/* Glowing live PSI progress arc */}
-                <circle
-                  cx="180"
-                  cy="160"
-                  r={GAUGE_R}
-                  fill="none"
-                  stroke={burst ? '#ef4444' : collectedBadge ? '#00e701' : 'url(#pump-arc-grad)'}
-                  strokeWidth="12"
-                  strokeLinecap="round"
-                  strokeDasharray={`${arcFilled} ${GAUGE_CIRC}`}
-                  transform="rotate(130 180 160)"
-                  style={{ transition: 'stroke-dasharray 240ms ease-out' }}
-                />
-
-                {/* Reactor Nozzle Pedestal below balloon */}
-                <path d="M164 252 L196 252 L204 274 L156 274 Z" fill="#1e293b" stroke="#fbbf24" strokeOpacity="0.45" strokeWidth="1.8" />
-                <rect x="169" y="242" width="22" height="10" rx="3" fill="#334155" stroke="#94a3b8" strokeWidth="1.2" />
-
-                {/* Expanding Neon Plasma Reactor Balloon OR Shattered Burst Shards */}
+                {/* Expanding Specular Plasma Reactor Sphere OR Shattered Rupture Core */}
                 {!burst ? (
-                  <motion.g
+                  <motion.div
                     animate={
                       active && !reducedMotion
                         ? {
-                            scaleX: [1, 1 + clampedPressure * 0.04, 1 - clampedPressure * 0.03, 1],
-                            scaleY: [1, 1 - clampedPressure * 0.03, 1 + clampedPressure * 0.04, 1],
+                            scaleX: [1, 1 + clampedPressure * 0.045, 1 - clampedPressure * 0.03, 1],
+                            scaleY: [1, 1 - clampedPressure * 0.03, 1 + clampedPressure * 0.045, 1],
                           }
                         : { scaleX: 1, scaleY: 1 }
                     }
                     transition={{ duration: Math.max(0.28, 0.9 - clampedPressure * 0.55), repeat: active ? Infinity : 0 }}
-                    style={{ transformOrigin: '180px 160px' }}
+                    style={{
+                      width: `${sphereDiameter}px`,
+                      height: `${sphereDiameter}px`,
+                      background: collectedBadge
+                        ? 'radial-gradient(circle at 35% 30%, #bbf7d0 0%, #00e701 52%, #064e3b 100%)'
+                        : `radial-gradient(circle at 35% 30%, ${pressureZone.coreStopA} 0%, ${pressureZone.accentHex} 55%, ${pressureZone.coreStopB} 100%)`,
+                      boxShadow: collectedBadge
+                        ? '0 0 38px rgba(0,231,1,0.65), inset 0 4px 14px rgba(255,255,255,0.45)'
+                        : `0 0 ${Math.round(24 + clampedPressure * 34)}px ${pressureZone.accentHex}85, inset 0 4px 14px rgba(255,255,255,0.45)`,
+                    }}
+                    className="relative flex flex-col items-center justify-center rounded-full border-2 border-yellow-100/60 transition-[width,height] duration-200 ease-out"
                   >
-                    <circle
-                      cx="180"
-                      cy="160"
-                      r={balloonRadius + 10}
-                      fill={collectedBadge ? 'rgba(0,231,1,0.18)' : `${pressureZone.accentHex}26`}
+                    {/* Specular glossy highlight */}
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute left-[18%] top-[14%] h-[22%] w-[36%] -rotate-24 rounded-full bg-white/45 blur-[1px]"
                     />
-                    <circle
-                      cx="180"
-                      cy="160"
-                      r={balloonRadius}
-                      fill="url(#pump-balloon-core)"
-                      stroke="#fef9c3"
-                      strokeOpacity="0.65"
-                      strokeWidth="2.4"
-                      style={{ transition: 'r 220ms ease-out' }}
-                    />
-                    {/* Specular plasma reflection */}
-                    <ellipse
-                      cx={180 - balloonRadius * 0.3}
-                      cy={160 - balloonRadius * 0.32}
-                      rx={balloonRadius * 0.24}
-                      ry={balloonRadius * 0.14}
-                      transform={`rotate(-28 ${180 - balloonRadius * 0.3} ${160 - balloonRadius * 0.32})`}
-                      fill="#ffffff"
-                      opacity="0.45"
-                    />
-                  </motion.g>
+                    <span className="relative z-10 text-3xl font-black tracking-tight text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.8)] tabular-nums">
+                      {formatMultiplier(multiplier)}
+                    </span>
+                    <span className="relative z-10 mt-0.5 rounded-full bg-black/45 px-2.5 py-0.5 text-[10px] font-black tracking-[0.12em] text-yellow-200 uppercase tabular-nums">
+                      {Math.round(clampedPressure * 100)}% PSI · {pressureZone.label}
+                    </span>
+                  </motion.div>
                 ) : (
-                  <g>
-                    <circle cx="180" cy="160" r="88" fill="rgba(239,68,68,0.2)" stroke="#f87171" strokeDasharray="8 6" strokeWidth="2.5" />
-                    <path
-                      d="M180 76 L192 126 L244 104 L214 150 L256 176 L206 184 L224 234 L180 198 L136 234 L154 184 L104 176 L146 150 L116 104 L168 126 Z"
-                      fill="#ef4444"
-                      fillOpacity="0.35"
-                      stroke="#fca5a5"
-                      strokeWidth="2"
-                    />
-                  </g>
+                  <div className="relative flex h-[176px] w-[176px] flex-col items-center justify-center rounded-full border-2 border-dashed border-rose-400 bg-[radial-gradient(circle,rgba(239,68,68,0.42)_0%,rgba(69,10,10,0.85)_70%)] shadow-[0_0_42px_rgba(239,68,68,0.7)]">
+                    <span className="text-3xl font-black tracking-wider text-rose-100 drop-shadow-[0_0_12px_rgba(239,68,68,0.9)]">
+                      POP!
+                    </span>
+                    <span className="mt-1 rounded-full bg-black/55 px-2.5 py-0.5 text-[10px] font-black tracking-widest text-rose-200 uppercase tabular-nums">
+                      100% PSI · RUPTURED
+                    </span>
+                  </div>
                 )}
 
-                {/* Center Multiplier & PSI HUD inside balloon */}
-                <text
-                  x="180"
-                  y="156"
-                  textAnchor="middle"
-                  fill={burst ? '#fecaca' : '#ffffff'}
-                  fontSize="30"
-                  fontWeight="900"
-                  fontFamily="Inter, system-ui, sans-serif"
-                >
-                  {burst ? 'POP!' : formatMultiplier(multiplier)}
-                </text>
-                <text
-                  x="180"
-                  y="180"
-                  textAnchor="middle"
-                  fill={burst ? '#fda4af' : '#fef08a'}
-                  fontSize="12"
-                  fontWeight="800"
-                  letterSpacing="0.1em"
-                  fontFamily="Inter, system-ui, sans-serif"
-                >
-                  {Math.round(clampedPressure * 100)}% PSI · {pressureZone.label}
-                </text>
-              </svg>
+                {/* Reactor Nozzle Pedestal Base */}
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -bottom-1 h-4 w-12 rounded-t-md border border-amber-400/50 bg-gradient-to-b from-slate-700 to-slate-900"
+                />
+              </div>
 
               {/* Dramatic Pop Rupture Burst Badge */}
               <AnimatePresence>

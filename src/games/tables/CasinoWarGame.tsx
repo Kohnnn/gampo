@@ -434,12 +434,36 @@ export function CasinoWarGame() {
         </div>
       }
     >
-      {/* Dramatic Emerald / Crimson Dueling Felt Stage */}
-      <div className="relative flex min-h-[490px] w-full flex-col items-center justify-between gap-4 overflow-x-clip overflow-y-hidden rounded-2xl border-2 border-amber-400/35 bg-[linear-gradient(110deg,#062d20_0%,#0b1e24_46%,#18101c_54%,#3b0c19_100%)] p-4 shadow-[inset_0_1px_0_rgba(253,230,138,0.18),0_22px_54px_rgba(0,0,0,0.58)] sm:p-6">
+      {/* Luxury VIP Obsidian-Gold Dueling Felt Stage */}
+      <div className="relative flex min-h-[490px] w-full flex-col items-center justify-between gap-4 overflow-x-clip overflow-y-hidden rounded-2xl border-2 border-amber-400/50 bg-[linear-gradient(110deg,#062d20_0%,#0a1822_46%,#150e1c_54%,#3b0c19_100%)] p-4 shadow-[inset_0_1px_0_rgba(254,240,138,0.32),inset_0_0_48px_rgba(0,0,0,0.55),0_24px_60px_rgba(0,0,0,0.65)] sm:p-6">
+        {/* Luxury Double Obsidian-Gold Inner Table Trim */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-2 rounded-xl border border-amber-300/25"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-emerald-400/60 via-amber-200 to-rose-400/60"
+        />
+        {/* Winning Side Overhead Spotlight Glow */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 transition-opacity duration-300"
+          style={{
+            opacity: playerWinning || dealerWinning || phase === 'tie' ? 1 : 0,
+            background: playerWinning
+              ? 'radial-gradient(ellipse at 26% 52%, rgba(0,231,1,0.22) 0%, rgba(251,191,36,0.1) 42%, transparent 70%)'
+              : dealerWinning
+                ? 'radial-gradient(ellipse at 74% 52%, rgba(244,63,94,0.24) 0%, transparent 66%)'
+                : phase === 'tie'
+                  ? 'radial-gradient(ellipse at 50% 48%, rgba(251,191,36,0.24) 0%, transparent 68%)'
+                  : 'none',
+          }}
+        />
         {/* Center Dueling Gold Divider Seam */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 left-1/2 w-[2px] -translate-x-1/2 bg-gradient-to-b from-transparent via-amber-400/50 to-transparent"
+          className="pointer-events-none absolute inset-y-0 left-1/2 w-[2px] -translate-x-1/2 bg-gradient-to-b from-transparent via-amber-400/55 to-transparent"
         />
 
         {/* Top Row: Compact Live2D Dealer Host (Vance) + Live War Streak Counter + Recent Strip */}
@@ -514,10 +538,23 @@ export function CasinoWarGame() {
         {/* Center 3D Card Showdown */}
         <div className="relative z-10 grid w-full max-w-2xl grid-cols-[1fr_auto_1fr] items-center gap-4 [perspective:1100px] sm:gap-8">
           <div className="flex flex-col items-center gap-3">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/55 bg-emerald-500/15 px-3.5 py-1 text-[11px] font-extrabold uppercase tracking-wider text-emerald-300">
+            <motion.span
+              animate={playerWinning ? { scale: [1, 1.09, 1] } : { scale: 1 }}
+              transition={{ duration: 0.45 }}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1 text-[11px] font-extrabold uppercase tracking-wider transition ${
+                playerWinning
+                  ? 'border-amber-200 bg-gradient-to-r from-emerald-500/30 to-amber-400/25 text-amber-100 shadow-[0_0_22px_rgba(0,231,1,0.5)]'
+                  : 'border-emerald-400/55 bg-emerald-500/15 text-emerald-300'
+              }`}
+            >
               <Shield className="h-3.5 w-3.5" />
               Player
-            </span>
+              {playerWinning && (
+                <span className="ml-1 rounded-full bg-[#00e701] px-1.5 py-0.5 text-[9px] font-black text-[#041407]">
+                  WIN
+                </span>
+              )}
+            </motion.span>
             <CrispWarCard
               key={`player-${roundId}-${cards[0].rank}-${cards[0].suit}`}
               card={cards[0]}
@@ -545,10 +582,23 @@ export function CasinoWarGame() {
           </div>
 
           <div className="flex flex-col items-center gap-3">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/55 bg-rose-500/15 px-3.5 py-1 text-[11px] font-extrabold uppercase tracking-wider text-rose-300">
+            <motion.span
+              animate={dealerWinning ? { scale: [1, 1.09, 1] } : { scale: 1 }}
+              transition={{ duration: 0.45 }}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1 text-[11px] font-extrabold uppercase tracking-wider transition ${
+                dealerWinning
+                  ? 'border-rose-300 bg-rose-500/30 text-rose-100 shadow-[0_0_22px_rgba(244,63,94,0.5)]'
+                  : 'border-rose-400/55 bg-rose-500/15 text-rose-300'
+              }`}
+            >
               <Swords className="h-3.5 w-3.5" />
               Dealer
-            </span>
+              {dealerWinning && (
+                <span className="ml-1 rounded-full bg-rose-400 px-1.5 py-0.5 text-[9px] font-black text-[#1d050a]">
+                  WIN
+                </span>
+              )}
+            </motion.span>
             <CrispWarCard
               key={`dealer-${roundId}-${cards[1].rank}-${cards[1].suit}`}
               card={cards[1]}

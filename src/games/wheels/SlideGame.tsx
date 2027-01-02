@@ -80,6 +80,7 @@ export function SlideGame() {
   const [round, setRound] = useState<ActiveRound | null>(null)
   const [settled, setSettled] = useState<{ won: boolean; multiplier: number } | null>(null)
   const [winStreak, setWinStreak] = useState(0)
+  const [bestStreak, setBestStreak] = useState(0)
   const [shockwaveKey, setShockwaveKey] = useState(0)
   const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [cutIn, setCutIn] = useState<AnimeCutInPayload | null>(null)
@@ -136,7 +137,15 @@ export function SlideGame() {
       }
       setResults((current) => [result, ...current].slice(0, 14))
       setSettled({ won, multiplier: active.sampledMultiplier })
-      setWinStreak((prev) => (won ? prev + 1 : 0))
+      if (won) {
+        setWinStreak((prev) => {
+          const next = prev + 1
+          setBestStreak((best) => Math.max(best, next))
+          return next
+        })
+      } else {
+        setWinStreak(0)
+      }
       setShockwaveKey((k) => k + 1)
       setRound(null)
       playSound('slotWheelLand')
@@ -158,7 +167,7 @@ export function SlideGame() {
         triggerHaptic('bigWin')
       } else {
         playSound(won ? 'win' : 'lose')
-        triggerHaptic(won ? 'win' : 'tap')
+        triggerHaptic(won ? 'win' : 'slamStop')
       }
 
       const resolver = autoResolveRef.current
@@ -303,16 +312,20 @@ export function SlideGame() {
                 <Zap className="h-3 w-3 text-cyan-300" />
                 Neon Slide Stage
               </span>
-              <span
+              <motion.span
+                key={`slide-streak-${winStreak}`}
+                initial={{ scale: 0.86 }}
+                animate={{ scale: 1 }}
                 className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-black tabular-nums ${
                   winStreak > 0
-                    ? 'border-amber-400/70 bg-amber-400/20 text-amber-300 shadow-[0_0_14px_rgba(251,191,36,0.3)]'
+                    ? 'border-amber-400/75 bg-amber-400/20 text-amber-300 shadow-[0_0_16px_rgba(251,191,36,0.34)]'
                     : 'border-white/15 bg-black/35 text-slate-400'
                 }`}
               >
                 <Flame className={`h-3 w-3 ${winStreak > 0 ? 'text-orange-400' : 'text-slate-500'}`} />
                 Streak: {winStreak}
-              </span>
+                {bestStreak > 1 && <span className="text-[10px] opacity-75">· Best {bestStreak}</span>}
+              </motion.span>
             </div>
 
             <div className="inline-flex items-center gap-2 text-xs">
@@ -412,22 +425,33 @@ export function SlideGame() {
             <span className="block h-3.5 w-6 rounded-t-lg border border-amber-200 bg-gradient-to-t from-amber-200 via-amber-400 to-amber-700 shadow-[0_0_20px_rgba(251,191,36,0.9)]" />
           </div>
 
-          {/* Landing Shockwave Ring centered on laser needle */}
+          {/* Dual Concentric Landing Impact Flash Rings centered on laser needle */}
           <AnimatePresence>
             {shockwaveKey > 0 && settled && (
-              <motion.div
-                key={shockwaveKey}
-                initial={{ scale: 0.35, opacity: 0.9 }}
-                animate={{ scale: 2.1, opacity: 0 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.6, ease: 'easeOut' }}
-                aria-hidden="true"
-                className={`pointer-events-none absolute left-1/2 top-1/2 z-20 h-28 w-28 -translate-x-1/2 -translate-y-1/2 rounded-full border-4 ${
-                  settled.won
-                    ? 'border-[#00e701] shadow-[0_0_32px_rgba(0,231,1,0.75)]'
-                    : 'border-rose-500 shadow-[0_0_28px_rgba(244,63,94,0.65)]'
-                }`}
-              />
+              <>
+                <motion.div
+                  key={shockwaveKey}
+                  initial={{ scale: 0.35, opacity: 0.95 }}
+                  animate={{ scale: 2.2, opacity: 0 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.62, ease: 'easeOut' }}
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute left-1/2 top-1/2 z-20 h-28 w-28 -translate-x-1/2 -translate-y-1/2 rounded-full border-4 ${
+                    settled.won
+                      ? 'border-[#00e701] shadow-[0_0_36px_rgba(0,231,1,0.8)]'
+                      : 'border-rose-500 shadow-[0_0_30px_rgba(244,63,94,0.7)]'
+                  }`}
+                />
+                <motion.div
+                  key={`slide-ring-inner-${shockwaveKey}`}
+                  initial={{ scale: 0.55, opacity: 0.85 }}
+                  animate={{ scale: 1.65, opacity: 0 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.44, ease: 'easeOut' }}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-1/2 top-1/2 z-20 h-24 w-24 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-amber-300/85"
+                />
+              </>
             )}
           </AnimatePresence>
 

@@ -5,7 +5,7 @@ import { playSound } from '../core/audio'
 import { useWalletStore } from '../core/walletStore'
 import { PixiLive2DMascot, type PixiLive2DMascotProps } from '../engines/slot/PixiLive2DMascot'
 
-export type TableHostId = 'blackjack' | 'roulette' | 'baccarat' | 'poker' | 'gameshow' | 'vault'
+export type TableHostId = 'blackjack' | 'roulette' | 'baccarat' | 'poker' | 'gameshow' | 'vault' | 'mahjong'
 export type TableHostMood = 'idle' | 'deal' | 'tension' | 'win' | 'bigwin' | 'bust'
 
 export interface Live2DTableHostProps {
@@ -103,6 +103,19 @@ const HOST_PROFILES: Record<TableHostId, HostProfile> = {
     emblem: '◆GC',
     idleHint: 'Tap to hype',
     quips: ['VAULT UNLOCKED!', 'PURE 24K VIRTUAL GC!', 'GOLDEN STREAK!', 'TREASURY OPEN!', 'HIGH-ROLLER ENERGY!'],
+  },
+  mahjong: {
+    name: 'Mei-Ling',
+    title: 'Jade Qipao Host',
+    mascotSrc: '/assets/games/hosts/host-mahjong-idle.webp?v=2160',
+    winPoseSrc: '/assets/games/hosts/host-mahjong-win.webp?v=2160',
+    accentHex: '#34d399',
+    secondaryHex: '#f5cf6b',
+    surfaceBg:
+      'linear-gradient(145deg, rgba(6, 44, 32, 0.95) 0%, rgba(4, 24, 18, 0.97) 58%, rgba(28, 22, 9, 0.95) 100%)',
+    emblem: '發🀄',
+    idleHint: 'Tap to hype',
+    quips: ['TENPAI READY!', 'BIG THREE DRAGONS!', 'TSUMO JACKPOT!', 'PURE JADE SUIT!', 'MACAU VIP PARLOR!'],
   },
 }
 

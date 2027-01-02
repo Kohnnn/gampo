@@ -59,6 +59,7 @@ import {
   type TicketMode,
 } from '../core/sportsbookEngine'
 import {
+  buildInstantSportsbookFeed,
   fetchSportsbookFeed,
   hashFnv1a,
   SPORT_CATEGORIES,
@@ -1739,12 +1740,19 @@ export default function SportsbookPage() {
   const recordSettledTickets = useSportsbookStore((s) => s.recordSettledTickets)
   const clearHistory = useSportsbookStore((s) => s.clearHistory)
 
-  // Live Feed & Simulation State
-  const [feed, setFeed] = useState<SportsbookFeedResult | null>(null)
-  const [loadingFeed, setLoadingFeed] = useState(true)
+  // Instant 0ms Sportsbook Hydration (synchronous Sports + Esports board, zero blank skeletons)
+  const [feed, setFeed] = useState<SportsbookFeedResult>(() => buildInstantSportsbookFeed())
+  const [loadingFeed] = useState(false)
+  const [syncingLiveFeed, setSyncingLiveFeed] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [simTick, setSimTick] = useState(0)
-  const [liveSims, setLiveSims] = useState<Record<string, LiveFixtureSimState>>({})
+  const [liveSims, setLiveSims] = useState<Record<string, LiveFixtureSimState>>(() => {
+    const initial: Record<string, LiveFixtureSimState> = {}
+    for (const fix of feed.fixtures) {
+      initial[fix.id] = createInitialLiveSim(fix)
+    }
+    return initial
+  })
 
   // UI Local State
   const [searchQuery, setSearchQuery] = useState('')
@@ -1791,22 +1799,37 @@ export default function SportsbookPage() {
     setVisibleLimit(INITIAL_VISIBLE_MATCHES)
   }
 
-  // Fetch /api/sportsbook/free-feed
+  // Background live feed sync (/api/sportsbook/free-feed) — smoothly merges live fixtures without blank skeletons
   const loadFeed = useCallback(async (isManualRefresh = false) => {
     if (isManualRefresh) setRefreshing(true)
-    else setLoadingFeed(true)
+    else setSyncingLiveFeed(true)
 
-    const result = await fetchSportsbookFeed()
-    setFeed(result)
-    setLiveSims((prev) => {
-      const next: Record<string, LiveFixtureSimState> = {}
-      for (const fix of result.fixtures) {
-        next[fix.id] = prev[fix.id] ?? createInitialLiveSim(fix)
+    try {
+      const result = await fetchSportsbookFeed()
+      if (result.isLiveFeed && result.fixtures.length > 0) {
+        setFeed(result)
+        setLiveSims((prev) => {
+          const next: Record<string, LiveFixtureSimState> = {}
+          for (const fix of result.fixtures) {
+            next[fix.id] = prev[fix.id] ?? createInitialLiveSim(fix)
+          }
+          return next
+        })
+      } else {
+        setFeed((prev) =>
+          prev.fixtures.length > 0
+            ? {
+                ...prev,
+                generatedAt: result.generatedAt,
+                fallbackReason: result.fallbackReason,
+              }
+            : result,
+        )
       }
-      return next
-    })
-    setLoadingFeed(false)
-    setRefreshing(false)
+    } finally {
+      setSyncingLiveFeed(false)
+      setRefreshing(false)
+    }
   }, [])
 
   useEffect(() => {
@@ -3228,22 +3251,30 @@ export default function SportsbookPage() {
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <span
               className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-black uppercase tracking-wide ${
-                feed?.isLiveFeed
+                feed.isLiveFeed
                   ? 'border-[#00e701]/45 bg-[#00e701]/12 text-[#00e701]'
-                  : 'border-amber-400/40 bg-amber-500/12 text-amber-300'
+                  : 'border-emerald-400/35 bg-emerald-500/10 text-emerald-300'
               }`}
             >
               <span
                 className={`h-2 w-2 rounded-full ${
-                  feed?.isLiveFeed ? 'animate-pulse bg-[#00e701]' : 'bg-amber-400'
+                  feed.isLiveFeed ? 'animate-pulse bg-[#00e701]' : 'bg-emerald-400'
                 }`}
               />
-              {loadingFeed
-                ? 'SYNCING LIVE FEED…'
-                : feed?.isLiveFeed
-                  ? `LIVE FEED · ${feed.realEventCount} REAL MATCHES`
-                  : `SIM FALLBACK · ${fixtures.length} MATCHES`}
+              {feed.isLiveFeed
+                ? `LIVE FEED · ${feed.realEventCount} REAL MATCHES`
+                : `LIVE BOARD · ${fixtures.length} MATCHES`}
             </span>
+
+            {(syncingLiveFeed || refreshing) && (
+              <span
+                data-testid="sportsbook-live-sync-dot"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#00e701]/35 bg-[#00e701]/10 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#00e701]"
+              >
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#00e701]" />
+                LIVE SYNC
+              </span>
+            )}
 
             {feed?.isLiveFeed && (
               <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold text-[var(--text-secondary)]">

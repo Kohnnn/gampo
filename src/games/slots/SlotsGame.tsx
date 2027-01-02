@@ -552,6 +552,12 @@ function mechanicHighlights(sig: SlotSignatureMechanic): Array<{ label: string; 
         { label: 'xBomb Multipliers', detail: 'xBomb Wilds blast adjacent cells and add +1× to the round multiplier.' },
         { label: 'Mystery Stacks', detail: 'Nudging Golden Mystery Stacks reveal high pays, 2×–100× coins, or +2 FS.' },
       ]
+    case 'gold-plated-ways':
+      return [
+        { label: '4-5-5-5-4 · 2,000 Ways', detail: 'Gold-Plated tiles on middle reels 2–4 flip into glowing Wilds when they win.' },
+        { label: 'Imperial Lantern Trail', detail: 'Cascades climb 1× → 2× → 3× → 5× in base play and 2× → 4× → 6× → 10× in Free Spins.' },
+        { label: '100% Gold Reel 3', detail: 'Free Spins gild every tile on Reel 3 into guaranteed Gold-Plated Wild chains up to 25,000×.' },
+      ]
   }
 }
 

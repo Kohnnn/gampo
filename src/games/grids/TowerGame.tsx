@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Coins, Crown, Flame, ShieldAlert, Sparkles } from 'lucide-react'
+import { Coins, Crown, Flame, ShieldAlert, Sparkles, Trophy } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace, AutoStrategyPanel } from '../../ui'
-import { TowerBoard, type TowerFloor, type TowerTileState } from '../../engines/grid'
+import { PixiGridBackdrop, type PixiGridBackdropHandle, type TowerFloor, type TowerTileState } from '../../engines/grid'
 import { nextInt, shuffle } from '../../core/rng'
 import { useWalletStore } from '../../core/walletStore'
 import { useGameSpacebar } from '../../core/useGameSpacebar'
@@ -113,7 +113,115 @@ const MODES: Record<TowerMode, ModeConfig> = {
   },
 }
 
+const CORE_MODES: readonly TowerMode[] = ['easy', 'medium', 'hard', 'expert']
 const MODE_LIST: readonly TowerMode[] = ['easy', 'medium', 'hard', 'expert', 'master']
+
+// Deterministic shattering trap-door stone fragments for hazard trigger FX
+const TRAP_SHATTER_SHARDS = [
+  { tx: -34, ty: -22, rot: -52, w: 12, h: 7 },
+  { tx: 32, ty: -26, rot: 48, w: 11, h: 6 },
+  { tx: -28, ty: 24, rot: -84, w: 10, h: 6 },
+  { tx: 36, ty: 20, rot: 72, w: 13, h: 7 },
+  { tx: 0, ty: -30, rot: 26, w: 9, h: 5 },
+  { tx: -12, ty: 28, rot: -36, w: 10, h: 5 },
+] as const
+
+function TempleGoldRelicSprite({
+  dimmed,
+  reducedMotion,
+}: {
+  dimmed?: boolean
+  reducedMotion?: boolean
+}) {
+  return (
+    <span className="pointer-events-none relative flex h-9 w-9 items-center justify-center select-none sm:h-10 sm:w-10">
+      {!dimmed && (
+        <span
+          aria-hidden="true"
+          className="absolute inset-0 rounded-full bg-[radial-gradient(circle,rgba(255,206,0,0.65)_0%,rgba(245,158,11,0.18)_55%,transparent_75%)] blur-[3px]"
+        />
+      )}
+      <img
+        src="/assets/games/originals/gem-amber.webp"
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        className={`relative z-10 h-full w-full object-contain ${
+          dimmed
+            ? 'opacity-40 saturate-50'
+            : 'drop-shadow-[0_0_16px_rgba(255,206,0,0.92)] brightness-110'
+        }`}
+      />
+      {!dimmed && !reducedMotion && (
+        <motion.span
+          aria-hidden="true"
+          initial={{ x: '-140%', opacity: 0.9 }}
+          animate={{ x: '160%', opacity: 0 }}
+          transition={{ duration: 0.6, ease: 'easeOut' }}
+          className="absolute inset-y-0 left-0 z-20 w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-amber-100/85 to-transparent"
+        />
+      )}
+    </span>
+  )
+}
+
+function TempleTrapShatterTile({
+  detonated,
+  dimmed,
+  reducedMotion,
+}: {
+  detonated?: boolean
+  dimmed?: boolean
+  reducedMotion?: boolean
+}) {
+  return (
+    <span className="pointer-events-none relative flex h-9 w-9 items-center justify-center overflow-visible select-none sm:h-10 sm:w-10">
+      {detonated && !reducedMotion && (
+        <>
+          {/* Splitting trap-door stone slabs */}
+          <motion.span
+            aria-hidden="true"
+            initial={{ x: 0, rotate: 0, opacity: 0.95 }}
+            animate={{ x: -24, rotate: -26, opacity: 0 }}
+            transition={{ duration: 0.45, ease: 'easeOut' }}
+            className="absolute left-0 top-1 h-7 w-4 rounded-sm border border-rose-400/70 bg-gradient-to-b from-slate-600 to-slate-900 shadow-md"
+          />
+          <motion.span
+            aria-hidden="true"
+            initial={{ x: 0, rotate: 0, opacity: 0.95 }}
+            animate={{ x: 24, rotate: 26, opacity: 0 }}
+            transition={{ duration: 0.45, ease: 'easeOut' }}
+            className="absolute right-0 top-1 h-7 w-4 rounded-sm border border-rose-400/70 bg-gradient-to-b from-slate-600 to-slate-900 shadow-md"
+          />
+          {TRAP_SHATTER_SHARDS.map((shard, idx) => (
+            <motion.span
+              key={idx}
+              aria-hidden="true"
+              initial={{ x: 0, y: 0, rotate: 0, opacity: 1, scale: 1 }}
+              animate={{ x: shard.tx, y: shard.ty, rotate: shard.rot, opacity: 0, scale: 0.35 }}
+              transition={{ duration: 0.48, ease: 'easeOut' }}
+              style={{ width: shard.w, height: shard.h }}
+              className="absolute rounded-[2px] border border-amber-300/60 bg-gradient-to-br from-rose-500 to-slate-900 shadow-[0_0_8px_rgba(244,63,94,0.85)]"
+            />
+          ))}
+        </>
+      )}
+      <img
+        src="/assets/games/originals/mines-bomb.webp"
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        className={`relative z-10 h-full w-full object-contain ${
+          detonated
+            ? 'drop-shadow-[0_0_20px_rgba(244,63,94,0.95)]'
+            : dimmed
+              ? 'opacity-40 saturate-50'
+              : 'opacity-80 drop-shadow-[0_0_10px_rgba(244,63,94,0.55)]'
+        }`}
+      />
+    </span>
+  )
+}
 
 // Deterministic 8-ray sparkle burst geometry for safe-tile climb bursts
 const CLIMB_BURST_RAYS = [
@@ -255,9 +363,12 @@ export function TowerGame() {
   const [results, setResults] = useState<BetResult[]>([])
   const [strategyStake, setStrategyStake] = useState(10)
   const [lastOutcome, setLastOutcome] = useState<{ id: number; won: boolean; profit: number } | null>(null)
+  const [climbStreak, setClimbStreak] = useState(0)
+  const [bestClimbStreak, setBestClimbStreak] = useState(0)
   const strategyStakeRef = useRef(10)
   const outcomeSeqRef = useRef(0)
   const strategyStepTimerRef = useRef<number | null>(null)
+  const towerBackdropRef = useRef<PixiGridBackdropHandle>(null)
 
   const handleApplyStrategyStake = useCallback((nextStake: number) => {
     const safe = round2(Math.max(1, nextStake))
@@ -376,6 +487,11 @@ export function TowerGame() {
       meta,
     }
     setResults((current) => [result, ...current].slice(0, 10))
+    setClimbStreak((prev) => {
+      const next = won ? prev + 1 : 0
+      setBestClimbStreak((best) => Math.max(best, next))
+      return next
+    })
     outcomeSeqRef.current += 1
     setLastOutcome({ id: outcomeSeqRef.current, won, profit: net })
     if (won && mult >= getBigWinThreshold('tower')) {
@@ -469,6 +585,14 @@ export function TowerGame() {
     if (!inRound || floorIndex !== activeFloor) return
     const rowHazards = hazards[floorIndex] ?? new Set<number>()
     const hitHazard = rowHazards.has(tileIndex)
+    const nx = 0.24 + ((tileIndex + 0.5) / Math.max(1, config.tiles)) * 0.68
+    const ny = ((TOTAL_FLOORS - 1 - floorIndex) + 0.5) / TOTAL_FLOORS
+    towerBackdropRef.current?.triggerBurst(
+      nx,
+      ny,
+      hitHazard ? '#ed4163' : floorIndex === TOTAL_FLOORS - 1 ? '#ffce00' : '#00e701',
+      hitHazard ? 'bomb' : floorIndex === TOTAL_FLOORS - 1 ? 'win' : 'gem',
+    )
 
     if (hitHazard) {
       setRows((current) =>
@@ -769,7 +893,60 @@ export function TowerGame() {
           </div>
         </div>
 
-        {/* Live Altitude Progress Aura Bar (Visible on Mobile & Desktop) */}
+        {/* Glowing Temple Difficulty Selector (Easy | Medium | Hard | Expert) + Climbing Streak Meter */}
+        <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/25 bg-black/45 px-2.5 py-2">
+          <div
+            role="group"
+            aria-label="Tower difficulty presets"
+            className="grid flex-1 grid-cols-4 gap-1 sm:max-w-[340px]"
+          >
+            {CORE_MODES.map((key) => {
+              const m = MODES[key]
+              const isSel = mode === key
+              return (
+                <button
+                  key={`stage-mode-${key}`}
+                  type="button"
+                  disabled={inRound}
+                  aria-pressed={isSel}
+                  onClick={() => handleModeChange(key)}
+                  className={`rounded-lg border px-1.5 py-1 text-[10.5px] font-black transition disabled:cursor-not-allowed disabled:opacity-45 ${
+                    isSel
+                      ? `${m.badgeClass} shadow-[0_0_14px_rgba(255,206,0,0.22)]`
+                      : 'border-white/10 bg-white/[0.04] text-slate-300 hover:border-amber-300/40 hover:text-white'
+                  }`}
+                >
+                  {m.shortLabel}
+                </button>
+              )
+            })}
+          </div>
+
+          <div
+            data-tower-streak-meter="true"
+            aria-label={`Climbing streak ${climbStreak}, current floor ${activeFloor} of ${TOTAL_FLOORS}`}
+            className="flex flex-wrap items-center gap-1.5 text-[10px] font-black uppercase tracking-wider tabular-nums"
+          >
+            <span
+              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 ${
+                climbStreak >= 2
+                  ? 'border-amber-300/80 bg-amber-400/22 text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.35)]'
+                  : 'border-white/12 bg-white/[0.05] text-slate-300'
+              }`}
+            >
+              <Flame className={`h-3 w-3 ${climbStreak >= 2 ? 'text-amber-300' : 'text-slate-400'}`} />
+              <span>Win Streak {climbStreak}</span>
+            </span>
+            {bestClimbStreak > 0 && (
+              <span className="hidden items-center gap-1 rounded-full border border-emerald-400/40 bg-emerald-500/12 px-2 py-0.5 text-emerald-200 sm:inline-flex">
+                <Trophy className="h-3 w-3 text-amber-300" />
+                <span>Best {bestClimbStreak}</span>
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Live Altitude Progress Aura & Temple Torch Climbing Streak Meter */}
         <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/35 px-3 py-1.5">
           <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.16em]">
             <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 ${altitudeAura.badgeClass}`}>
@@ -780,17 +957,24 @@ export function TowerGame() {
               Floor {activeFloor}/{TOTAL_FLOORS}
             </span>
           </div>
-          <div className="flex min-w-[110px] flex-1 items-center gap-2 sm:max-w-[240px]">
-            <div className="h-2 flex-1 overflow-hidden rounded-full bg-white/10">
-              <motion.div
-                className="h-full rounded-full"
-                animate={{ width: `${ascentPct}%` }}
-                transition={{ duration: reducedMotion ? 0.1 : 0.3, ease: 'easeOut' }}
-                style={{
-                  background: `linear-gradient(90deg, ${config.accentHex}, ${altitudeAura.glowColor})`,
-                  boxShadow: `0 0 12px ${altitudeAura.glowColor}`,
-                }}
-              />
+          <div className="flex min-w-[130px] flex-1 items-center gap-1.5 sm:max-w-[260px]">
+            <div className="grid flex-1 grid-cols-9 gap-1" aria-hidden="true">
+              {Array.from({ length: TOTAL_FLOORS }, (_, idx) => {
+                const cleared = idx < activeFloor
+                const current = inRound && idx === activeFloor
+                return (
+                  <span
+                    key={`streak-pip-${idx}`}
+                    className={`h-2 rounded-full transition-all duration-200 ${
+                      cleared
+                        ? 'bg-gradient-to-r from-[#00e701] to-amber-300 shadow-[0_0_8px_rgba(255,206,0,0.75)]'
+                        : current
+                          ? 'animate-pulse bg-amber-300/80'
+                          : 'bg-white/10'
+                    }`}
+                  />
+                )
+              })}
             </div>
             <span className="text-[10px] font-black tabular-nums text-slate-200">{ascentPct}%</span>
           </div>
@@ -826,16 +1010,160 @@ export function TowerGame() {
         {/* Main Tower Body + Edge Multiplier Ascent Ladder */}
         <div className="relative z-10 grid grid-cols-1 gap-3 sm:grid-cols-[1fr_92px]">
           <div className="relative">
-            <TowerBoard
-              floors={boardFloors}
-              activeFloor={activeFloor}
-              tilesPerFloor={config.tiles}
-              inRound={inRound}
-              turbo={turboMode}
-              onFloorClick={(floorIndex, _floor, tileIndex) => {
-                if (tileIndex !== undefined) onTileClick(floorIndex, tileIndex)
-              }}
-            />
+            {/* Glowing Temple-Floor Climber Board (Zero Flat SVG — Painted Relics + Animated Trap-Door Shatter) */}
+            <div
+              className="relative w-full overflow-hidden rounded-2xl border border-[#f59e0b]/35 bg-[linear-gradient(180deg,#1a121f_0%,#0f1924_48%,#140e12_100%)] p-3 shadow-[0_22px_54px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,206,0,0.24)] sm:p-4"
+              aria-label="Temple Tower climb board"
+            >
+              {/* Warm Torchlight & Gold Parallax Temple Glow rising with activeFloor */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 transition-all duration-500"
+                style={{
+                  background: `radial-gradient(ellipse 85% 44% at 50% ${Math.round(92 - (activeFloor / TOTAL_FLOORS) * 76)}%, rgba(245,158,11,0.26), rgba(237,65,99,0.08) 48%, transparent 80%)`,
+                }}
+              />
+              <PixiGridBackdrop ref={towerBackdropRef} className="pointer-events-none opacity-80" intensity={1.15} />
+
+              <div className="relative z-10 flex flex-col gap-2">
+                {boardFloors
+                  .map((floor, index) => ({ floor, index }))
+                  .reverse()
+                  .map(({ floor, index }) => {
+                    const status = floor.status ?? 'locked'
+                    const isActive = inRound && status === 'active' && index === activeFloor
+                    const isCleared = status === 'safe'
+                    const isDanger = status === 'danger'
+                    const tileStates: readonly TowerTileState[] = floor.tiles ?? []
+                    const cols = tileStates.length
+
+                    return (
+                      <div
+                        key={`temple-floor-${index}`}
+                        className={`grid grid-cols-[76px_1fr] items-center gap-2 rounded-xl border px-2 py-1.5 transition-all sm:grid-cols-[92px_1fr] sm:gap-2.5 sm:px-2.5 ${
+                          isActive
+                            ? 'border-[#ffce00] bg-gradient-to-r from-[#ffce00]/16 via-[#ffce00]/10 to-amber-500/12 shadow-[0_0_26px_rgba(255,206,0,0.32),inset_0_1px_0_rgba(254,243,199,0.3)]'
+                            : isCleared
+                              ? 'border-[#00e701]/45 bg-[#00e701]/[0.07]'
+                              : isDanger
+                                ? 'border-[#ed4163]/60 bg-[#ed4163]/[0.1]'
+                                : 'border-amber-200/[0.08] bg-[#0b131b]/80'
+                        }`}
+                      >
+                        <div className="flex flex-col items-start justify-center pl-0.5">
+                          <span
+                            className={`text-[9px] font-bold uppercase tracking-[0.16em] ${
+                              isActive
+                                ? 'text-[#ffce00]'
+                                : isCleared
+                                  ? 'text-[#00e701]'
+                                  : isDanger
+                                    ? 'text-[#ff8fa3]'
+                                    : 'text-slate-500'
+                            }`}
+                          >
+                            {floor.label ?? `F${index + 1}`}
+                          </span>
+                          <span
+                            className={`mt-0.5 inline-flex items-center rounded-md border px-1.5 py-0.5 text-[11px] font-black tabular-nums ${
+                              isActive
+                                ? 'border-[#ffce00]/75 bg-[#ffce00]/22 text-[#fef08a]'
+                                : isCleared
+                                  ? 'border-[#00e701]/45 bg-[#00e701]/15 text-[#00e701]'
+                                  : isDanger
+                                    ? 'border-[#ed4163]/50 bg-[#ed4163]/15 text-[#ff8fa3]'
+                                    : 'border-white/10 bg-black/35 text-slate-300'
+                            }`}
+                          >
+                            {(floor.multiplier ?? 1) >= 1000
+                              ? `${((floor.multiplier ?? 1) / 1000).toFixed(1)}k×`
+                              : `${(floor.multiplier ?? 1).toFixed(2)}×`}
+                          </span>
+                        </div>
+
+                        <div
+                          className="grid gap-2"
+                          style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
+                        >
+                          {tileStates.map((tileState, tileIndex) => {
+                            const isSafe = tileState === 'safe'
+                            const isBoom = tileState === 'danger'
+                            const isMissedSafe = tileState === 'missed-safe'
+                            const isMissedDanger = tileState === 'missed-danger'
+                            const clickable = isActive && !floor.disabled && tileState === 'hidden'
+
+                            return (
+                              <motion.button
+                                key={tileIndex}
+                                type="button"
+                                disabled={!clickable}
+                                onClick={() => {
+                                  if (clickable) onTileClick(index, tileIndex)
+                                }}
+                                initial={false}
+                                animate={
+                                  reducedMotion
+                                    ? { scale: 1 }
+                                    : isSafe
+                                      ? { scale: [0.82, 1.12, 1], rotateY: [70, -8, 0] }
+                                      : isBoom
+                                        ? { scale: [1.14, 0.9, 1.04, 1] }
+                                        : { scale: 1, rotateY: 0 }
+                                }
+                                transition={{ duration: turboMode ? 0.1 : 0.28 }}
+                                aria-label={`${floor.label ?? `Floor ${index + 1}`} tile ${tileIndex + 1}`}
+                                className={`group relative flex h-11 items-center justify-center overflow-visible rounded-xl border transition-all duration-150 sm:h-12 ${
+                                  isSafe
+                                    ? 'border-[#ffce00]/85 bg-[radial-gradient(circle_at_50%_40%,rgba(255,206,0,0.42),rgba(18,32,26,0.96))] shadow-[0_0_24px_rgba(255,206,0,0.42)]'
+                                    : isBoom
+                                      ? 'border-[#ed4163] bg-[radial-gradient(circle_at_50%_45%,rgba(237,65,99,0.58),rgba(42,10,19,0.98))] shadow-[0_0_26px_rgba(237,65,99,0.6)]'
+                                      : isMissedSafe
+                                        ? 'border-[#ffce00]/22 bg-[#1a1f24]/65 opacity-60'
+                                        : isMissedDanger
+                                          ? 'border-[#ed4163]/28 bg-[#241319]/65 opacity-65'
+                                          : clickable
+                                            ? 'cursor-pointer border-[#ffce00]/70 bg-[linear-gradient(180deg,#3b4552_0%,#252f3d_65%,#19212c_100%)] shadow-[0_4px_0_#10161e,0_0_16px_rgba(255,206,0,0.16),inset_0_1px_0_rgba(254,243,199,0.34)] hover:-translate-y-0.5 hover:border-[#fef08a] hover:brightness-110 active:translate-y-[2px] active:shadow-[0_2px_0_#10161e]'
+                                            : 'border-amber-200/[0.08] bg-[linear-gradient(180deg,#25323e_0%,#19232c_70%,#121a22_100%)] shadow-[0_3px_0_#0d141b,inset_0_1px_0_rgba(255,255,255,0.06)] opacity-80'
+                                }`}
+                              >
+                                {tileState === 'hidden' && (
+                                  <>
+                                    <span
+                                      aria-hidden="true"
+                                      className={`pointer-events-none absolute inset-x-2 top-1 h-[2px] rounded-full ${
+                                        clickable ? 'bg-[#ffce00]/45' : 'bg-white/10'
+                                      }`}
+                                    />
+                                    <span
+                                      aria-hidden="true"
+                                      className={`pointer-events-none h-2.5 w-2.5 rotate-45 rounded-[2px] transition-transform duration-150 ${
+                                        clickable
+                                          ? 'animate-pulse bg-[#ffce00] shadow-[0_0_12px_rgba(255,206,0,0.95)] group-hover:scale-125'
+                                          : 'bg-slate-500/45'
+                                      }`}
+                                    />
+                                  </>
+                                )}
+
+                                {(isSafe || isMissedSafe) && (
+                                  <TempleGoldRelicSprite dimmed={isMissedSafe} reducedMotion={reducedMotion} />
+                                )}
+                                {(isBoom || isMissedDanger) && (
+                                  <TempleTrapShatterTile
+                                    detonated={isBoom}
+                                    dimmed={isMissedDanger}
+                                    reducedMotion={reducedMotion}
+                                  />
+                                )}
+                              </motion.button>
+                            )
+                          })}
+                        </div>
+                      </div>
+                    )
+                  })}
+              </div>
+            </div>
 
             {/* Sparkling Safe-Tile Climb Burst Overlay */}
             <AnimatePresence>
@@ -1035,13 +1363,13 @@ export function TowerGame() {
           </div>
         ) : (
           <>
-            <div className="grid grid-cols-3 gap-1">
-              {(['easy', 'medium', 'hard'] as const).map((key) => (
+            <div className="grid grid-cols-4 gap-1">
+              {CORE_MODES.map((key) => (
                 <button
                   key={key}
                   type="button"
                   onClick={() => handleModeChange(key)}
-                  className={`min-h-[34px] rounded-xl border px-2 py-1 text-[11px] font-black transition active:scale-[0.97] ${
+                  className={`min-h-[34px] rounded-xl border px-1.5 py-1 text-[11px] font-black transition active:scale-[0.97] ${
                     mode === key
                       ? MODES[key].badgeClass
                       : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'

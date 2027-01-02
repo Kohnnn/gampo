@@ -67,6 +67,15 @@ const LightningDiceGame = lazy(() =>
 const UltimateHoldemGame = lazy(() =>
   import('./games/tables/UltimateHoldemGame').then((m) => ({ default: m.UltimateHoldemGame })),
 )
+const MahjongVipGame = lazy(() =>
+  import('./games/tables/MahjongVipGame').then((m) => ({ default: m.MahjongVipGame })),
+)
+const BaccaratSqueezeGame = lazy(() =>
+  import('./games/tables/BaccaratSqueezeGame').then((m) => ({ default: m.BaccaratSqueezeGame })),
+)
+const ThreeCardPokerGame = lazy(() =>
+  import('./games/tables/ThreeCardPokerGame').then((m) => ({ default: m.ThreeCardPokerGame })),
+)
 
 // Wheel & Ribbon Games (direct per-file dynamic imports)
 const RouletteGame = lazy(() =>
@@ -99,7 +108,7 @@ const SkyBlimpLiveGame = lazy(() =>
   import('./games/wheels/SkyBlimpLiveGame').then((m) => ({ default: m.SkyBlimpLiveGame })),
 )
 
-// Slot Studios + 30 Standalone Slot Titles (direct per-file dynamic imports)
+// Slot Studios + 31 Standalone Slot Titles (direct per-file dynamic imports)
 const SlotsGame = lazy(() =>
   import('./games/slots/SlotsGame').then((m) => ({ default: m.SlotsGame })),
 )
@@ -145,6 +154,9 @@ const StockMarketLiveGame = lazy(() =>
 )
 const PulseMarketsGame = lazy(() =>
   import('./games/curves/PulseMarketsGame').then((m) => ({ default: m.PulseMarketsGame })),
+)
+const CyberDerbyGame = lazy(() =>
+  import('./games/curves/CyberDerbyGame').then((m) => ({ default: m.CyberDerbyGame })),
 )
 
 // Grid & Ascent Games (direct per-file dynamic imports)
@@ -260,6 +272,7 @@ const STANDALONE_SLOT_ROUTES: ReadonlyArray<{ id: StandaloneSlotId; path: string
   { id: 'sakura-phantom', path: '/sakura-phantom' },
   { id: 'prism-pop', path: '/prism-pop' },
   { id: 'obsidian-shatter', path: '/obsidian-shatter' },
+  { id: 'jade-qipao-ways', path: '/jade-qipao-ways' },
 ]
 
 const SLOT_ROUTE_ALIASES: ReadonlyArray<{ path: string; target: string }> = [
@@ -288,6 +301,9 @@ const SLOT_ROUTE_ALIASES: ReadonlyArray<{ path: string; target: string }> = [
   { path: '/jumping-wilds', target: '/prism-pop' },
   { path: '/obsidianshatter', target: '/obsidian-shatter' },
   { path: '/xbomb-shatter', target: '/obsidian-shatter' },
+  { path: '/jadeqipao', target: '/jade-qipao-ways' },
+  { path: '/qipao-ways', target: '/jade-qipao-ways' },
+  { path: '/mahjong-ways', target: '/jade-qipao-ways' },
 ]
 
 export default function App() {
@@ -330,6 +346,17 @@ export default function App() {
           <Route path="/ultimateholdem" element={<Navigate replace to="/ultimate-holdem" />} />
           <Route path="/uth" element={<Navigate replace to="/ultimate-holdem" />} />
           <Route path="/texas-holdem" element={<Navigate replace to="/ultimate-holdem" />} />
+          <Route path="/mahjong-vip" element={<MahjongVipGame />} />
+          <Route path="/mahjong" element={<Navigate replace to="/mahjong-vip" />} />
+          <Route path="/mahjongvip" element={<Navigate replace to="/mahjong-vip" />} />
+          <Route path="/macau-mahjong" element={<Navigate replace to="/mahjong-vip" />} />
+          <Route path="/baccarat-squeeze" element={<BaccaratSqueezeGame />} />
+          <Route path="/baccaratsqueeze" element={<Navigate replace to="/baccarat-squeeze" />} />
+          <Route path="/squeeze-baccarat" element={<Navigate replace to="/baccarat-squeeze" />} />
+          <Route path="/three-card-poker" element={<ThreeCardPokerGame />} />
+          <Route path="/threecardpoker" element={<Navigate replace to="/three-card-poker" />} />
+          <Route path="/3-card-poker" element={<Navigate replace to="/three-card-poker" />} />
+          <Route path="/3cp" element={<Navigate replace to="/three-card-poker" />} />
 
           {/* 9 Wheel & Ribbon Games */}
           <Route path="/roulette" element={<RouletteGame />} />
@@ -402,6 +429,10 @@ export default function App() {
           <Route path="/pulsemarkets" element={<Navigate replace to="/pulse-markets" />} />
           <Route path="/prediction-markets" element={<Navigate replace to="/pulse-markets" />} />
           <Route path="/polymarket-5m" element={<Navigate replace to="/pulse-markets" />} />
+          <Route path="/derby-live" element={<CyberDerbyGame />} />
+          <Route path="/derbylive" element={<Navigate replace to="/derby-live" />} />
+          <Route path="/cyber-derby" element={<Navigate replace to="/derby-live" />} />
+          <Route path="/horse-racing" element={<Navigate replace to="/derby-live" />} />
 
           {/* 9 Grid & Ascent Games */}
           <Route path="/mines" element={<MinesGame />} />

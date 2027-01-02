@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Award, Sparkles, Target } from 'lucide-react'
+import { Award, Flame, Sparkles, Target } from 'lucide-react'
 import confetti from 'canvas-confetti'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { AnimeCutInOverlay, type AnimeCutInPayload } from '../../ui/AnimeCutInOverlay'
@@ -87,6 +87,8 @@ export function DartsGame() {
   const [hit, setHit] = useState<number | null>(null)
   const [hitOutcome, setHitOutcome] = useState<boolean | null>(null)
   const [throwKey, setThrowKey] = useState(0)
+  const [winStreak, setWinStreak] = useState(0)
+  const [bestStreak, setBestStreak] = useState(0)
   const [lastPayout, setLastPayout] = useState(0)
   const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [cutIn, setCutIn] = useState<AnimeCutInPayload | null>(null)
@@ -134,6 +136,15 @@ export function DartsGame() {
           if (payout > 0) creditReturn(payout, game, { tier: tier.id, multiplier: tier.multiplier })
           setHit(success ? tier.multiplier : 0)
           setLastPayout(payout)
+          if (success) {
+            setWinStreak((prev) => {
+              const next = prev + 1
+              setBestStreak((best) => Math.max(best, next))
+              return next
+            })
+          } else {
+            setWinStreak(0)
+          }
           playSound(success ? (tier.id === 'expert' || tier.id === 'hard' ? 'bigwin' : 'win') : 'lose')
 
           const isBullseyeHit = success && tier.id === 'expert'
@@ -158,7 +169,7 @@ export function DartsGame() {
               confetti({ particleCount: 80, spread: 70, origin: { y: 0.55 } })
             }
           } else {
-            triggerHaptic('tap')
+            triggerHaptic('slamStop')
           }
 
           const result: BetResult = {
@@ -254,12 +265,28 @@ export function DartsGame() {
       }
     >
       <div className="mx-auto w-full max-w-3xl space-y-3.5 overflow-x-clip">
-        {/* Recent Throws Strip */}
+        {/* Recent Throws Strip + Hit Streak Badge */}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-[var(--bg-panel)] px-3.5 py-1 text-xs font-extrabold text-[var(--text-primary)] tabular-nums">
-            <Target className="h-3.5 w-3.5 text-amber-300" />
-            {tier.label} · {tier.multiplier.toFixed(2)}× ({Math.round(tier.chance * 100)}%)
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-[var(--bg-panel)] px-3.5 py-1 text-xs font-extrabold text-[var(--text-primary)] tabular-nums">
+              <Target className="h-3.5 w-3.5 text-amber-300" />
+              {tier.label} · {tier.multiplier.toFixed(2)}× ({Math.round(tier.chance * 100)}%)
+            </span>
+            <motion.span
+              key={`darts-streak-${winStreak}`}
+              initial={reducedMotion ? false : { scale: 0.86 }}
+              animate={{ scale: 1 }}
+              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-black tabular-nums ${
+                winStreak > 0
+                  ? 'border-amber-400/75 bg-amber-400/20 text-amber-200 shadow-[0_0_14px_rgba(251,191,36,0.32)]'
+                  : 'border-white/12 bg-black/35 text-slate-400'
+              }`}
+            >
+              <Flame className={`h-3 w-3 ${winStreak > 0 ? 'text-orange-400' : 'text-slate-500'}`} />
+              Streak: {winStreak}
+              {bestStreak > 1 && <span className="text-[10px] opacity-75">· Best {bestStreak}</span>}
+            </motion.span>
+          </div>
           <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
             {results.slice(0, 7).map((r) => (
               <span
@@ -323,6 +350,24 @@ export function DartsGame() {
           </div>
 
           <div className="relative mx-auto w-full max-w-[330px]">
+            {/* Crisp Outer Impact Flash Ring on Dart Reveal */}
+            <AnimatePresence>
+              {showImpact && !reducedMotion && (
+                <motion.span
+                  key={`dart-outer-ring-${throwKey}`}
+                  aria-hidden="true"
+                  initial={{ scale: 0.72, opacity: 0.95 }}
+                  animate={{ scale: 1.18, opacity: 0 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.55, ease: 'easeOut' }}
+                  className={`pointer-events-none absolute inset-1 z-20 rounded-full border-4 ${
+                    hit && hit > 0
+                      ? 'border-[#00e701] shadow-[0_0_36px_rgba(0,231,1,0.75)]'
+                      : 'border-rose-500 shadow-[0_0_30px_rgba(244,63,94,0.65)]'
+                  }`}
+                />
+              )}
+            </AnimatePresence>
             <svg
               viewBox="0 0 360 360"
               className="h-auto w-full select-none"

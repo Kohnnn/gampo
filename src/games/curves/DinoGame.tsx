@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { motion } from 'framer-motion'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
 import { Flame, Gauge, ShieldAlert, Zap } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { AnimeCutInOverlay, type AnimeCutInPayload } from '../../ui/AnimeCutInOverlay'
@@ -48,6 +48,151 @@ function makeResult(
     createdAt: Date.now(),
     meta,
   }
+}
+
+/** HTML5 Canvas Prehistoric Parallax Skyline & Descending Meteor Tracker (Zero-SVG) */
+function DinoSkylineCanvas({
+  distance,
+  escapeProgress,
+  crashed,
+  cashoutFlash,
+}: {
+  distance: number
+  escapeProgress: number
+  crashed: boolean
+  cashoutFlash: boolean
+}) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+
+    const w = 720
+    const h = 116
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w
+      canvas.height = h
+    }
+
+    // Prehistoric volcanic sky gradient
+    const sky = ctx.createLinearGradient(0, 0, 0, h)
+    sky.addColorStop(0, crashed ? '#450a0a' : cashoutFlash ? '#052e16' : '#090d1a')
+    sky.addColorStop(0.58, crashed ? '#7f1d1d' : '#1c142b')
+    sky.addColorStop(1, '#1e1b2e')
+    ctx.fillStyle = sky
+    ctx.fillRect(0, 0, w, h)
+
+    // Slow parallax obsidian volcanoes
+    const slowShift = -((distance * 0.45) % 240)
+    for (let offset = slowShift; offset < w + 240; offset += 240) {
+      ctx.fillStyle = '#171426'
+      ctx.beginPath()
+      ctx.moveTo(offset, 102)
+      ctx.lineTo(offset + 58, 36)
+      ctx.lineTo(offset + 116, 102)
+      ctx.closePath()
+      ctx.fill()
+
+      ctx.fillStyle = '#1d1830'
+      ctx.beginPath()
+      ctx.moveTo(offset + 94, 102)
+      ctx.lineTo(offset + 168, 26)
+      ctx.lineTo(offset + 240, 102)
+      ctx.closePath()
+      ctx.fill()
+
+      // Volcanic ember crater
+      ctx.fillStyle = 'rgba(249, 115, 22, 0.58)'
+      ctx.beginPath()
+      ctx.ellipse(offset + 168, 27, 11, 3.2, 0, 0, Math.PI * 2)
+      ctx.fill()
+    }
+
+    // Fast parallax foreground ridge
+    const fastShift = -((distance * 1.15) % 180)
+    ctx.fillStyle = '#0d1726'
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.16)'
+    ctx.lineWidth = 1
+    for (let offset = fastShift; offset < w + 180; offset += 180) {
+      ctx.beginPath()
+      ctx.moveTo(offset, h)
+      ctx.lineTo(offset + 32, 74)
+      ctx.lineTo(offset + 72, 95)
+      ctx.lineTo(offset + 118, 68)
+      ctx.lineTo(offset + 180, h)
+      ctx.closePath()
+      ctx.fill()
+      ctx.stroke()
+    }
+
+    // Blazing Meteor & Flame Tail
+    const meteorX = 110 + escapeProgress * 510
+    const meteorY = 18 + escapeProgress * 66
+    const tailGrad = ctx.createLinearGradient(meteorX - 115, meteorY - 36, meteorX, meteorY)
+    tailGrad.addColorStop(0, 'rgba(251, 191, 36, 0)')
+    tailGrad.addColorStop(0.62, 'rgba(249, 115, 22, 0.72)')
+    tailGrad.addColorStop(1, 'rgba(254, 240, 138, 0.98)')
+    ctx.strokeStyle = tailGrad
+    ctx.lineWidth = 9
+    ctx.lineCap = 'round'
+    ctx.beginPath()
+    ctx.moveTo(meteorX - 115, meteorY - 36)
+    ctx.lineTo(meteorX, meteorY)
+    ctx.stroke()
+
+    ctx.fillStyle = 'rgba(249, 115, 22, 0.36)'
+    ctx.beginPath()
+    ctx.arc(meteorX, meteorY, 15, 0, Math.PI * 2)
+    ctx.fill()
+
+    ctx.fillStyle = '#fef08a'
+    ctx.strokeStyle = '#f97316'
+    ctx.lineWidth = 2.5
+    ctx.beginPath()
+    ctx.arc(meteorX, meteorY, 7, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.stroke()
+
+    // Track Floor & Neon Sprint Energy Trail
+    ctx.fillStyle = '#050b12'
+    ctx.fillRect(0, 98, w, 18)
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.35)'
+    ctx.lineWidth = 1.5
+    ctx.beginPath()
+    ctx.moveTo(0, 98)
+    ctx.lineTo(w, 98)
+    ctx.stroke()
+
+    const barWidth = Math.max(48, Math.round(escapeProgress * 640))
+    const trailGrad = ctx.createLinearGradient(24, 0, 24 + barWidth, 0)
+    trailGrad.addColorStop(0, 'rgba(0, 231, 1, 0.1)')
+    trailGrad.addColorStop(0.7, 'rgba(0, 231, 1, 0.88)')
+    trailGrad.addColorStop(1, '#fef08a')
+    ctx.fillStyle = trailGrad
+    ctx.beginPath()
+    ctx.roundRect(24, 103, barWidth, 6, 3)
+    ctx.fill()
+
+    ctx.fillStyle = crashed ? '#ef4444' : '#00e701'
+    ctx.strokeStyle = '#fef9c3'
+    ctx.lineWidth = 1.8
+    ctx.beginPath()
+    ctx.arc(Math.min(680, 24 + barWidth), 106, 5.5, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.stroke()
+  }, [cashoutFlash, crashed, distance, escapeProgress])
+
+  return (
+    <canvas
+      ref={canvasRef}
+      role="img"
+      aria-label="Prehistoric parallax skyline and descending meteor altitude tracker"
+      className="block h-[96px] w-full sm:h-[112px]"
+    />
+  )
 }
 
 export function DinoGame() {
@@ -234,10 +379,6 @@ export function DinoGame() {
 
   const escapeProgress = Math.min(1, Math.max(0, (effectiveMultiplier - 1) / 11))
   const meteorAltitudeKm = Math.max(1.2, round2(85 - escapeProgress * 81))
-  const meteorX = 110 + escapeProgress * 510
-  const meteorY = 18 + escapeProgress * 66
-  const parallaxShiftSlow = -((distance * 0.45) % 240)
-  const parallaxShiftFast = -((distance * 1.15) % 180)
   const liveReturn = round2(stake * effectiveMultiplier)
 
   const status = useMemo(
@@ -307,9 +448,55 @@ export function DinoGame() {
 
         <div className="grid gap-4 lg:grid-cols-[1fr_256px]">
           {/* Cinematic Meteor-Escape Track Stage */}
-          <section className="relative overflow-hidden rounded-3xl border border-amber-400/30 bg-[radial-gradient(ellipse_at_50%_0%,rgba(249,115,22,0.16)_0%,rgba(11,17,28,0.96)_55%,rgba(6,10,16,0.99)_100%)] p-3.5 shadow-[0_24px_60px_rgba(0,0,0,0.58)] sm:p-4">
+          <section
+            className={`relative overflow-hidden rounded-3xl border bg-[radial-gradient(ellipse_at_50%_0%,rgba(249,115,22,0.16)_0%,rgba(11,17,28,0.96)_55%,rgba(6,10,16,0.99)_100%)] p-3.5 shadow-[0_24px_60px_rgba(0,0,0,0.58)] transition-colors duration-300 sm:p-4 ${
+              crashed
+                ? 'border-rose-500/80'
+                : cashoutFlash
+                  ? 'border-[#00e701]/80'
+                  : meteorAltitudeKm < 30 && running
+                    ? 'border-orange-400/75'
+                    : 'border-amber-400/30'
+            }`}
+          >
+            {/* Meteor Heat Pressure Vignette */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-20 rounded-3xl transition-all duration-300"
+              style={{
+                boxShadow: crashed
+                  ? 'inset 0 0 80px rgba(239,68,68,0.72)'
+                  : cashoutFlash
+                    ? 'inset 0 0 76px rgba(0,231,1,0.55)'
+                    : running
+                      ? `inset 0 0 ${Math.round(24 + escapeProgress * 54)}px ${
+                          meteorAltitudeKm < 28 ? 'rgba(244,63,94,0.48)' : 'rgba(249,115,22,0.3)'
+                        }`
+                      : 'none',
+              }}
+            />
+
+            {/* Cashout / Impact Shockwave Ring */}
+            <AnimatePresence>
+              {(crashed || cashoutFlash) && !reducedMotion && (
+                <motion.div
+                  key={crashed ? `dino-crash-${roundNonce}` : `dino-cash-${roundNonce}`}
+                  aria-hidden="true"
+                  initial={{ scale: 0.4, opacity: 0.95 }}
+                  animate={{ scale: 2.15, opacity: 0 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.58, ease: 'easeOut' }}
+                  className={`pointer-events-none absolute left-1/2 top-1/2 z-30 h-44 w-44 -translate-x-1/2 -translate-y-1/2 rounded-full border-4 ${
+                    crashed
+                      ? 'border-rose-500 shadow-[0_0_40px_rgba(239,68,68,0.85)]'
+                      : 'border-[#00e701] shadow-[0_0_40px_rgba(0,231,1,0.85)]'
+                  }`}
+                />
+              )}
+            </AnimatePresence>
+
             {/* Burning Meteor Altitude HUD Header */}
-            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/25 bg-black/45 px-3 py-2 text-[11px]">
+            <div className="relative z-10 mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/25 bg-black/45 px-3 py-2 text-[11px]">
               <div className="flex items-center gap-2 font-black uppercase tracking-wider text-amber-200">
                 <Flame className="h-3.5 w-3.5 text-orange-400" />
                 Meteor Altitude:
@@ -321,101 +508,24 @@ export function DinoGame() {
                 <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-500/12 px-2 py-0.5 text-emerald-300">
                   <Gauge className="h-3 w-3" /> {Math.round(distance)}m
                 </span>
-                <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/40 bg-amber-400/15 px-2.5 py-0.5 text-amber-200">
-                  <Zap className="h-3 w-3" /> {formatMultiplier(effectiveMultiplier)}
+                <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/60 bg-amber-400/20 px-2.5 py-0.5 text-xs font-black text-amber-100 shadow-[0_0_12px_rgba(251,191,36,0.28)]">
+                  <Zap className="h-3 w-3 text-amber-300" /> {formatMultiplier(effectiveMultiplier)}
                 </span>
               </div>
             </div>
 
-            {/* Responsive Layered SVG Parallax Prehistoric Skyline + Burning Meteor + Glowing Sprint Trail */}
-            <div className="mb-2.5 overflow-hidden rounded-xl border border-amber-400/20 bg-[#070d17]">
-              <svg
-                viewBox="0 0 720 116"
-                className="h-auto w-full select-none"
-                role="img"
-                aria-label="Prehistoric parallax skyline and descending meteor altitude tracker"
-              >
-                <defs>
-                  <linearGradient id="dino-sky" x1="0%" y1="0%" x2="0%" y2="100%">
-                    <stop offset="0%" stopColor={crashed ? '#450a0a' : '#090d1a'} />
-                    <stop offset="55%" stopColor={crashed ? '#7f1d1d' : '#1b1429'} />
-                    <stop offset="100%" stopColor="#1e1b2e" />
-                  </linearGradient>
-                  <linearGradient id="dino-meteor-tail" x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop offset="0%" stopColor="#fbbf24" stopOpacity="0" />
-                    <stop offset="65%" stopColor="#f97316" stopOpacity="0.65" />
-                    <stop offset="100%" stopColor="#fef08a" stopOpacity="0.98" />
-                  </linearGradient>
-                  <linearGradient id="dino-trail-grad" x1="0%" y1="0%" x2="100%" y2="0%">
-                    <stop offset="0%" stopColor="#00e701" stopOpacity="0" />
-                    <stop offset="70%" stopColor="#00e701" stopOpacity="0.85" />
-                    <stop offset="100%" stopColor="#fef08a" stopOpacity="1" />
-                  </linearGradient>
-                </defs>
-
-                <rect x="0" y="0" width="720" height="116" fill="url(#dino-sky)" />
-
-                {/* Distant prehistoric volcanoes (slow parallax layer) */}
-                <g transform={`translate(${parallaxShiftSlow}, 0)`}>
-                  {[0, 240, 480, 720].map((offset) => (
-                    <g key={offset} transform={`translate(${offset}, 0)`}>
-                      <polygon points="0,104 58,36 116,104" fill="#171426" stroke="#f59e0b" strokeOpacity="0.14" />
-                      <polygon points="94,104 168,26 240,104" fill="#1d1830" stroke="#fb923c" strokeOpacity="0.18" />
-                      {/* Volcanic glow crater */}
-                      <ellipse cx="168" cy="27" rx="10" ry="3" fill="#f97316" opacity="0.55" />
-                    </g>
-                  ))}
-                </g>
-
-                {/* Foreground obsidian ridge + neon jungle silhouettes (fast parallax layer) */}
-                <g transform={`translate(${parallaxShiftFast}, 0)`}>
-                  {[0, 180, 360, 540, 720].map((offset) => (
-                    <g key={offset} transform={`translate(${offset}, 0)`}>
-                      <polygon points="0,116 32,74 72,96 118,68 180,116" fill="#0d1726" stroke="#38bdf8" strokeOpacity="0.15" />
-                    </g>
-                  ))}
-                </g>
-
-                {/* Burning Meteor blazing diagonally across sky */}
-                <g>
-                  <line
-                    x1={meteorX - 110}
-                    y1={meteorY - 34}
-                    x2={meteorX}
-                    y2={meteorY}
-                    stroke="url(#dino-meteor-tail)"
-                    strokeWidth="9"
-                    strokeLinecap="round"
-                  />
-                  <circle cx={meteorX} cy={meteorY} r="13" fill="#f97316" opacity="0.35" />
-                  <circle cx={meteorX} cy={meteorY} r="7" fill="#fef08a" stroke="#f97316" strokeWidth="2.5" />
-                </g>
-
-                {/* Glowing Dino Sprint Energy Trail along track floor */}
-                <rect x="0" y="98" width="720" height="18" fill="#050b12" />
-                <line x1="0" y1="98" x2="720" y2="98" stroke="#fbbf24" strokeOpacity="0.35" strokeWidth="1.5" />
-                <rect
-                  x="24"
-                  y="103"
-                  width={Math.max(48, Math.round(escapeProgress * 640))}
-                  height="6"
-                  rx="3"
-                  fill="url(#dino-trail-grad)"
-                />
-                {/* Sprint runner marker node */}
-                <circle
-                  cx={Math.min(680, 24 + Math.max(48, Math.round(escapeProgress * 640)))}
-                  cy="106"
-                  r="5.5"
-                  fill={crashed ? '#ef4444' : '#00e701'}
-                  stroke="#fef9c3"
-                  strokeWidth="1.8"
-                />
-              </svg>
+            {/* HTML5 Canvas Parallax Prehistoric Skyline + Burning Meteor + Sprint Trail */}
+            <div className="relative z-10 mb-2.5 overflow-hidden rounded-xl border border-amber-400/25 bg-[#070d17]">
+              <DinoSkylineCanvas
+                distance={distance}
+                escapeProgress={escapeProgress}
+                crashed={crashed}
+                cashoutFlash={cashoutFlash}
+              />
             </div>
 
             {/* Live Pixi Runner Canvas (preserves exact laser collision & checkpoint engine) */}
-            <div className="overflow-hidden rounded-2xl border border-amber-400/25 bg-[var(--bg-canvas)] shadow-[inset_0_0_24px_rgba(0,0,0,0.5)]">
+            <div className="relative z-10 overflow-hidden rounded-2xl border border-amber-400/25 bg-[var(--bg-canvas)] shadow-[inset_0_0_24px_rgba(0,0,0,0.5)]">
               <PixiRunnerCanvas
                 running={running}
                 jumping={jumping}
@@ -427,6 +537,19 @@ export function DinoGame() {
                 reducedMotion={reducedMotion}
                 height={255}
               />
+              {/* Clean High-Contrast Floating Live Multiplier Callout */}
+              <div className="pointer-events-none absolute right-3 top-3 rounded-xl border border-amber-300/50 bg-[#060b14]/88 px-3 py-1.5 backdrop-blur-sm">
+                <span className="block text-[9px] font-black uppercase tracking-[0.18em] text-amber-300/80">
+                  {crashed ? 'IMPACT' : cashoutFlash ? 'EXTRACTED' : 'LIVE MULT'}
+                </span>
+                <span
+                  className={`text-lg font-black tabular-nums leading-none ${
+                    crashed ? 'text-rose-400' : cashoutFlash ? 'text-[#00e701]' : 'text-white'
+                  }`}
+                >
+                  {crashed ? '0.00×' : formatMultiplier(effectiveMultiplier)}
+                </span>
+              </div>
             </div>
 
             <div className="mt-3 grid grid-cols-3 gap-2 text-center text-xs">

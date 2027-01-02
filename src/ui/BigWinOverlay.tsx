@@ -180,6 +180,7 @@ const KNOWN_WIN_POSE_MASCOT_SLUGS = new Set<string>([
   'sakura-phantom',
   'prism-pop',
   'obsidian-shatter',
+  'jade-qipao-ways',
 ])
 
 function resolveMascotCandidates(rawUrl: string | null): { primary: string | null; fallback: string | null } {
@@ -398,6 +399,10 @@ const GAME_SHOW_SUBTITLES: Record<string, string> = {
   'sky-blimp': 'SKY BLIMP ALTITUDE SHOW',
   skyblimp: 'SKY BLIMP ALTITUDE SHOW',
   'sky-blimp-live': 'SKY BLIMP ALTITUDE SHOW',
+  'derby-live': 'CYBER DERBY PHOTO FINISH',
+  derbylive: 'CYBER DERBY PHOTO FINISH',
+  'cyber-derby': 'CYBER DERBY PHOTO FINISH',
+  'horse-racing': 'CYBER DERBY PHOTO FINISH',
 }
 
 const TRADING_SUBTITLES: Record<string, string> = {
@@ -432,6 +437,17 @@ const VELVET_TABLE_SLUGS = new Set<string>([
   'ultimate-holdem',
   'ultimateholdem',
   'uth',
+  'mahjong-vip',
+  'mahjong',
+  'mahjongvip',
+  'macau-mahjong',
+  'baccarat-squeeze',
+  'baccaratsqueeze',
+  'squeeze-baccarat',
+  'three-card-poker',
+  'threecardpoker',
+  '3-card-poker',
+  '3cp',
 ])
 
 const CS2_TACTICAL_SLUGS = new Set<string>([
@@ -481,11 +497,12 @@ export function resolveGameWinSkin(gameSlug?: string): GameWinSkin {
   // 1. TV Game Show Broadcast Studio (10 live show titles)
   if (Object.prototype.hasOwnProperty.call(GAME_SHOW_SUBTITLES, slug)) {
     const isSkyBlimp = slug === 'sky-blimp' || slug === 'skyblimp' || slug === 'sky-blimp-live'
+    const isDerbyLive = slug === 'derby-live' || slug === 'derbylive' || slug === 'cyber-derby' || slug === 'horse-racing'
     return {
       id: 'game-show-studio',
-      headerPill: 'ON AIR · LIVE STUDIO HIT',
+      headerPill: isDerbyLive ? 'PHOTO FINISH · DERBY WINNER' : 'ON AIR · LIVE STUDIO HIT',
       showSubtitle: GAME_SHOW_SUBTITLES[slug],
-      badgeLabel: 'LIVE STUDIO HIT',
+      badgeLabel: isDerbyLive ? 'DERBY PHOTO FINISH' : 'LIVE STUDIO HIT',
       ringGradient: 'linear-gradient(135deg, #38bdf8 0%, #e879f9 50%, #facc15 100%)',
       cardBg:
         'radial-gradient(ellipse at 50% 0%, rgba(56, 189, 248, 0.30) 0%, rgba(217, 70, 239, 0.16) 36%, rgba(8, 12, 30, 0.97) 74%)',
@@ -496,7 +513,7 @@ export function resolveGameWinSkin(gameSlug?: string): GameWinSkin {
       glowColor: 'rgba(56, 189, 248, 0.62)',
       gemHex: '#e879f9',
       accentHex: '#38bdf8',
-      ...(isSkyBlimp ? { defaultMascotUrl: '/assets/games/hosts/host-gameshow-win.webp' } : {}),
+      ...(isSkyBlimp || isDerbyLive ? { defaultMascotUrl: '/assets/games/hosts/host-gameshow-win.webp' } : {}),
       particleStyle: 'studio-spotlight',
     }
   }
@@ -737,11 +754,50 @@ export function resolveGameWinSkin(gameSlug?: string): GameWinSkin {
   if (VELVET_TABLE_SLUGS.has(slug)) {
     const isCrapsLive =
       slug === 'craps-live' || slug === 'craps' || slug === 'crapslive' || slug === 'craps-underground'
+    const isMahjongVip =
+      slug === 'mahjong-vip' || slug === 'mahjong' || slug === 'mahjongvip' || slug === 'macau-mahjong'
+    const isBaccaratSqueeze =
+      slug === 'baccarat-squeeze' || slug === 'baccaratsqueeze' || slug === 'squeeze-baccarat'
+    const isThreeCardPoker =
+      slug === 'three-card-poker' || slug === 'threecardpoker' || slug === '3-card-poker' || slug === '3cp'
+    const tableHostUrl = isCrapsLive
+      ? '/assets/games/hosts/host-roulette-win.webp'
+      : isMahjongVip
+        ? '/assets/games/hosts/host-mahjong-win.webp'
+        : isBaccaratSqueeze
+          ? '/assets/games/hosts/host-baccarat-win.webp'
+          : isThreeCardPoker
+            ? '/assets/games/hosts/host-poker-win.webp'
+            : undefined
     return {
       id: 'velvet-table',
-      headerPill: isCrapsLive ? 'CRAPS LIVE UNDERGROUND' : 'HIGH-ROLLER VELVET SALON',
-      ...(isCrapsLive ? { showSubtitle: 'UNDERGROUND VIP CRAPS' } : {}),
-      badgeLabel: isCrapsLive ? 'HOT SHOOTER HIT' : 'VIP TABLE PAYOUT',
+      headerPill: isCrapsLive
+        ? 'CRAPS LIVE UNDERGROUND'
+        : isMahjongVip
+          ? 'MACAU MAHJONG VIP PARLOR'
+          : isBaccaratSqueeze
+            ? 'VIP BACCARAT SQUEEZE SALON'
+            : isThreeCardPoker
+              ? 'THREE CARD POKER VIP'
+              : 'HIGH-ROLLER VELVET SALON',
+      ...(isCrapsLive
+        ? { showSubtitle: 'UNDERGROUND VIP CRAPS' }
+        : isMahjongVip
+          ? { showSubtitle: 'MACAU 136-TILE FAN WIN' }
+          : isBaccaratSqueeze
+            ? { showSubtitle: 'NATURAL SQUEEZE PAYOUT' }
+            : isThreeCardPoker
+              ? { showSubtitle: 'PAIR PLUS & 6-CARD BONUS' }
+              : {}),
+      badgeLabel: isCrapsLive
+        ? 'HOT SHOOTER HIT'
+        : isMahjongVip
+          ? 'TSUMO / HU PAYOUT'
+          : isBaccaratSqueeze
+            ? 'SALON SQUEEZE WIN'
+            : isThreeCardPoker
+              ? 'VEGAS 3-CARD HIT'
+              : 'VIP TABLE PAYOUT',
       ringGradient: 'linear-gradient(135deg, #fef08a 0%, #10b981 48%, #047857 100%)',
       cardBg: 'radial-gradient(ellipse at 50% 0%, rgba(16, 185, 129, 0.30) 0%, rgba(6, 26, 20, 0.97) 66%)',
       barGradient: 'linear-gradient(90deg, #059669 0%, #34d399 55%, #fef08a 100%)',
@@ -751,7 +807,7 @@ export function resolveGameWinSkin(gameSlug?: string): GameWinSkin {
       glowColor: 'rgba(16, 185, 129, 0.58)',
       gemHex: '#34d399',
       accentHex: '#34d399',
-      ...(isCrapsLive ? { defaultMascotUrl: '/assets/games/hosts/host-roulette-win.webp' } : {}),
+      ...(tableHostUrl ? { defaultMascotUrl: tableHostUrl } : {}),
       particleStyle: 'velvet-chips',
     }
   }

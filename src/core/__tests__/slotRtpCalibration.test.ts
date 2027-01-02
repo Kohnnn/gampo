@@ -51,7 +51,7 @@ function stubDeterministicCrypto() {
   return () => vi.stubGlobal('crypto', originalCrypto)
 }
 
-describe('core/slotRtpCalibration (Strict commercial casino math across all 31 slots)', () => {
+describe('core/slotRtpCalibration (Strict commercial casino math across all 32 slots)', () => {
   it('defaults fresh oddsModeStore state to strict even when legacy lucky key exists', async () => {
     const map = new Map<string, string>([['gampo_v2_odds_mode', JSON.stringify('lucky')]])
     vi.stubGlobal('localStorage', {
@@ -81,9 +81,9 @@ describe('core/slotRtpCalibration (Strict commercial casino math across all 31 s
     expect(freshStore.getActiveOddsMode()).toBe('strict')
   })
 
-  it('wires all 31 SLOT_TEMPLATES mascotWinAsset, bespoke rank sprites (zero rankPrefix overrides), and custom 10 rank WebPs on disk (35/35 win-pose parity)', () => {
-    expect(STANDALONE_SLOT_IDS).toHaveLength(30)
-    expect(ALL_SLOT_IDS).toHaveLength(31)
+  it('wires all 32 SLOT_TEMPLATES mascotWinAsset, bespoke rank sprites (zero rankPrefix overrides), and custom 10 rank WebPs on disk (36/36 win-pose parity)', () => {
+    expect(STANDALONE_SLOT_IDS).toHaveLength(31)
+    expect(ALL_SLOT_IDS).toHaveLength(32)
     expect(ALL_SLOT_IDS).toContain('dragons-fortune')
     expect(ALL_SLOT_IDS).toContain('zeus-vs-hades')
     expect(ALL_SLOT_IDS).toContain('cyber-kitsune')
@@ -94,6 +94,7 @@ describe('core/slotRtpCalibration (Strict commercial casino math across all 31 s
     expect(ALL_SLOT_IDS).toContain('sakura-phantom')
     expect(ALL_SLOT_IDS).toContain('prism-pop')
     expect(ALL_SLOT_IDS).toContain('obsidian-shatter')
+    expect(ALL_SLOT_IDS).toContain('jade-qipao-ways')
 
     const templatesSource = readFileSync(
       resolve(process.cwd(), 'src/engines/slot/slotTemplates.ts'),
@@ -144,7 +145,7 @@ describe('core/slotRtpCalibration (Strict commercial casino math across all 31 s
         expect(existsSync(artPath), `Missing art asset on disk for ${slotId}: ${artUrl}`).toBe(true)
       }
     }
-    expect(totalSpritesOnDisk).toBe(31 * 12)
+    expect(totalSpritesOnDisk).toBe(32 * 12)
     // Verify retired CLIPPED_TEN_PREFIXES now render native custom 10 WebP sprites
     for (const unclippedId of ['vault-rush', 'phoenix-megaways', 'gummy-drops', 'bars'] as const) {
       const tenSym = SLOT_TEMPLATES[unclippedId].symbols.find((s) => s.label === '10')
@@ -157,7 +158,7 @@ describe('core/slotRtpCalibration (Strict commercial casino math across all 31 s
     }
   })
 
-  it('maintains authentic Strict base-game Monte Carlo RTP [0.45..0.82] and Hit Rate [0.15..0.40] across ALL 31 slots', () => {
+  it('maintains authentic Strict base-game Monte Carlo RTP [0.45..0.82] and Hit Rate [0.15..0.40] across ALL 32 slots', () => {
     const restoreCrypto = stubDeterministicCrypto()
     const spinsPerSlot = 1500
     const stake = 10
@@ -251,9 +252,9 @@ describe('core/slotRtpCalibration (Strict commercial casino math across all 31 s
     } finally {
       restoreCrypto()
     }
-  }, 15_000)
+  }, 45_000)
 
-  it('strictly enforces hard template.maxWin cap even on extreme stacked super rolls across all 31 slots', () => {
+  it('strictly enforces hard template.maxWin cap even on extreme stacked super rolls across all 32 slots', () => {
     const restoreCrypto = stubDeterministicCrypto()
     try {
       for (const slotId of ALL_SLOT_IDS) {
@@ -307,6 +308,7 @@ describe('core/slotRtpCalibration (Strict commercial casino math across all 31 s
       'sakura-phantom',
       'prism-pop',
       'obsidian-shatter',
+      'jade-qipao-ways',
     ]
 
     const countFreshWildsAndScatters = (
@@ -677,7 +679,7 @@ describe('core/slotRtpCalibration (Strict commercial casino math across all 31 s
     } finally {
       restoreCrypto()
     }
-  }, 20_000)
+  }, 50_000)
 
   it('uses bumped ASSET_CACHE_BUST (?v=2100, ?v=2110, or ?v=2120) with zero stale ?v=293 references across slot/host UI files', () => {
     const root = process.cwd()

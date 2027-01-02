@@ -25,7 +25,65 @@ export type LightningPlinkoRows = 12 | 16
 
 const RISKS: readonly LightningPlinkoRisk[] = ['low', 'medium', 'high']
 const ROW_OPTIONS: readonly LightningPlinkoRows[] = [12, 16]
-const BALL_BURSTS = [1, 5, 10] as const
+const BALL_BURSTS = [1, 5, 10, 25] as const
+
+const LP_MARIMBA_PENTATONIC_HZ = [
+  523.25, 587.33, 659.25, 783.99, 880.0,
+  1046.5, 1174.66, 1318.51, 1567.98, 1760.0, 2093.0,
+] as const
+
+let lpMarimbaCtx: AudioContext | null = null
+
+function playLpMarimbaTone(step: number, pan: number, muted: boolean, volume: number) {
+  if (muted || volume <= 0 || typeof window === 'undefined') return
+  try {
+    const AudioCtor =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+    if (!AudioCtor) return
+    if (!lpMarimbaCtx) lpMarimbaCtx = new AudioCtor()
+    if (lpMarimbaCtx.state === 'suspended') {
+      void lpMarimbaCtx.resume().catch(() => {})
+    }
+    const ctx = lpMarimbaCtx
+    const now = ctx.currentTime
+    const freq = LP_MARIMBA_PENTATONIC_HZ[Math.max(0, Math.min(LP_MARIMBA_PENTATONIC_HZ.length - 1, step))]
+    const osc = ctx.createOscillator()
+    const over = ctx.createOscillator()
+    const gain = ctx.createGain()
+    const overGain = ctx.createGain()
+    osc.type = 'sine'
+    osc.frequency.setValueAtTime(freq, now)
+    over.type = 'triangle'
+    over.frequency.setValueAtTime(freq * 4, now)
+    const peak = Math.min(0.11, volume * 0.12)
+    gain.gain.setValueAtTime(0.0001, now)
+    gain.gain.linearRampToValueAtTime(peak, now + 0.004)
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.13)
+    overGain.gain.setValueAtTime(peak * 0.28, now)
+    overGain.gain.exponentialRampToValueAtTime(0.0004, now + 0.032)
+    if (typeof ctx.createStereoPanner === 'function') {
+      const panner = ctx.createStereoPanner()
+      panner.pan.setValueAtTime(Math.max(-0.7, Math.min(0.7, pan)), now)
+      osc.connect(gain)
+      over.connect(overGain)
+      overGain.connect(gain)
+      gain.connect(panner)
+      panner.connect(ctx.destination)
+    } else {
+      osc.connect(gain)
+      over.connect(overGain)
+      overGain.connect(gain)
+      gain.connect(ctx.destination)
+    }
+    osc.start(now)
+    over.start(now)
+    osc.stop(now + 0.14)
+    over.stop(now + 0.04)
+  } catch {
+    // Optional WebAudio marimba layer
+  }
+}
 
 /**
  * Calibrated Strict-mode base pocket tables (expected Strict RTP ~97.1–97.2%
@@ -289,6 +347,12 @@ export function LightningPlinkoGame() {
   } | null>(null)
   const [stormBanner, setStormBanner] = useState<string | null>(null)
   const [barrageAlert, setBarrageAlert] = useState<string | null>(null)
+  const [burstTelemetry, setBurstTelemetry] = useState<{
+    totalBalls: number
+    landedBalls: number
+    totalStake: number
+    totalReturn: number
+  } | null>(null)
   const [strategyStake, setStrategyStake] = useState(10)
   const [lastOutcome, setLastOutcome] = useState<{ id: number; won: boolean; profit: number } | null>(
     null,
@@ -305,6 +369,8 @@ export function LightningPlinkoGame() {
   const creditReturn = useWalletStore((s) => s.creditReturn)
   const turboMode = useWalletStore((s) => s.turboMode)
   const reducedMotion = useWalletStore((s) => s.reducedMotion)
+  const soundMuted = useWalletStore((s) => s.soundMuted)
+  const volume = useWalletStore((s) => s.volume)
 
   const oddsMode = oddsModeStore((s) => s.mode)
   const oddsCfg = getOddsModeConfig(oddsMode)
@@ -347,6 +413,8 @@ export function LightningPlinkoGame() {
   const baseMultsRef = useRef<readonly number[]>(baseMultipliers)
   const turboRef = useRef<boolean>(turboMode)
   const reducedMotionRef = useRef<boolean>(reducedMotion)
+  const soundMutedRef = useRef<boolean>(soundMuted)
+  const volumeRef = useRef<number>(volume)
   const dropBatchesRef = useRef<
     Map<string, { remaining: number; stake: number; payout: number }>
   >(new Map())
@@ -363,6 +431,8 @@ export function LightningPlinkoGame() {
   baseMultsRef.current = baseMultipliers
   turboRef.current = turboMode
   reducedMotionRef.current = reducedMotion
+  soundMutedRef.current = soundMuted
+  volumeRef.current = volume
 
   const handleApplyStrategyStake = useCallback((nextStake: number) => {
     const safe = round2(Math.max(1, nextStake))
@@ -461,6 +531,15 @@ export function LightningPlinkoGame() {
         ...prev,
         [ball.bucket]: (prev[ball.bucket] ?? 0) + 1,
       }))
+      setBurstTelemetry((prev) =>
+        prev
+          ? {
+              ...prev,
+              landedBalls: Math.min(prev.totalBalls, prev.landedBalls + 1),
+              totalReturn: round2(prev.totalReturn + payout),
+            }
+          : null,
+      )
       setHistoryTape((prev) =>
         [
           {
@@ -675,16 +754,26 @@ export function LightningPlinkoGame() {
             const pegCount = rip.row + 3
             const px = geom.cx + (rip.visualCol - (pegCount - 1) / 2) * geom.dx
             const py = geom.topY + rip.row * geom.dy
-            const ringR = geom.pegRadius * (1.4 + prog * (rip.electric ? 6.5 : 4.2))
+            const ringR = geom.pegRadius * (1.4 + prog * (rip.electric ? 6.8 : 4.8))
             ctx.save()
-            ctx.globalAlpha = inv * (rip.electric ? 0.95 : 0.7)
+            ctx.globalAlpha = inv * (rip.electric ? 0.96 : 0.78)
             ctx.strokeStyle = rip.electric ? '#fde047' : riskPalette.trail
-            ctx.lineWidth = rip.electric ? 2.4 : 1.5
+            ctx.lineWidth = rip.electric ? 2.5 : 1.7
             ctx.shadowColor = rip.electric ? '#22d3ee' : riskPalette.ball
-            ctx.shadowBlur = rip.electric ? 14 : 6
+            ctx.shadowBlur = rip.electric ? 16 : 8
             ctx.beginPath()
             ctx.arc(px, py, ringR, 0, Math.PI * 2)
             ctx.stroke()
+
+            if (!isReduced && prog > 0.1) {
+              const innerR = geom.pegRadius * (1.0 + (prog - 0.1) * (rip.electric ? 4.1 : 2.8))
+              ctx.globalAlpha = inv * 0.55
+              ctx.strokeStyle = rip.electric ? '#67e8f9' : '#ffffff'
+              ctx.lineWidth = 1.1
+              ctx.beginPath()
+              ctx.arc(px, py, innerR, 0, Math.PI * 2)
+              ctx.stroke()
+            }
             ctx.restore()
           }
 
@@ -878,11 +967,12 @@ export function LightningPlinkoGame() {
                     lastSoundMsRef.current = now
                     const scaleStep = Math.min(10, Math.round((hitRow / Math.max(1, curRows - 1)) * 10))
                     const pan = pegCount > 1 ? (visualCol / (pegCount - 1) - 0.5) * 0.65 : 0
+                    playLpMarimbaTone(scaleStep, pan, soundMutedRef.current, volumeRef.current)
                     playSound('minesReveal', {
                       step: scaleStep,
                       rate: pentatonicRateForStep(scaleStep),
                       pan,
-                      volumeScale: 0.2,
+                      volumeScale: 0.15,
                     })
                   }
                 }
@@ -1093,11 +1183,33 @@ export function LightningPlinkoGame() {
 
       const currentBaseMults = LIGHTNING_PLINKO_BASE_MULTIPLIERS[rows][risk]
       const droppedIds: string[] = []
-      const staggerMs = turboMode ? 42 : 88
+      const staggerMs =
+        count >= 25
+          ? turboMode
+            ? 20
+            : 40
+          : turboMode
+            ? 42
+            : 86
       const batch = { remaining: count, stake: totalStake, payout: 0 }
 
       setInFlight((c) => c + count)
-      playSound('chip', { rate: count >= 10 ? 1.18 : count >= 5 ? 1.08 : 1 })
+      setBurstTelemetry((prev) =>
+        activeBallsRef.current.length > 0 && prev
+          ? {
+              totalBalls: prev.totalBalls + count,
+              landedBalls: prev.landedBalls,
+              totalStake: round2(prev.totalStake + totalStake),
+              totalReturn: prev.totalReturn,
+            }
+          : {
+              totalBalls: count,
+              landedBalls: 0,
+              totalStake,
+              totalReturn: 0,
+            },
+      )
+      playSound('chip', { rate: count >= 25 ? 1.26 : count >= 10 ? 1.18 : count >= 5 ? 1.08 : 1 })
       triggerHaptic(count > 1 ? 'spinKick' : 'tap')
 
       for (let b = 0; b < count; b += 1) {
@@ -1212,6 +1324,10 @@ export function LightningPlinkoGame() {
     () => Object.values(bucketHits).reduce((sum, n) => sum + n, 0),
     [bucketHits],
   )
+  const maxBucketHit = useMemo(
+    () => Math.max(1, ...Object.values(bucketHits)),
+    [bucketHits],
+  )
 
   const dockChildren = (
     <div className="space-y-2.5">
@@ -1273,12 +1389,12 @@ export function LightningPlinkoGame() {
         </div>
       </div>
 
-      {/* Multi-Ball Burst Selector (1× | 5× | 10×) */}
+      {/* Multi-Ball Rapid Burst Drop (1× | 5× | 10× | 25× cascade) */}
       <div className="relative space-y-2 rounded-xl border border-cyan-400/25 bg-[var(--bg-canvas)]/75 p-2.5">
         <div className="flex items-center justify-between text-[11px]">
           <span className="inline-flex items-center gap-1 font-bold text-cyan-200">
             <Zap className="h-3.5 w-3.5 text-amber-300" />
-            <span>Multi-Ball Burst</span>
+            <span>Rapid Burst Cascade</span>
           </span>
           <span
             className={`font-extrabold tabular-nums ${
@@ -1289,7 +1405,7 @@ export function LightningPlinkoGame() {
           </span>
         </div>
 
-        <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Multi-ball burst count">
+        <div className="grid grid-cols-4 gap-1" role="group" aria-label="Multi-ball burst count">
           {BALL_BURSTS.map((count) => {
             const cost = round2(strategyStake * count)
             const affordable = cost <= balance
@@ -1317,8 +1433,8 @@ export function LightningPlinkoGame() {
           })}
         </div>
 
-        <div className="grid grid-cols-2 gap-1.5">
-          {([5, 10] as const).map((burst) => {
+        <div className="grid grid-cols-3 gap-1">
+          {([5, 10, 25] as const).map((burst) => {
             const stakeNow = readDockStake(strategyStake)
             const disabled = round2(stakeNow * burst) > balance
             return (
@@ -1330,9 +1446,9 @@ export function LightningPlinkoGame() {
                   setBalls(burst)
                   launchDrop(stakeNow, false, burst)
                 }}
-                className="rounded-lg border border-amber-400/40 bg-amber-400/12 py-1.5 text-[10.5px] font-black uppercase tracking-wide text-amber-200 transition hover:bg-amber-400/22 disabled:cursor-not-allowed disabled:opacity-40"
+                className="rounded-lg border border-amber-400/40 bg-amber-400/12 py-1.5 text-[10px] font-black uppercase tracking-wide text-amber-200 transition hover:bg-amber-400/22 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                ⚡ Drop {burst}×
+                ⚡ {burst}×
               </button>
             )
           })}
@@ -1465,6 +1581,22 @@ export function LightningPlinkoGame() {
               })}
             </div>
 
+            {burstTelemetry && (
+              <span
+                data-lp-burst-readout="true"
+                className={`hidden items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-black tabular-nums sm:inline-flex ${
+                  burstTelemetry.totalReturn >= burstTelemetry.totalStake
+                    ? 'border-[#00e701]/50 bg-[#00e701]/14 text-[#86efac]'
+                    : 'border-cyan-400/45 bg-cyan-500/12 text-cyan-200'
+                }`}
+              >
+                <span>
+                  {burstTelemetry.landedBalls}/{burstTelemetry.totalBalls}
+                </span>
+                <span className="opacity-60">·</span>
+                <span>{formatCredits(burstTelemetry.totalReturn)}</span>
+              </span>
+            )}
             {inFlight > 0 && (
               <span className="inline-flex items-center gap-1 rounded-full border border-cyan-400/50 bg-cyan-400/15 px-2 py-0.5 text-cyan-200">
                 <Sparkles className="h-3 w-3" />
@@ -1501,6 +1633,87 @@ export function LightningPlinkoGame() {
             <span>Cap {maxDisplayMultiplier.toLocaleString('en-US')}×</span>
             <span>·</span>
             <span>{totalDrops} drops</span>
+          </div>
+        </div>
+
+        {/* Compact Live Bucket Hit-Distribution Mini-Histogram beneath Lightning pockets */}
+        <div
+          data-lp-histogram="true"
+          aria-label="Live Lightning Plinko bucket hit distribution mini histogram"
+          className="w-full min-w-0 max-w-full rounded-xl border border-cyan-400/20 bg-[var(--bg-panel)]/85 px-2.5 py-2"
+        >
+          <div className="mb-1.5 flex min-h-[16px] flex-wrap items-center justify-between gap-2 text-[10px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
+            <span className="inline-flex items-center gap-1 text-cyan-200">
+              <Zap className="h-3 w-3 text-amber-300" />
+              <span>Live Bucket Hit-Distribution</span>
+            </span>
+            <div className="flex items-center gap-2 tabular-nums">
+              {burstTelemetry && (
+                <span className="text-emerald-300">
+                  Burst Return: {formatCredits(burstTelemetry.totalReturn)} / {formatCredits(burstTelemetry.totalStake)}
+                </span>
+              )}
+              <span>{totalDrops} drops</span>
+            </div>
+          </div>
+
+          <div className="no-scrollbar flex w-full items-end gap-1 overflow-x-auto pb-0.5">
+            {baseMultipliers.map((mult, idx) => {
+              const hits = bucketHits[idx] ?? 0
+              const heatColor = pocketHeatHex(idx, baseMultipliers.length)
+              const isLatest = lastLanded?.bucket === idx
+              const isHot = hits >= 2 && hits >= maxBucketHit * 0.65
+              const barPct = totalDrops > 0 ? Math.max(hits > 0 ? 12 : 4, Math.round((hits / maxBucketHit) * 100)) : 4
+              const sharePct = totalDrops > 0 ? Math.round((hits / totalDrops) * 100) : 0
+
+              return (
+                <div
+                  key={`lp-hist-${rows}-${idx}`}
+                  title={`Pocket #${idx + 1} (${formatMult(mult)}): ${hits} hits (${sharePct}%)`}
+                  className={`relative flex min-w-[30px] flex-1 flex-col items-center justify-end rounded-lg border px-0.5 py-1 text-center transition-all duration-200 ${
+                    isLatest
+                      ? 'scale-[1.03] border-amber-300/90 bg-amber-400/12'
+                      : isHot
+                        ? 'border-cyan-400/50 bg-cyan-500/10'
+                        : 'border-white/10 bg-[var(--bg-canvas)]/75'
+                  }`}
+                  style={
+                    isLatest || isHot
+                      ? { boxShadow: `0 0 ${isLatest ? 14 : 9}px ${heatColor}66` }
+                      : undefined
+                  }
+                >
+                  <div className="mb-1 flex h-7 w-full items-end justify-center rounded bg-black/35 px-0.5 pt-1">
+                    <span
+                      className="block w-full rounded-t transition-[height] duration-300"
+                      style={{
+                        height: `${barPct}%`,
+                        backgroundColor: heatColor,
+                        boxShadow: hits > 0 ? `0 0 8px ${heatColor}88` : undefined,
+                        opacity: hits > 0 ? 0.95 : 0.2,
+                      }}
+                    />
+                  </div>
+                  <span
+                    className="text-[9px] font-black leading-none tabular-nums"
+                    style={{ color: heatColor }}
+                  >
+                    {mult >= 100 ? `${Math.round(mult)}` : mult >= 10 ? `${mult.toFixed(0)}×` : `${mult.toFixed(1)}×`}
+                  </span>
+                  <span
+                    className={`mt-1 inline-flex min-w-[20px] items-center justify-center rounded-full px-1 py-0.5 text-[8.5px] font-black leading-none tabular-nums ${
+                      hits >= 3
+                        ? 'bg-amber-400 text-slate-950'
+                        : hits > 0
+                          ? 'bg-white/15 text-white'
+                          : 'bg-white/5 text-slate-500'
+                    }`}
+                  >
+                    ×{hits}
+                  </span>
+                </div>
+              )
+            })}
           </div>
         </div>
 

@@ -113,6 +113,651 @@ function formatLadderMult(mult: number): string {
   return `${Number.isInteger(mult) ? mult.toFixed(0) : mult.toFixed(1)}×`
 }
 
+interface BuildingSpec {
+  xFrac: number
+  wFrac: number
+  hFrac: number
+  layer: 0 | 1 | 2
+  accent: string
+  hasSpire: boolean
+  seed: number
+}
+
+interface BlimpParticle {
+  x: number
+  y: number
+  vx: number
+  vy: number
+  size: number
+  age: number
+  maxAge: number
+  color: string
+  kind: 'flame' | 'explosion' | 'shield' | 'smoke'
+}
+
+function deterministicUnit(seed: number): number {
+  const s = Math.sin(seed * 12.9898 + 78.233) * 43758.5453
+  return s - Math.floor(s)
+}
+
+const SKYLINE_BUILDINGS: readonly BuildingSpec[] = (() => {
+  const list: BuildingSpec[] = []
+  const accents = ['#10b981', '#22d3ee', '#f5c451', '#34d399', '#38bdf8']
+  for (let layer = 0 as 0 | 1 | 2; layer <= 2; layer = (layer + 1) as 0 | 1 | 2) {
+    const count = layer === 0 ? 14 : layer === 1 ? 11 : 8
+    for (let i = 0; i < count; i += 1) {
+      const seed = layer * 100 + i * 17 + 5
+      const u1 = deterministicUnit(seed)
+      const u2 = deterministicUnit(seed + 3)
+      const xFrac = i / count + (u1 - 0.5) * 0.04
+      const wFrac = (layer === 0 ? 0.075 : layer === 1 ? 0.095 : 0.115) * (0.85 + u2 * 0.45)
+      const hFrac = (layer === 0 ? 0.42 : layer === 1 ? 0.34 : 0.25) * (0.65 + u1 * 0.72)
+      list.push({
+        xFrac,
+        wFrac,
+        hFrac,
+        layer,
+        accent: accents[(i + layer) % accents.length],
+        hasSpire: u2 > 0.52,
+        seed,
+      })
+    }
+  }
+  return list
+})()
+
+const SKY_STARS = Array.from({ length: 56 }, (_, idx) => ({
+  xFrac: deterministicUnit(idx * 19 + 1),
+  yFrac: deterministicUnit(idx * 31 + 7) * 0.78,
+  size: 0.8 + deterministicUnit(idx * 43 + 3) * 1.7,
+  phase: deterministicUnit(idx * 59 + 11) * Math.PI * 2,
+}))
+
+function SkyBlimpStageCanvas({
+  currentRung,
+  phase,
+  shieldActive,
+  shieldBoosted,
+  shieldCrackFlash,
+  isCrashed,
+  lastBallKind,
+  lastBallId,
+  reducedMotion,
+}: {
+  currentRung: number
+  phase: FlightPhase
+  shieldActive: boolean
+  shieldBoosted: boolean
+  shieldCrackFlash: boolean
+  isCrashed: boolean
+  lastBallKind: BallKind | null
+  lastBallId: number
+  reducedMotion: boolean
+}) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const stateRef = useRef({
+    currentRung,
+    phase,
+    shieldActive,
+    shieldBoosted,
+    shieldCrackFlash,
+    isCrashed,
+    lastBallKind,
+    lastBallId,
+    reducedMotion,
+  })
+  stateRef.current = {
+    currentRung,
+    phase,
+    shieldActive,
+    shieldBoosted,
+    shieldCrackFlash,
+    isCrashed,
+    lastBallKind,
+    lastBallId,
+    reducedMotion,
+  }
+
+  useEffect(() => {
+    let rafId = 0
+    let lastTs = performance.now()
+    let smoothRung = stateRef.current.currentRung
+    let boosterFlare = 0
+    let crashAge = 99
+    let cannonProgress = 1
+    let shieldShatterAge = 99
+    let prevBallId = stateRef.current.lastBallId
+    let prevCrashed = stateRef.current.isCrashed
+    let prevCrack = stateRef.current.shieldCrackFlash
+    let particleSeq = 0
+    const particles: BlimpParticle[] = []
+
+    const render = (now: number) => {
+      const canvas = canvasRef.current
+      if (canvas) {
+        const dt = Math.min(0.05, Math.max(0.004, (now - lastTs) / 1000))
+        lastTs = now
+        const st = stateRef.current
+        const timeSec = now / 1000
+
+        const w = Math.max(240, canvas.clientWidth || 420)
+        const h = Math.max(200, canvas.clientHeight || 250)
+        const dpr = Math.min(2, window.devicePixelRatio || 1)
+        const targetW = Math.round(w * dpr)
+        const targetH = Math.round(h * dpr)
+        if (canvas.width !== targetW || canvas.height !== targetH) {
+          canvas.width = targetW
+          canvas.height = targetH
+        }
+
+        const ctx = canvas.getContext('2d')
+        if (ctx) {
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+
+          // Smooth altitude interpolation
+          smoothRung += (st.currentRung - smoothRung) * (st.reducedMotion ? 1 : Math.min(1, dt * 4.8))
+          const altNorm = Math.min(1, Math.max(0, smoothRung / 20))
+
+          // Detect new green/gold ball booster surge
+          if (st.lastBallId !== prevBallId) {
+            prevBallId = st.lastBallId
+            if (st.lastBallKind === 'green' || st.lastBallKind === 'gold') {
+              boosterFlare = st.lastBallKind === 'gold' ? 1.4 : 1.0
+            }
+          }
+          boosterFlare = Math.max(0, boosterFlare - dt * 1.45)
+
+          // Detect crash cannonball impact
+          const blimpCx = w * 0.54
+          const blimpBaseY = st.isCrashed
+            ? h * 0.72
+            : h * (0.76 - altNorm * 0.48) + (st.reducedMotion ? 0 : Math.sin(timeSec * 2.4) * 4.5)
+
+          if (st.isCrashed && !prevCrashed) {
+            crashAge = 0
+            cannonProgress = 0
+            for (let i = 0; i < 42; i += 1) {
+              particleSeq += 1
+              const ang = deterministicUnit(particleSeq * 7 + 1) * Math.PI * 2
+              const spd = 55 + deterministicUnit(particleSeq * 13 + 3) * 210
+              particles.push({
+                x: blimpCx,
+                y: blimpBaseY,
+                vx: Math.cos(ang) * spd,
+                vy: Math.sin(ang) * spd - 20,
+                size: 2.4 + deterministicUnit(particleSeq * 19) * 5.2,
+                age: 0,
+                maxAge: 0.55 + deterministicUnit(particleSeq * 23) * 0.75,
+                color: i % 4 === 0 ? '#fef08a' : i % 2 === 0 ? '#f43f5e' : '#fb923c',
+                kind: 'explosion',
+              })
+            }
+          }
+          prevCrashed = st.isCrashed
+          if (crashAge < 10) crashAge += dt
+          if (cannonProgress < 1) cannonProgress = Math.min(1, cannonProgress + dt * 5.2)
+
+          // Detect shield crack absorption shards
+          if (st.shieldCrackFlash && !prevCrack) {
+            shieldShatterAge = 0
+            for (let i = 0; i < 24; i += 1) {
+              particleSeq += 1
+              const ang = (i / 24) * Math.PI * 2 + deterministicUnit(particleSeq) * 0.2
+              const spd = 70 + deterministicUnit(particleSeq * 11) * 140
+              particles.push({
+                x: blimpCx + Math.cos(ang) * 44,
+                y: blimpBaseY + Math.sin(ang) * 24,
+                vx: Math.cos(ang) * spd,
+                vy: Math.sin(ang) * spd,
+                size: 3 + deterministicUnit(particleSeq * 17) * 3.5,
+                age: 0,
+                maxAge: 0.55 + deterministicUnit(particleSeq * 29) * 0.35,
+                color: i % 2 === 0 ? '#fef08a' : '#f5c451',
+                kind: 'shield',
+              })
+            }
+          }
+          prevCrack = st.shieldCrackFlash
+          if (shieldShatterAge < 5) shieldShatterAge += dt
+
+          // 1. Nocturnal Neon Metropolis Sky Backdrop (transitions into emerald-gold stratosphere)
+          const skyGrad = ctx.createLinearGradient(0, 0, 0, h)
+          if (st.isCrashed) {
+            skyGrad.addColorStop(0, '#12050c')
+            skyGrad.addColorStop(0.55, '#240b15')
+            skyGrad.addColorStop(1, '#090910')
+          } else if (st.shieldBoosted) {
+            skyGrad.addColorStop(0, '#040a14')
+            skyGrad.addColorStop(0.45, '#0b1e21')
+            skyGrad.addColorStop(1, '#1c180b')
+          } else {
+            skyGrad.addColorStop(0, '#030812')
+            skyGrad.addColorStop(0.5, '#071b1c')
+            skyGrad.addColorStop(1, '#0d231c')
+          }
+          ctx.fillStyle = skyGrad
+          ctx.fillRect(0, 0, w, h)
+
+          // Atmospheric aurora / moonlight glow band
+          const auraGrad = ctx.createRadialGradient(
+            w * 0.62,
+            h * 0.22,
+            8,
+            w * 0.62,
+            h * 0.22,
+            w * 0.58,
+          )
+          auraGrad.addColorStop(
+            0,
+            st.isCrashed
+              ? 'rgba(244, 63, 94, 0.2)'
+              : st.shieldBoosted
+                ? 'rgba(245, 196, 81, 0.22)'
+                : 'rgba(16, 185, 129, 0.2)',
+          )
+          auraGrad.addColorStop(1, 'rgba(0, 0, 0, 0)')
+          ctx.fillStyle = auraGrad
+          ctx.fillRect(0, 0, w, h)
+
+          // 2. Parallax Starfield scrolling gently downward as altitude rises
+          for (const star of SKY_STARS) {
+            const sy = ((star.yFrac * h + smoothRung * 9 + timeSec * 2) % (h * 0.86))
+            const sx = star.xFrac * w
+            const twinkle = 0.35 + 0.65 * Math.abs(Math.sin(timeSec * 2.1 + star.phase))
+            ctx.fillStyle = `rgba(224, 242, 254, ${(0.25 + altNorm * 0.65) * twinkle})`
+            ctx.beginPath()
+            ctx.arc(sx, sy, star.size, 0, Math.PI * 2)
+            ctx.fill()
+          }
+
+          // 3. Multi-Layer Scrolling Neon Metropolis Skyscrapers (scroll downward as altitude climbs)
+          for (let layer = 0 as 0 | 1 | 2; layer <= 2; layer = (layer + 1) as 0 | 1 | 2) {
+            const parallaxFactor = layer === 0 ? 0.55 : layer === 1 ? 0.95 : 1.45
+            const scrollDownPx = smoothRung * 10.5 * parallaxFactor
+            const bodyColor =
+              layer === 0 ? '#06131a' : layer === 1 ? '#081a20' : '#050f14'
+            const edgeAlpha = layer === 0 ? 0.16 : layer === 1 ? 0.28 : 0.42
+
+            for (const b of SKYLINE_BUILDINGS) {
+              if (b.layer !== layer) continue
+              const bx = b.xFrac * w
+              const bw = Math.max(18, b.wFrac * w)
+              const bh = b.hFrac * h
+              const by = h - bh + scrollDownPx
+              if (by > h + 24) continue
+
+              // Upward neon searchlight beams on selected midground spires
+              if (layer === 1 && b.hasSpire && !st.isCrashed) {
+                const sway = Math.sin(timeSec * 0.9 + b.seed) * 18
+                const beamGrad = ctx.createLinearGradient(bx + bw / 2, by, bx + bw / 2 + sway, by - 95)
+                beamGrad.addColorStop(0, 'rgba(52, 211, 153, 0.14)')
+                beamGrad.addColorStop(1, 'rgba(52, 211, 153, 0)')
+                ctx.fillStyle = beamGrad
+                ctx.beginPath()
+                ctx.moveTo(bx + bw / 2 - 2, by)
+                ctx.lineTo(bx + bw / 2 + sway - 16, by - 95)
+                ctx.lineTo(bx + bw / 2 + sway + 16, by - 95)
+                ctx.lineTo(bx + bw / 2 + 2, by)
+                ctx.closePath()
+                ctx.fill()
+              }
+
+              // Building silhouette
+              ctx.fillStyle = bodyColor
+              ctx.fillRect(bx, by, bw, bh + 18)
+
+              // Neon roofline rim
+              ctx.strokeStyle = b.accent
+              ctx.globalAlpha = edgeAlpha
+              ctx.lineWidth = 1.2
+              ctx.strokeRect(bx + 0.5, by + 0.5, bw - 1, bh + 16)
+              ctx.globalAlpha = 1
+
+              // Art-deco antenna spire + blinking aviation beacon
+              if (b.hasSpire) {
+                const sx = bx + bw * 0.5
+                ctx.strokeStyle = `rgba(148, 163, 184, ${edgeAlpha})`
+                ctx.lineWidth = 1.2
+                ctx.beginPath()
+                ctx.moveTo(sx, by)
+                ctx.lineTo(sx, by - 14)
+                ctx.stroke()
+                const blink = Math.sin(timeSec * 4.5 + b.seed) > 0.15 ? 0.9 : 0.2
+                ctx.fillStyle = st.isCrashed ? `rgba(244,63,94,${blink})` : `rgba(250,204,21,${blink})`
+                ctx.beginPath()
+                ctx.arc(sx, by - 15, 1.8, 0, Math.PI * 2)
+                ctx.fill()
+              }
+
+              // Illuminated neon skyscraper window grid
+              const cols = Math.max(2, Math.floor((bw - 6) / 6))
+              const rows = Math.max(2, Math.floor((bh - 8) / 8))
+              for (let r = 0; r < rows; r += 1) {
+                for (let c = 0; c < cols; c += 1) {
+                  const litVal = deterministicUnit(b.seed + r * 13 + c * 7)
+                  if (litVal < 0.48) continue
+                  const wx = bx + 4 + c * 6
+                  const wy = by + 5 + r * 8
+                  if (wy > h) continue
+                  ctx.fillStyle =
+                    litVal > 0.84
+                      ? 'rgba(254, 240, 138, 0.72)'
+                      : litVal > 0.66
+                        ? 'rgba(52, 211, 153, 0.52)'
+                        : 'rgba(56, 189, 248, 0.42)'
+                  ctx.fillRect(wx, wy, 3, 4)
+                }
+              }
+            }
+          }
+
+          // 4. Emit Booster Exhaust Flames or Crash Smoke
+          if (!st.reducedMotion) {
+            if (st.isCrashed && crashAge < 2.2) {
+              particleSeq += 1
+              particles.push({
+                x: blimpCx + (deterministicUnit(particleSeq) - 0.5) * 28,
+                y: blimpBaseY - 4,
+                vx: -18 + (deterministicUnit(particleSeq + 3) - 0.5) * 22,
+                vy: -28 - deterministicUnit(particleSeq + 7) * 32,
+                size: 5 + deterministicUnit(particleSeq + 9) * 6,
+                age: 0,
+                maxAge: 0.9,
+                color: '#ef4444',
+                kind: 'smoke',
+              })
+            } else if (st.phase === 'drawing' || st.phase === 'decision' || boosterFlare > 0.05) {
+              const emitN = boosterFlare > 0.2 ? 3 : 1
+              for (let e = 0; e < emitN; e += 1) {
+                particleSeq += 1
+                const j = deterministicUnit(particleSeq * 11) - 0.5
+                particles.push({
+                  x: blimpCx - 54,
+                  y: blimpBaseY + 2 + j * 8,
+                  vx: -70 - boosterFlare * 90 - Math.abs(j) * 40,
+                  vy: j * 22 + 12,
+                  size: 2.6 + boosterFlare * 2.8 + Math.abs(j) * 2,
+                  age: 0,
+                  maxAge: 0.28 + boosterFlare * 0.16,
+                  color: st.shieldBoosted || boosterFlare > 0.9 ? '#fde047' : '#34d399',
+                  kind: 'flame',
+                })
+              }
+            }
+            if (particles.length > 90) {
+              particles.splice(0, particles.length - 90)
+            }
+          }
+
+          // 5. Render Background Particles (booster flames & smoke)
+          for (let i = particles.length - 1; i >= 0; i -= 1) {
+            const p = particles[i]
+            p.age += dt
+            if (p.age >= p.maxAge) {
+              particles.splice(i, 1)
+              continue
+            }
+            p.x += p.vx * dt
+            p.y += p.vy * dt
+            if (p.kind === 'explosion') p.vy += 180 * dt
+            const frac = 1 - p.age / p.maxAge
+            ctx.save()
+            ctx.globalAlpha = p.kind === 'smoke' ? frac * 0.42 : frac * 0.88
+            if (p.kind !== 'smoke') {
+              ctx.globalCompositeOperation = 'lighter'
+              ctx.shadowColor = p.color
+              ctx.shadowBlur = 10
+            }
+            ctx.fillStyle = p.color
+            ctx.beginPath()
+            ctx.arc(p.x, p.y, Math.max(0.8, p.size * (p.kind === 'smoke' ? 1 + (1 - frac) : frac)), 0, Math.PI * 2)
+            ctx.fill()
+            ctx.restore()
+          }
+
+          // 6. Rising Golden-Emerald Luxury Dirigible Airship
+          const tiltRad = st.isCrashed
+            ? 0.34
+            : st.reducedMotion
+              ? 0
+              : Math.sin(timeSec * 2.2) * 0.035 - boosterFlare * 0.08
+          const shipScale = Math.min(1.06, Math.max(0.76, w / 420))
+
+          ctx.save()
+          ctx.translate(blimpCx, blimpBaseY)
+          ctx.rotate(tiltRad)
+          ctx.scale(shipScale, shipScale)
+
+          // Booster jet cone behind tail fins
+          if (!st.isCrashed) {
+            const flamePulse = 0.82 + Math.sin(timeSec * 36) * 0.18
+            const jetLen = (20 + boosterFlare * 34 + (st.phase === 'drawing' ? 12 : 0)) * flamePulse
+            const jetGrad = ctx.createLinearGradient(-56, 0, -56 - jetLen, 0)
+            jetGrad.addColorStop(0, '#ffffff')
+            jetGrad.addColorStop(0.32, st.shieldBoosted ? '#fde047' : '#34d399')
+            jetGrad.addColorStop(0.7, st.shieldBoosted ? '#f59e0b' : '#06b6d4')
+            jetGrad.addColorStop(1, 'rgba(16, 185, 129, 0)')
+            ctx.fillStyle = jetGrad
+            ctx.beginPath()
+            ctx.moveTo(-54, -7)
+            ctx.lineTo(-56 - jetLen, 0)
+            ctx.lineTo(-54, 7)
+            ctx.closePath()
+            ctx.fill()
+          }
+
+          // Golden Tail Stabilizer Fins
+          const goldGrad = ctx.createLinearGradient(-64, -22, 64, 22)
+          goldGrad.addColorStop(0, '#fef08a')
+          goldGrad.addColorStop(0.5, '#f5c451')
+          goldGrad.addColorStop(1, '#b45309')
+
+          ctx.fillStyle = goldGrad
+          ctx.beginPath()
+          ctx.moveTo(-44, -8)
+          ctx.lineTo(-66, -24)
+          ctx.lineTo(-32, -14)
+          ctx.closePath()
+          ctx.fill()
+
+          ctx.beginPath()
+          ctx.moveTo(-44, 8)
+          ctx.lineTo(-66, 24)
+          ctx.lineTo(-32, 14)
+          ctx.closePath()
+          ctx.fill()
+
+          // Metallic Emerald-Obsidian Dirigible Hull
+          const hullGrad = ctx.createLinearGradient(0, -28, 0, 28)
+          if (st.isCrashed) {
+            hullGrad.addColorStop(0, '#fb7185')
+            hullGrad.addColorStop(0.5, '#881337')
+            hullGrad.addColorStop(1, '#1f0810')
+          } else if (st.shieldBoosted) {
+            hullGrad.addColorStop(0, '#fde047')
+            hullGrad.addColorStop(0.38, '#10b981')
+            hullGrad.addColorStop(0.75, '#064e3b')
+            hullGrad.addColorStop(1, '#041214')
+          } else {
+            hullGrad.addColorStop(0, '#6ee7b7')
+            hullGrad.addColorStop(0.38, '#059669')
+            hullGrad.addColorStop(0.78, '#064e3b')
+            hullGrad.addColorStop(1, '#031112')
+          }
+
+          ctx.beginPath()
+          ctx.ellipse(0, 0, 62, 24, 0, 0, Math.PI * 2)
+          ctx.fillStyle = hullGrad
+          ctx.fill()
+          ctx.lineWidth = 2.2
+          ctx.strokeStyle = goldGrad
+          ctx.stroke()
+
+          // Glossy Specular Hull Reflection
+          ctx.beginPath()
+          ctx.ellipse(4, -12, 38, 5.5, 0, 0, Math.PI * 2)
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.24)'
+          ctx.fill()
+
+          // Equatorial Brushed-Gold Racing Ribbon
+          ctx.beginPath()
+          ctx.moveTo(-60, 0)
+          ctx.quadraticCurveTo(0, -8, 60, 0)
+          ctx.quadraticCurveTo(0, 8, -60, 0)
+          ctx.closePath()
+          ctx.fillStyle = goldGrad
+          ctx.globalAlpha = 0.92
+          ctx.fill()
+          ctx.globalAlpha = 1
+
+          // Luxury Panoramic Gondola Cabin
+          ctx.fillStyle = '#071217'
+          ctx.strokeStyle = '#f5c451'
+          ctx.lineWidth = 1.6
+          ctx.beginPath()
+          ctx.roundRect(-20, 22, 40, 12, 5)
+          ctx.fill()
+          ctx.stroke()
+
+          // Warm lit cabin portholes
+          for (const px of [-10, 0, 10]) {
+            ctx.fillStyle = px === 0 ? '#34d399' : '#fef08a'
+            ctx.beginPath()
+            ctx.arc(px, 28, 2.3, 0, Math.PI * 2)
+            ctx.fill()
+          }
+
+          // Animated Spinning Twin Brass Propellers (60fps blade sweep)
+          const propSpeed = st.isCrashed ? 0 : 28 + boosterFlare * 20
+          const bladeSpan = 9.5 * Math.abs(Math.sin(timeSec * propSpeed))
+          for (const [px, py] of [[-26, 26], [22, 26]] as const) {
+            ctx.strokeStyle = '#fde047'
+            ctx.lineWidth = 2.2
+            ctx.beginPath()
+            ctx.moveTo(px, py - bladeSpan - 2)
+            ctx.lineTo(px, py + bladeSpan + 2)
+            ctx.stroke()
+            ctx.fillStyle = '#ffffff'
+            ctx.beginPath()
+            ctx.arc(px, py, 2.2, 0, Math.PI * 2)
+            ctx.fill()
+          }
+
+          // Glowing Nose Beacon
+          const beaconAlpha = 0.65 + Math.sin(timeSec * 8) * 0.35
+          ctx.fillStyle = st.isCrashed ? '#f43f5e' : '#fef08a'
+          ctx.shadowColor = st.isCrashed ? '#f43f5e' : '#fde047'
+          ctx.shadowBlur = 12 * beaconAlpha
+          ctx.beginPath()
+          ctx.arc(62, 0, 3.6, 0, Math.PI * 2)
+          ctx.fill()
+          ctx.shadowBlur = 0
+
+          // 7. Crackling Golden Shield Energy Forcefield Aura
+          if (st.shieldActive && !st.isCrashed) {
+            const shieldPulse = 0.72 + Math.sin(timeSec * 7.5) * 0.22
+            ctx.save()
+            const auraFill = ctx.createRadialGradient(0, 2, 18, 0, 2, 78)
+            auraFill.addColorStop(0, 'rgba(250, 204, 21, 0.04)')
+            auraFill.addColorStop(0.75, `rgba(245, 196, 81, ${0.18 * shieldPulse})`)
+            auraFill.addColorStop(1, 'rgba(254, 240, 138, 0)')
+            ctx.fillStyle = auraFill
+            ctx.beginPath()
+            ctx.ellipse(0, 4, 78, 42, 0, 0, Math.PI * 2)
+            ctx.fill()
+
+            ctx.strokeStyle = `rgba(254, 240, 138, ${0.82 * shieldPulse})`
+            ctx.lineWidth = 2
+            ctx.shadowColor = '#f5c451'
+            ctx.shadowBlur = 16
+            ctx.beginPath()
+            ctx.ellipse(0, 4, 74, 38, 0, 0, Math.PI * 2)
+            ctx.stroke()
+
+            // Crackling golden lightning arcs dancing around shield perimeter
+            if (!st.reducedMotion) {
+              ctx.strokeStyle = '#ffffff'
+              ctx.lineWidth = 1.4
+              for (let arc = 0; arc < 4; arc += 1) {
+                const baseAngle = timeSec * 2.4 + (arc * Math.PI) / 2
+                ctx.beginPath()
+                for (let seg = 0; seg <= 4; seg += 1) {
+                  const a = baseAngle + seg * 0.22
+                  const jit = (deterministicUnit(Math.floor(timeSec * 20) + arc * 13 + seg * 7) - 0.5) * 7
+                  const ax = Math.cos(a) * (74 + jit)
+                  const ay = 4 + Math.sin(a) * (38 + jit * 0.6)
+                  if (seg === 0) ctx.moveTo(ax, ay)
+                  else ctx.lineTo(ax, ay)
+                }
+                ctx.stroke()
+              }
+            }
+            ctx.restore()
+          }
+          ctx.restore()
+
+          // 8. Dramatic Crimson Cannonball Streak & Expanding Crash Shockwaves
+          if (st.isCrashed && crashAge < 1.1) {
+            if (cannonProgress < 1) {
+              const startX = w * 0.08
+              const startY = h * 0.92
+              const cx = startX + (blimpCx - startX) * cannonProgress
+              const cy = startY + (blimpBaseY - startY) * cannonProgress - Math.sin(cannonProgress * Math.PI) * 34
+              ctx.save()
+              ctx.strokeStyle = 'rgba(255, 80, 110, 0.85)'
+              ctx.lineWidth = 4
+              ctx.beginPath()
+              ctx.moveTo(startX, startY)
+              ctx.lineTo(cx, cy)
+              ctx.stroke()
+              ctx.fillStyle = '#fff1f2'
+              ctx.shadowColor = '#ff2e55'
+              ctx.shadowBlur = 18
+              ctx.beginPath()
+              ctx.arc(cx, cy, 7, 0, Math.PI * 2)
+              ctx.fill()
+              ctx.restore()
+            }
+
+            const waveProg = Math.min(1, crashAge / 0.85)
+            const waveAlpha = Math.max(0, 1 - waveProg)
+            ctx.save()
+            ctx.globalAlpha = waveAlpha
+            ctx.strokeStyle = '#ff2e55'
+            ctx.lineWidth = 3.5 * waveAlpha
+            ctx.shadowColor = '#ff2e55'
+            ctx.shadowBlur = 20
+            ctx.beginPath()
+            ctx.arc(blimpCx, blimpBaseY, 16 + waveProg * 140, 0, Math.PI * 2)
+            ctx.stroke()
+
+            ctx.strokeStyle = '#fde047'
+            ctx.lineWidth = 2 * waveAlpha
+            ctx.beginPath()
+            ctx.arc(blimpCx, blimpBaseY, 10 + waveProg * 95, 0, Math.PI * 2)
+            ctx.stroke()
+            ctx.restore()
+          }
+        }
+      }
+
+      rafId = window.requestAnimationFrame(render)
+    }
+
+    rafId = window.requestAnimationFrame(render)
+    return () => window.cancelAnimationFrame(rafId)
+  }, [])
+
+  return (
+    <canvas
+      ref={canvasRef}
+      data-sky-blimp-canvas="true"
+      aria-label="Sky Blimp Live 60fps Neon Metropolis Skyline and Golden Airship"
+      className="block h-full w-full"
+    />
+  )
+}
+
 export function SkyBlimpLiveGame() {
   const balance = useWalletStore((s) => s.balance)
   const turboMode = useWalletStore((s) => s.turboMode)
@@ -582,7 +1227,6 @@ export function SkyBlimpLiveGame() {
   const isInFlight = phase === 'drawing' || phase === 'decision'
   const canTakeProfit = phase === 'decision' && currentRung >= 1 && remainingStake > 0
   const canTakeHalf = canTakeProfit && remainingStake >= 0.02
-  const blimpAltitudePct = Math.min(86, Math.max(8, 8 + (currentRung / 20) * 76))
   const isCrashed = phase === 'settled' && settledSummary?.outcome === 'crash'
 
   return (
@@ -667,10 +1311,22 @@ export function SkyBlimpLiveGame() {
               </AnimatePresence>
 
               <div className="relative z-10 grid grid-cols-1 items-center gap-3 md:grid-cols-[minmax(0,1fr)_225px]">
-                {/* Sky Blimp Ascent Canvas */}
-                <div className="relative h-[220px] overflow-hidden rounded-xl border border-emerald-400/20 bg-gradient-to-b from-[#040a0e] via-[#071817] to-[#0d1c16] sm:h-[260px]">
+                {/* 60fps HTML5 Canvas Neon Metropolis Skyline & Rising Golden Airship Stage */}
+                <div className="relative h-[230px] overflow-hidden rounded-xl border border-emerald-400/25 bg-[#040a0e] sm:h-[268px]">
+                  <SkyBlimpStageCanvas
+                    currentRung={currentRung}
+                    phase={phase}
+                    shieldActive={shieldActive}
+                    shieldBoosted={shieldBoosted}
+                    shieldCrackFlash={shieldCrackFlash}
+                    isCrashed={isCrashed}
+                    lastBallKind={lastBall?.kind ?? null}
+                    lastBallId={lastBall?.id ?? 0}
+                    reducedMotion={reducedMotion}
+                  />
+
                   {/* Altitude readout top-left */}
-                  <div className="pointer-events-none absolute left-3 top-2.5 z-10 flex flex-col gap-0.5">
+                  <div className="pointer-events-none absolute left-3 top-2.5 z-10 flex flex-col gap-0.5 rounded-xl bg-black/45 px-2.5 py-1.5 backdrop-blur-sm">
                     <span className="text-[9.5px] font-black uppercase tracking-[0.2em] text-emerald-300/90">
                       {shieldBoosted ? 'GOLD SHIELD PAYTABLE · MAX 50,000×' : 'SKY BLIMP LIVE · MAX 18,000×'}
                     </span>
@@ -707,117 +1363,6 @@ export function SkyBlimpLiveGame() {
                       </div>
                     )}
                   </div>
-
-                  {/* Parallax golden horizon skyline */}
-                  <svg
-                    aria-hidden="true"
-                    viewBox="0 0 420 70"
-                    preserveAspectRatio="none"
-                    className="pointer-events-none absolute inset-x-0 bottom-0 h-14 w-full opacity-55 transition-transform duration-500"
-                    style={{ transform: `translateY(${Math.min(34, currentRung * 1.8)}px)` }}
-                  >
-                    <path
-                      d="M0 70 L0 44 L24 44 L24 30 L48 30 L48 48 L78 48 L78 22 L106 22 L106 42 L144 42 L144 16 L176 16 L176 46 L218 46 L218 26 L252 26 L252 40 L292 40 L292 18 L328 18 L328 45 L370 45 L370 28 L402 28 L402 44 L420 44 L420 70 Z"
-                      fill="#071e1b"
-                      stroke="#10b981"
-                      strokeOpacity="0.35"
-                      strokeWidth="1"
-                    />
-                  </svg>
-
-                  {/* Ascending Golden-Emerald Luxury Blimp */}
-                  <motion.div
-                    animate={
-                      reducedMotion
-                        ? { bottom: `${blimpAltitudePct}%` }
-                        : isCrashed
-                          ? { bottom: '12%', rotate: 24, scale: 0.9, opacity: 0.72 }
-                          : {
-                              bottom: `${blimpAltitudePct}%`,
-                              y: [0, -6, 0],
-                              rotate: phase === 'drawing' ? [-2, 2, -2] : [-1, 1, -1],
-                              scale: 1,
-                              opacity: 1,
-                            }
-                    }
-                    transition={{
-                      bottom: { type: 'spring', stiffness: 120, damping: 18 },
-                      y: { duration: 2.8, repeat: Infinity, ease: 'easeInOut' },
-                      rotate: { duration: 2.2, repeat: Infinity, ease: 'easeInOut' },
-                    }}
-                    className="pointer-events-none absolute left-1/2 -translate-x-1/2 translate-y-1/2"
-                  >
-                    <div className="relative flex items-center justify-center">
-                      {/* Golden Shield Forcefield Dome */}
-                      {shieldActive && (
-                        <span
-                          aria-hidden="true"
-                          className="absolute -inset-4 rounded-full border-2 border-amber-300/80 bg-amber-400/12 shadow-[0_0_28px_rgba(251,191,36,0.65)]"
-                        />
-                      )}
-
-                      <svg
-                        viewBox="0 0 180 94"
-                        className="h-24 w-44 drop-shadow-[0_10px_22px_rgba(0,0,0,0.75)] sm:h-28 sm:w-52"
-                        aria-label="Sky Blimp aircraft"
-                      >
-                        <defs>
-                          <linearGradient id="blimpHull" x1="0" y1="0" x2="1" y2="1">
-                            <stop offset="0%" stopColor={isCrashed ? '#fb7185' : '#34d399'} />
-                            <stop offset="48%" stopColor={isCrashed ? '#9f1239' : '#065f46'} />
-                            <stop offset="100%" stopColor="#091514" />
-                          </linearGradient>
-                          <linearGradient id="blimpGold" x1="0" y1="0" x2="1" y2="0">
-                            <stop offset="0%" stopColor="#fef08a" />
-                            <stop offset="50%" stopColor="#f5c451" />
-                            <stop offset="100%" stopColor="#b45309" />
-                          </linearGradient>
-                        </defs>
-                        {/* Tail fins */}
-                        <path d="M18 42 L4 24 L34 32 Z" fill="url(#blimpGold)" />
-                        <path d="M18 50 L4 68 L34 58 Z" fill="url(#blimpGold)" />
-                        {/* Main Zeppelin Hull */}
-                        <ellipse
-                          cx="96"
-                          cy="44"
-                          rx="74"
-                          ry="28"
-                          fill="url(#blimpHull)"
-                          stroke="url(#blimpGold)"
-                          strokeWidth="2.5"
-                        />
-                        {/* Gold racing stripe */}
-                        <path
-                          d="M25 44 Q96 34 168 44 Q96 54 25 44 Z"
-                          fill="url(#blimpGold)"
-                          opacity="0.92"
-                        />
-                        {/* Specular hull highlight */}
-                        <ellipse cx="98" cy="28" rx="46" ry="7" fill="#ffffff" opacity="0.18" />
-                        {/* Gondola cabin */}
-                        <rect
-                          x="74"
-                          y="70"
-                          width="42"
-                          height="13"
-                          rx="5"
-                          fill="#0b151a"
-                          stroke="#f5c451"
-                          strokeWidth="1.8"
-                        />
-                        <circle cx="84" cy="76.5" r="2.2" fill="#fde047" />
-                        <circle cx="95" cy="76.5" r="2.2" fill="#34d399" />
-                        <circle cx="106" cy="76.5" r="2.2" fill="#fde047" />
-                        {/* Nose beacon */}
-                        <circle
-                          cx="170"
-                          cy="44"
-                          r="4"
-                          fill={isCrashed ? '#f43f5e' : '#fde047'}
-                        />
-                      </svg>
-                    </div>
-                  </motion.div>
 
                   {/* Out-of-Flow Settled Payout Ribbon (zero layout shift) */}
                   <AnimatePresence>
@@ -1177,6 +1722,7 @@ export function SkyBlimpLiveGame() {
 
         {/* STICKY < md MOBILE 1-THUMB DOCK */}
         <div
+          data-mobile-thumb-bar="sky-blimp-actions"
           data-mobile-show-dock="true"
           className="sticky bottom-0 z-30 mt-1 flex flex-col gap-1.5 rounded-t-2xl border-t border-emerald-400/30 bg-[#071113]/96 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.72)] backdrop-blur-md md:hidden"
         >

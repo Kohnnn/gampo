@@ -133,6 +133,7 @@ function SidebarContent({
   const [pinnedOpen, setPinnedOpen] = useState(true)
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>(() => ({
     slots:
+      location.pathname === '/jade-qipao-ways' ||
       location.pathname === '/celestial-princess' ||
       location.pathname === '/moonlight-trinity' ||
       location.pathname === '/prism-pop' ||
@@ -154,6 +155,7 @@ function SidebarContent({
       prevPathRef.current = location.pathname
       setActiveVertical(location.pathname.startsWith('/sportsbook') ? 'sports' : 'casino')
       if (
+        location.pathname === '/jade-qipao-ways' ||
         location.pathname === '/celestial-princess' ||
         location.pathname === '/moonlight-trinity' ||
         location.pathname === '/prism-pop' ||
@@ -197,8 +199,9 @@ function SidebarContent({
         to: '/slots-lobby',
         icon: Layers3,
         count: categoryCounts.slots,
-        matchPaths: ['/slots-lobby', '/slots', '/prism-pop', '/obsidian-shatter'],
+        matchPaths: ['/slots-lobby', '/slots', '/jade-qipao-ways', '/prism-pop', '/obsidian-shatter'],
         children: [
+          { label: 'Jade Qipao Ways', to: '/jade-qipao-ways', icon: Sparkles },
           { label: 'Prism Pop', to: '/prism-pop', icon: Sparkles },
           { label: 'Obsidian Shatter', to: '/obsidian-shatter', icon: Flame },
           { label: 'Celestial Princess', to: '/celestial-princess', icon: WandSparkles },
@@ -230,7 +233,16 @@ function SidebarContent({
         to: '/live',
         icon: Radio,
         count: categoryCounts.liveTables,
-        matchPaths: ['/live', '/lightning-dice', '/ultimate-holdem', '/craps-live', '/bac-bo'],
+        matchPaths: [
+          '/live',
+          '/mahjong-vip',
+          '/baccarat-squeeze',
+          '/three-card-poker',
+          '/lightning-dice',
+          '/ultimate-holdem',
+          '/craps-live',
+          '/bac-bo',
+        ],
       },
       {
         id: 'cs2',

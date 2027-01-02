@@ -38,8 +38,11 @@ const EMPTY_GRID: BurrowCell[] = Array.from({ length: 9 }, (_, index) => ({
 
 const STREAK_LADDER = [1.32, 1.64, 1.96, 2.28, 2.6, 2.92]
 const CUTIN_MASCOT_SRC = '/assets/games/hosts/host-gameshow-win.webp?v=2120'
+const EMERALD_MOLE_GEM = '/assets/games/originals/gem-emerald.webp'
+const SUBTERRANEAN_BOMB = '/assets/games/originals/mines-bomb.webp'
 
-function BurrowPodSvg({
+/** Zero-SVG 3D Subterranean Neon-Emerald Burrow Pod with Painted Gem/Bomb Pop */
+function NeonBurrowPod({
   cell,
   active,
   reducedMotion,
@@ -52,179 +55,100 @@ function BurrowPodSvg({
   const isBomb = cell.revealed && cell.kind === 'bomb'
 
   return (
-    <svg
-      viewBox="0 0 120 100"
-      className="h-auto w-full select-none"
+    <div
       aria-hidden="true"
+      className="relative flex h-[86px] w-full flex-col items-center justify-end overflow-hidden pt-2 select-none sm:h-[96px]"
     >
-      <defs>
-        <radialGradient id={`moles-hole-${cell.id}`} cx="50%" cy="62%" r="55%">
-          <stop offset="0%" stopColor={isBomb ? '#450a0a' : isGem ? '#052e16' : '#020617'} />
-          <stop offset="72%" stopColor={isBomb ? '#7f1d1d' : isGem ? '#064e3b' : '#0b1420'} />
-          <stop offset="100%" stopColor={isBomb ? '#ef4444' : isGem ? '#00e701' : '#1e293b'} />
-        </radialGradient>
-        <linearGradient id={`moles-mound-${cell.id}`} x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stopColor={isBomb ? '#991b1b' : isGem ? '#047857' : '#163026'} />
-          <stop offset="100%" stopColor="#07110d" />
-        </linearGradient>
-        <linearGradient id={`moles-gold-${cell.id}`} x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#fef08a" />
-          <stop offset="50%" stopColor="#f59e0b" />
-          <stop offset="100%" stopColor="#b45309" />
-        </linearGradient>
-        <linearGradient id={`moles-emerald-${cell.id}`} x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#86efac" />
-          <stop offset="48%" stopColor="#00e701" />
-          <stop offset="100%" stopColor="#047857" />
-        </linearGradient>
-      </defs>
+      {/* Smash / Blast impact ring on reveal */}
+      {(isGem || isBomb) && !reducedMotion && (
+        <motion.span
+          initial={{ scale: 0.35, opacity: 0.95 }}
+          animate={{ scale: 1.85, opacity: 0 }}
+          transition={{ duration: 0.45, ease: 'easeOut' }}
+          className={`pointer-events-none absolute top-1/2 h-12 w-12 -translate-y-1/2 rounded-full border-[3px] ${
+            isGem
+              ? 'border-[#00e701] shadow-[0_0_24px_rgba(0,231,1,0.75)]'
+              : 'border-rose-500 shadow-[0_0_24px_rgba(244,63,94,0.8)]'
+          }`}
+        />
+      )}
 
-      {/* Ambient subterranean ground glow */}
-      <ellipse
-        cx="60"
-        cy="78"
-        rx="48"
-        ry="15"
-        fill={isBomb ? 'rgba(239,68,68,0.28)' : isGem ? 'rgba(0,231,1,0.28)' : active ? 'rgba(251,191,36,0.16)' : 'rgba(15,23,42,0.45)'}
-      />
-
-      {/* Burrow earthen collar */}
-      <ellipse
-        cx="60"
-        cy="76"
-        rx="44"
-        ry="14"
-        fill={`url(#moles-mound-${cell.id})`}
-        stroke={isBomb ? '#f87171' : isGem ? '#4ade80' : active ? '#f59e0b' : '#334155'}
-        strokeOpacity={active || cell.revealed ? 0.85 : 0.45}
-        strokeWidth="2"
-      />
-
-      {/* Deep illuminated burrow pit */}
-      <ellipse
-        cx="60"
-        cy="75"
-        rx="34"
-        ry="9.5"
-        fill={`url(#moles-hole-${cell.id})`}
-        stroke={isBomb ? '#ef4444' : isGem ? '#00e701' : '#fbbf24'}
-        strokeOpacity={cell.revealed ? 0.9 : active ? 0.4 : 0.16}
-        strokeWidth="1.5"
-      />
-
-      {/* Hidden active burrow: subtle golden target radar & peeking mole glint */}
+      {/* Hidden burrow badge + glowing peeking radar eyes */}
       {!cell.revealed && (
-        <g>
-          {active && (
-            <>
-              <ellipse
-                cx="60"
-                cy="75"
-                rx="22"
-                ry="5.5"
-                fill="none"
-                stroke="#fbbf24"
-                strokeOpacity="0.45"
-                strokeDasharray="4 4"
-                strokeWidth="1.4"
-              />
-              {/* Subtle glowing eyes peeking inside burrow */}
-              <circle cx="53" cy="73" r="2.2" fill="#fef08a" opacity="0.78" />
-              <circle cx="67" cy="73" r="2.2" fill="#fef08a" opacity="0.78" />
-            </>
-          )}
-          {/* Minimal burrow number crest */}
-          <circle
-            cx="60"
-            cy="36"
-            r="15"
-            fill={active ? 'rgba(251,191,36,0.12)' : 'rgba(15,23,42,0.55)'}
-            stroke={active ? '#fbbf24' : '#334155'}
-            strokeOpacity={active ? 0.65 : 0.45}
-            strokeWidth="1.5"
-          />
-          <text
-            x="60"
-            y="41"
-            textAnchor="middle"
-            fill={active ? '#fde68a' : '#64748b'}
-            fontSize="13"
-            fontWeight="900"
-            fontFamily="Inter, system-ui, sans-serif"
+        <div className="relative z-10 mb-2 flex flex-col items-center gap-2">
+          <span
+            className={`flex h-8 w-8 items-center justify-center rounded-full border text-xs font-black tabular-nums transition ${
+              active
+                ? 'border-amber-300/75 bg-amber-400/15 text-amber-200 shadow-[0_0_14px_rgba(251,191,36,0.28)]'
+                : 'border-slate-700 bg-slate-900/80 text-slate-500'
+            }`}
           >
             {cell.id + 1}
-          </text>
-        </g>
+          </span>
+          {active && (
+            <div className="flex items-center gap-2">
+              <span className="h-1.5 w-1.5 rounded-full bg-yellow-200 shadow-[0_0_6px_#fde047]" />
+              <span className="h-1.5 w-1.5 rounded-full bg-yellow-200 shadow-[0_0_6px_#fde047]" />
+            </div>
+          )}
+        </div>
       )}
 
-      {/* Revealed Gem Mole popping out of burrow */}
+      {/* Popping Painted Emerald Gem Mole */}
       {isGem && (
-        <motion.g
-          initial={reducedMotion ? false : { y: 26, opacity: 0, scale: 0.72 }}
-          animate={{ y: 0, opacity: 1, scale: 1 }}
-          transition={{ type: 'spring', stiffness: 420, damping: 20 }}
-          style={{ transformOrigin: '60px 72px' }}
+        <motion.div
+          initial={reducedMotion ? false : { y: 28, scale: 0.65, opacity: 0 }}
+          animate={{ y: 0, scale: 1, opacity: 1 }}
+          transition={{ type: 'spring', stiffness: 430, damping: 18 }}
+          className="relative z-20 -mb-2 flex h-16 w-16 items-center justify-center"
         >
-          {/* Radiant emerald rays */}
-          <path
-            d="M60 8 L63 20 M28 24 L38 32 M92 24 L82 32 M22 46 L34 48 M98 46 L86 48"
-            stroke="#fde68a"
-            strokeWidth="2.2"
-            strokeLinecap="round"
-            opacity="0.85"
+          <span className="pointer-events-none absolute inset-1 rounded-full bg-[#00e701]/25 blur-md" />
+          <img
+            src={EMERALD_MOLE_GEM}
+            alt=""
+            draggable={false}
+            className="relative z-10 h-14 w-14 object-contain drop-shadow-[0_0_16px_rgba(0,231,1,0.8)]"
           />
-          {/* Sculpted arcade mole silhouette */}
-          <path
-            d="M35 74 C35 45 43 30 60 30 C77 30 85 45 85 74 Z"
-            fill="#1e293b"
-            stroke={`url(#moles-gold-${cell.id})`}
-            strokeWidth="2.4"
-          />
-          {/* Snout highlight */}
-          <ellipse cx="60" cy="54" rx="13" ry="9" fill="#334155" stroke="#fbbf24" strokeOpacity="0.4" strokeWidth="1" />
-          <ellipse cx="60" cy="51" rx="5" ry="3.2" fill="#f59e0b" />
-          {/* Expressive happy eyes */}
-          <circle cx="50" cy="43" r="3" fill="#fef08a" />
-          <circle cx="70" cy="43" r="3" fill="#fef08a" />
-          <circle cx="51" cy="42" r="1" fill="#ffffff" />
-          <circle cx="71" cy="42" r="1" fill="#ffffff" />
-          {/* Glowing Emerald Gem Crown held aloft */}
-          <polygon
-            points="60,12 73,24 67,35 53,35 47,24"
-            fill={`url(#moles-emerald-${cell.id})`}
-            stroke="#fef9c3"
-            strokeWidth="1.8"
-          />
-          <polygon points="60,14 66,24 60,32 54,24" fill="#dcfce7" opacity="0.55" />
-          {/* Paws gripping burrow rim */}
-          <ellipse cx="42" cy="73" rx="6" ry="3.8" fill="#475569" stroke="#fbbf24" strokeWidth="1.2" />
-          <ellipse cx="78" cy="73" rx="6" ry="3.8" fill="#475569" stroke="#fbbf24" strokeWidth="1.2" />
-        </motion.g>
+        </motion.div>
       )}
 
-      {/* Revealed Bomb popping out of burrow */}
+      {/* Popping Painted Subterranean Bomb */}
       {isBomb && (
-        <motion.g
-          initial={reducedMotion ? false : { y: 20, scale: 0.65, opacity: 0 }}
+        <motion.div
+          initial={reducedMotion ? false : { y: 22, scale: 0.6, opacity: 0 }}
           animate={{ y: 0, scale: 1, opacity: 1 }}
           transition={{ type: 'spring', stiffness: 460, damping: 18 }}
-          style={{ transformOrigin: '60px 64px' }}
+          className="relative z-20 -mb-2 flex h-16 w-16 items-center justify-center"
         >
-          {/* Blast shockwave rings */}
-          <circle cx="60" cy="50" r="34" fill="rgba(239,68,68,0.18)" stroke="#f87171" strokeDasharray="5 4" strokeWidth="1.8" />
-          {/* Burning fuse */}
-          <path d="M60 28 C64 17 74 16 79 21" fill="none" stroke="#fbbf24" strokeWidth="2.8" strokeLinecap="round" />
-          <polygon points="81,13 84,19 90,19 85,23 87,29 81,25 75,29 77,23 72,19 78,19" fill="#fde047" />
-          {/* Bomb cap */}
-          <rect x="53" y="27" width="14" height="7" rx="2.5" fill="#475569" stroke="#f87171" strokeWidth="1.3" />
-          {/* Bomb sphere */}
-          <circle cx="60" cy="54" r="22" fill="#18181b" stroke="#ef4444" strokeWidth="2.6" />
-          <path d="M47 45 C49 40 54 38 59 38" fill="none" stroke="#fca5a5" strokeOpacity="0.55" strokeWidth="2.4" strokeLinecap="round" />
-          {/* Danger skull / X core */}
-          <path d="M52 47 L68 61 M68 47 L52 61" stroke="#ef4444" strokeWidth="3.2" strokeLinecap="round" />
-        </motion.g>
+          <span className="pointer-events-none absolute inset-1 rounded-full bg-rose-500/35 blur-md" />
+          <img
+            src={SUBTERRANEAN_BOMB}
+            alt=""
+            draggable={false}
+            className="relative z-10 h-14 w-14 object-contain drop-shadow-[0_0_16px_rgba(244,63,94,0.85)]"
+          />
+        </motion.div>
       )}
-    </svg>
+
+      {/* Sculpted Subterranean Burrow Rim & Deep Pit */}
+      <div
+        className={`relative z-10 flex h-6 w-[86%] items-center justify-center rounded-full border-2 transition ${
+          isBomb
+            ? 'border-rose-400 bg-gradient-to-b from-rose-900 to-[#190509] shadow-[0_0_16px_rgba(244,63,94,0.45)]'
+            : isGem
+              ? 'border-[#00e701] bg-gradient-to-b from-emerald-800 to-[#041d11] shadow-[0_0_16px_rgba(0,231,1,0.45)]'
+              : active
+                ? 'border-amber-400/70 bg-gradient-to-b from-[#163628] to-[#040d0a]'
+                : 'border-slate-700/70 bg-gradient-to-b from-[#10211b] to-[#050a08]'
+        }`}
+      >
+        <span
+          className={`h-2.5 w-[78%] rounded-full shadow-inner ${
+            isBomb ? 'bg-[#36070c]' : isGem ? 'bg-[#032614]' : 'bg-[#02060d]'
+          }`}
+        />
+      </div>
+    </div>
   )
 }
 
@@ -233,6 +157,7 @@ export function MolesGame() {
   const [active, setActive] = useState(false)
   const [cells, setCells] = useState<BurrowCell[]>(EMPTY_GRID)
   const [hits, setHits] = useState(0)
+  const [roundStreak, setRoundStreak] = useState(0)
   const [multiplier, setMultiplier] = useState(1)
   const [winBurst, setWinBurst] = useState<string | null>(null)
   const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
@@ -281,6 +206,7 @@ export function MolesGame() {
       createdAt: Date.now(),
     }
     setResults((previous) => [result, ...previous].slice(0, 10))
+    setRoundStreak((prev) => (won ? prev + 1 : 0))
     setActive(false)
     setMessage(text)
     if (won && payout > 0) {
@@ -423,6 +349,18 @@ export function MolesGame() {
               {formatMultiplier(multiplier)} · {hits}/6 Moles
             </motion.span>
 
+            {roundStreak > 0 && (
+              <motion.span
+                key={`moles-round-streak-${roundStreak}`}
+                initial={reducedMotion ? false : { scale: 0.85 }}
+                animate={{ scale: 1 }}
+                className="inline-flex items-center gap-1 rounded-full border border-amber-300/75 bg-amber-400/20 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-amber-200 tabular-nums shadow-[0_0_12px_rgba(251,191,36,0.3)]"
+              >
+                <Flame className="h-3 w-3 text-orange-400" />
+                {roundStreak} Win Streak
+              </motion.span>
+            )}
+
             <AnimatePresence>
               {hotStreakTier && (
                 <motion.span
@@ -531,7 +469,7 @@ export function MolesGame() {
                           : 'border-white/10 bg-[#081210]/80 opacity-75'
                   }`}
                 >
-                  <BurrowPodSvg cell={cell} active={active} reducedMotion={reducedMotion} />
+                  <NeonBurrowPod cell={cell} active={active} reducedMotion={reducedMotion} />
 
                   {/* Step Pill Overlay on revealed tiles */}
                   {isGem && cell.hitStep && (

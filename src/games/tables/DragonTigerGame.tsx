@@ -250,49 +250,25 @@ function computeRoadPrediction(
   }
 }
 
-function DragonCrestSvg({ className }: { className?: string }) {
+function DragonCrestMedallion({ className = 'h-7 w-7' }: { className?: string }) {
   return (
-    <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
-      <circle cx="32" cy="32" r="29" stroke="currentColor" strokeOpacity="0.35" strokeWidth="1.5" />
-      <path
-        d="M17 44c2-9 9-14 14-18 4-3 7-7 6-12 6 2 10 7 9 14-1 5-4 8-8 10 5 1 8 4 9 8-6 2-12 1-16-2-3 2-8 2-14 0Z"
-        fill="currentColor"
-        fillOpacity="0.22"
-        stroke="currentColor"
-        strokeWidth="2.2"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M28 22c3-5 8-8 14-8M21 32c5-2 9-2 13 1M41 26l4-3"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-      />
-      <circle cx="38" cy="21" r="2" fill="currentColor" />
-    </svg>
+    <span
+      aria-hidden="true"
+      className={`inline-flex shrink-0 items-center justify-center rounded-full border border-[#fb7185]/80 bg-[radial-gradient(circle_at_35%_25%,rgba(251,113,133,0.35),rgba(34,7,14,0.95)_75%)] text-[#fb7185] shadow-[0_0_14px_rgba(244,63,94,0.45),inset_0_1px_0_rgba(254,240,138,0.35)] ${className}`}
+    >
+      <Flame className="h-3.5 w-3.5" />
+    </span>
   )
 }
 
-function TigerCrestSvg({ className }: { className?: string }) {
+function TigerCrestMedallion({ className = 'h-7 w-7' }: { className?: string }) {
   return (
-    <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
-      <circle cx="32" cy="32" r="29" stroke="currentColor" strokeOpacity="0.35" strokeWidth="1.5" />
-      <path
-        d="M18 22l6-7 8 4 8-4 6 7-2 17-12 11-12-11-2-17Z"
-        fill="currentColor"
-        fillOpacity="0.2"
-        stroke="currentColor"
-        strokeWidth="2.2"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M24 27l5 2M40 27l-5 2M28 38l4 3 4-3M32 19v6M23 22l3 3M41 22l-3 3"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
+    <span
+      aria-hidden="true"
+      className={`inline-flex shrink-0 items-center justify-center rounded-full border border-[#34d399]/80 bg-[radial-gradient(circle_at_35%_25%,rgba(52,211,153,0.35),rgba(5,32,23,0.95)_75%)] text-[#34d399] shadow-[0_0_14px_rgba(16,185,129,0.45),inset_0_1px_0_rgba(254,240,138,0.35)] ${className}`}
+    >
+      <Zap className="h-3.5 w-3.5" />
+    </span>
   )
 }
 
@@ -478,32 +454,30 @@ function ObsidianLuxuryCard({
           </div>
         </div>
 
-        {/* Imperial Obsidian-Gold Embossed Back Face */}
+        {/* Imperial Obsidian-Gold Embossed Back Face (Zero-SVG Luxury Art) */}
         <div
-          className={`absolute inset-0 flex items-center justify-center overflow-hidden rounded-[14px] border bg-gradient-to-br from-[#231018] via-[#101c1a] to-[#081210] p-1.5 [backface-visibility:hidden] [transform:rotateY(180deg)] ${
+          className={`absolute inset-0 flex items-center justify-center overflow-hidden rounded-[14px] border bg-gradient-to-br from-[#231018] via-[#101c1a] to-[#081210] p-1 [backface-visibility:hidden] [transform:rotateY(180deg)] ${
             isActivelyPeeling
               ? 'border-[#fde047] shadow-[0_0_32px_rgba(253,224,71,0.55),0_18px_36px_rgba(0,0,0,0.72)]'
               : 'border-[#e5c158]/90 shadow-[0_16px_32px_rgba(0,0,0,0.62)]'
           }`}
         >
-          <div className="relative flex h-full w-full items-center justify-center rounded-[10px] border border-[#e5c158]/55 bg-[#0a1614]">
-            <svg viewBox="0 0 64 92" className="h-full w-full opacity-90" aria-hidden="true">
-              <defs>
-                <pattern id={`dt-back-grid-${side}`} width="8" height="8" patternUnits="userSpaceOnUse">
-                  <path d="M4 0L8 4L4 8L0 4Z" fill="none" stroke="#e5c158" strokeWidth="0.6" strokeOpacity="0.4" />
-                </pattern>
-              </defs>
-              <rect x="2" y="2" width="60" height="88" rx="5" fill={`url(#dt-back-grid-${side})`} />
-              <path
-                d="M32 14L50 46L32 78L14 46Z"
-                fill={isDragon ? '#4c0d1f' : '#093829'}
-                fillOpacity="0.86"
-                stroke="#f5d57a"
-                strokeWidth="1.6"
-              />
-              <circle cx="32" cy="46" r="7" fill="#e5c158" fillOpacity="0.28" stroke="#fde68a" strokeWidth="1.2" />
-              <circle cx="32" cy="46" r="2.6" fill="#fde68a" />
-            </svg>
+          <div className="relative h-full w-full overflow-hidden rounded-[10px] border border-[#e5c158]/60 bg-[#0a1614]">
+            <img
+              src="/assets/games/cards/card-back-lux.webp"
+              alt=""
+              aria-hidden="true"
+              draggable={false}
+              className="h-full w-full object-cover opacity-90"
+            />
+            <span
+              aria-hidden="true"
+              className={`pointer-events-none absolute inset-0 ${
+                isDragon
+                  ? 'bg-gradient-to-b from-[#4c0d1f]/35 via-transparent to-[#23060f]/55'
+                  : 'bg-gradient-to-b from-[#093829]/35 via-transparent to-[#041d15]/55'
+              }`}
+            />
           </div>
 
           {/* Interactive VIP Card-Squeeze Corner Peel Flourish */}
@@ -1317,7 +1291,7 @@ export function DragonTigerGame() {
 
                 <div className="relative z-10 mb-3 flex items-center justify-between border-b border-[#fb7185]/25 pb-2">
                   <div className="flex items-center gap-2">
-                    <DragonCrestSvg className="h-6 w-6 text-[#fb7185]" />
+                    <DragonCrestMedallion className="h-7 w-7" />
                     <div>
                       <span className="block text-xs font-black uppercase tracking-[0.22em] text-[#fda4af]">
                         DRAGON
@@ -1453,7 +1427,7 @@ export function DragonTigerGame() {
 
                 <div className="relative z-10 mb-3 flex items-center justify-between border-b border-[#34d399]/25 pb-2">
                   <div className="flex items-center gap-2">
-                    <TigerCrestSvg className="h-6 w-6 text-[#34d399]" />
+                    <TigerCrestMedallion className="h-7 w-7" />
                     <div>
                       <span className="block text-xs font-black uppercase tracking-[0.22em] text-[#6ee7b7]">
                         TIGER
@@ -1518,12 +1492,20 @@ export function DragonTigerGame() {
                     ½ stake back on Tie
                   </span>
                   {displayedBets.dragon > 0 && (
-                    <div className="mt-2 flex items-center gap-1.5 rounded-full border border-[#fde047]/60 bg-[#1a050b]/90 px-2.5 py-0.5">
+                    <motion.div
+                      animate={
+                        settledOutcome === 'dragon' && !reducedMotion
+                          ? { scale: [1, 1.1, 1], boxShadow: ['0 0 0 rgba(253,224,71,0)', '0 0 22px rgba(253,224,71,0.75)', '0 0 10px rgba(253,224,71,0.35)'] }
+                          : { scale: 1 }
+                      }
+                      transition={{ duration: 0.65, repeat: settledOutcome === 'dragon' ? 1 : 0 }}
+                      className="mt-2 flex items-center gap-1.5 rounded-full border border-[#fde047]/70 bg-[#1a050b]/92 px-2.5 py-0.5"
+                    >
                       <ChipStack value={chipDenominationForAmount(displayedBets.dragon)} count={2} size="sm" animateEntry />
                       <span className="text-xs font-black text-[#fef08a] tabular-nums">
                         {formatCompactGc(displayedBets.dragon)}
                       </span>
-                    </div>
+                    </motion.div>
                   )}
                 </button>
                 {bets.dragon > 0 && !dealing && (
@@ -1654,12 +1636,20 @@ export function DragonTigerGame() {
                     ½ stake back on Tie
                   </span>
                   {displayedBets.tiger > 0 && (
-                    <div className="mt-2 flex items-center gap-1.5 rounded-full border border-[#fde047]/60 bg-[#041a13]/90 px-2.5 py-0.5">
+                    <motion.div
+                      animate={
+                        settledOutcome === 'tiger' && !reducedMotion
+                          ? { scale: [1, 1.1, 1], boxShadow: ['0 0 0 rgba(253,224,71,0)', '0 0 22px rgba(253,224,71,0.75)', '0 0 10px rgba(253,224,71,0.35)'] }
+                          : { scale: 1 }
+                      }
+                      transition={{ duration: 0.65, repeat: settledOutcome === 'tiger' ? 1 : 0 }}
+                      className="mt-2 flex items-center gap-1.5 rounded-full border border-[#fde047]/70 bg-[#041a13]/92 px-2.5 py-0.5"
+                    >
                       <ChipStack value={chipDenominationForAmount(displayedBets.tiger)} count={2} size="sm" animateEntry />
                       <span className="text-xs font-black text-[#fef08a] tabular-nums">
                         {formatCompactGc(displayedBets.tiger)}
                       </span>
-                    </div>
+                    </motion.div>
                   )}
                 </button>
                 {bets.tiger > 0 && !dealing && (

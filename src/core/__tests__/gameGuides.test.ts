@@ -53,6 +53,7 @@ const FLAGSHIP_VIGNETTE_SLUGS = [
   'sakura-phantom',
   'prism-pop',
   'obsidian-shatter',
+  'jade-qipao-ways',
   'tome-of-life',
 ] as const
 
@@ -64,11 +65,11 @@ const FORBIDDEN_BRAND_PATTERNS: ReadonlyArray<RegExp> = [
 ]
 
 describe('core/gameGuides', () => {
-  it('covers all 97 games in GAME_CATALOG with 3 rich pillars, valid volatility, paytables, and controls', () => {
-    expect(GAME_CATALOG).toHaveLength(97)
+  it('covers all 102 games in GAME_CATALOG with 3 rich pillars, valid volatility, paytables, and controls', () => {
+    expect(GAME_CATALOG).toHaveLength(102)
     const allGuides = getAllGameGuides()
-    expect(allGuides).toHaveLength(97)
-    expect(Object.keys(GAME_GUIDES)).toHaveLength(97)
+    expect(allGuides).toHaveLength(102)
+    expect(Object.keys(GAME_GUIDES)).toHaveLength(102)
 
     for (const entry of GAME_CATALOG) {
       const guide = getGameGuide(entry.slug)
@@ -111,9 +112,9 @@ describe('core/gameGuides', () => {
     }
   })
 
-  it('wires all 31 SLOT_TEMPLATES with real backdrops, mascots, expanded wild art, and template paytables', () => {
+  it('wires all 32 SLOT_TEMPLATES with real backdrops, mascots, expanded wild art, and template paytables', () => {
     const templateIds = Object.keys(SLOT_TEMPLATES) as SlotTemplateId[]
-    expect(templateIds).toHaveLength(31)
+    expect(templateIds).toHaveLength(32)
 
     for (const templateId of templateIds) {
       const lookupSlug = templateId === 'tome-of-life' ? 'tomeoflife' : templateId
@@ -326,9 +327,44 @@ describe('core/gameGuides', () => {
     expect(ultimateHoldem.studioSubtitle).toBe('GAMPO VIP TABLES')
     expect(ultimateHoldem.pillars[2].visualUrl).toBe('/assets/games/hosts/host-poker-win.webp')
     expect(ultimateHoldem.paytableRows.length).toBeGreaterThanOrEqual(4)
+
+    const jadeQipao = getGameGuide('jade-qipao-ways')
+    expect(jadeQipao.title).toBe('Jade Qipao Ways')
+    expect(jadeQipao.pillars[0].visualUrl).toBe('/assets/games/slots/vignettes/jade-qipao-ways-feature.webp')
+    expect(jadeQipao.pillars[2].visualUrl).toBe('/assets/games/slots/mascots/jade-qipao-ways.webp')
+    expect(jadeQipao.pillars[2].isMascotPortrait).toBe(true)
+    expect(jadeQipao.maxWin).toBe('25,000×')
+
+    const mahjongVip = getGameGuide('mahjong-vip')
+    expect(mahjongVip.title).toBe('Mahjong VIP')
+    expect(mahjongVip.maxWin).toBe('50×')
+    expect(mahjongVip.studioSubtitle).toBe('GAMPO VIP TABLES')
+    expect(mahjongVip.pillars[2].visualUrl).toBe('/assets/games/hosts/host-mahjong-win.webp')
+    expect(mahjongVip.paytableRows.length).toBeGreaterThanOrEqual(4)
+
+    const baccaratSqueeze = getGameGuide('baccarat-squeeze')
+    expect(baccaratSqueeze.title).toBe('VIP Baccarat Squeeze')
+    expect(baccaratSqueeze.maxWin).toBe('11×')
+    expect(baccaratSqueeze.studioSubtitle).toBe('GAMPO VIP TABLES')
+    expect(baccaratSqueeze.pillars[2].visualUrl).toBe('/assets/games/hosts/host-baccarat-win.webp')
+    expect(baccaratSqueeze.paytableRows.length).toBeGreaterThanOrEqual(4)
+
+    const threeCardPoker = getGameGuide('three-card-poker')
+    expect(threeCardPoker.title).toBe('Three Card Poker')
+    expect(threeCardPoker.maxWin).toBe('1,000×')
+    expect(threeCardPoker.studioSubtitle).toBe('GAMPO VIP TABLES')
+    expect(threeCardPoker.pillars[2].visualUrl).toBe('/assets/games/hosts/host-poker-win.webp')
+    expect(threeCardPoker.paytableRows.length).toBeGreaterThanOrEqual(4)
+
+    const derbyLive = getGameGuide('derby-live')
+    expect(derbyLive.title).toBe('Cyber Derby Live')
+    expect(derbyLive.maxWin).toBe('120×')
+    expect(derbyLive.studioSubtitle).toBe('GAMPO LIVE SHOWS')
+    expect(derbyLive.pillars[2].visualUrl).toBe('/assets/games/hosts/host-gameshow-win.webp')
+    expect(derbyLive.paytableRows.length).toBeGreaterThanOrEqual(4)
   })
 
-  it('enforces strict GamPo brand hygiene with zero third-party casino names across all 97 guides', () => {
+  it('enforces strict GamPo brand hygiene with zero third-party casino names across all 102 guides', () => {
     const violations: string[] = []
 
     for (const guide of getAllGameGuides()) {

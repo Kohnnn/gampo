@@ -64,6 +64,11 @@ type LobbyFilter =
 type LobbySort = 'popular' | 'max-win' | 'alpha'
 
 const RECOMMENDED_FLAGSHIP_SLUGS = [
+  'jade-qipao-ways',
+  'mahjong-vip',
+  'baccarat-squeeze',
+  'three-card-poker',
+  'derby-live',
   'prism-pop',
   'obsidian-shatter',
   'skin-jackpot',
@@ -105,6 +110,10 @@ const RECOMMENDED_FLAGSHIP_RANK: ReadonlyMap<string, number> = new Map(
 )
 
 const LIVE_GAME_SHOW_SLUGS = [
+  'mahjong-vip',
+  'baccarat-squeeze',
+  'three-card-poker',
+  'derby-live',
   'lightning-dice',
   'ultimate-holdem',
   'metro-roll',
@@ -178,6 +187,11 @@ const ANIME_SLOT_RANK: ReadonlyMap<string, number> = new Map(
 )
 
 const NEW_FLAGSHIP_SLUGS = [
+  'jade-qipao-ways',
+  'mahjong-vip',
+  'baccarat-squeeze',
+  'three-card-poker',
+  'derby-live',
   'prism-pop',
   'obsidian-shatter',
   'skin-jackpot',
@@ -572,6 +586,11 @@ interface BigHitEntry {
 }
 
 const SEEDED_BIG_HITS: readonly BigHitEntry[] = [
+  { id: 'seed-qipao', slug: 'jade-qipao-ways', player: 'Mei-Lan', multiplier: 1250.0, payoutGc: 62_500, isPlayer: false, tag: '10× LANTERN' },
+  { id: 'seed-mahjong', slug: 'mahjong-vip', player: 'Chen', multiplier: 50.0, payoutGc: 25_000, isPlayer: false, tag: '13-FAN TSUMO' },
+  { id: 'seed-bsqueeze', slug: 'baccarat-squeeze', player: 'Hana', multiplier: 11.0, payoutGc: 11_000, isPlayer: false, tag: '11:1 PAIR' },
+  { id: 'seed-3cp', slug: 'three-card-poker', player: 'Cole', multiplier: 1000.0, payoutGc: 50_000, isPlayer: false, tag: '6-CARD ROYAL' },
+  { id: 'seed-derby', slug: 'derby-live', player: 'Nova', multiplier: 120.0, payoutGc: 36_000, isPlayer: false, tag: '120× EXACTA' },
   { id: 'seed-prism', slug: 'prism-pop', player: 'Lumi', multiplier: 840.0, payoutGc: 42_000, isPlayer: false, tag: '256× PRISM' },
   { id: 'seed-obsidian', slug: 'obsidian-shatter', player: 'Kael', multiplier: 1120.0, payoutGc: 56_000, isPlayer: false, tag: '6×6 xBOMB' },
   { id: 'seed-sjackpot', slug: 'skin-jackpot', player: 'S1mpleX', multiplier: 18.5, payoutGc: 18_500, isPlayer: false, tag: 'SNIPE POT' },

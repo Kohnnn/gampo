@@ -30,6 +30,11 @@ const FLAGSHIP_BOOST: Record<string, number> = {
   tower: 260,
   wheel: 245,
   // New flagship releases & spotlight slots
+  'jade-qipao-ways': 860,
+  'mahjong-vip': 855,
+  'baccarat-squeeze': 850,
+  'three-card-poker': 848,
+  'derby-live': 845,
   'prism-pop': 840,
   'obsidian-shatter': 835,
   'skin-jackpot': 830,
@@ -79,6 +84,11 @@ export function getSimulatedPlayers(slug: string): number {
 }
 
 const HIGH_VOL_FALLBACK: Partial<Record<string, CatalogVolatility>> = {
+  'jade-qipao-ways': 'Very High',
+  'mahjong-vip': 'Medium',
+  'baccarat-squeeze': 'Low',
+  'three-card-poker': 'Med-High',
+  'derby-live': 'High',
   'prism-pop': 'Very High',
   'obsidian-shatter': 'Very High',
   'skin-jackpot': 'Very High',

@@ -74,8 +74,6 @@ const ARCANE_PARTICLES = [
   { left: '86%', top: '52%', size: 4, delay: 1.1, duration: 3.7 },
 ] as const
 
-const CONSTELLATION_DEGREES = [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330] as const
-
 function payoutMultiplier(radiantCount: number, spread: 3 | 5, oddsMode: OddsMode = 'strict'): number {
   let base = 0
   if (spread === 3) {
@@ -284,57 +282,31 @@ export function TarotGame() {
         {/* Velvet Gold Filigree Table Trim Border */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-2.5 rounded-xl border border-amber-300/20 shadow-[inset_0_0_28px_rgba(251,191,36,0.06)]"
+          className="pointer-events-none absolute inset-2.5 rounded-xl border border-amber-300/25 shadow-[inset_0_0_28px_rgba(251,191,36,0.08)]"
         />
 
-        {/* Responsive SVG Celestial Constellation Ring Backdrop */}
-        <motion.svg
+        {/* Zero-SVG Luminous Gold-Foil Celestial Halo Backdrop */}
+        <motion.div
           aria-hidden="true"
-          viewBox="0 0 480 480"
           animate={{ rotate: 360 }}
           transition={{ duration: 76, repeat: Infinity, ease: 'linear' }}
-          className="pointer-events-none absolute left-1/2 top-1/2 h-[min(430px,88vw)] w-[min(430px,88vw)] -translate-x-1/2 -translate-y-1/2 opacity-35"
+          className="pointer-events-none absolute left-1/2 top-1/2 flex h-[min(420px,86vw)] w-[min(420px,86vw)] -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full opacity-40"
+          style={{
+            background:
+              'radial-gradient(circle, rgba(253,230,138,0.18) 0%, rgba(168,85,247,0.12) 48%, transparent 72%)',
+          }}
         >
-          <defs>
-            <radialGradient id="tarotCelestialHalo" cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stopColor="#fde68a" stopOpacity="0.24" />
-              <stop offset="55%" stopColor="#a855f7" stopOpacity="0.12" />
-              <stop offset="100%" stopColor="#09071a" stopOpacity="0" />
-            </radialGradient>
-          </defs>
-          <circle cx="240" cy="240" r="228" fill="url(#tarotCelestialHalo)" />
-          <circle cx="240" cy="240" r="214" fill="none" stroke="#f59e0b" strokeWidth="1.2" strokeDasharray="3 7" />
-          <circle cx="240" cy="240" r="184" fill="none" stroke="#c084fc" strokeWidth="1.1" strokeOpacity="0.6" />
-          <circle cx="240" cy="240" r="144" fill="none" stroke="#fbbf24" strokeWidth="0.9" strokeDasharray="2 5" />
-          <circle cx="240" cy="240" r="96" fill="none" stroke="#e9d5ff" strokeWidth="0.7" strokeOpacity="0.4" />
-          <polygon
-            points="240,28 282,198 452,240 282,282 240,452 198,282 28,240 198,198"
-            fill="none"
-            stroke="#fbbf24"
-            strokeWidth="0.95"
-            strokeOpacity="0.52"
+          <span className="absolute inset-2 rounded-full border border-dashed border-amber-400/55" />
+          <span className="absolute inset-8 rounded-full border border-purple-400/45" />
+          <span className="absolute inset-16 rounded-full border border-dashed border-amber-300/45" />
+          <span
+            className="absolute inset-10 rounded-full opacity-60"
+            style={{
+              background:
+                'conic-gradient(from 0deg, transparent 0deg, rgba(251,191,36,0.22) 12deg, transparent 28deg, transparent 90deg, rgba(192,132,252,0.22) 102deg, transparent 118deg, transparent 180deg, rgba(251,191,36,0.22) 192deg, transparent 208deg, transparent 270deg, rgba(192,132,252,0.22) 282deg, transparent 298deg)',
+            }}
           />
-          <polygon
-            points="240,66 362,118 414,240 362,362 240,414 118,362 66,240 118,118"
-            fill="none"
-            stroke="#a78bfa"
-            strokeWidth="0.8"
-            strokeOpacity="0.45"
-          />
-          {CONSTELLATION_DEGREES.map((deg) => {
-            const rad = (deg * Math.PI) / 180
-            const outerX = 240 + Math.cos(rad) * 214
-            const outerY = 240 + Math.sin(rad) * 214
-            const innerX = 240 + Math.cos(rad) * 184
-            const innerY = 240 + Math.sin(rad) * 184
-            return (
-              <g key={deg}>
-                <line x1={innerX} y1={innerY} x2={outerX} y2={outerY} stroke="#fbbf24" strokeWidth="0.9" strokeOpacity="0.55" />
-                <circle cx={outerX} cy={outerY} r={deg % 90 === 0 ? 4 : 2.3} fill={deg % 90 === 0 ? '#fef08a' : '#d8b4fe'} />
-              </g>
-            )
-          })}
-        </motion.svg>
+        </motion.div>
 
         {/* Arcane Shimmer Particles */}
         {ARCANE_PARTICLES.map((p, idx) => (
@@ -446,41 +418,69 @@ export function TarotGame() {
                   animate={{ rotateY: isFaceUp ? 0 : 180 }}
                   transition={turboMode ? { duration: 0.14 } : { type: 'spring', stiffness: 210, damping: 20 }}
                 >
-                  {/* Front face: Gold-Filigree Major Arcana Card */}
+                  {/* Front face: Gold-Foil Mystical Major Arcana Card (Zero-SVG) */}
                   <div
                     className={`absolute inset-0 flex flex-col items-center justify-between overflow-hidden rounded-2xl border-2 p-3 text-center shadow-[0_18px_40px_rgba(0,0,0,0.7)] [backface-visibility:hidden] ${
                       isMythic
-                        ? 'border-yellow-200 bg-[radial-gradient(circle_at_top,rgba(253,224,71,0.44),rgba(54,28,8,0.97)_68%)] shadow-[0_0_36px_rgba(251,191,36,0.65)]'
+                        ? 'border-yellow-200 bg-[radial-gradient(circle_at_top,rgba(253,224,71,0.46),rgba(54,28,8,0.97)_68%)] shadow-[0_0_38px_rgba(251,191,36,0.7)]'
                         : isRadiant
-                          ? 'border-amber-300 bg-[radial-gradient(circle_at_top,rgba(251,191,36,0.36),rgba(42,24,12,0.97)_68%)] shadow-[0_0_28px_rgba(251,191,36,0.48)]'
+                          ? 'border-amber-300 bg-[radial-gradient(circle_at_top,rgba(251,191,36,0.38),rgba(42,24,12,0.97)_68%)] shadow-[0_0_30px_rgba(251,191,36,0.52)]'
                           : 'border-violet-400/55 bg-[radial-gradient(circle_at_top,rgba(167,139,250,0.28),rgba(19,14,44,0.97)_70%)]'
                     }`}
                   >
-                    {/* Ornate Gold-Filigree SVG Frame */}
-                    <svg
+                    {/* Gold-Foil Double Hairline Mystical Frame & Corner Diamonds */}
+                    <span
                       aria-hidden="true"
-                      viewBox="0 0 140 220"
-                      className="pointer-events-none absolute inset-0 h-full w-full"
-                    >
-                      <rect
-                        x="7"
-                        y="7"
-                        width="126"
-                        height="206"
-                        rx="11"
-                        fill="none"
-                        stroke={isRadiant ? '#fde68a' : '#a78bfa'}
-                        strokeOpacity={isRadiant ? '0.68' : '0.35'}
-                        strokeWidth="1.2"
+                      className={`pointer-events-none absolute inset-1.5 rounded-[11px] border ${
+                        isMythic
+                          ? 'border-yellow-200/80 shadow-[inset_0_0_16px_rgba(253,224,71,0.25)]'
+                          : isRadiant
+                            ? 'border-amber-300/65'
+                            : 'border-violet-300/35'
+                      }`}
+                    />
+                    <span
+                      aria-hidden="true"
+                      className={`pointer-events-none absolute left-2.5 top-2.5 h-1.5 w-1.5 rotate-45 ${
+                        isRadiant ? 'bg-yellow-200 shadow-[0_0_6px_#fde047]' : 'bg-violet-300/70'
+                      }`}
+                    />
+                    <span
+                      aria-hidden="true"
+                      className={`pointer-events-none absolute right-2.5 top-2.5 h-1.5 w-1.5 rotate-45 ${
+                        isRadiant ? 'bg-yellow-200 shadow-[0_0_6px_#fde047]' : 'bg-violet-300/70'
+                      }`}
+                    />
+                    <span
+                      aria-hidden="true"
+                      className={`pointer-events-none absolute bottom-2.5 left-2.5 h-1.5 w-1.5 rotate-45 ${
+                        isRadiant ? 'bg-yellow-200 shadow-[0_0_6px_#fde047]' : 'bg-violet-300/70'
+                      }`}
+                    />
+                    <span
+                      aria-hidden="true"
+                      className={`pointer-events-none absolute bottom-2.5 right-2.5 h-1.5 w-1.5 rotate-45 ${
+                        isRadiant ? 'bg-yellow-200 shadow-[0_0_6px_#fde047]' : 'bg-violet-300/70'
+                      }`}
+                    />
+
+                    {/* Radiant Diagonal Aura Sweep on Card Flip */}
+                    {isFaceUp && (
+                      <motion.span
+                        key={`tarot-sweep-${roundId}-${index}`}
+                        aria-hidden="true"
+                        initial={{ x: '-145%', opacity: 0.9 }}
+                        animate={{ x: '175%', opacity: 0 }}
+                        transition={{ duration: isRadiant ? 0.9 : 0.65, ease: 'easeOut' }}
+                        className={`pointer-events-none absolute inset-y-0 w-12 -skew-x-24 bg-gradient-to-r from-transparent ${
+                          isMythic
+                            ? 'via-yellow-100/75'
+                            : isRadiant
+                              ? 'via-amber-200/65'
+                              : 'via-violet-200/35'
+                        } to-transparent`}
                       />
-                      <path
-                        d="M14 24 V14 H24 M116 14 H126 V24 M14 196 V206 H24 M116 206 H126 V196"
-                        fill="none"
-                        stroke={isRadiant ? '#fef08a' : '#c4b5fd'}
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                      />
-                    </svg>
+                    )}
 
                     <span
                       className={`relative z-10 text-[10px] font-black tracking-[0.28em] ${

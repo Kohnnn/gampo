@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Crosshair, Flame, Grid2x2, Plus, Shuffle, Sparkles, Square } from 'lucide-react'
+import { Crosshair, Flame, Grid2x2, Orbit, Plus, Shuffle, Sparkles } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace, AutoStrategyPanel } from '../../ui'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { PixiGridBackdrop, type PixiGridBackdropHandle } from '../../engines/grid'
@@ -23,7 +23,30 @@ const MINES_GRID_CONFIG: Record<MinesGridSize, { label: string; totalTiles: numb
 
 const MINES_GRID_OPTIONS: readonly MinesGridSize[] = [3, 5, 7]
 
-type MinesPatternId = 'corners' | 'cross' | 'perimeter'
+type MinesPatternId = 'cross' | 'corners' | 'spiral' | 'random'
+
+function buildClockwiseSpiral(n: number): number[] {
+  const out: number[] = []
+  let top = 0
+  let bottom = n - 1
+  let left = 0
+  let right = n - 1
+  while (top <= bottom && left <= right) {
+    for (let c = left; c <= right; c += 1) out.push(top * n + c)
+    top += 1
+    for (let r = top; r <= bottom; r += 1) out.push(r * n + right)
+    right -= 1
+    if (top <= bottom) {
+      for (let c = right; c >= left; c -= 1) out.push(bottom * n + c)
+      bottom -= 1
+    }
+    if (left <= right) {
+      for (let r = bottom; r >= top; r -= 1) out.push(r * n + left)
+      left += 1
+    }
+  }
+  return out
+}
 
 function getMinesPatternTiles(gridSize: MinesGridSize, patternId: MinesPatternId): number[] {
   const n = gridSize
@@ -38,23 +61,35 @@ function getMinesPatternTiles(gridSize: MinesGridSize, patternId: MinesPatternId
     for (let r = 0; r < n; r += 1) set.add(r * n + mid)
     return Array.from(set).sort((a, b) => a - b)
   }
-  // perimeter clockwise
-  const out: number[] = []
-  for (let c = 0; c < n; c += 1) out.push(c)
-  for (let r = 1; r < n; r += 1) out.push(r * n + (n - 1))
-  for (let c = n - 2; c >= 0; c -= 1) out.push((n - 1) * n + c)
-  for (let r = n - 2; r >= 1; r -= 1) out.push(r * n)
-  return out
+  if (patternId === 'spiral') {
+    const coilLen = n === 3 ? 5 : n === 5 ? 9 : 13
+    return buildClockwiseSpiral(n).slice(0, coilLen)
+  }
+  // random preset picks 3 unrevealed tiles dynamically via provably-fair shuffle at run time
+  return []
 }
 
 const MINES_PATTERN_META: ReadonlyArray<{
   id: MinesPatternId
   label: string
 }> = [
-  { id: 'corners', label: 'Corners' },
   { id: 'cross', label: 'Cross' },
-  { id: 'perimeter', label: 'Perimeter' },
+  { id: 'corners', label: 'Corners' },
+  { id: 'spiral', label: 'Spiral' },
+  { id: 'random', label: 'Random' },
 ]
+
+// Deterministic crimson detonation debris rays for bomb reveals
+const BOMB_BLAST_RAYS = [
+  { angle: 15, dist: 38, size: 7, color: '#ff2e55' },
+  { angle: 60, dist: 34, size: 5, color: '#fb923c' },
+  { angle: 105, dist: 40, size: 7, color: '#ff2e55' },
+  { angle: 150, dist: 32, size: 5, color: '#fde047' },
+  { angle: 195, dist: 38, size: 7, color: '#ff2e55' },
+  { angle: 240, dist: 34, size: 5, color: '#fb923c' },
+  { angle: 285, dist: 40, size: 7, color: '#ff2e55' },
+  { angle: 330, dist: 32, size: 5, color: '#fde047' },
+] as const
 
 // Deterministic 8-ray faceted diamond spark burst geometry for safe gem reveals
 const GEM_SPARKLE_RAYS = [
@@ -185,47 +220,42 @@ function formatCompactGc(amount: number): string {
   return Number.isInteger(safe) ? `${safe.toLocaleString()} GC` : `${safe.toFixed(2)} GC`
 }
 
-function EmeraldGemSvg({ dimmed }: { dimmed?: boolean }) {
+function EmeraldDiamondSprite({
+  dimmed,
+  reducedMotion,
+}: {
+  dimmed?: boolean
+  reducedMotion?: boolean
+}) {
   return (
-    <svg
-      viewBox="0 0 80 80"
-      fill="none"
-      aria-hidden="true"
-      className={`pointer-events-none h-[68%] w-[68%] select-none ${
-        dimmed ? 'opacity-50 saturate-75' : 'drop-shadow-[0_0_18px_rgba(0,231,1,0.88)]'
-      }`}
-    >
-      <defs>
-        <linearGradient id="mines-gem-top" x1="18" y1="10" x2="62" y2="56" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#d9ffe0" />
-          <stop offset="45%" stopColor="#00e701" />
-          <stop offset="100%" stopColor="#059669" />
-        </linearGradient>
-        <linearGradient id="mines-gem-left" x1="12" y1="24" x2="40" y2="72" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#4ade80" />
-          <stop offset="100%" stopColor="#065f46" />
-        </linearGradient>
-        <linearGradient id="mines-gem-right" x1="68" y1="24" x2="40" y2="72" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#10b981" />
-          <stop offset="100%" stopColor="#022c22" />
-        </linearGradient>
-      </defs>
-      <polygon points="24,12 56,12 70,30 40,70 10,30" fill="url(#mines-gem-top)" />
-      <polygon points="24,12 10,30 26,30" fill="#6ee7b7" fillOpacity="0.72" />
-      <polygon points="56,12 70,30 54,30" fill="#047857" fillOpacity="0.75" />
-      <polygon points="10,30 26,30 40,70" fill="url(#mines-gem-left)" />
-      <polygon points="70,30 54,30 40,70" fill="url(#mines-gem-right)" />
-      <polygon points="26,30 54,30 40,70" fill="#00e701" fillOpacity="0.58" />
-      <polygon points="28,17 52,17 56,28 24,28" fill="#ecfdf5" fillOpacity="0.72" />
-      <polygon
-        points="24,12 56,12 70,30 40,70 10,30"
-        stroke="#bbf7d0"
-        strokeOpacity="0.9"
-        strokeWidth="1.6"
-        strokeLinejoin="round"
+    <span className="pointer-events-none relative flex h-[78%] w-[78%] items-center justify-center select-none">
+      {!dimmed && (
+        <span
+          aria-hidden="true"
+          className="absolute inset-1 rounded-full bg-[radial-gradient(circle,rgba(0,231,1,0.45)_0%,rgba(16,185,129,0.14)_52%,transparent_75%)] blur-[3px]"
+        />
+      )}
+      <img
+        src="/assets/games/originals/mines-diamond.webp"
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        className={`relative z-10 h-full w-full object-contain transition-all ${
+          dimmed
+            ? 'opacity-45 saturate-50'
+            : 'drop-shadow-[0_0_16px_rgba(0,231,1,0.85)] brightness-110'
+        }`}
       />
-      <path d="M10 30H70M26 30L40 70L54 30M24 12L26 30M56 12L54 30" stroke="#ecfdf5" strokeOpacity="0.42" strokeWidth="1.1" />
-    </svg>
+      {!dimmed && !reducedMotion && (
+        <motion.span
+          aria-hidden="true"
+          initial={{ x: '-130%', opacity: 0.9 }}
+          animate={{ x: '150%', opacity: 0 }}
+          transition={{ duration: 0.65, ease: 'easeOut' }}
+          className="absolute inset-y-0 left-0 z-20 w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-emerald-100/75 to-transparent"
+        />
+      )}
+    </span>
   )
 }
 
@@ -280,50 +310,74 @@ function GemBurstSparkles({ turbo }: { turbo: boolean }) {
   )
 }
 
-function NavalMineSvg({ detonated, dimmed }: { detonated?: boolean; dimmed?: boolean }) {
+function BombBlastFX({ turbo }: { turbo: boolean }) {
   return (
-    <svg
-      viewBox="0 0 80 80"
-      fill="none"
-      aria-hidden="true"
-      className={`pointer-events-none h-[68%] w-[68%] select-none ${
-        detonated
-          ? 'drop-shadow-[0_0_22px_rgba(255,48,88,0.95)]'
-          : dimmed
-            ? 'opacity-50 saturate-75'
-            : 'drop-shadow-[0_0_10px_rgba(244,63,94,0.65)]'
-      }`}
-    >
-      <defs>
-        <radialGradient id="mines-bomb-body" cx="36%" cy="32%" r="65%">
-          <stop offset="0%" stopColor="#64748b" />
-          <stop offset="48%" stopColor="#1e293b" />
-          <stop offset="100%" stopColor="#090d16" />
-        </radialGradient>
-        <radialGradient id="mines-bomb-core" cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor="#fff1f2" />
-          <stop offset="40%" stopColor="#ff2e55" />
-          <stop offset="100%" stopColor="#9f1239" />
-        </radialGradient>
-      </defs>
+    <span aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-visible">
+      <motion.span
+        initial={{ scale: 0.3, opacity: 1 }}
+        animate={{ scale: 2.1, opacity: 0 }}
+        transition={{ duration: turbo ? 0.2 : 0.52, ease: 'easeOut' }}
+        className="absolute inset-1 rounded-full border-[3px] border-rose-400 shadow-[0_0_26px_rgba(255,46,85,0.95)]"
+      />
+      <motion.span
+        initial={{ scale: 0.2, opacity: 0.9 }}
+        animate={{ scale: 1.65, opacity: 0 }}
+        transition={{ duration: turbo ? 0.16 : 0.42, ease: 'easeOut' }}
+        className="absolute inset-2 rounded-full bg-[radial-gradient(circle,rgba(254,202,202,0.85),rgba(255,46,85,0.55)_52%,transparent_75%)]"
+      />
+      {BOMB_BLAST_RAYS.map((ray) => {
+        const rad = (ray.angle * Math.PI) / 180
+        const tx = Math.cos(rad) * ray.dist
+        const ty = Math.sin(rad) * ray.dist
+        return (
+          <motion.span
+            key={ray.angle}
+            initial={{ x: 0, y: 0, scale: 1.35, opacity: 1, rotate: 0 }}
+            animate={{ x: tx, y: ty, scale: 0.15, opacity: 0, rotate: 180 }}
+            transition={{ duration: turbo ? 0.2 : 0.5, ease: 'easeOut' }}
+            style={{
+              width: ray.size,
+              height: ray.size,
+              backgroundColor: ray.color,
+              boxShadow: `0 0 12px ${ray.color}`,
+            }}
+            className="absolute left-1/2 top-1/2 -ml-[3px] -mt-[3px] rounded-full"
+          />
+        )
+      })}
+    </span>
+  )
+}
+
+function NavalBombSprite({
+  detonated,
+  dimmed,
+}: {
+  detonated?: boolean
+  dimmed?: boolean
+}) {
+  return (
+    <span className="pointer-events-none relative flex h-[78%] w-[78%] items-center justify-center select-none">
       {detonated && (
-        <path
-          d="M40 3 L47 21 L66 11 L57 29 L77 35 L59 45 L71 64 L50 56 L40 77 L30 56 L9 64 L21 45 L3 35 L23 29 L14 11 L33 21 Z"
-          fill="#ff2e55"
-          fillOpacity="0.42"
+        <span
+          aria-hidden="true"
+          className="absolute inset-0 rounded-full bg-[radial-gradient(circle,rgba(255,46,85,0.7)_0%,rgba(249,115,22,0.28)_55%,transparent_75%)] blur-[4px]"
         />
       )}
-      {[0, 45, 90, 135, 180, 225, 270, 315].map((deg) => (
-        <g key={deg} transform={`rotate(${deg} 40 40)`}>
-          <rect x="37" y="9" width="6" height="12" rx="2.5" fill="#334155" stroke="#0f172a" strokeWidth="1" />
-          <circle cx="40" cy="11" r="2.2" fill={detonated ? '#fb7185' : '#94a3b8'} />
-        </g>
-      ))}
-      <circle cx="40" cy="40" r="21" fill="url(#mines-bomb-body)" stroke="#475569" strokeWidth="1.6" />
-      <circle cx="40" cy="40" r="8.5" fill="url(#mines-bomb-core)" />
-      <circle cx="40" cy="40" r="8.5" stroke="#fda4af" strokeOpacity="0.7" strokeWidth="1.2" />
-      <path d="M27 32 C29 26, 35 23, 41 23" stroke="#e2e8f0" strokeOpacity="0.45" strokeWidth="2.4" strokeLinecap="round" />
-    </svg>
+      <img
+        src="/assets/games/originals/mines-bomb.webp"
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        className={`relative z-10 h-full w-full object-contain ${
+          detonated
+            ? 'drop-shadow-[0_0_22px_rgba(255,48,88,0.95)] brightness-110'
+            : dimmed
+              ? 'opacity-45 saturate-50'
+              : 'drop-shadow-[0_0_10px_rgba(244,63,94,0.65)]'
+        }`}
+      />
+    </span>
   )
 }
 
@@ -461,11 +515,20 @@ export function MinesGame() {
         const targetPick = picks + offset
         const available = targetPick <= safeTotal
         const stepMult = available ? minesMultiplier(targetPick, bombCount, effectiveRtp, totalTiles) : null
+        let survivalProb = 1
+        if (available) {
+          for (let s = 0; s < offset; s += 1) {
+            const remTiles = totalTiles - (picks + s)
+            const remSafe = safeTotal - (picks + s)
+            survivalProb *= remTiles > 0 ? remSafe / remTiles : 0
+          }
+        }
         return {
           offset,
           targetPick,
           available,
           multiplier: stepMult,
+          winChancePct: available ? round2(survivalProb * 100) : 0,
         }
       }),
     [picks, safeTotal, bombCount, effectiveRtp, totalTiles],
@@ -477,15 +540,16 @@ export function MinesGame() {
 
   const patternTileMap = useMemo(
     () => ({
-      corners: getMinesPatternTiles(gridSize, 'corners'),
       cross: getMinesPatternTiles(gridSize, 'cross'),
-      perimeter: getMinesPatternTiles(gridSize, 'perimeter'),
+      corners: getMinesPatternTiles(gridSize, 'corners'),
+      spiral: getMinesPatternTiles(gridSize, 'spiral'),
+      random: [] as number[],
     }),
     [gridSize],
   )
 
   const previewTileSet = useMemo(() => {
-    if (!hoveredPattern) return null
+    if (!hoveredPattern || hoveredPattern === 'random') return null
     return new Set(patternTileMap[hoveredPattern])
   }, [hoveredPattern, patternTileMap])
 
@@ -794,7 +858,20 @@ export function MinesGame() {
 
   const runPatternPreset = (patternId: MinesPatternId) => {
     if (!inRoundRef.current || patternSweeping) return
-    const queue = getMinesPatternTiles(gridSizeRef.current, patternId).filter((idx) => !cellsRef.current[idx]?.revealed)
+    let queue: number[]
+    if (patternId === 'random') {
+      const hiddenIndices = cellsRef.current
+        .map((tile, idx) => (!tile.revealed ? idx : -1))
+        .filter((idx) => idx >= 0)
+      if (hiddenIndices.length === 0) return
+      const burstCount = Math.min(3, hiddenIndices.length)
+      queue = shuffle(
+        `mines:pattern-random:${Date.now()}:${picksRef.current}`,
+        hiddenIndices,
+      ).slice(0, burstCount)
+    } else {
+      queue = getMinesPatternTiles(gridSizeRef.current, patternId).filter((idx) => !cellsRef.current[idx]?.revealed)
+    }
     if (queue.length === 0) return
 
     clearPatternTimer()
@@ -957,23 +1034,34 @@ export function MinesGame() {
             </div>
           </div>
 
-          {/* 1-Click Pattern Presets (Corners | Cross | Perimeter | Lucky Pick) */}
+          {/* 1-Tap Auto-Pattern Presets (Cross | Corners | Spiral | Random + Lucky Pick) */}
           <div className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/75 p-2.5">
             <div className="flex h-4 flex-nowrap items-center justify-between gap-1 overflow-hidden text-[10.5px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
               <span className="inline-flex min-w-0 items-center gap-1 truncate">
                 <Crosshair className="h-3 w-3 shrink-0 text-amber-300" />
-                <span className="truncate">Pattern Presets</span>
+                <span className="truncate">Auto-Patterns</span>
               </span>
               <span className="shrink-0 whitespace-nowrap text-[10px] font-semibold normal-case text-[var(--text-muted)]">
-                {inRound ? 'Hover preview' : 'Start round'}
+                {inRound ? '1-Tap sweep' : 'Start round'}
               </span>
             </div>
 
             <div className="grid grid-cols-2 gap-1.5">
               {MINES_PATTERN_META.map((pat) => {
-                const unrevealedCount = patternTileMap[pat.id].filter((i) => !cells[i]?.revealed).length
+                const hiddenTotal = cells.filter((c) => !c.revealed).length
+                const unrevealedCount =
+                  pat.id === 'random'
+                    ? Math.min(3, hiddenTotal)
+                    : patternTileMap[pat.id].filter((i) => !cells[i]?.revealed).length
                 const disabled = !inRound || patternSweeping || unrevealedCount === 0
-                const Icon = pat.id === 'corners' ? Grid2x2 : pat.id === 'cross' ? Plus : Square
+                const Icon =
+                  pat.id === 'corners'
+                    ? Grid2x2
+                    : pat.id === 'cross'
+                      ? Plus
+                      : pat.id === 'spiral'
+                        ? Orbit
+                        : Shuffle
                 return (
                   <button
                     key={pat.id}
@@ -982,10 +1070,14 @@ export function MinesGame() {
                     onMouseEnter={() => setHoveredPattern(pat.id)}
                     onMouseLeave={() => setHoveredPattern(null)}
                     onClick={() => runPatternPreset(pat.id)}
-                    className="flex items-center justify-between gap-1 rounded-lg border border-amber-400/25 bg-[var(--bg-input)] px-2.5 py-2 text-[11px] font-extrabold text-amber-100 transition hover:border-amber-300/65 hover:bg-amber-400/12 disabled:cursor-not-allowed disabled:opacity-40"
+                    className={`flex items-center justify-between gap-1 rounded-lg border px-2.5 py-2 text-[11px] font-extrabold transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                      pat.id === 'random'
+                        ? 'border-[#00e701]/40 bg-[#00e701]/12 text-[#86efac] hover:border-[#00e701]/75 hover:bg-[#00e701]/20'
+                        : 'border-amber-400/25 bg-[var(--bg-input)] text-amber-100 hover:border-amber-300/65 hover:bg-amber-400/12'
+                    }`}
                   >
                     <span className="inline-flex items-center gap-1.5">
-                      <Icon className="h-3.5 w-3.5 text-amber-300" />
+                      <Icon className={`h-3.5 w-3.5 ${pat.id === 'random' ? 'text-[#00e701]' : 'text-amber-300'}`} />
                       <span>{pat.label}</span>
                     </span>
                     <span className="rounded bg-black/35 px-1.5 py-0.5 text-[9.5px] tabular-nums text-amber-200/90">
@@ -994,17 +1086,16 @@ export function MinesGame() {
                   </button>
                 )
               })}
-
-              <button
-                type="button"
-                disabled={!inRound || patternSweeping}
-                onClick={pickRandomTile}
-                className="flex items-center justify-center gap-1.5 rounded-lg border border-[#00e701]/40 bg-[#00e701]/12 px-2.5 py-2 text-[11px] font-extrabold text-[#86efac] transition hover:border-[#00e701]/75 hover:bg-[#00e701]/20 disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                <Shuffle className="h-3.5 w-3.5" />
-                <span>Lucky Pick</span>
-              </button>
             </div>
+            <button
+              type="button"
+              disabled={!inRound || patternSweeping}
+              onClick={pickRandomTile}
+              className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-cyan-400/35 bg-cyan-500/10 px-2.5 py-1.5 text-[11px] font-extrabold text-cyan-200 transition hover:border-cyan-300/70 hover:bg-cyan-500/18 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>Single Lucky Pick</span>
+            </button>
           </div>
 
           <div className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)]/75 px-2.5 py-1.5 text-[10px] font-bold">
@@ -1103,10 +1194,10 @@ export function MinesGame() {
           </div>
         </div>
 
-        {/* Live Gem Streak Multiplier Ribbon: Next +1, +2, +3 upcoming safe-tile multipliers (fixed height, 0px shift) */}
+        {/* Live Next-Tile Multiplier Ribbon: Next +1, +2, +3 safe-step multipliers & exact win chance % */}
         <div
           data-mines-streak-ribbon="true"
-          aria-label="Upcoming gem streak multipliers"
+          aria-label="Upcoming gem streak multipliers and win chances"
           className="grid w-full max-w-[476px] grid-cols-3 gap-1.5 rounded-xl border border-amber-400/25 bg-[#0c1320]/90 p-1.5"
         >
           {upcomingStreakSteps.map((step) => {
@@ -1115,7 +1206,7 @@ export function MinesGame() {
             return (
               <div
                 key={`streak-step-${step.offset}`}
-                className={`flex min-w-0 items-center justify-between gap-1 rounded-lg border px-2 py-1 text-[10.5px] font-black tabular-nums transition-all duration-200 ${
+                className={`flex min-w-0 flex-col justify-between gap-0.5 rounded-lg border px-2 py-1 text-[10.5px] font-black tabular-nums transition-all duration-200 ${
                   !step.available
                     ? 'border-white/5 bg-black/20 text-slate-500'
                     : isHotStreak
@@ -1125,20 +1216,38 @@ export function MinesGame() {
                         : 'border-white/10 bg-[#121c2c]/85 text-slate-200'
                 }`}
               >
-                <span className="shrink-0 text-[9.5px] font-extrabold uppercase tracking-wider opacity-80">
-                  {isImmediateNext ? 'Next +1' : `+${step.offset}`}
-                </span>
-                <span
-                  className={`truncate ${
-                    step.available
-                      ? isImmediateNext
-                        ? 'text-amber-300'
-                        : 'text-white'
-                      : 'text-slate-500'
-                  }`}
-                >
-                  {step.multiplier !== null ? formatMultiplier(step.multiplier) : 'MAX'}
-                </span>
+                <div className="flex items-center justify-between gap-1">
+                  <span className="shrink-0 text-[9px] font-extrabold uppercase tracking-wider opacity-80">
+                    {isImmediateNext ? 'Next +1' : `Step +${step.offset}`}
+                  </span>
+                  <span
+                    className={`truncate text-[11px] ${
+                      step.available
+                        ? isImmediateNext
+                          ? 'text-amber-300'
+                          : 'text-white'
+                        : 'text-slate-500'
+                    }`}
+                  >
+                    {step.multiplier !== null ? formatMultiplier(step.multiplier) : 'MAX'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-1 text-[9px] font-bold">
+                  <span className="text-slate-400">Win Chance</span>
+                  <span
+                    className={
+                      !step.available
+                        ? 'text-slate-600'
+                        : step.winChancePct >= 65
+                          ? 'text-emerald-300'
+                          : step.winChancePct >= 35
+                            ? 'text-amber-300'
+                            : 'text-rose-300'
+                    }
+                  >
+                    {step.available ? `${step.winChancePct.toFixed(1)}%` : '—'}
+                  </span>
+                </div>
               </div>
             )
           })}
@@ -1353,9 +1462,10 @@ export function MinesGame() {
                         transition={{ type: 'spring', stiffness: 520, damping: 18 }}
                         className="flex h-full w-full items-center justify-center"
                       >
-                        <EmeraldGemSvg dimmed={tile.missed} />
+                        <EmeraldDiamondSprite dimmed={tile.missed} reducedMotion={reducedMotion} />
                       </motion.span>
                     )}
+                    {isBomb && tile.detonated && !reducedMotion && <BombBlastFX turbo={turboMode} />}
                     {isBomb && (
                       <motion.span
                         initial={tile.missed || reducedMotion ? false : { scale: 0.4, rotate: -14 }}
@@ -1363,7 +1473,7 @@ export function MinesGame() {
                         transition={{ duration: 0.25 }}
                         className="flex h-full w-full items-center justify-center"
                       >
-                        <NavalMineSvg detonated={tile.detonated} dimmed={tile.missed} />
+                        <NavalBombSprite detonated={tile.detonated} dimmed={tile.missed} />
                       </motion.span>
                     )}
                   </motion.button>
@@ -1408,7 +1518,11 @@ export function MinesGame() {
           }`}
         >
           {MINES_PATTERN_META.map((pat) => {
-            const remaining = patternTileMap[pat.id].filter((i) => !cells[i]?.revealed).length
+            const hiddenTotal = cells.filter((c) => !c.revealed).length
+            const remaining =
+              pat.id === 'random'
+                ? Math.min(3, hiddenTotal)
+                : patternTileMap[pat.id].filter((i) => !cells[i]?.revealed).length
             return (
               <button
                 key={`stage-${pat.id}`}
@@ -1419,22 +1533,18 @@ export function MinesGame() {
                 }}
                 onMouseLeave={() => setHoveredPattern(null)}
                 onClick={() => runPatternPreset(pat.id)}
-                className="inline-flex items-center gap-1 rounded-full border border-amber-400/35 bg-[#121925]/90 px-3 py-1 text-[11px] font-extrabold text-amber-100 transition hover:border-amber-300/75 hover:bg-amber-400/15 disabled:cursor-not-allowed disabled:opacity-40"
+                className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-[11px] font-extrabold transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                  pat.id === 'random'
+                    ? 'border-[#00e701]/45 bg-[#00e701]/14 text-[#86efac] hover:bg-[#00e701]/24'
+                    : 'border-amber-400/35 bg-[#121925]/90 text-amber-100 hover:border-amber-300/75 hover:bg-amber-400/15'
+                }`}
               >
+                {pat.id === 'random' && <Shuffle className="h-3 w-3" />}
                 <span>{pat.label}</span>
-                <span className="text-[10px] text-amber-300/90 tabular-nums">({remaining})</span>
+                <span className="text-[10px] opacity-85 tabular-nums">({remaining})</span>
               </button>
             )
           })}
-          <button
-            type="button"
-            disabled={!inRound || patternSweeping}
-            onClick={pickRandomTile}
-            className="inline-flex items-center gap-1 rounded-full border border-[#00e701]/45 bg-[#00e701]/14 px-3 py-1 text-[11px] font-extrabold text-[#86efac] transition hover:bg-[#00e701]/24 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <Shuffle className="h-3 w-3" />
-            <span>Lucky Pick</span>
-          </button>
         </div>
       </div>
 

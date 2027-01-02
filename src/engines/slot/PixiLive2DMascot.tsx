@@ -46,7 +46,7 @@ const NEARMISS_NUM = 0xf87171
 const ELECTRIC_NUM = 0x38bdf8
 const FLAME_NUM = 0xff7a2f
 const DEG_TO_RAD = Math.PI / 180
-const MAX_HEAD_SWAY_RAD = 2.2 * DEG_TO_RAD
+const MAX_HEAD_SWAY_RAD = 2.6 * DEG_TO_RAD
 const IDLE_GLINT_INTERVAL_SEC = 7.5
 const WIN_GLINT_INTERVAL_SEC = 3.4
 const GLINT_SWEEP_DURATION_SEC = 0.88
@@ -173,9 +173,13 @@ function stepSpring(
   return spring.pos
 }
 
-/** Smooth organic dual-harmonic breathing wave normalized cleanly to [-1, 1]. */
+/** Smooth organic 3-harmonic breathing wave normalized cleanly to [-1, 1] for velvety chest rise. */
 function sampleOrganicBreath(phaseTime: number): number {
-  return (Math.sin(phaseTime * 1.55) + 0.25 * Math.sin(phaseTime * 0.72)) / 1.25
+  return (
+    Math.sin(phaseTime * 1.48) +
+    0.26 * Math.sin(phaseTime * 0.72 + 0.35) +
+    0.09 * Math.cos(phaseTime * 2.18)
+  ) / 1.35
 }
 
 function drawFourPointStar(g: Graphics, cx: number, cy: number, radius: number, color: number, alpha: number) {
@@ -1508,6 +1512,12 @@ export function PixiLive2DMascot({
               spawnEmoteBurst(curMood, t, scaledCount)
               lastSustainedEmoteAt = t
             }
+            // Excited elastic hop impulse when reacting to wins, celebrates, overdrives, or teases
+            if (isWinMood) {
+              hopSpring.vel = Math.max(hopSpring.vel, compactCameo ? 0.34 : 0.56)
+            } else if (curMood === 'tease' || curMood === 'attack') {
+              hopSpring.vel = Math.max(hopSpring.vel, compactCameo ? 0.20 : 0.32)
+            }
           }
           const moodAge = Math.max(0, t - moodEnteredAt)
 
@@ -1526,6 +1536,7 @@ export function PixiLive2DMascot({
             glintTriggeredAt = t
             glintPeakAlpha = 0.28
             nextIdleGlintAt = t + IDLE_GLINT_INTERVAL_SEC
+            hopSpring.vel = Math.max(hopSpring.vel, compactCameo ? 0.32 : 0.52)
             spawnEmoteBurst('hype', t, compactCameo ? 3 : 5)
           }
           const hypeAge = t - hypeTriggeredAt
@@ -1582,16 +1593,21 @@ export function PixiLive2DMascot({
             targetMoodTiltRad = -1.8 * DEG_TO_RAD * strikeCurve
             targetGodRay = 0.78 + 0.22 * strikeCurve
           } else if (isWinMood) {
-            const celebBounce = 0.5 + 0.5 * Math.sin(t * (curMood === 'overdrive' ? 4.4 : 3.8))
-            targetBreathRate = curMood === 'overdrive' ? 1.36 : 1.24
-            targetScale = (curMood === 'overdrive' ? 1.042 : 1.028) + celebBounce * 0.012
-            targetHop = (compactCameo ? 0.026 : curMood === 'overdrive' ? 0.046 : 0.036) * celebBounce
-            targetLeanX = -0.01
-            targetAura = curMood === 'overdrive' ? 1.25 : 1.0
-            targetWaveGain = curMood === 'overdrive' ? 2.05 : 1.82
-            targetWingFlare = curMood === 'overdrive' ? 0.78 : 0.56
-            targetMoodTiltRad = 1.0 * DEG_TO_RAD * Math.sin(t * 2.1)
-            targetGodRay = curMood === 'overdrive' ? 1.0 : 0.86
+            // Excited joyful double-hop cadence with spring bounce peak
+            const hopCycle = t * (curMood === 'overdrive' ? 4.8 : 4.1)
+            const celebBounce = Math.pow(0.5 + 0.5 * Math.sin(hopCycle), 1.35)
+            const entryPop = moodAge < 0.52 ? Math.sin((moodAge / 0.52) * Math.PI) * 0.022 : 0
+            targetBreathRate = curMood === 'overdrive' ? 1.38 : 1.26
+            targetScale = (curMood === 'overdrive' ? 1.044 : 1.03) + celebBounce * 0.014
+            targetHop =
+              (compactCameo ? 0.028 : curMood === 'overdrive' ? 0.050 : 0.040) * celebBounce +
+              entryPop
+            targetLeanX = -0.012
+            targetAura = curMood === 'overdrive' ? 1.28 : 1.04
+            targetWaveGain = curMood === 'overdrive' ? 2.1 : 1.86
+            targetWingFlare = curMood === 'overdrive' ? 0.82 : 0.60
+            targetMoodTiltRad = 1.35 * DEG_TO_RAD * Math.sin(t * 2.35)
+            targetGodRay = curMood === 'overdrive' ? 1.0 : 0.88
           } else if (curMood === 'near-miss') {
             const recoilEnv = Math.exp(-moodAge * 3.2)
             targetBreathRate = 1.05
@@ -1634,8 +1650,8 @@ export function PixiLive2DMascot({
           const smoothLookX = clamp(stepSpring(lookXSpring, desiredLookX, lookOmega, dt, 1.0), -1.1, 1.1)
           const smoothLookY = clamp(stepSpring(lookYSpring, desiredLookY, lookOmega, dt, 1.0), -1.1, 1.1)
           const smoothBreathRate = stepSpring(breathRateSpring, targetBreathRate, 4.5, dt, 1.0)
-          const smoothScale = stepSpring(scaleSpring, targetScale, 11.0, dt, 0.92)
-          const smoothHopFrac = Math.max(0, stepSpring(hopSpring, targetHop, 10.5, dt, 0.88))
+          const smoothScale = stepSpring(scaleSpring, targetScale, 11.2, dt, 0.88)
+          const smoothHopFrac = Math.max(0, stepSpring(hopSpring, targetHop, 11.4, dt, 0.76))
           const smoothLeanFrac = stepSpring(leanSpring, targetLeanX, 11.5, dt, 0.95)
           const smoothAura = Math.max(0.1, stepSpring(auraSpring, targetAura, 6.2, dt, 1.0))
           const smoothWaveGain = stepSpring(waveGainSpring, targetWaveGain, 6.8, dt, 1.0)
@@ -1666,14 +1682,17 @@ export function PixiLive2DMascot({
           const microBlinkEnv =
             blinkCycle < 0.36 ? Math.sin((blinkCycle / 0.36) * Math.PI) : 0
 
-          // Rigid head angle: ±2.2° organic dual-harmonic sway + subtle pointer/reel look-at tilt + micro-blink nod
-          const targetHeadAngle = clamp(
+          // Rigid head angle: ±2.6° gentle organic multi-harmonic head-tilt sway + pointer/reel look-at tilt + micro-blink nod
+          const gentleTiltSway =
             dualBreath * MAX_HEAD_SWAY_RAD +
-              smoothLookX * 0.022 +
+            0.55 * DEG_TO_RAD * Math.sin(breathClock * 0.62 + 0.9)
+          const targetHeadAngle = clamp(
+            gentleTiltSway +
+              smoothLookX * 0.024 +
               targetMoodTiltRad +
-              microBlinkEnv * 0.26 * DEG_TO_RAD,
-            -4.2 * DEG_TO_RAD,
-            4.2 * DEG_TO_RAD,
+              microBlinkEnv * 0.28 * DEG_TO_RAD,
+            -4.6 * DEG_TO_RAD,
+            4.6 * DEG_TO_RAD,
           )
           const smoothHeadAngle = stepSpring(headTiltSpring, targetHeadAngle, 8.5, dt, 1.0)
 

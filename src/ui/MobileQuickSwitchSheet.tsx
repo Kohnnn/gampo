@@ -78,11 +78,20 @@ const LIVE_SHOW_SLUGS: ReadonlySet<string> = new Set([
   'lightning-plinko',
   'lightning-dice',
   'ultimate-holdem',
+  'mahjong-vip',
+  'baccarat-squeeze',
+  'three-card-poker',
+  'derby-live',
   'bac-bo',
   'craps-live',
 ])
 
 const FEATURED_STARTER_SLUGS = [
+  'jade-qipao-ways',
+  'mahjong-vip',
+  'baccarat-squeeze',
+  'three-card-poker',
+  'derby-live',
   'celestial-princess',
   'zeus-vs-hades',
   'crash',
@@ -90,7 +99,6 @@ const FEATURED_STARTER_SLUGS = [
   'pulse-markets',
   'blackjack',
   'plinko',
-  'cases',
 ] as const
 
 interface SportsbookShortcut {

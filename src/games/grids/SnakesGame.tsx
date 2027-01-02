@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Crown, Dices, ShieldAlert, ShieldCheck, Sparkles } from 'lucide-react'
+import { Crown, Dices, Flame, ShieldAlert, ShieldCheck, Skull, Sparkles } from 'lucide-react'
 import confetti from 'canvas-confetti'
 import type { BetResult } from '../../core/types'
 import { nextFloat, nextInt, nextRoll, shuffle } from '../../core/rng'
@@ -24,77 +24,50 @@ function readDockStake(fallback: number): number {
 const MULTIPLIERS = [1, 1.12, 1.28, 1.5, 1.8, 2.2, 2.8, 3.6, 4.8, 6.4]
 const CUTIN_MASCOT_SRC = '/assets/games/hosts/host-gameshow-win.webp?v=2120'
 
-// 10 temple board nodes arranged in an S-bend serpentine path (top L->R, bottom R->L)
-const BOARD_NODES: ReadonlyArray<{ idx: number; x: number; y: number }> = [
-  { idx: 0, x: 76, y: 66 },
-  { idx: 1, x: 198, y: 66 },
-  { idx: 2, x: 320, y: 66 },
-  { idx: 3, x: 442, y: 66 },
-  { idx: 4, x: 564, y: 66 },
-  { idx: 5, x: 564, y: 176 },
-  { idx: 6, x: 442, y: 176 },
-  { idx: 7, x: 320, y: 176 },
-  { idx: 8, x: 198, y: 176 },
-  { idx: 9, x: 76, y: 176 },
-]
-
-const DIE_PIPS: Record<number, ReadonlyArray<[number, number]>> = {
-  1: [[28, 28]],
-  2: [[16, 16], [40, 40]],
-  3: [[16, 16], [28, 28], [40, 40]],
-  4: [[16, 16], [40, 16], [16, 40], [40, 40]],
-  5: [[16, 16], [40, 16], [28, 28], [16, 40], [40, 40]],
-  6: [[16, 14], [40, 14], [16, 28], [40, 28], [16, 42], [40, 42]],
+// 3x3 LED pip layouts (0..8) for crisp zero-SVG tactile 2d6 temple dice
+const DIE_PIP_SLOTS: Record<number, readonly number[]> = {
+  1: [4],
+  2: [0, 8],
+  3: [0, 4, 8],
+  4: [0, 2, 6, 8],
+  5: [0, 2, 4, 6, 8],
+  6: [0, 2, 3, 5, 6, 8],
 }
 
-function TempleDieSvg({ value, label }: { value: number | null; label: string }) {
-  const pips = value ? DIE_PIPS[value] ?? [] : []
+const TOP_ROW_INDICES = [0, 1, 2, 3, 4] as const
+const BOTTOM_ROW_INDICES = [9, 8, 7, 6, 5] as const
+
+function NeonTempleDie({ value, label }: { value: number | null; label: string }) {
+  const activePips = value ? new Set(DIE_PIP_SLOTS[value] ?? []) : new Set<number>()
   return (
-    <svg
-      viewBox="0 0 56 56"
-      className="h-auto w-full max-w-[46px] select-none"
+    <div
+      role="img"
       aria-label={value ? `${label}: ${value}` : `${label}: ready`}
+      className={`relative grid h-11 w-11 grid-cols-3 grid-rows-3 place-items-center rounded-xl border-2 p-1.5 select-none shadow-[0_8px_18px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.22)] ${
+        value === 6
+          ? 'border-[#00e701] bg-gradient-to-br from-[#103526] to-[#06130e] shadow-[0_0_18px_rgba(0,231,1,0.45)]'
+          : value
+            ? 'border-amber-300 bg-gradient-to-br from-[#1e293b] to-[#090f1a] shadow-[0_0_14px_rgba(251,191,36,0.3)]'
+            : 'border-slate-700 bg-[#0b1320]'
+      }`}
     >
-      <defs>
-        <linearGradient id={`die-face-${label}`} x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#1e293b" />
-          <stop offset="100%" stopColor="#090f1a" />
-        </linearGradient>
-      </defs>
-      <rect
-        x="3"
-        y="3"
-        width="50"
-        height="50"
-        rx="12"
-        fill={`url(#die-face-${label})`}
-        stroke={value ? '#fbbf24' : '#334155'}
-        strokeWidth="2.4"
-      />
       {value ? (
-        pips.map(([cx, cy], idx) => (
-          <circle
-            key={idx}
-            cx={cx}
-            cy={cy}
-            r="4.6"
-            fill={value === 6 ? '#00e701' : '#fef08a'}
+        Array.from({ length: 9 }, (_, slot) => (
+          <span
+            key={slot}
+            className={`h-2 w-2 rounded-full transition ${
+              activePips.has(slot)
+                ? value === 6
+                  ? 'bg-[#00e701] shadow-[0_0_8px_#00e701]'
+                  : 'bg-yellow-200 shadow-[0_0_7px_#fbbf24]'
+                : 'opacity-0'
+            }`}
           />
         ))
       ) : (
-        <text
-          x="28"
-          y="34"
-          textAnchor="middle"
-          fill="#64748b"
-          fontSize="18"
-          fontWeight="900"
-          fontFamily="Inter, system-ui, sans-serif"
-        >
-          ?
-        </text>
+        <span className="col-span-3 row-span-3 text-base font-black text-slate-500">?</span>
       )}
-    </svg>
+    </div>
   )
 }
 
@@ -107,6 +80,7 @@ export function SnakesGame() {
   const [dice, setDice] = useState<[number, number] | null>(null)
   const [rollKey, setRollKey] = useState(0)
   const [rollsTaken, setRollsTaken] = useState(0)
+  const [comboStreak, setComboStreak] = useState(0)
   const [bustedAt, setBustedAt] = useState<number | null>(null)
   const [winBurst, setWinBurst] = useState<string | null>(null)
   const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
@@ -159,6 +133,7 @@ export function SnakesGame() {
       createdAt: Date.now(),
     }
     setResults((previous) => [result, ...previous].slice(0, 10))
+    setComboStreak((prev) => (won ? prev + 1 : 0))
     setActive(false)
     setMessage(text)
     if (won && payout > 0) {
@@ -278,9 +253,111 @@ export function SnakesGame() {
     },
   )
 
-  const activeNode = BOARD_NODES[position] ?? BOARD_NODES[0]
   const diceStepPreview = dice ? Math.max(1, Math.ceil((dice[0] + dice[1]) / 3)) : null
   const liveReturn = round2(stake * multiplier)
+
+  const renderTileCard = (idx: number) => {
+    const mult = effectiveMultipliers[idx]
+    const isViper = viperTiles.has(idx)
+    const isCurrent = position === idx
+    const isPassed = idx < position && bustedAt === null
+    const isNest = idx === MULTIPLIERS.length - 1
+    const isStart = idx === 0
+    const isHitSerpent = bustedAt === idx
+
+    return (
+      <motion.div
+        key={idx}
+        animate={
+          isCurrent && !reducedMotion
+            ? { scale: [1, 1.05, 1] }
+            : isHitSerpent && !reducedMotion
+              ? { x: [-3, 3, -2, 0] }
+              : { scale: 1 }
+        }
+        transition={{ duration: 0.3 }}
+        className={`relative flex min-h-[78px] flex-col items-center justify-between rounded-2xl border-2 px-1.5 py-2 text-center transition-all sm:min-h-[86px] ${
+          isHitSerpent
+            ? 'border-rose-400 bg-gradient-to-b from-rose-950/90 to-[#23070e] shadow-[0_0_24px_rgba(244,63,94,0.6)]'
+            : isCurrent
+              ? 'border-yellow-200 bg-gradient-to-b from-[#173619] to-[#081a0f] ring-2 ring-[#00e701]/65 shadow-[0_0_26px_rgba(0,231,1,0.48)]'
+              : isViper
+                ? 'border-rose-500/65 bg-gradient-to-b from-[#2b0b15] to-[#13060c]'
+                : isNest
+                  ? 'border-amber-300 bg-gradient-to-b from-[#332307] to-[#171005] shadow-[0_0_20px_rgba(251,191,36,0.3)]'
+                  : isPassed
+                    ? 'border-[#00e701]/70 bg-gradient-to-b from-[#082d1c] to-[#051810]'
+                    : 'border-emerald-400/20 bg-gradient-to-b from-[#0c1d21] to-[#061015]'
+        }`}
+      >
+        {/* Roll impact shockwave ring on current tile */}
+        {isCurrent && rollKey > 0 && !reducedMotion && (
+          <motion.span
+            key={`tile-impact-${rollKey}-${idx}`}
+            aria-hidden="true"
+            initial={{ scale: 0.72, opacity: 0.9 }}
+            animate={{ scale: 1.24, opacity: 0 }}
+            transition={{ duration: 0.48, ease: 'easeOut' }}
+            className={`pointer-events-none absolute -inset-1 rounded-2xl border-2 ${
+              isHitSerpent ? 'border-rose-400' : 'border-[#00e701]'
+            }`}
+          />
+        )}
+
+        {/* Active player crown token floating at top-right */}
+        {isCurrent && (
+          <motion.span
+            layoutId="snakes-player-token"
+            className={`absolute -top-2.5 right-1.5 z-20 flex h-6 w-6 items-center justify-center rounded-full border-2 shadow-lg ${
+              isHitSerpent
+                ? 'border-rose-200 bg-rose-500 text-white'
+                : 'border-yellow-100 bg-gradient-to-br from-yellow-200 via-amber-400 to-amber-600 text-[#1b0e02] shadow-[0_0_16px_rgba(251,191,36,0.85)]'
+            }`}
+          >
+            <Crown className="h-3.5 w-3.5" />
+          </motion.span>
+        )}
+
+        <span
+          className={`text-[8px] font-black uppercase tracking-wider sm:text-[9px] ${
+            isViper ? 'text-rose-300' : isNest ? 'text-amber-300' : isPassed ? 'text-emerald-300' : 'text-slate-400'
+          }`}
+        >
+          {isStart ? 'GATE' : isNest ? 'CROWN NEST' : isViper ? 'VIPER' : `TILE ${idx}`}
+        </span>
+
+        {isViper ? (
+          <div className="flex items-center justify-center text-rose-400">
+            <Skull className="h-5 w-5 drop-shadow-[0_0_8px_rgba(244,63,94,0.8)]" />
+          </div>
+        ) : (
+          <strong
+            className={`text-sm font-black tabular-nums sm:text-base ${
+              isCurrent
+                ? 'text-yellow-200'
+                : isNest
+                  ? 'text-amber-300'
+                  : isPassed
+                    ? 'text-[#00e701]'
+                    : 'text-white'
+            }`}
+          >
+            {mult.toFixed(2)}×
+          </strong>
+        )}
+
+        <span
+          className={`h-1.5 w-5 rounded-full ${
+            isViper
+              ? 'bg-rose-500 shadow-[0_0_8px_#f43f5e]'
+              : isPassed || isCurrent
+                ? 'bg-[#00e701] shadow-[0_0_8px_#00e701]'
+                : 'bg-slate-700'
+          }`}
+        />
+      </motion.div>
+    )
+  }
 
   return (
     <GameWorkspace
@@ -324,6 +401,17 @@ export function SnakesGame() {
             <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-500/12 px-2.5 py-1 text-[11px] font-extrabold text-emerald-300 tabular-nums">
               <ShieldCheck className="h-3.5 w-3.5" /> Rolls {rollsTaken}
             </span>
+            {comboStreak > 0 && (
+              <motion.span
+                key={`snakes-combo-${comboStreak}`}
+                initial={reducedMotion ? false : { scale: 0.85 }}
+                animate={{ scale: 1 }}
+                className="inline-flex items-center gap-1 rounded-full border border-amber-300/75 bg-amber-400/20 px-2.5 py-1 text-[11px] font-black text-amber-200 shadow-[0_0_14px_rgba(251,191,36,0.32)] tabular-nums"
+              >
+                <Flame className="h-3.5 w-3.5 text-orange-400" />
+                {comboStreak}× Combo
+              </motion.span>
+            )}
             <span className="inline-flex items-center gap-1 rounded-full border border-rose-400/35 bg-rose-500/12 px-2.5 py-1 text-[11px] font-extrabold text-rose-300 tabular-nums">
               <ShieldAlert className="h-3.5 w-3.5" /> Risk {aheadRiskPct}%
             </span>
@@ -359,197 +447,37 @@ export function SnakesGame() {
             </span>
           </div>
 
-          {/* Illuminated Responsive SVG Snake-Board Track */}
-          <div className="rounded-2xl border border-amber-400/20 bg-[#050d12]/80 p-2 sm:p-3">
-            <svg
-              viewBox="0 0 640 242"
-              className="h-auto w-full select-none"
-              role="img"
-              aria-label={`Emerald-Gold Temple snake board, token on tile ${position}`}
-            >
-              <defs>
-                <linearGradient id="temple-path-gold" x1="0%" y1="0%" x2="100%" y2="0%">
-                  <stop offset="0%" stopColor="#00e701" />
-                  <stop offset="50%" stopColor="#fbbf24" />
-                  <stop offset="100%" stopColor="#f59e0b" />
-                </linearGradient>
-                <radialGradient id="temple-token-glow" cx="50%" cy="50%" r="50%">
-                  <stop offset="0%" stopColor="#fef08a" stopOpacity="0.95" />
-                  <stop offset="55%" stopColor="#fbbf24" stopOpacity="0.45" />
-                  <stop offset="100%" stopColor="#fbbf24" stopOpacity="0" />
-                </radialGradient>
-              </defs>
-
-              {/* Subtle temple floor stone lines */}
-              <rect x="14" y="14" width="612" height="214" rx="20" fill="#071516" stroke="#1e3a34" strokeWidth="1.5" />
-
-              {/* Serpentine S-track base conduit */}
-              <path
-                d="M 76 66 L 564 66 C 608 66 608 176 564 176 L 76 176"
-                fill="none"
-                stroke="#132e2a"
-                strokeWidth="18"
-                strokeLinecap="round"
-                strokeLinejoin="round"
+          {/* Vibrant Neon-Emerald Serpentine 10-Tile Arcade Board (Zero-SVG) */}
+          <div
+            role="region"
+            aria-label={`Neon-Emerald Temple snake board, token on tile ${position}`}
+            className="relative rounded-2xl border border-[#00e701]/25 bg-[radial-gradient(ellipse_at_50%_50%,rgba(0,231,1,0.1)_0%,rgba(5,13,18,0.94)_72%)] p-3 sm:p-4"
+          >
+            {/* Top Row: Tiles 0 → 4 (Left to Right) */}
+            <div className="relative grid grid-cols-5 gap-2 sm:gap-3">
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-6 top-1/2 h-1 -translate-y-1/2 rounded-full bg-gradient-to-r from-[#00e701]/45 via-amber-400/40 to-[#00e701]/45"
               />
-              <path
-                d="M 76 66 L 564 66 C 608 66 608 176 564 176 L 76 176"
-                fill="none"
-                stroke="url(#temple-path-gold)"
-                strokeOpacity="0.48"
-                strokeWidth="4"
-                strokeDasharray="10 8"
-                strokeLinecap="round"
+              {TOP_ROW_INDICES.map((idx) => renderTileCard(idx))}
+            </div>
+
+            {/* Right-side serpentine turn conduit (Tile 4 → Tile 5) */}
+            <div className="my-2 flex items-center justify-between px-2 text-[9px] font-black uppercase tracking-[0.2em]">
+              <span className="text-amber-300/75">← CROWN FINISH (9)</span>
+              <span className="inline-flex items-center gap-1 rounded-full border border-[#00e701]/40 bg-[#00e701]/12 px-2.5 py-0.5 text-[#00e701]">
+                SERPENTINE TURN ↓
+              </span>
+            </div>
+
+            {/* Bottom Row: Tiles 9 ← 5 (Right to Left) */}
+            <div className="relative grid grid-cols-5 gap-2 sm:gap-3">
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-6 top-1/2 h-1 -translate-y-1/2 rounded-full bg-gradient-to-r from-amber-300/55 via-[#00e701]/45 to-amber-400/40"
               />
-
-              {/* Illuminated cleared segments */}
-              {BOARD_NODES.slice(0, -1).map((node, i) => {
-                const next = BOARD_NODES[i + 1]
-                const cleared = i < position && bustedAt === null
-                if (!cleared) return null
-                if (i === 4) {
-                  return (
-                    <path
-                      key={`seg-${i}`}
-                      d="M 564 66 C 608 66 608 176 564 176"
-                      fill="none"
-                      stroke="#00e701"
-                      strokeWidth="6"
-                      strokeLinecap="round"
-                    />
-                  )
-                }
-                return (
-                  <line
-                    key={`seg-${i}`}
-                    x1={node.x}
-                    y1={node.y}
-                    x2={next.x}
-                    y2={next.y}
-                    stroke="#00e701"
-                    strokeWidth="6"
-                    strokeLinecap="round"
-                  />
-                )
-              })}
-
-              {/* 10 Temple Pedestal Nodes */}
-              {BOARD_NODES.map((node) => {
-                const mult = effectiveMultipliers[node.idx]
-                const isViper = viperTiles.has(node.idx)
-                const isCurrent = position === node.idx
-                const isPassed = node.idx < position
-                const isNest = node.idx === MULTIPLIERS.length - 1
-                const isStart = node.idx === 0
-                const isHitSerpent = bustedAt === node.idx
-
-                const fill = isHitSerpent
-                  ? '#450a0a'
-                  : isCurrent
-                    ? '#1c2b12'
-                    : isViper
-                      ? '#2b0b14'
-                      : isNest
-                        ? '#2b2007'
-                        : isPassed
-                          ? '#072a1c'
-                          : '#0d1b24'
-
-                const stroke = isHitSerpent || isViper
-                  ? '#f43f5e'
-                  : isCurrent
-                    ? '#fde047'
-                    : isNest
-                      ? '#fbbf24'
-                      : isPassed
-                        ? '#00e701'
-                        : '#334155'
-
-                return (
-                  <g key={node.idx} transform={`translate(${node.x}, ${node.y})`}>
-                    {/* Pedestal shadow */}
-                    <rect x="-42" y="-32" width="84" height="64" rx="14" fill="rgba(0,0,0,0.45)" transform="translate(0,4)" />
-                    {/* Temple stone tile */}
-                    <rect
-                      x="-42"
-                      y="-32"
-                      width="84"
-                      height="64"
-                      rx="14"
-                      fill={fill}
-                      stroke={stroke}
-                      strokeWidth={isCurrent || isHitSerpent ? 3 : 1.8}
-                    />
-
-                    {/* Top mini tag */}
-                    <text
-                      x="0"
-                      y="-14"
-                      textAnchor="middle"
-                      fill={isViper ? '#fda4af' : isNest ? '#fde047' : isPassed ? '#86efac' : '#94a3b8'}
-                      fontSize="9"
-                      fontWeight="800"
-                      letterSpacing="0.08em"
-                      fontFamily="Inter, system-ui, sans-serif"
-                    >
-                      {isStart ? 'GATE' : isNest ? 'CROWN NEST' : isViper ? 'SERPENT' : `TILE ${node.idx}`}
-                    </text>
-
-                    {/* Serpent emblem OR Golden Multiplier */}
-                    {isViper ? (
-                      <g>
-                        {/* Coiled crimson serpent SVG icon */}
-                        <path
-                          d="M -14 12 C -14 2 -4 2 0 7 C 4 12 14 10 14 2 C 14 -3 7 -5 2 -2"
-                          fill="none"
-                          stroke="#fb7185"
-                          strokeWidth="3.2"
-                          strokeLinecap="round"
-                        />
-                        <circle cx="13" cy="0" r="3" fill="#f43f5e" />
-                        <path d="M 16 -1 L 21 -3 M 16 1 L 21 2" stroke="#fda4af" strokeWidth="1.2" strokeLinecap="round" />
-                      </g>
-                    ) : (
-                      <text
-                        x="0"
-                        y="13"
-                        textAnchor="middle"
-                        fill={isCurrent ? '#fef08a' : isNest ? '#fbbf24' : isPassed ? '#00e701' : '#f8fafc'}
-                        fontSize={isNest ? '17' : '15'}
-                        fontWeight="900"
-                        fontFamily="Inter, system-ui, sans-serif"
-                      >
-                        {mult.toFixed(2)}×
-                      </text>
-                    )}
-
-                    {/* Bottom tile status dot */}
-                    <circle
-                      cx="0"
-                      cy="23"
-                      r="2.4"
-                      fill={isViper ? '#f43f5e' : isPassed || isCurrent ? '#00e701' : '#334155'}
-                    />
-                  </g>
-                )
-              })}
-
-              {/* Animated Live Player Token (Golden Temple Scarab) */}
-              <motion.g
-                initial={false}
-                animate={{ x: activeNode.x, y: activeNode.y - 34 }}
-                transition={reducedMotion ? { duration: 0 } : { type: 'spring', stiffness: 360, damping: 24 }}
-              >
-                <circle cx="0" cy="0" r="20" fill="url(#temple-token-glow)" />
-                <polygon
-                  points="0,-13 11,0 0,13 -11,0"
-                  fill={bustedAt !== null ? '#ef4444' : '#fbbf24'}
-                  stroke="#fef9c3"
-                  strokeWidth="2"
-                />
-                <circle cx="0" cy="0" r="4" fill={bustedAt !== null ? '#450a0a' : '#052e16'} />
-              </motion.g>
-            </svg>
+              {BOTTOM_ROW_INDICES.map((idx) => renderTileCard(idx))}
+            </div>
           </div>
 
           {/* Rolling 2d6 Visual Dice Dock + Direct Actions */}
@@ -560,18 +488,18 @@ export function SnakesGame() {
                 initial={rollKey > 0 && !reducedMotion ? { rotate: -22, scale: 0.78 } : false}
                 animate={{ rotate: 0, scale: 1 }}
                 transition={{ type: 'spring', stiffness: 420, damping: 18 }}
-                className="w-11 shrink-0"
+                className="shrink-0"
               >
-                <TempleDieSvg value={dice ? dice[0] : null} label="Die A" />
+                <NeonTempleDie value={dice ? dice[0] : null} label="Die A" />
               </motion.div>
               <motion.div
                 key={`die-b-${rollKey}`}
                 initial={rollKey > 0 && !reducedMotion ? { rotate: 22, scale: 0.78 } : false}
                 animate={{ rotate: 0, scale: 1 }}
                 transition={{ type: 'spring', stiffness: 420, damping: 18, delay: 0.04 }}
-                className="w-11 shrink-0"
+                className="shrink-0"
               >
-                <TempleDieSvg value={dice ? dice[1] : null} label="Die B" />
+                <NeonTempleDie value={dice ? dice[1] : null} label="Die B" />
               </motion.div>
 
               <div className="text-left">

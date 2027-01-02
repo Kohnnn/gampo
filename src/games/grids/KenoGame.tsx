@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Flame, RotateCcw, Shuffle, Sparkles, X } from 'lucide-react'
+import { Flame, RotateCcw, Shuffle, Snowflake, Sparkles, X, Zap } from 'lucide-react'
 import confetti from 'canvas-confetti'
 import { BigWinOverlay, GameWorkspace } from '../../ui'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
@@ -131,26 +131,16 @@ function readDockStake(game: string, fallback: number): number {
   return Number.isFinite(val) && val > 0 ? val : fallback
 }
 
-function KenoGemIcon({ size = 'md' }: { size?: 'sm' | 'md' }) {
-  const cls = size === 'sm' ? 'h-3 w-3' : 'h-7 w-7 sm:h-8 sm:w-8'
+function KenoGemSprite({ size = 'md' }: { size?: 'sm' | 'md' }) {
+  const cls = size === 'sm' ? 'h-3.5 w-3.5' : 'h-8 w-8 sm:h-9 sm:w-9'
   return (
-    <svg
-      viewBox="0 0 64 64"
-      fill="none"
+    <img
+      src="/assets/games/originals/gem-emerald.webp"
+      alt=""
       aria-hidden="true"
-      className={`${cls} shrink-0 drop-shadow-[0_0_12px_rgba(0,231,1,0.85)]`}
-    >
-      <polygon points="20,10 44,10 56,24 32,56 8,24" fill="#00e701" />
-      <polygon points="20,10 44,10 48,24 16,24" fill="#b8ffbe" fillOpacity="0.68" />
-      <polygon points="8,24 22,24 32,56" fill="#059669" fillOpacity="0.72" />
-      <polygon points="56,24 42,24 32,56" fill="#047857" fillOpacity="0.82" />
-      <polygon
-        points="20,10 44,10 56,24 32,56 8,24"
-        stroke="#fef08a"
-        strokeWidth="1.9"
-        strokeLinejoin="round"
-      />
-    </svg>
+      draggable={false}
+      className={`${cls} shrink-0 object-contain drop-shadow-[0_0_12px_rgba(0,231,1,0.88)] select-none`}
+    />
   )
 }
 
@@ -173,6 +163,7 @@ export function KenoGame() {
   const [winBanner, setWinBanner] = useState<{ payout: number; multiplier: number; matches: number } | null>(null)
   const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
   const [results, setResults] = useState<BetResult[]>([])
+  const [recentDraws, setRecentDraws] = useState<number[][]>([])
 
   const lastStakeRef = useRef(10)
   const autoResolveRef = useRef<((res: { profit: number; won: boolean }) => void) | null>(null)
@@ -192,7 +183,40 @@ export function KenoGame() {
     [drawnSet, selected],
   )
   const liveMultiplier = matches > 0 ? payoutFor(risk, selected.length, matches, oddsMode) : 0
-  const liveProjectedPayout = round2(roundStake * liveMultiplier)
+
+  // Hot / Cold Number Radar computed over rolling last 20 draws
+  const radar = useMemo(() => {
+    const counts = new Array<number>(41).fill(0)
+    for (const draw of recentDraws) {
+      for (const n of draw) {
+        if (n >= 1 && n <= 40) counts[n] += 1
+      }
+    }
+    const nums = Array.from({ length: 40 }, (_, i) => i + 1)
+    if (recentDraws.length === 0) {
+      return {
+        hotList: [] as number[],
+        coldList: [] as number[],
+        hotSet: new Set<number>(),
+        coldSet: new Set<number>(),
+        counts,
+      }
+    }
+    const sortedHot = [...nums].sort((a, b) => counts[b] - counts[a] || a - b)
+    const hotList = sortedHot.filter((n) => counts[n] > 0).slice(0, 5)
+    const hotSet = new Set(hotList)
+    const sortedCold = [...nums]
+      .filter((n) => !hotSet.has(n))
+      .sort((a, b) => counts[a] - counts[b] || a - b)
+    const coldList = sortedCold.slice(0, 5)
+    return {
+      hotList,
+      coldList,
+      hotSet,
+      coldSet: new Set(coldList),
+      counts,
+    }
+  }, [recentDraws])
 
   useEffect(() => {
     if (!inRound || drawIndex >= 10) return undefined
@@ -247,6 +271,7 @@ export function KenoGame() {
             meta: { risk, picked: picks.length, matches: finalMatches },
           }
           setResults((currentResults) => [result, ...currentResults].slice(0, 12))
+          setRecentDraws((prev) => [finalBalls, ...prev].slice(0, 20))
           setInRound(false)
 
           const resolver = autoResolveRef.current
@@ -294,6 +319,24 @@ export function KenoGame() {
     triggerHaptic('tap')
     return picks
   }, [inRound, selected.length])
+
+  const applyRadarPick = useCallback(
+    (source: 'hot' | 'cold') => {
+      if (inRound) return
+      const pool = source === 'hot' ? radar.hotList : radar.coldList
+      if (pool.length === 0) {
+        autoPick()
+        return
+      }
+      setBalls([])
+      setDrawIndex(0)
+      setWinBanner(null)
+      setSelected([...pool].sort((a, b) => a - b))
+      playSound('spin')
+      triggerHaptic('tap')
+    },
+    [autoPick, inRound, radar.coldList, radar.hotList],
+  )
 
   const clearTable = () => {
     if (inRound) return
@@ -507,15 +550,29 @@ export function KenoGame() {
           </div>
         </div>
 
-        {/* Staggered Golden Drawn Orb Cascade Strip (fixed height so first draw causes 0px board shift) */}
-        <div className="flex h-10 items-center gap-2 rounded-xl border border-amber-400/20 bg-black/30 px-2.5">
-          <span className="shrink-0 text-[10px] font-black uppercase tracking-[0.16em] text-amber-300/90">
-            Orbs
+        {/* Animated Laser Ball Draw Hopper Strip (preserves fixed h-10 class for 0px shift) */}
+        <div
+          data-keno-laser-hopper="true"
+          className="flex h-10 items-center gap-2 rounded-xl border border-amber-400/20 relative overflow-hidden bg-[linear-gradient(90deg,rgba(6,24,38,0.92)_0%,rgba(12,18,34,0.92)_50%,rgba(22,16,38,0.92)_100%)] px-2.5"
+        >
+          {/* Animated Laser Scan Beam Sweep when drawing */}
+          {inRound && !reducedMotion && (
+            <motion.span
+              aria-hidden="true"
+              initial={{ x: '-30%' }}
+              animate={{ x: '420%' }}
+              transition={{ duration: turboMode ? 0.45 : 1.05, repeat: Infinity, ease: 'linear' }}
+              className="pointer-events-none absolute inset-y-0 left-0 w-24 bg-gradient-to-r from-transparent via-cyan-300/30 to-transparent"
+            />
+          )}
+          <span className="relative z-10 inline-flex shrink-0 items-center gap-1 rounded-md border border-cyan-400/40 bg-cyan-500/15 px-1.5 py-0.5 text-[9.5px] font-black uppercase tracking-[0.14em] text-cyan-200">
+            <Zap className={`h-3 w-3 text-amber-300 ${inRound && !reducedMotion ? 'animate-pulse' : ''}`} />
+            Hopper
           </span>
-          <div className="no-scrollbar flex flex-1 items-center gap-1.5 overflow-x-auto">
+          <div className="no-scrollbar relative z-10 flex flex-1 items-center gap-1.5 overflow-x-auto">
             {drawn.length === 0 ? (
               <span className="text-[11px] font-semibold text-[var(--text-muted)]">
-                Drawn orbs appear here
+                Laser ball hopper ready · 10 orbs drawn per round
               </span>
             ) : (
               drawn.map((orbNum, orbIdx) => {
@@ -524,15 +581,15 @@ export function KenoGame() {
                 return (
                   <motion.span
                     key={`orb-${orbNum}-${orbIdx}`}
-                    initial={reducedMotion ? { opacity: 1, scale: 1 } : { opacity: 0, scale: 0.55, y: -4 }}
-                    animate={{ opacity: 1, scale: isNewest && !reducedMotion ? [1.14, 1] : 1, y: 0 }}
+                    initial={reducedMotion ? { opacity: 1, scale: 1 } : { opacity: 0, scale: 0.45, x: -8 }}
+                    animate={{ opacity: 1, scale: isNewest && !reducedMotion ? [1.18, 1] : 1, x: 0 }}
                     transition={{ duration: reducedMotion ? 0 : turboMode ? 0.08 : 0.22 }}
                     className={`inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full border px-1.5 text-[11px] font-black tabular-nums ${
                       orbHit
-                        ? 'border-amber-300 bg-gradient-to-b from-[#00e701]/35 to-amber-400/25 text-white shadow-[0_0_12px_rgba(0,231,1,0.55)]'
+                        ? 'border-amber-200 bg-[radial-gradient(circle_at_35%_30%,#dcfce7,#00e701_55%,#047857_100%)] text-[#042410] shadow-[0_0_14px_rgba(0,231,1,0.75)]'
                         : isNewest
-                          ? 'border-amber-300/80 bg-amber-400/20 text-amber-200 shadow-[0_0_10px_rgba(251,191,36,0.45)]'
-                          : 'border-white/15 bg-white/[0.06] text-slate-300'
+                          ? 'border-cyan-200 bg-[radial-gradient(circle_at_35%_30%,#fef08a,#f59e0b_60%,#b45309_100%)] text-slate-950 shadow-[0_0_12px_rgba(251,191,36,0.65)]'
+                          : 'border-cyan-400/35 bg-[radial-gradient(circle_at_35%_30%,#334155,#0f172a_78%)] text-slate-200'
                     }`}
                   >
                     {orbNum}
@@ -540,6 +597,91 @@ export function KenoGame() {
                 )
               })
             )}
+          </div>
+          <span className="relative z-10 hidden shrink-0 text-[10px] font-black tabular-nums text-amber-300/90 sm:inline">
+            {drawn.length}/10
+          </span>
+        </div>
+
+        {/* Hot / Cold Number Radar Strip (fixed compact height for 0px shift) */}
+        <div
+          data-keno-radar="true"
+          aria-label="Hot and Cold Keno number radar"
+          className="flex min-h-[34px] flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#081320]/85 px-2.5 py-1.5 text-[10.5px]"
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1 font-black uppercase tracking-wider text-orange-300">
+              <Flame className="h-3 w-3 text-orange-400" />
+              Hot
+            </span>
+            <div className="flex items-center gap-1 tabular-nums">
+              {radar.hotList.length === 0 ? (
+                <span className="text-[10px] font-semibold text-slate-500">Draw to track</span>
+              ) : (
+                radar.hotList.map((n) => (
+                  <button
+                    key={`hot-${n}`}
+                    type="button"
+                    disabled={inRound}
+                    onClick={() => toggleNumber(n)}
+                    title={`Number ${n} drawn ${radar.counts[n]}× recently`}
+                    className={`rounded-md border px-1.5 py-0.5 text-[10px] font-black transition ${
+                      selectedSet.has(n)
+                        ? 'border-orange-300 bg-orange-500/35 text-white'
+                        : 'border-orange-400/35 bg-orange-500/12 text-orange-200 hover:bg-orange-500/25'
+                    }`}
+                  >
+                    {n}
+                  </button>
+                ))
+              )}
+            </div>
+
+            <span className="inline-flex items-center gap-1 font-black uppercase tracking-wider text-sky-300">
+              <Snowflake className="h-3 w-3 text-sky-400" />
+              Cold
+            </span>
+            <div className="flex items-center gap-1 tabular-nums">
+              {radar.coldList.length === 0 ? (
+                <span className="text-[10px] font-semibold text-slate-500">—</span>
+              ) : (
+                radar.coldList.map((n) => (
+                  <button
+                    key={`cold-${n}`}
+                    type="button"
+                    disabled={inRound}
+                    onClick={() => toggleNumber(n)}
+                    title={`Number ${n} drawn ${radar.counts[n]}× recently`}
+                    className={`rounded-md border px-1.5 py-0.5 text-[10px] font-black transition ${
+                      selectedSet.has(n)
+                        ? 'border-sky-300 bg-sky-500/35 text-white'
+                        : 'border-sky-400/35 bg-sky-500/12 text-sky-200 hover:bg-sky-500/25'
+                    }`}
+                  >
+                    {n}
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              disabled={inRound || radar.hotList.length === 0}
+              onClick={() => applyRadarPick('hot')}
+              className="rounded-md border border-orange-400/40 bg-orange-500/15 px-2 py-0.5 text-[10px] font-black text-orange-200 transition hover:bg-orange-500/25 disabled:opacity-35"
+            >
+              Pick Hot
+            </button>
+            <button
+              type="button"
+              disabled={inRound || radar.coldList.length === 0}
+              onClick={() => applyRadarPick('cold')}
+              className="rounded-md border border-sky-400/40 bg-sky-500/15 px-2 py-0.5 text-[10px] font-black text-sky-200 transition hover:bg-sky-500/25 disabled:opacity-35"
+            >
+              Pick Cold
+            </button>
           </div>
         </div>
 
@@ -558,6 +700,8 @@ export function KenoGame() {
               const isLatestOrb = latestDrawnBall === num
               const isHit = isSelected && isDrawn
               const isMiss = !isSelected && isDrawn
+              const isHotNum = radar.hotSet.has(num)
+              const isColdNum = radar.coldSet.has(num)
               const revealDelay = reducedMotion || turboMode ? 0 : Math.min(0.14, (revealOrder ?? 0) * 0.015)
 
               return (
@@ -638,6 +782,24 @@ export function KenoGame() {
                     />
                   )}
 
+                  {/* Subtle Hot / Cold Radar Flame & Ice Pips */}
+                  {!isHit && (isHotNum || isColdNum) && (
+                    <span
+                      aria-hidden="true"
+                      className={`pointer-events-none absolute right-1 top-1 flex h-3.5 w-3.5 items-center justify-center rounded-full ${
+                        isHotNum
+                          ? 'bg-orange-500/25 text-orange-300'
+                          : 'bg-sky-500/25 text-sky-300'
+                      }`}
+                    >
+                      {isHotNum ? (
+                        <Flame className="h-2.5 w-2.5" />
+                      ) : (
+                        <Snowflake className="h-2.5 w-2.5" />
+                      )}
+                    </span>
+                  )}
+
                   {isHit ? (
                     <motion.div
                       initial={reducedMotion ? false : { scale: 0.5, rotate: -14 }}
@@ -645,8 +807,8 @@ export function KenoGame() {
                       transition={{ type: 'spring', stiffness: 420, damping: 18 }}
                       className="relative flex flex-col items-center justify-center"
                     >
-                      <KenoGemIcon />
-                      <span className="absolute text-[10px] font-black text-[#042410] drop-shadow-[0_1px_1px_rgba(255,255,255,0.65)] sm:text-[11px]">
+                      <KenoGemSprite />
+                      <span className="absolute text-[10px] font-black text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)] sm:text-[11px]">
                         {num}
                       </span>
                     </motion.div>
@@ -821,7 +983,7 @@ export function KenoGame() {
                           }`}
                         >
                           <span>{tier.hits}×</span>
-                          <KenoGemIcon size="sm" />
+                          <KenoGemSprite size="sm" />
                         </span>
                       </motion.button>
                     )

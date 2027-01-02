@@ -19,6 +19,8 @@ export const GAME_SLUGS = [
   'astral-valkyrie', 'sakura-phantom', 'metro-roll', 'case-battles',
   // Wave 3E Flagship Releases (91 -> 97)
   'prism-pop', 'obsidian-shatter', 'skin-jackpot', 'skin-coinflip', 'lightning-dice', 'ultimate-holdem',
+  // v2.16.0 Milestone 100+ Releases (97 -> 102)
+  'jade-qipao-ways', 'mahjong-vip', 'baccarat-squeeze', 'three-card-poker', 'derby-live',
 ] as const
 
 export type GameSlug = (typeof GAME_SLUGS)[number]

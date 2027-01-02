@@ -28,9 +28,9 @@ const PUBLIC_DIR = resolve(process.cwd(), 'public')
 describe('engines/slot/slotMath', () => {
   const templateIds = Object.keys(SLOT_TEMPLATES) as SlotTemplateId[]
 
-  it('registers all 30 standalone slot templates plus Tome of Life (31 total)', () => {
-    expect(STANDALONE_SLOT_IDS).toHaveLength(30)
-    expect(templateIds).toHaveLength(31)
+  it('registers all 31 standalone slot templates plus Tome of Life (32 total)', () => {
+    expect(STANDALONE_SLOT_IDS).toHaveLength(31)
+    expect(templateIds).toHaveLength(32)
     for (const id of STANDALONE_SLOT_IDS) {
       expect(SLOT_TEMPLATES[id]).toBeDefined()
     }
@@ -50,9 +50,12 @@ describe('engines/slot/slotMath', () => {
     expect(SLOT_TEMPLATES['prism-pop'].uniqueTwist).toBe('prism-jumping-clusters')
     expect(SLOT_TEMPLATES['obsidian-shatter'].signatureMechanic).toBe('xbomb-row-shatter')
     expect(SLOT_TEMPLATES['obsidian-shatter'].uniqueTwist).toBe('obsidian-row-shatter')
+    expect(SLOT_TEMPLATES['jade-qipao-ways'].signatureMechanic).toBe('gold-plated-ways')
+    expect(SLOT_TEMPLATES['jade-qipao-ways'].uniqueTwist).toBe('jade-qipao-gold-ways')
+    expect(SLOT_TEMPLATES['jade-qipao-ways'].maxWin).toBe('25,000×')
   })
 
-  it('validates every symbol sprite URL across all 31 slot templates exists on disk with zero atlas strips and zero rankPrefix overrides', () => {
+  it('validates every symbol sprite URL across all 32 slot templates exists on disk with zero atlas strips and zero rankPrefix overrides', () => {
     const atlasStripPattern = /\/slot-rank-[^/]+(?<!-(?:A|K|Q|J|10))\.webp$/
     let totalSymbolsChecked = 0
 
@@ -76,7 +79,7 @@ describe('engines/slot/slotMath', () => {
       }
     }
 
-    expect(totalSymbolsChecked).toBe(31 * 12)
+    expect(totalSymbolsChecked).toBe(32 * 12)
   })
 
   it('maintains spin invariants across all 21 slot templates', () => {
@@ -388,6 +391,7 @@ describe('engines/slot/slotMath', () => {
       'sandstorm-chain',
       'cluster-jumping-wilds',
       'xbomb-row-shatter',
+      'gold-plated-ways',
     ])
     const validThemes = new Set<SlotCabinetTheme>([
       'vault-steel',
@@ -454,6 +458,7 @@ describe('engines/slot/slotMath', () => {
       'sakura-phantom': ['megaways-tracker', 'dojo-torii', 'petals'],
       'prism-pop': ['cluster-jumping-wilds', 'candy-cloud', 'candy-sparkles'],
       'obsidian-shatter': ['xbomb-row-shatter', 'forge-ember', 'embers'],
+      'jade-qipao-ways': ['gold-plated-ways', 'dojo-torii', 'gold-dust'],
     }
 
     for (const id of templateIds) {
@@ -903,11 +908,11 @@ describe('engines/slot/slotMath', () => {
     expect(evalRes.uniqueEvent?.headline).toBe('SARCOPHAGUS RESCUE!')
   })
 
-  it('assigns 31 distinct uniqueTwist IDs, badges, and descriptions across all 31 templates', () => {
+  it('assigns 32 distinct uniqueTwist IDs, badges, and descriptions across all 32 templates', () => {
     const allTemplates = Object.values(SLOT_TEMPLATES)
-    expect(allTemplates).toHaveLength(31)
+    expect(allTemplates).toHaveLength(32)
     const uniqueTwists = new Set(allTemplates.map((t) => t.uniqueTwist))
-    expect(uniqueTwists.size).toBe(31)
+    expect(uniqueTwists.size).toBe(32)
     for (const tpl of allTemplates) {
       expect(tpl.uniqueTwistBadge.length).toBeGreaterThan(3)
       expect(tpl.uniqueTwistDesc.length).toBeGreaterThan(15)
@@ -1421,5 +1426,100 @@ describe('engines/slot/slotMath', () => {
     expect(strictHits / samples).toBeLessThan(0.08)
     expect(luckyHits).toBeGreaterThanOrEqual(balancedHits)
     expect(balancedHits).toBeGreaterThanOrEqual(strictHits)
+  })
+
+  it('evaluates jade-qipao-ways 4-5-5-5-4 (2,000 Ways), Gold-Plated->Wild cascade flips, 100% Gold Reel 3 in FS, and 1x->5x / 2x->10x Lantern Trail', () => {
+    const tpl = SLOT_TEMPLATES['jade-qipao-ways']
+    expect(tpl.reels).toBe(5)
+    expect(tpl.rows).toBe(5)
+    expect(tpl.freeSpinCount).toBe(10)
+    expect(tpl.maxWin).toBe('25,000×')
+
+    const hero = tpl.symbols.find((s) => s.id.endsWith('-hero'))!
+    const king = tpl.symbols.find((s) => s.label === 'K')!
+    const queen = tpl.symbols.find((s) => s.label === 'Q')!
+    const jack = tpl.symbols.find((s) => s.label === 'J')!
+    const ten = tpl.symbols.find((s) => s.label === '10')!
+    const wild = tpl.symbols.find((s) => s.kind === 'wild')!
+    const scatter = tpl.symbols.find((s) => s.kind === 'scatter')!
+
+    // 1. 4-5-5-5-4 = 2,000 Ways mask on createSlotGrid and spinSlot
+    const rolled = createSlotGrid('jade-qipao-ways')
+    expect(rolled.reelHeights).toEqual([4, 5, 5, 5, 4])
+    for (const [gc] of rolled.goldPlatedCells ?? []) {
+      expect(gc).toBeGreaterThanOrEqual(1)
+      expect(gc).toBeLessThanOrEqual(3)
+    }
+
+    // 2. Gold-Plated winning symbol transforms into a glowing Wild for the next cascade without disappearing
+    const goldFlipGrid: SlotGrid = [
+      [hero.id, king.id, queen.id, jack.id, ten.id],
+      [hero.id, ten.id, king.id, queen.id, jack.id],
+      [hero.id, jack.id, ten.id, king.id, queen.id],
+      [queen.id, king.id, jack.id, ten.id, king.id],
+      [king.id, queen.id, jack.id, ten.id, ten.id],
+    ]
+    const baseEval = evaluateSlot('jade-qipao-ways', goldFlipGrid, 10, undefined, {
+      goldPlatedCells: [[1, 0], [2, 0]],
+      allowCascades: true,
+    })
+    expect(baseEval.reelHeights).toEqual([4, 5, 5, 5, 4])
+    expect(baseEval.waysToWin).toBe(2000)
+    expect(baseEval.wins.length).toBeGreaterThanOrEqual(1)
+    expect(baseEval.goldWildFlips?.length).toBeGreaterThanOrEqual(2)
+    expect(baseEval.goldWildFlips?.some((f) => f.col === 1 && f.row === 0 && f.step === 1)).toBe(true)
+    expect(baseEval.goldWildFlips?.some((f) => f.col === 2 && f.row === 0 && f.step === 1)).toBe(true)
+    expect(baseEval.lanternTrail?.ladder).toEqual([1, 2, 3, 5])
+    expect(baseEval.lanternTrail?.freeSpinMode).toBe(false)
+    if (baseEval.cascades.length >= 2) {
+      // On cascade step 2, cells [1,0] and [2,0] must have flipped into Wilds instead of vanishing
+      expect(baseEval.cascades[1].grid[1][0]).toBe(wild.id)
+      expect(baseEval.cascades[1].grid[2][0]).toBe(wild.id)
+      expect(baseEval.cascades[1].cascadeMultiplier).toBe(2)
+    }
+
+    // 3. Free Spins: Reel 2 (index 2) is 100% Gold-Plated and Lantern Trail uses [2, 4, 6, 10]
+    const fsRoll = createSlotGrid('jade-qipao-ways', { freeSpin: true })
+    const fsGoldSet = new Set((fsRoll.goldPlatedCells ?? []).map(([c, r]) => `${c}:${r}`))
+    for (let r = 0; r < 5; r += 1) {
+      const sym = tpl.symbols.find((s) => s.id === fsRoll.symbols[2][r])!
+      if (sym.kind === 'regular') {
+        expect(fsGoldSet.has(`2:${r}`)).toBe(true)
+      }
+    }
+    const fsEval = evaluateSlot('jade-qipao-ways', goldFlipGrid, 10, undefined, {
+      freeSpin: true,
+      allowCascades: true,
+    })
+    expect(fsEval.lanternTrail?.ladder).toEqual([2, 4, 6, 10])
+    expect(fsEval.lanternTrail?.freeSpinMode).toBe(true)
+    expect(fsEval.cascades[0].cascadeMultiplier).toBe(2)
+    if (fsEval.cascades.length >= 2) {
+      expect(fsEval.cascades[1].cascadeMultiplier).toBe(4)
+    }
+
+    // 4. Super Bonus (250x): pre-charges 2 Wilds + 100% Gold Reel 2 + 2x Lantern Trail
+    const superTier = tpl.featureBuyTiers.find((t) => t.id === 'super')!
+    expect(superTier.costMultiplier).toBe(250)
+    const superRoll = createSlotGrid('jade-qipao-ways', { featureTier: 'super', guaranteedScatters: 4 })
+    let middleWildCount = 0
+    for (let c = 1; c <= 3; c += 1) {
+      for (let r = 0; r < 5; r += 1) {
+        if (superRoll.symbols[c][r] === wild.id) middleWildCount += 1
+      }
+    }
+    expect(middleWildCount).toBeGreaterThanOrEqual(2)
+
+    // 5. 3+ Scatters award 10 Free Spins
+    const scatterGrid: SlotGrid = [
+      [scatter.id, king.id, queen.id, jack.id, ten.id],
+      [ten.id, scatter.id, king.id, queen.id, jack.id],
+      [jack.id, ten.id, scatter.id, king.id, queen.id],
+      [queen.id, king.id, jack.id, ten.id, king.id],
+      [king.id, queen.id, jack.id, ten.id, ten.id],
+    ]
+    const scatEval = evaluateSlot('jade-qipao-ways', scatterGrid, 10)
+    expect(scatEval.scatterCount).toBe(3)
+    expect(scatEval.freeSpinsAwarded).toBe(10)
   })
 })

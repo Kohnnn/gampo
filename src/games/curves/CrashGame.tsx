@@ -74,7 +74,7 @@ const REGIME_PILL_STYLES: Record<CrashRegimeId, { active: string; dot: string }>
   },
 }
 
-const PRACTICE_BOT_NAMES = [
+const FLOOR_RIDER_NAMES = [
   '@Kuroha',
   '@Vega',
   '@Sable',
@@ -86,6 +86,282 @@ const PRACTICE_BOT_NAMES = [
 
 const TICKET_B_AUTO_PRESETS = [3, 5, 10, 25] as const
 const MOBILE_AUTO_PRESETS = [1.5, 2, 5, 10] as const
+
+interface CrashPlasmaParticle {
+  x: number
+  y: number
+  vx: number
+  vy: number
+  size: number
+  age: number
+  maxAge: number
+  color: string
+}
+
+function deterministicPlasmaJitter(seed: number): number {
+  const s = Math.sin(seed * 12.9898 + 78.233) * 43758.5453
+  return (s - Math.floor(s)) * 2 - 1
+}
+
+function CrashFlightFxOverlay({
+  multiplier,
+  active,
+  crashed,
+  elapsedSeconds,
+  targetA,
+  targetB,
+  ticketACollected,
+  ticketBCollected,
+  reducedMotion,
+}: {
+  multiplier: number
+  active: boolean
+  crashed: boolean
+  elapsedSeconds: number
+  targetA: number | null
+  targetB: number | null
+  ticketACollected: boolean
+  ticketBCollected: boolean
+  reducedMotion: boolean
+}) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const propsRef = useRef({
+    multiplier,
+    active,
+    crashed,
+    elapsedSeconds,
+    targetA,
+    targetB,
+    ticketACollected,
+    ticketBCollected,
+    reducedMotion,
+  })
+  propsRef.current = {
+    multiplier,
+    active,
+    crashed,
+    elapsedSeconds,
+    targetA,
+    targetB,
+    ticketACollected,
+    ticketBCollected,
+    reducedMotion,
+  }
+
+  useEffect(() => {
+    let rafId = 0
+    let lastTs = performance.now()
+    let smoothMaxY = 2.2
+    let smoothMaxX = 8
+    let emitSeq = 0
+    const particles: CrashPlasmaParticle[] = []
+
+    const drawDashedTargetLine = (
+      ctx: CanvasRenderingContext2D,
+      padLeft: number,
+      chartW: number,
+      padTop: number,
+      baseline: number,
+      chartH: number,
+      maxY: number,
+      targetVal: number,
+      label: string,
+      color: string,
+      hit: boolean,
+      stackOffsetIdx: number,
+    ) => {
+      const clampedRatio = (targetVal - 1) / Math.max(0.001, maxY - 1)
+      const aboveViewport = clampedRatio > 0.96
+      const y = aboveViewport
+        ? padTop + 14 + stackOffsetIdx * 20
+        : Math.max(padTop + 10, Math.min(baseline - 8, baseline - chartH * clampedRatio))
+
+      ctx.save()
+      ctx.strokeStyle = hit ? '#00e701' : color
+      ctx.globalAlpha = aboveViewport ? 0.55 : hit ? 0.9 : 0.78
+      ctx.lineWidth = hit ? 1.8 : 1.4
+      ctx.setLineDash([6, 5])
+      ctx.beginPath()
+      ctx.moveTo(padLeft, y)
+      ctx.lineTo(padLeft + chartW, y)
+      ctx.stroke()
+      ctx.setLineDash([])
+
+      const text = `${aboveViewport ? '↑ ' : ''}${label} ${targetVal.toFixed(2)}×${hit ? ' ✓' : ''}`
+      ctx.font = '900 10px ui-monospace, SFMono-Regular, monospace'
+      const pillW = ctx.measureText(text).width + 14
+      const pillX = padLeft + chartW - pillW - 4
+      const pillY = y - 10
+
+      ctx.globalAlpha = 0.92
+      ctx.fillStyle = 'rgba(6, 14, 24, 0.9)'
+      ctx.beginPath()
+      ctx.roundRect(pillX, pillY, pillW, 18, 6)
+      ctx.fill()
+      ctx.strokeStyle = hit ? '#00e701' : color
+      ctx.lineWidth = 1.2
+      ctx.stroke()
+
+      ctx.fillStyle = hit ? '#86efac' : color
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(text, pillX + pillW / 2, pillY + 9.5)
+      ctx.restore()
+    }
+
+    const render = (now: number) => {
+      const canvas = canvasRef.current
+      if (canvas) {
+        const dt = Math.min(0.05, Math.max(0.004, (now - lastTs) / 1000))
+        lastTs = now
+        const st = propsRef.current
+        const w = Math.max(240, canvas.clientWidth || 680)
+        const h = Math.max(200, canvas.clientHeight || 390)
+        const dpr = Math.min(2, window.devicePixelRatio || 1)
+        const targetW = Math.round(w * dpr)
+        const targetH = Math.round(h * dpr)
+        if (canvas.width !== targetW || canvas.height !== targetH) {
+          canvas.width = targetW
+          canvas.height = targetH
+        }
+
+        const ctx = canvas.getContext('2d')
+        if (ctx) {
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+          ctx.clearRect(0, 0, w, h)
+
+          const padLeft = 58
+          const padRight = 26
+          const padTop = 26
+          const padBottom = 38
+          const chartW = Math.max(80, w - padLeft - padRight)
+          const chartH = Math.max(80, h - padTop - padBottom)
+          const baseline = h - padBottom
+
+          const rawM = Math.max(1, Number.isFinite(st.multiplier) ? st.multiplier : 1)
+          const isIdle = !st.active && !st.crashed && rawM <= 1.005
+          const desiredMaxY = isIdle ? 2.2 : Math.max(2.2, 1 + (rawM - 1) * 1.24)
+          const desiredMaxX = isIdle ? 8 : Math.max(8, st.elapsedSeconds * 1.18)
+          const lerpRate = st.reducedMotion ? 1 : Math.min(1, Math.max(0.08, dt * 9))
+          smoothMaxY += (desiredMaxY - smoothMaxY) * lerpRate
+          smoothMaxX += (desiredMaxX - smoothMaxX) * lerpRate
+
+          const maxY = Math.max(2.2, smoothMaxY)
+          const maxX = Math.max(8, smoothMaxX)
+
+          // 1. Live Horizontal Dashed Auto-Cashout Target Lines (Bet A & Bet B)
+          if (st.targetA !== null && st.targetA > 1) {
+            drawDashedTargetLine(
+              ctx,
+              padLeft,
+              chartW,
+              padTop,
+              baseline,
+              chartH,
+              maxY,
+              st.targetA,
+              'BET A',
+              '#00e701',
+              st.ticketACollected,
+              0,
+            )
+          }
+          if (st.targetB !== null && st.targetB > 1) {
+            drawDashedTargetLine(
+              ctx,
+              padLeft,
+              chartW,
+              padTop,
+              baseline,
+              chartH,
+              maxY,
+              st.targetB,
+              'BET B',
+              '#fbbf24',
+              st.ticketBCollected,
+              1,
+            )
+          }
+
+          // 2. Glowing Thruster Plasma Particle Trails behind the live climbing rocket
+          if (st.active && !st.crashed && !st.reducedMotion) {
+            const tipProgressX = Math.min(0.92, Math.max(0.015, st.elapsedSeconds / maxX))
+            const tipProgressY = Math.min(0.94, Math.max(0, (rawM - 1) / Math.max(0.001, maxY - 1)))
+            const tipX = padLeft + chartW * tipProgressX
+            const tipY = baseline - chartH * tipProgressY
+            const plasmaPalette =
+              rawM >= 15
+                ? ['#fae8ff', '#e879f9', '#fb7185']
+                : rawM >= 5
+                  ? ['#fef9c3', '#fbbf24', '#f97316']
+                  : rawM >= 2
+                    ? ['#e0f2fe', '#22d3ee', '#38bdf8']
+                    : ['#dcfce7', '#00e701', '#34d399']
+
+            const emitCount = rawM >= 5 ? 3 : 2
+            for (let e = 0; e < emitCount; e += 1) {
+              emitSeq += 1
+              const j1 = deterministicPlasmaJitter(emitSeq * 1.7)
+              const j2 = deterministicPlasmaJitter(emitSeq * 3.1 + 7)
+              particles.push({
+                x: tipX - 6 + j1 * 3.5,
+                y: tipY + 4 + j2 * 3.5,
+                vx: -58 - Math.abs(j1) * 65,
+                vy: 28 + Math.abs(j2) * 44,
+                size: 2.2 + Math.abs(j1) * (rawM >= 5 ? 3.8 : 2.6),
+                age: 0,
+                maxAge: 0.36 + Math.abs(j2) * 0.28,
+                color: plasmaPalette[emitSeq % plasmaPalette.length],
+              })
+            }
+            if (particles.length > 72) {
+              particles.splice(0, particles.length - 72)
+            }
+          }
+
+          if (particles.length > 0) {
+            ctx.save()
+            ctx.globalCompositeOperation = 'lighter'
+            for (let i = particles.length - 1; i >= 0; i -= 1) {
+              const p = particles[i]
+              p.age += dt
+              if (p.age >= p.maxAge) {
+                particles.splice(i, 1)
+                continue
+              }
+              p.x += p.vx * dt
+              p.y += p.vy * dt
+              const frac = 1 - p.age / p.maxAge
+              const rad = Math.max(0.6, p.size * frac)
+
+              ctx.globalAlpha = frac * 0.72
+              ctx.fillStyle = p.color
+              ctx.shadowColor = p.color
+              ctx.shadowBlur = 12
+              ctx.beginPath()
+              ctx.arc(p.x, p.y, rad, 0, Math.PI * 2)
+              ctx.fill()
+            }
+            ctx.restore()
+          }
+        }
+      }
+      rafId = window.requestAnimationFrame(render)
+    }
+
+    rafId = window.requestAnimationFrame(render)
+    return () => window.cancelAnimationFrame(rafId)
+  }, [])
+
+  return (
+    <canvas
+      ref={canvasRef}
+      aria-hidden="true"
+      data-crash-plasma-fx="true"
+      className="pointer-events-none absolute inset-0 z-10 h-full w-full"
+    />
+  )
+}
 
 type AltitudeTelemetry = {
   stageLabel: string
@@ -599,7 +875,7 @@ export function CrashGame() {
       const roundNow = Date.now()
       // Deterministic floor riders spanning safe exits (1.2x-2.8x) to moon riders (3x-16x)
       setFeed(
-        PRACTICE_BOT_NAMES.map((name, index) => {
+        FLOOR_RIDER_NAMES.map((name, index) => {
           const bandMax =
             index < 3
               ? Math.min(3.4, Math.max(1.35, cappedStop * 1.15))
@@ -854,7 +1130,7 @@ export function CrashGame() {
                     min={1}
                     max={Math.max(1, balance)}
                     disabled={active}
-                    aria-label="Ticket B stake in practice credits"
+                    aria-label="Ticket B stake in GC"
                     value={secondStake}
                     onChange={(event) => setSecondStake(Math.max(1, Number(event.target.value) || 1))}
                     className="w-full rounded-lg border border-amber-400/35 bg-[var(--bg-input)] px-3 py-1.5 text-xs font-extrabold text-[var(--text-primary)] outline-none focus:border-amber-300 tabular-nums disabled:opacity-60"
@@ -1113,6 +1389,19 @@ export function CrashGame() {
             />
           </motion.div>
 
+          {/* Synchronized 60fps Auto-Cashout Target Lines (Bet A + Bet B) & Glowing Thruster Plasma Trails */}
+          <CrashFlightFxOverlay
+            multiplier={multiplier}
+            active={active}
+            crashed={crashed}
+            elapsedSeconds={elapsedSeconds}
+            targetA={autoTarget}
+            targetB={dual && ticketBAutoEnabled ? ticketBAutoTarget : null}
+            ticketACollected={ticketA?.status === 'collected'}
+            ticketBCollected={ticketB?.status === 'collected'}
+            reducedMotion={reducedMotion}
+          />
+
           {/* Live Altitude Cockpit HUD Chip (pointer-events-none, top-left of canvas, 0px layout shift) */}
           <div
             data-crash-altitude-cockpit="true"
@@ -1180,10 +1469,11 @@ export function CrashGame() {
           </AnimatePresence>
         </div>
 
-        {/* Mobile (< md) Dual A/B Quick Ticket & Auto-Cashout Thumb Bar */}
+        {/* Mobile (< md) Sticky Dual A/B Quick Ticket & Auto-Cashout Thumb Bar */}
         <div
+          data-mobile-thumb-bar="crash-actions"
           data-crash-mobile-thumb-bar="true"
-          className="overflow-x-clip rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)]/92 p-2.5 space-y-2 md:hidden"
+          className="sticky bottom-0 z-30 overflow-x-clip rounded-2xl border-t border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.65)] backdrop-blur-md space-y-2 md:hidden"
         >
           <div className="flex items-center justify-between gap-1.5">
             <div className="flex min-w-0 flex-1 items-center gap-1" role="group" aria-label="Quick auto cashout presets">
@@ -1314,21 +1604,101 @@ export function CrashGame() {
           </div>
         </div>
 
-        {/* Dual-Bet Cockpit Strip (always height-reserved so takeoff/eject causes 0px shift) */}
+        {/* Dual-Bet Cockpit Strip (Bet A + Bet B simultaneous dual slots with 1-tap Safe 1.5× + Moon 10× arming) */}
         <div className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/25 bg-[#0c1622]/90 px-3 py-1.5 text-[11px]">
+            <div className="flex items-center gap-2">
+              <Ticket className="h-3.5 w-3.5 text-amber-300" />
+              <span className="font-black uppercase tracking-wider text-white">
+                Dual Bet Slots (Bet A + Bet B)
+              </span>
+              <span className="hidden rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] font-bold text-slate-300 sm:inline">
+                A: {autoTarget.toFixed(2)}× · B: {dual ? (ticketBAutoEnabled ? `${ticketBAutoTarget.toFixed(2)}×` : 'Manual') : 'Off'}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={active}
+                onClick={() => {
+                  playSound('chip')
+                  triggerHaptic('tap')
+                  setAutoTarget(1.5)
+                  setDual(true)
+                  setTicketBAutoEnabled(true)
+                  setTicketBAutoTarget(10)
+                }}
+                className="rounded-lg border border-amber-300/60 bg-amber-400/15 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-amber-200 transition hover:bg-amber-400/25 disabled:opacity-40"
+              >
+                Arm 1.5× + 10× Split
+              </button>
+              <button
+                type="button"
+                disabled={active}
+                onClick={() => {
+                  playSound('click')
+                  setDual((prev) => !prev)
+                }}
+                className={`rounded-lg border px-2.5 py-1 text-[10px] font-black uppercase tracking-wider transition disabled:opacity-40 ${
+                  dual
+                    ? 'border-emerald-400/65 bg-emerald-500/18 text-emerald-200'
+                    : 'border-[var(--border)] bg-[var(--bg-input)] text-slate-300 hover:text-white'
+                }`}
+              >
+                {dual ? 'Bet B: Armed' : '+ Enable Bet B'}
+              </button>
+            </div>
+          </div>
+
           {tickets.length === 0 ? (
-            <div className="flex min-h-[58px] items-center justify-between gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)]/70 px-3.5 py-2.5 text-xs">
-              <div className="flex items-center gap-2">
-                <span className="inline-flex items-center rounded bg-[var(--accent-primary)]/15 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#86efac]">
-                  Ticket A
-                </span>
-                <span className="font-semibold text-[var(--text-muted)]">
-                  Ready · Place practice stake to launch
+            <div
+              className={`grid gap-2.5 ${dual ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'}`}
+            >
+              <div className="flex min-h-[58px] items-center justify-between gap-2.5 rounded-xl border border-[var(--accent-primary)]/35 bg-[var(--bg-panel)]/75 px-3.5 py-2.5 text-xs">
+                <div className="flex flex-col gap-0.5">
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex items-center rounded bg-[var(--accent-primary)]/18 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#86efac]">
+                      Bet A
+                    </span>
+                    <span className="font-black text-white tabular-nums">
+                      {strategyStake.toFixed(2)} GC
+                    </span>
+                    <span className="rounded bg-white/5 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300 tabular-nums">
+                      Auto {autoTarget.toFixed(2)}×
+                    </span>
+                  </div>
+                  <span className="text-[11px] font-semibold text-[var(--text-muted)]">
+                    Ready · Place stake to launch
+                  </span>
+                </div>
+                <span className="shrink-0 rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-emerald-300">
+                  ARMED
                 </span>
               </div>
-              <span className="shrink-0 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-slate-400">
-                STANDBY
-              </span>
+
+              {dual && (
+                <div className="flex min-h-[58px] items-center justify-between gap-2.5 rounded-xl border border-amber-400/45 bg-amber-500/[0.06] px-3.5 py-2.5 text-xs">
+                  <div className="flex flex-col gap-0.5">
+                    <div className="flex items-center gap-2">
+                      <span className="inline-flex items-center rounded bg-amber-400/20 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-amber-200">
+                        Bet B
+                      </span>
+                      <span className="font-black text-white tabular-nums">
+                        {secondStake.toFixed(2)} GC
+                      </span>
+                      <span className="rounded bg-white/5 px-1.5 py-0.5 text-[10px] font-bold text-amber-300 tabular-nums">
+                        {ticketBAutoEnabled ? `Auto ${ticketBAutoTarget.toFixed(2)}×` : 'Manual Moon'}
+                      </span>
+                    </div>
+                    <span className="text-[11px] font-semibold text-amber-200/75">
+                      Independent cashout slot ready
+                    </span>
+                  </div>
+                  <span className="shrink-0 rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-amber-200">
+                    ARMED
+                  </span>
+                </div>
+              )}
             </div>
           ) : (
             <div

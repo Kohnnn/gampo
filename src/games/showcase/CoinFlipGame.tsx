@@ -80,22 +80,33 @@ function MetallicCoin3DStage({
         }}
       />
 
-      {/* Landing Impact Shockwave */}
+      {/* Dual Concentric Landing Impact Flash Rings */}
       <AnimatePresence>
         {!spinning && roundKey > 0 && (
-          <motion.div
-            key={`impact-${roundKey}`}
-            aria-hidden="true"
-            initial={{ scale: 0.55, opacity: 0.9 }}
-            animate={{ scale: 1.55, opacity: 0 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.55, ease: 'easeOut' }}
-            className="pointer-events-none absolute h-40 w-40 rounded-full border-2"
-            style={{
-              borderColor: isHeads ? '#fbbf24' : '#22d3ee',
-              boxShadow: isHeads ? '0 0 28px rgba(251,191,36,0.65)' : '0 0 28px rgba(34,211,238,0.65)',
-            }}
-          />
+          <>
+            <motion.div
+              key={`impact-${roundKey}`}
+              aria-hidden="true"
+              initial={{ scale: 0.55, opacity: 0.95 }}
+              animate={{ scale: 1.75, opacity: 0 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.58, ease: 'easeOut' }}
+              className="pointer-events-none absolute h-40 w-40 rounded-full border-[3px]"
+              style={{
+                borderColor: isHeads ? '#fbbf24' : '#22d3ee',
+                boxShadow: isHeads ? '0 0 32px rgba(251,191,36,0.75)' : '0 0 32px rgba(34,211,238,0.75)',
+              }}
+            />
+            <motion.div
+              key={`impact-inner-${roundKey}`}
+              aria-hidden="true"
+              initial={{ scale: 0.72, opacity: 0.85 }}
+              animate={{ scale: 1.38, opacity: 0 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.42, ease: 'easeOut' }}
+              className="pointer-events-none absolute h-36 w-36 rounded-full border-2 border-yellow-100/80"
+            />
+          </>
         )}
       </AnimatePresence>
 
@@ -224,6 +235,7 @@ export function CoinFlipGame() {
   const [active, setActive] = useState(false)
   const [landed, setLanded] = useState(false)
   const [streak, setStreak] = useState(0)
+  const [bestStreak, setBestStreak] = useState(0)
   const [multiplier, setMultiplier] = useState(1)
   const [stake, setStake] = useState(0)
   const [dockStake, setDockStake] = useState(10)
@@ -305,7 +317,7 @@ export function CoinFlipGame() {
         setStreak(0)
         setMultiplier(1)
         playSound('lose')
-        triggerHaptic('tap')
+        triggerHaptic('reelStop')
         const receipt = nextRoll('coinflip')
         const result: BetResult = {
           id: `coinflip-${receipt.nonce}-${Date.now()}`,
@@ -334,9 +346,10 @@ export function CoinFlipGame() {
       const nextStreak = streak + 1
       const nextMultiplier = Number((multiplier * stepMultiplier).toFixed(2))
       setStreak(nextStreak)
+      setBestStreak((prev) => Math.max(prev, nextStreak))
       setMultiplier(nextMultiplier)
       playSound('win')
-      triggerHaptic('win')
+      triggerHaptic(nextStreak >= 3 ? 'cascade' : 'win')
 
       if (nextMultiplier >= 8) {
         setCutIn({
@@ -509,10 +522,26 @@ export function CoinFlipGame() {
     >
       <div className="mx-auto max-w-3xl space-y-4 overflow-x-clip">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/45 bg-[var(--bg-panel)] px-3.5 py-1 text-xs font-black text-[var(--accent-gold)] tabular-nums">
-            <Sparkles className="h-3.5 w-3.5 text-amber-300" />
-            {active ? `${multiplier.toFixed(2)}× · ${streak} Streak` : `Side: ${choice.toUpperCase()} · ${stepMultiplier.toFixed(2)}×`}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/45 bg-[var(--bg-panel)] px-3.5 py-1 text-xs font-black text-[var(--accent-gold)] tabular-nums">
+              <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+              {active ? `${multiplier.toFixed(2)}× · ${streak} Streak` : `Side: ${choice.toUpperCase()} · ${stepMultiplier.toFixed(2)}×`}
+            </span>
+            <motion.span
+              key={`coin-streak-${streak}`}
+              initial={{ scale: 0.88 }}
+              animate={{ scale: 1 }}
+              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-black tabular-nums ${
+                streak > 0
+                  ? 'border-orange-400/75 bg-orange-500/20 text-amber-200 shadow-[0_0_14px_rgba(249,115,22,0.35)]'
+                  : 'border-white/12 bg-black/35 text-slate-400'
+              }`}
+            >
+              <Flame className={`h-3 w-3 ${streak > 0 ? 'text-orange-400' : 'text-slate-500'}`} />
+              Streak: {streak}
+              {bestStreak > 1 && <span className="text-[10px] opacity-75">· Best {bestStreak}</span>}
+            </motion.span>
+          </div>
 
           <div
             aria-label="Recent coinflip outcomes"

@@ -1,6 +1,6 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { ArrowLeftRight, Dices, Flame, Percent, Shield, TrendingDown, TrendingUp, X } from 'lucide-react'
+import { ArrowLeftRight, Dices, Flame, Percent, Shield, TrendingDown, TrendingUp, X, Zap } from 'lucide-react'
 import { BigWinOverlay, GameWorkspace, AutoStrategyPanel } from '../../ui'
 import { getBigWinThreshold } from '../../core/bigWinThresholds'
 import { formatCredits, round2 } from '../../core/format'
@@ -26,33 +26,79 @@ function clamp(v: number, min: number, max: number) {
 }
 
 function SessionProfitSparkline({ points }: { points: readonly number[] }) {
-  const w = 136
-  const h = 34
-  const padX = 4
-  const padY = 5
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const latest = points[points.length - 1] ?? 0
   const positive = latest >= 0
-  const minVal = Math.min(0, ...points)
-  const maxVal = Math.max(0, ...points)
-  const span = Math.max(1, maxVal - minVal)
 
-  const coords = points.map((val, idx) => {
-    const x =
-      points.length <= 1
-        ? w - padX
-        : padX + (idx / (points.length - 1)) * (w - padX * 2)
-    const y = padY + (1 - (val - minVal) / span) * (h - padY * 2)
-    return { x, y }
-  })
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    const w = 112
+    const h = 34
+    const dpr = Math.min(2, window.devicePixelRatio || 1)
+    if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
+      canvas.width = w * dpr
+      canvas.height = h * dpr
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    ctx.clearRect(0, 0, w, h)
 
-  const zeroY = padY + (1 - (0 - minVal) / span) * (h - padY * 2)
-  const linePath = coords.map((pt, idx) => `${idx === 0 ? 'M' : 'L'}${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(' ')
-  const areaPath =
-    coords.length >= 2
-      ? `${linePath} L${coords[coords.length - 1].x.toFixed(1)},${zeroY.toFixed(1)} L${coords[0].x.toFixed(1)},${zeroY.toFixed(1)} Z`
-      : ''
-  const lastPt = coords[coords.length - 1] ?? { x: w - padX, y: zeroY }
-  const strokeColor = positive ? '#00e701' : '#ed4163'
+    const padX = 4
+    const padY = 5
+    const minVal = Math.min(0, ...points)
+    const maxVal = Math.max(0, ...points)
+    const span = Math.max(1, maxVal - minVal)
+    const strokeColor = positive ? '#00e701' : '#ed4163'
+
+    const coords = points.map((val, idx) => ({
+      x: points.length <= 1 ? w - padX : padX + (idx / (points.length - 1)) * (w - padX * 2),
+      y: padY + (1 - (val - minVal) / span) * (h - padY * 2),
+    }))
+    const zeroY = padY + (1 - (0 - minVal) / span) * (h - padY * 2)
+
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)'
+    ctx.lineWidth = 1
+    ctx.setLineDash([2.5, 2.5])
+    ctx.beginPath()
+    ctx.moveTo(padX, zeroY)
+    ctx.lineTo(w - padX, zeroY)
+    ctx.stroke()
+    ctx.setLineDash([])
+
+    if (coords.length >= 2) {
+      const grad = ctx.createLinearGradient(0, padY, 0, h - padY)
+      grad.addColorStop(0, positive ? 'rgba(0, 231, 1, 0.32)' : 'rgba(237, 65, 99, 0.32)')
+      grad.addColorStop(1, 'rgba(0, 0, 0, 0)')
+      ctx.beginPath()
+      ctx.moveTo(coords[0].x, coords[0].y)
+      for (let i = 1; i < coords.length; i += 1) ctx.lineTo(coords[i].x, coords[i].y)
+      ctx.lineTo(coords[coords.length - 1].x, zeroY)
+      ctx.lineTo(coords[0].x, zeroY)
+      ctx.closePath()
+      ctx.fillStyle = grad
+      ctx.fill()
+
+      ctx.beginPath()
+      ctx.moveTo(coords[0].x, coords[0].y)
+      for (let i = 1; i < coords.length; i += 1) ctx.lineTo(coords[i].x, coords[i].y)
+      ctx.strokeStyle = strokeColor
+      ctx.lineWidth = 2
+      ctx.lineCap = 'round'
+      ctx.lineJoin = 'round'
+      ctx.stroke()
+    }
+
+    const lastPt = coords[coords.length - 1] ?? { x: w - padX, y: zeroY }
+    ctx.fillStyle = strokeColor
+    ctx.shadowColor = strokeColor
+    ctx.shadowBlur = 8
+    ctx.beginPath()
+    ctx.arc(lastPt.x, lastPt.y, 3, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.shadowBlur = 0
+  }, [points, positive])
 
   return (
     <div
@@ -73,36 +119,11 @@ function SessionProfitSparkline({ points }: { points: readonly number[] }) {
           {latest.toFixed(2)} GC
         </span>
       </div>
-      <svg viewBox={`0 0 ${w} ${h}`} className="h-[34px] w-[112px] shrink-0 overflow-visible" aria-hidden="true">
-        <defs>
-          <linearGradient id="dice-spark-fill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={strokeColor} stopOpacity="0.32" />
-            <stop offset="100%" stopColor={strokeColor} stopOpacity="0.02" />
-          </linearGradient>
-        </defs>
-        <line
-          x1={padX}
-          y1={zeroY}
-          x2={w - padX}
-          y2={zeroY}
-          stroke="rgba(148, 163, 184, 0.35)"
-          strokeDasharray="2.5 2.5"
-          strokeWidth="1"
-        />
-        {areaPath && <path d={areaPath} fill="url(#dice-spark-fill)" />}
-        {coords.length >= 2 && (
-          <path
-            d={linePath}
-            fill="none"
-            stroke={strokeColor}
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        )}
-        <circle cx={lastPt.x} cy={lastPt.y} r="3" fill={strokeColor} />
-        <circle cx={lastPt.x} cy={lastPt.y} r="5.5" fill={strokeColor} fillOpacity="0.25" />
-      </svg>
+      <canvas
+        ref={canvasRef}
+        aria-hidden="true"
+        className="h-[34px] w-[112px] shrink-0"
+      />
     </div>
   )
 }
@@ -413,7 +434,7 @@ export function DiceGame() {
           </div>
         </div>
 
-        {/* Center 3D Chrome Telemetry Slider & Animated Rolling Indicator Badge */}
+        {/* Interactive Neon Laser-Beam Probability Slider & Snappy 3D-Feel Rolling Result Ticker */}
         <motion.div
           key={`dice-track-pulse-${rollSeq}`}
           animate={
@@ -424,89 +445,102 @@ export function DiceGame() {
               : { scale: 1, x: 0 }
           }
           transition={{ duration: 0.28 }}
-          className="relative px-1 py-12 sm:px-5 sm:py-14"
+          data-dice-laser-slider="true"
+          className="relative px-1 pt-12 pb-6 sm:px-5 sm:pt-14 sm:pb-8"
         >
+          {/* Quick 1-Tap Instant Over/Under Flip Bar directly above the Laser Slider */}
+          <div className="mb-4 flex items-center justify-between gap-2 px-1">
+            <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.16em] text-cyan-300">
+              <Zap className="h-3.5 w-3.5 text-cyan-400" />
+              Neon Laser-Beam Slider
+            </span>
+            <button
+              type="button"
+              onClick={toggleDirection}
+              aria-label={`Flip mode to ${direction === 'over' ? 'Roll Under' : 'Roll Over'}`}
+              className="inline-flex items-center gap-1.5 rounded-full border border-cyan-400/50 bg-cyan-500/15 px-3 py-1 text-[10.5px] font-black uppercase tracking-wider text-cyan-100 shadow-[0_0_14px_rgba(34,211,238,0.22)] transition hover:border-cyan-300 hover:bg-cyan-500/25 active:scale-95"
+            >
+              <ArrowLeftRight className="h-3 w-3 text-cyan-300" />
+              <span>{direction === 'over' ? `Roll Over ${threshold.toFixed(2)}` : `Roll Under ${threshold.toFixed(2)}`}</span>
+            </button>
+          </div>
+
           {/* Numeric Scale Ticks */}
-          <div className="relative mb-6 flex justify-between px-3 text-xs font-extrabold text-[var(--text-secondary)] tabular-nums">
+          <div className="relative mb-7 flex justify-between px-3 text-xs font-extrabold text-[var(--text-secondary)] tabular-nums">
             {[0, 25, 50, 75, 100].map((tick) => (
               <div key={tick} className="flex flex-col items-center gap-1.5">
                 <span>{tick}</span>
-                <span className="h-2.5 w-0.5 rounded-full bg-gradient-to-b from-slate-300/70 to-slate-600/40" />
+                <span className="h-2.5 w-0.5 rounded-full bg-gradient-to-b from-cyan-300/70 to-slate-600/40" />
               </div>
             ))}
           </div>
 
-          {/* 3D Brushed-Chrome & Obsidian Telemetry Track Housing */}
-          <div className="relative rounded-full border-2 border-slate-300/30 bg-gradient-to-b from-[#334659] via-[#1c2c3c] to-[#0f1a24] p-[7px] shadow-[0_14px_34px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.32),inset_0_-2px_6px_rgba(0,0,0,0.65)]">
-            <div className="relative rounded-full border border-black/50 bg-[#09151e] p-2.5 shadow-[inset_0_4px_12px_rgba(0,0,0,0.75)]">
-              {/* Spring-Animated Metallic Hexagonal Rolling Indicator Badge (GPU transform for 0 CLS) */}
+          {/* 3D Brushed-Chrome & Obsidian Laser Rail Housing */}
+          <div className="relative rounded-full border-2 border-cyan-300/35 bg-gradient-to-b from-[#2b3f54] via-[#152434] to-[#0a131d] p-[7px] shadow-[0_14px_34px_rgba(0,0,0,0.55),0_0_24px_rgba(34,211,238,0.14),inset_0_1px_0_rgba(255,255,255,0.28),inset_0_-2px_6px_rgba(0,0,0,0.65)]">
+            <div className="relative rounded-full border border-black/50 bg-[#07111a] p-2.5 shadow-[inset_0_4px_12px_rgba(0,0,0,0.85)]">
+              {/* Snappy 3D-Feel Rolling Result Ticker Cube (GPU transform, zero flat SVG) */}
               {roll !== null && (
-                <div className="pointer-events-none absolute inset-x-0 -top-[82px] z-30">
+                <div className="pointer-events-none absolute inset-x-0 -top-[78px] z-30 [perspective:600px]">
                   <motion.div
                     initial={false}
                     animate={{ x: `${cubeLeftPct}%` }}
                     transition={
                       turboMode
                         ? { duration: 0.06 }
-                        : { type: 'spring', stiffness: 310, damping: 24, mass: 0.85 }
+                        : { type: 'spring', stiffness: 330, damping: 24, mass: 0.8 }
                     }
                     className="w-full"
                   >
                     <div className="inline-block -translate-x-1/2">
                       <motion.div
                         key={`cube-pulse-${rollSeq}`}
-                        initial={turboMode ? { scale: 1 } : { scale: 0.74, y: 8 }}
-                        animate={{ scale: 1, y: 0 }}
+                        initial={
+                          turboMode || reducedMotion
+                            ? { scale: 1, rotateX: 0 }
+                            : { scale: 0.72, y: 10, rotateX: -72 }
+                        }
+                        animate={{ scale: 1, y: 0, rotateX: 0 }}
                         transition={
                           turboMode
                             ? { duration: 0.04 }
-                            : { type: 'spring', stiffness: 460, damping: 19 }
+                            : { type: 'spring', stiffness: 480, damping: 20 }
                         }
                         className="relative flex flex-col items-center"
                       >
                         <div
-                          className={`relative grid h-[62px] w-[72px] place-items-center transition-colors duration-150 ${
+                          data-dice-result-ticker="true"
+                          className={`relative flex h-[54px] min-w-[78px] flex-col items-center justify-center overflow-hidden rounded-2xl border-2 px-3 backdrop-blur-md transition-colors duration-150 ${
                             lastWon
-                              ? 'drop-shadow-[0_0_22px_rgba(0,231,1,0.62)]'
-                              : 'drop-shadow-[0_0_20px_rgba(237,65,99,0.58)]'
+                              ? 'border-[#00e701] bg-gradient-to-b from-[#17462d] via-[#0d281b] to-[#06160f] shadow-[0_0_26px_rgba(0,231,1,0.68),inset_0_1px_0_rgba(187,247,208,0.55)]'
+                              : 'border-[#ff2e55] bg-gradient-to-b from-[#4f1629] via-[#2b0c17] to-[#17060c] shadow-[0_0_26px_rgba(255,46,85,0.65),inset_0_1px_0_rgba(254,205,211,0.45)]'
                           }`}
                         >
-                          <svg
-                            viewBox="0 0 88 76"
-                            className="absolute inset-0 h-full w-full"
-                            aria-hidden="true"
-                          >
-                            <defs>
-                              <linearGradient id="dice-badge-chrome" x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="0%" stopColor={lastWon ? '#1b4332' : '#4a1829'} />
-                                <stop offset="100%" stopColor={lastWon ? '#0b1f18' : '#220b13'} />
-                              </linearGradient>
-                            </defs>
-                            <polygon
-                              points="44,3 83,21 83,55 44,73 5,55 5,21"
-                              fill="url(#dice-badge-chrome)"
-                              stroke={lastWon ? '#00e701' : '#ed4163'}
-                              strokeWidth="3.5"
-                              strokeLinejoin="round"
-                            />
-                            <polygon
-                              points="44,8 78,24 78,52 44,68 10,52 10,24"
-                              fill="none"
-                              stroke={lastWon ? 'rgba(167,243,208,0.45)' : 'rgba(253,164,175,0.42)'}
-                              strokeWidth="1.2"
-                            />
-                          </svg>
+                          {/* Glossy 3D cube bevel top sheen */}
                           <span
-                            className={`relative z-10 text-[14px] font-black tracking-tight tabular-nums ${
-                              lastWon ? 'text-[#7dff7e]' : 'text-[#ff8aa1]'
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-x-1.5 top-1 h-2.5 rounded-full bg-gradient-to-b from-white/30 to-transparent"
+                          />
+                          <span
+                            className={`text-[8px] font-black uppercase tracking-[0.2em] ${
+                              lastWon ? 'text-emerald-300' : 'text-rose-300'
+                            }`}
+                          >
+                            {lastWon ? 'HIT' : 'MISS'}
+                          </span>
+                          <span
+                            className={`relative z-10 text-base font-black leading-none tracking-tight tabular-nums ${
+                              lastWon ? 'text-[#86efac]' : 'text-[#fda4af]'
                             }`}
                           >
                             {roll.toFixed(2)}
                           </span>
                         </div>
+                        {/* Laser drop needle pointing into track */}
                         <span
-                          className={`-mt-1 h-3 w-1 rounded-full ${
-                            lastWon ? 'bg-[#00e701] shadow-[0_0_8px_#00e701]' : 'bg-[#ed4163] shadow-[0_0_8px_#ed4163]'
+                          className={`h-3.5 w-[2.5px] rounded-full ${
+                            lastWon
+                              ? 'bg-[#00e701] shadow-[0_0_10px_#00e701]'
+                              : 'bg-[#ff2e55] shadow-[0_0_10px_#ff2e55]'
                           }`}
                         />
                       </motion.div>
@@ -515,37 +549,54 @@ export function DiceGame() {
                 </div>
               )}
 
-              {/* Dual Crimson Loss / Neon-Green Win Telemetry LED Track */}
-              <div className="relative h-4 w-full overflow-visible rounded-full bg-[#060f16] shadow-[inset_0_2px_4px_rgba(0,0,0,0.85)]">
-                {/* Left segment */}
+              {/* Dual Glowing Crimson Loss / Neon-Emerald Win Laser Beam Track */}
+              <div className="relative h-5 w-full overflow-visible rounded-full bg-[#050d14] shadow-[inset_0_2px_6px_rgba(0,0,0,0.9)]">
+                {/* Left laser plasma segment */}
                 <div
-                  className="absolute inset-y-0 left-0 rounded-l-full transition-[width] duration-75"
+                  className="absolute inset-y-0 left-0 overflow-hidden rounded-l-full transition-[width] duration-75"
                   style={{
                     width: `${threshold}%`,
                     background:
                       direction === 'over'
-                        ? 'linear-gradient(90deg, #9f1239 0%, #ed4163 100%)'
-                        : 'linear-gradient(90deg, #00a801 0%, #00e701 100%)',
+                        ? 'linear-gradient(90deg, #881337 0%, #f43f5e 65%, #ff2e55 100%)'
+                        : 'linear-gradient(90deg, #059669 0%, #00e701 70%, #86efac 100%)',
                     boxShadow:
                       direction === 'over'
-                        ? '0 0 18px rgba(237, 65, 99, 0.55), inset 0 1px 0 rgba(255,255,255,0.3)'
-                        : '0 0 18px rgba(0, 231, 1, 0.55), inset 0 1px 0 rgba(255,255,255,0.35)',
+                        ? '0 0 22px rgba(244, 63, 94, 0.65), inset 0 1px 0 rgba(255,255,255,0.4)'
+                        : '0 0 22px rgba(0, 231, 1, 0.65), inset 0 1px 0 rgba(255,255,255,0.45)',
                   }}
-                />
-                {/* Right segment */}
+                >
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-0 top-1/2 h-[2px] -translate-y-1/2 bg-white/45 blur-[0.5px]"
+                  />
+                </div>
+                {/* Right laser plasma segment */}
                 <div
-                  className="absolute inset-y-0 right-0 rounded-r-full transition-[width] duration-75"
+                  className="absolute inset-y-0 right-0 overflow-hidden rounded-r-full transition-[width] duration-75"
                   style={{
                     width: `${100 - threshold}%`,
                     background:
                       direction === 'over'
-                        ? 'linear-gradient(90deg, #00e701 0%, #5dff5e 100%)'
-                        : 'linear-gradient(90deg, #ed4163 0%, #ff6b88 100%)',
+                        ? 'linear-gradient(90deg, #00e701 0%, #4ade80 65%, #bbf7d0 100%)'
+                        : 'linear-gradient(90deg, #ff2e55 0%, #fb7185 65%, #fda4af 100%)',
                     boxShadow:
                       direction === 'over'
-                        ? '0 0 18px rgba(0, 231, 1, 0.55), inset 0 1px 0 rgba(255,255,255,0.35)'
-                        : '0 0 18px rgba(237, 65, 99, 0.55), inset 0 1px 0 rgba(255,255,255,0.3)',
+                        ? '0 0 22px rgba(0, 231, 1, 0.65), inset 0 1px 0 rgba(255,255,255,0.45)'
+                        : '0 0 22px rgba(244, 63, 94, 0.65), inset 0 1px 0 rgba(255,255,255,0.4)',
                   }}
+                >
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-0 top-1/2 h-[2px] -translate-y-1/2 bg-white/45 blur-[0.5px]"
+                  />
+                </div>
+
+                {/* Vertical Neon Laser-Beam Cutpoint Emitter */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -top-5 -bottom-5 z-10 w-[2px] -translate-x-1/2 bg-gradient-to-b from-cyan-300/0 via-white to-cyan-300/0 shadow-[0_0_14px_#22d3ee]"
+                  style={{ left: `${threshold}%` }}
                 />
 
                 {/* Native Accessible Range Input */}
@@ -557,17 +608,17 @@ export function DiceGame() {
                   step={0.01}
                   value={threshold}
                   onChange={(event) => setThreshold(Number(event.target.value))}
-                  className="absolute -inset-y-4 inset-x-0 z-20 h-12 w-full cursor-pointer opacity-0"
+                  className="absolute -inset-y-4 inset-x-0 z-20 h-14 w-full cursor-pointer opacity-0"
                 />
 
-                {/* 3D Machined Chrome & Sapphire Precision Slider Thumb */}
+                {/* 3D Machined Laser-Core Slider Thumb */}
                 <div
-                  className="pointer-events-none absolute top-1/2 z-10 flex h-10 w-10 -translate-x-1/2 -translate-y-1/2 items-center justify-center gap-[3px] rounded-xl border-2 border-slate-100/90 bg-gradient-to-b from-[#e2e8f0] via-[#38bdf8] to-[#0284c7] shadow-[0_6px_20px_rgba(14,165,233,0.62),inset_0_2px_1px_rgba(255,255,255,0.85),inset_0_-2px_4px_rgba(7,89,133,0.85)] transition-[left] duration-75"
+                  className="pointer-events-none absolute top-1/2 z-10 flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center gap-[3px] rounded-xl border-2 border-cyan-100/95 bg-gradient-to-b from-[#e0f2fe] via-[#22d3ee] to-[#0284c7] shadow-[0_0_24px_rgba(34,211,238,0.85),0_6px_18px_rgba(0,0,0,0.6),inset_0_2px_1px_rgba(255,255,255,0.9)] transition-[left] duration-75"
                   style={{ left: `${threshold}%` }}
                 >
-                  <span className="h-4 w-[2px] rounded-full bg-white/95 shadow-sm" />
-                  <span className="h-4 w-[2px] rounded-full bg-white/95 shadow-sm" />
-                  <span className="h-4 w-[2px] rounded-full bg-white/95 shadow-sm" />
+                  <span className="h-4 w-[2px] rounded-full bg-white shadow-sm" />
+                  <span className="h-5 w-[2.5px] rounded-full bg-white shadow-[0_0_6px_#fff]" />
+                  <span className="h-4 w-[2px] rounded-full bg-white shadow-sm" />
                 </div>
               </div>
             </div>
@@ -580,7 +631,7 @@ export function DiceGame() {
                 {redTrackPct.toFixed(2)}%
               </strong>
             </span>
-            <span className="rounded-full border border-white/10 bg-[#121d28]/90 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-300 tabular-nums">
+            <span className="rounded-full border border-cyan-400/25 bg-[#121d28]/90 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-cyan-200 tabular-nums">
               {direction === 'over' ? `Over ${threshold.toFixed(2)}` : `Under ${threshold.toFixed(2)}`}
             </span>
             <span>

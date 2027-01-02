@@ -104,96 +104,52 @@ function cluckMultiplier(picks: number, totalTiles: number, c4Count: number, rtp
   return round2(Math.min(1000, rtp / survival))
 }
 
-function TacticalChickenSvg({ dimmed }: { dimmed?: boolean }) {
+const TACTICAL_GEM_SPRITE = '/assets/games/originals/mines-diamond.webp'
+const TACTICAL_BOMB_SPRITE = '/assets/games/originals/mines-bomb.webp'
+
+function TacticalChickenBadge({ dimmed }: { dimmed?: boolean }) {
   return (
-    <svg
-      viewBox="0 0 80 80"
-      fill="none"
+    <div
       aria-hidden="true"
-      className={`pointer-events-none h-[70%] w-[70%] select-none ${
-        dimmed ? 'opacity-45 saturate-75' : 'drop-shadow-[0_0_14px_rgba(0,231,1,0.75)]'
+      className={`pointer-events-none relative flex h-[78%] w-[78%] flex-col items-center justify-center rounded-xl border border-[#00e701]/50 bg-[radial-gradient(circle_at_35%_25%,rgba(134,239,172,0.28),rgba(4,24,14,0.92)_74%)] p-1 select-none ${
+        dimmed ? 'opacity-45 saturate-75' : 'shadow-[0_0_18px_rgba(0,231,1,0.55),inset_0_1px_0_rgba(255,255,255,0.35)]'
       }`}
     >
-      {/* Tactical emerald halo */}
-      <circle cx="40" cy="42" r="28" fill="#00e701" fillOpacity="0.14" />
-      {/* Crest comb */}
-      <path
-        d="M34 14 C34 10, 40 9, 41 14 C43 10, 49 11, 48 17 C51 15, 54 19, 50 23 L32 23 Z"
-        fill="#de4c41"
-        stroke="#7f1d1d"
-        strokeWidth="1.2"
+      <img
+        src={TACTICAL_GEM_SPRITE}
+        alt=""
+        draggable={false}
+        className="h-[78%] w-[78%] object-contain drop-shadow-[0_0_12px_rgba(0,231,1,0.75)]"
       />
-      {/* Chicken head & armored body */}
-      <path
-        d="M24 58 C22 44, 26 24, 41 22 C54 21, 61 32, 59 46 C58 58, 50 64, 40 64 C30 64, 25 62, 24 58 Z"
-        fill="#f8fafc"
-        stroke="#cbd5e1"
-        strokeWidth="1.8"
-      />
-      {/* Tactical kevlar vest */}
-      <path
-        d="M26 48 C34 45, 48 45, 56 49 L54 61 C46 64, 34 64, 27 60 Z"
-        fill="#1e293b"
-        stroke="#00e701"
-        strokeWidth="1.5"
-      />
-      <rect x="35" y="51" width="12" height="6" rx="1.5" fill="#00e701" fillOpacity="0.85" />
-      {/* Cyber NVG tactical visor */}
-      <rect x="30" y="29" width="24" height="9" rx="4.5" fill="#0d1117" stroke="#00e701" strokeWidth="1.6" />
-      <circle cx="37" cy="33.5" r="2.6" fill="#00e701" />
-      <circle cx="47" cy="33.5" r="2.6" fill="#00e701" />
-      {/* Golden beak */}
-      <polygon points="54,36 65,40 54,44" fill="#f5a623" stroke="#b45309" strokeWidth="1.2" strokeLinejoin="round" />
-      {/* Tactical headset earcup */}
-      <rect x="24" y="29" width="5" height="10" rx="2.5" fill="#334155" stroke="#94a3b8" strokeWidth="1" />
-    </svg>
+      <span className="absolute bottom-0.5 rounded-full bg-[#00e701]/90 px-1.5 text-[7px] font-black uppercase tracking-wider text-[#041407]">
+        SAFE
+      </span>
+    </div>
   )
 }
 
-function TacticalC4Svg({ detonated, dimmed }: { detonated?: boolean; dimmed?: boolean }) {
+function TacticalC4Badge({ detonated, dimmed }: { detonated?: boolean; dimmed?: boolean }) {
   return (
-    <svg
-      viewBox="0 0 80 80"
-      fill="none"
+    <div
       aria-hidden="true"
-      className={`pointer-events-none h-[72%] w-[72%] select-none ${
+      className={`pointer-events-none relative flex h-[80%] w-[80%] items-center justify-center rounded-xl border p-1 select-none ${
         detonated
-          ? 'drop-shadow-[0_0_20px_rgba(222,76,65,0.95)]'
+          ? 'border-rose-300 bg-[radial-gradient(circle_at_50%_45%,rgba(244,63,94,0.55),rgba(48,8,12,0.95)_74%)] shadow-[0_0_24px_rgba(222,76,65,0.95)]'
           : dimmed
-            ? 'opacity-45 saturate-75'
-            : 'drop-shadow-[0_0_12px_rgba(222,76,65,0.7)]'
+            ? 'border-rose-400/25 bg-black/40 opacity-45 saturate-75'
+            : 'border-rose-400/60 bg-[radial-gradient(circle_at_50%_45%,rgba(222,76,65,0.3),rgba(28,10,14,0.95)_74%)] shadow-[0_0_14px_rgba(222,76,65,0.6)]'
       }`}
     >
-      {detonated && (
-        <path
-          d="M40 4 L48 22 L68 12 L58 30 L76 38 L58 47 L69 66 L49 58 L40 76 L31 58 L11 66 L22 47 L4 38 L22 30 L12 12 L32 22 Z"
-          fill="#de4c41"
-          fillOpacity="0.4"
-        />
-      )}
-      {/* C4 charge bricks */}
-      <rect x="16" y="22" width="48" height="38" rx="6" fill="#3f3a32" stroke="#1e242c" strokeWidth="2" />
-      {/* Tactical strapping bands */}
-      <rect x="25" y="22" width="6" height="38" fill="#151b23" />
-      <rect x="49" y="22" width="6" height="38" fill="#151b23" />
-      {/* Digital armed timer module */}
-      <rect x="24" y="29" width="32" height="16" rx="3" fill="#0d1117" stroke="#de4c41" strokeWidth="1.4" />
-      <text
-        x="40"
-        y="40.5"
-        textAnchor="middle"
-        fill="#ff5c50"
-        fontSize="9.5"
-        fontWeight="900"
-        fontFamily="monospace"
-      >
+      <img
+        src={TACTICAL_BOMB_SPRITE}
+        alt=""
+        draggable={false}
+        className="h-[82%] w-[82%] object-contain drop-shadow-[0_0_10px_rgba(222,76,65,0.85)]"
+      />
+      <span className="absolute bottom-0.5 rounded bg-black/85 px-1 font-mono text-[8px] font-black tracking-wider text-rose-400 ring-1 ring-rose-500/60">
         7355
-      </text>
-      {/* Armed LED + wires */}
-      <circle cx="52" cy="52" r="3.2" fill="#ff3b30" />
-      <path d="M22 22 C24 14, 34 12, 40 16" stroke="#de4c41" strokeWidth="2" strokeLinecap="round" />
-      <path d="M58 22 C56 14, 46 12, 40 16" stroke="#f5a623" strokeWidth="2" strokeLinecap="round" />
-    </svg>
+      </span>
+    </div>
   )
 }
 
@@ -668,11 +624,18 @@ export function CluckNBoomGame() {
                     <span className="h-2.5 w-2.5 rounded-sm rotate-45 border border-white/15 bg-white/5 transition group-hover:border-[#00e701]/60 group-hover:bg-[#00e701]/25" />
                   )}
 
-                  {/* Safe Chicken + Feather Particle Pop */}
+                  {/* Safe Coop Gem + Feather/Spark Flash Ring */}
                   {isChicken && (
                     <>
                       {!tile.missed && !turboMode && (
                         <AnimatePresence>
+                          <motion.span
+                            aria-hidden="true"
+                            initial={{ scale: 0.4, opacity: 0.9 }}
+                            animate={{ scale: 1.85, opacity: 0 }}
+                            transition={{ duration: 0.42, ease: 'easeOut' }}
+                            className="pointer-events-none absolute h-10 w-10 rounded-full border-2 border-[#00e701]"
+                          />
                           {FEATHER_OFFSETS.map((f, idx) => (
                             <motion.span
                               key={idx}
@@ -680,12 +643,12 @@ export function CluckNBoomGame() {
                               initial={{ opacity: 0.95, x: 0, y: 0, scale: 0.6, rotate: 0 }}
                               animate={{ opacity: 0, x: f.x, y: f.y, scale: 1.15, rotate: f.rot }}
                               transition={{ duration: 0.55, ease: 'easeOut' }}
-                              className="pointer-events-none absolute h-2.5 w-1.5 rounded-full bg-gradient-to-b from-white to-[#00e701]"
+                              className="pointer-events-none absolute h-2.5 w-1.5 rounded-full bg-gradient-to-b from-yellow-100 to-[#00e701] shadow-[0_0_8px_#00e701]"
                             />
                           ))}
                         </AnimatePresence>
                       )}
-                      <TacticalChickenSvg dimmed={tile.missed} />
+                      <TacticalChickenBadge dimmed={tile.missed} />
                     </>
                   )}
 
@@ -701,7 +664,7 @@ export function CluckNBoomGame() {
                           className="pointer-events-none absolute h-12 w-12 rounded-full border-4 border-[#de4c41]"
                         />
                       )}
-                      <TacticalC4Svg detonated={tile.detonated} dimmed={tile.missed} />
+                      <TacticalC4Badge detonated={tile.detonated} dimmed={tile.missed} />
                     </>
                   )}
                 </motion.button>

@@ -34,6 +34,7 @@ import { PracticeJackpotBar } from '../ui/PracticeJackpotBar'
 
 type SignatureFilterId =
   | 'all'
+  | 'gold-plated-ways'
   | 'anime-slots'
   | 'hold-and-win'
   | 'megaways'
@@ -59,6 +60,7 @@ type SlotSortId =
 const ANIME_SLOT_SLUGS = new Set(['celestial-princess', 'moonlight-trinity'])
 
 const HOT_SLOT_SLUGS = new Set([
+  'jade-qipao-ways',
   'prism-pop',
   'obsidian-shatter',
   'astral-valkyrie',
@@ -81,6 +83,7 @@ const HOT_SLOT_SLUGS = new Set([
 ])
 
 const RECOMMENDED_SLOT_ORDER = [
+  'jade-qipao-ways',
   'prism-pop',
   'obsidian-shatter',
   'astral-valkyrie',
@@ -128,6 +131,12 @@ const SPOTLIGHT_SLOT_DEFS: ReadonlyArray<{
   highlight: string
   ctaTone: 'anime' | 'emerald' | 'gold'
 }> = [
+  {
+    slug: 'jade-qipao-ways',
+    eyebrow: 'NEW · 25,000× GOLD WAYS',
+    highlight: '4-5-5-5-4 (2,000 Ways) Gold-Plated Wild transforms & 10× Imperial Lantern Trail',
+    ctaTone: 'emerald',
+  },
   {
     slug: 'prism-pop',
     eyebrow: 'NEW · 15,000× CLUSTER',
@@ -199,6 +208,7 @@ const SIGNATURE_FILTERS: ReadonlyArray<{
   slugs?: readonly string[]
 }> = [
   { id: 'all', label: 'All' },
+  { id: 'gold-plated-ways', label: 'Gold-Plated Ways', mechanics: ['gold-plated-ways'] },
   { id: 'anime-slots', label: 'Anime Slots', slugs: ['celestial-princess', 'moonlight-trinity'] },
   { id: 'hold-and-win', label: 'Hold & Win', mechanics: ['hold-and-win'] },
   { id: 'megaways', label: 'Megaways', mechanics: ['megaways-tracker', 'xbomb-row-shatter'] },
@@ -222,6 +232,7 @@ const MOBILE_MECHANIC_CHIPS: ReadonlyArray<{
   label: string
 }> = [
   { id: 'all', label: 'All' },
+  { id: 'gold-plated-ways', label: 'Gold Ways' },
   { id: 'anime-slots', label: 'Anime' },
   { id: 'hold-and-win', label: 'Hold & Win' },
   { id: 'megaways', label: 'Megaways' },
@@ -683,6 +694,7 @@ export function SlotsLobbyPage() {
   const signatureCounts = useMemo(() => {
     const map: Record<SignatureFilterId, number> = {
       all: allSlots.length,
+      'gold-plated-ways': 0,
       'anime-slots': 0,
       'hold-and-win': 0,
       megaways: 0,
@@ -948,7 +960,7 @@ export function SlotsLobbyPage() {
               Slots Lobby
             </h1>
             <p className="mt-1.5 max-w-2xl text-sm text-[var(--text-secondary)]">
-              Explore all {allSlots.length} Virtual GC slot cabinets (31 PixiJS slot engines + Anime &amp; Bonus Battles) — including Prism Pop, Obsidian Shatter, Astral Valkyrie, Sakura Phantom, Crimson Empress, and Neon Siren 2099.
+              Explore all {allSlots.length} Virtual GC slot cabinets (32 PixiJS slot engines + Anime &amp; Bonus Battles) — including Jade Qipao Ways, Prism Pop, Obsidian Shatter, Astral Valkyrie, Sakura Phantom, Crimson Empress, and Neon Siren 2099.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">

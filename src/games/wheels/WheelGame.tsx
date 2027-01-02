@@ -224,6 +224,7 @@ export function WheelGame() {
       }
     } else {
       playSound('lose')
+      triggerHaptic('reelStop')
     }
     const result: BetResult = {
       id: resultId(),
@@ -335,17 +336,20 @@ export function WheelGame() {
               <Crown className="h-3 w-3 text-amber-300" />
               Gold Wheel
             </span>
-            <span
+            <motion.span
+              key={`wheel-streak-${winStreak}`}
+              initial={{ scale: 0.86 }}
+              animate={{ scale: 1 }}
               className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-black tabular-nums transition ${
                 winStreak > 0
-                  ? 'border-amber-400/70 bg-amber-400/20 text-amber-300 shadow-[0_0_14px_rgba(251,191,36,0.3)]'
+                  ? 'border-amber-400/75 bg-amber-400/20 text-amber-300 shadow-[0_0_16px_rgba(251,191,36,0.34)]'
                   : 'border-white/15 bg-black/35 text-slate-400'
               }`}
             >
               <Flame className={`h-3 w-3 ${winStreak > 0 ? 'text-orange-400' : 'text-slate-500'}`} />
               Streak: {winStreak}
               {bestStreak > 1 && <span className="text-[10px] opacity-75">· Best {bestStreak}</span>}
-            </span>
+            </motion.span>
             <span className="inline-flex items-center gap-1.5">
               <Sparkles className="h-3.5 w-3.5 text-amber-300" />
               <span className="font-semibold text-[var(--text-muted)]">Last</span>
@@ -382,49 +386,35 @@ export function WheelGame() {
           </div>
         </div>
 
-        {/* Luxury Metallic Gold Bezel SVG Wheel Stage */}
-        <div className="relative flex min-h-[436px] items-center justify-center overflow-x-clip overflow-y-hidden rounded-2xl border-2 border-amber-400/40 bg-[radial-gradient(circle_at_center,rgba(251,191,36,0.14),transparent_56%),linear-gradient(180deg,#122030_0%,#081019_100%)] p-5 shadow-[inset_0_1px_0_rgba(253,230,138,0.28),0_24px_56px_rgba(0,0,0,0.62)]">
-          {/* Responsive Metallic Gold SVG Bezel Frame */}
+        {/* Luxury Metallic Gold Bezel Wheel Stage (Zero-SVG Brushed Gold Frame + Rivets) */}
+        <div className="relative flex min-h-[436px] items-center justify-center overflow-x-clip overflow-y-hidden rounded-2xl border-2 border-amber-400/45 bg-[radial-gradient(circle_at_center,rgba(251,191,36,0.16),transparent_56%),linear-gradient(180deg,#122030_0%,#081019_100%)] p-5 shadow-[inset_0_1px_0_rgba(253,230,138,0.3),0_24px_56px_rgba(0,0,0,0.62)]">
+          {/* Brushed Gold Metallic Bezel Frame with 24 Rivets */}
           <div className="relative flex items-center justify-center p-5">
-            <svg
+            <div
               aria-hidden="true"
-              viewBox="0 0 440 440"
-              className="pointer-events-none absolute inset-0 h-full w-full drop-shadow-[0_14px_34px_rgba(0,0,0,0.8)]"
+              className="pointer-events-none absolute inset-0 rounded-full p-[10px] shadow-[0_14px_34px_rgba(0,0,0,0.82),inset_0_1px_0_rgba(254,249,195,0.6)]"
+              style={{
+                background:
+                  'conic-gradient(from 45deg, #fef08a 0deg, #d97706 72deg, #fde68a 144deg, #92400e 216deg, #fbbf24 288deg, #fef08a 360deg)',
+              }}
             >
-              <defs>
-                <linearGradient id="goldBezelRing" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stopColor="#fef08a" />
-                  <stop offset="28%" stopColor="#d97706" />
-                  <stop offset="52%" stopColor="#fde68a" />
-                  <stop offset="76%" stopColor="#92400e" />
-                  <stop offset="100%" stopColor="#fbbf24" />
-                </linearGradient>
-                <linearGradient id="goldInnerLip" x1="100%" y1="0%" x2="0%" y2="100%">
-                  <stop offset="0%" stopColor="#fffbeb" stopOpacity="0.9" />
-                  <stop offset="50%" stopColor="#b45309" stopOpacity="0.7" />
-                  <stop offset="100%" stopColor="#fde047" stopOpacity="0.9" />
-                </linearGradient>
-              </defs>
-              <circle cx="220" cy="220" r="214" fill="none" stroke="url(#goldBezelRing)" strokeWidth="11" />
-              <circle cx="220" cy="220" r="204" fill="none" stroke="url(#goldInnerLip)" strokeWidth="2.4" />
-              <circle cx="220" cy="220" r="218.5" fill="none" stroke="#fef9c3" strokeOpacity="0.45" strokeWidth="1" />
+              <div className="h-full w-full rounded-full border-2 border-yellow-100/75 bg-[#09121a]" />
               {BEZEL_RIVETS.map((deg) => {
                 const rad = ((deg - 90) * Math.PI) / 180
-                const cx = 220 + Math.cos(rad) * 213.5
-                const cy = 220 + Math.sin(rad) * 213.5
+                const leftPct = 50 + Math.cos(rad) * 48.6
+                const topPct = 50 + Math.sin(rad) * 48.6
                 const isMajor = deg % 45 === 0
                 return (
-                  <circle
+                  <span
                     key={deg}
-                    cx={cx}
-                    cy={cy}
-                    r={isMajor ? 3.5 : 2}
-                    fill={spinning ? '#fef08a' : isMajor ? '#fde68a' : '#f59e0b'}
-                    opacity={spinning ? 0.98 : isMajor ? 0.92 : 0.72}
+                    style={{ left: `${leftPct}%`, top: `${topPct}%` }}
+                    className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-full ${
+                      isMajor ? 'h-2 w-2 bg-yellow-100 shadow-[0_0_6px_#fef08a]' : 'h-1 w-1 bg-amber-200/85'
+                    } ${spinning ? 'opacity-100' : 'opacity-80'}`}
                   />
                 )
               })}
-            </svg>
+            </div>
 
             {/* Active 12-o'clock Gold Pointer Tick Glow */}
             <motion.div
@@ -460,19 +450,30 @@ export function WheelGame() {
               />
             </motion.div>
 
-            {/* Landing Shockwave Ring */}
+            {/* Dual Concentric Landing Impact Flash Rings */}
             <AnimatePresence>
               {shockwaveKey > 0 && !spinning && (
-                <motion.div
-                  key={shockwaveKey}
-                  initial={{ scale: 0.72, opacity: 0.95 }}
-                  animate={{ scale: 1.15, opacity: 0 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: 0.65, ease: 'easeOut' }}
-                  aria-hidden="true"
-                  style={{ borderColor: shockwaveColor, boxShadow: `0 0 38px ${shockwaveColor}` }}
-                  className="pointer-events-none absolute inset-4 z-20 rounded-full border-4"
-                />
+                <>
+                  <motion.div
+                    key={shockwaveKey}
+                    initial={{ scale: 0.72, opacity: 0.95 }}
+                    animate={{ scale: 1.18, opacity: 0 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.65, ease: 'easeOut' }}
+                    aria-hidden="true"
+                    style={{ borderColor: shockwaveColor, boxShadow: `0 0 38px ${shockwaveColor}` }}
+                    className="pointer-events-none absolute inset-4 z-20 rounded-full border-4"
+                  />
+                  <motion.div
+                    key={`wheel-ring-inner-${shockwaveKey}`}
+                    initial={{ scale: 0.82, opacity: 0.85 }}
+                    animate={{ scale: 1.09, opacity: 0 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.45, ease: 'easeOut' }}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-6 z-20 rounded-full border-2 border-yellow-100/80"
+                  />
+                </>
               )}
             </AnimatePresence>
 

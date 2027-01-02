@@ -94,6 +94,17 @@ interface CrashSpark {
   color: string
 }
 
+interface PlasmaTrailParticle {
+  x: number
+  y: number
+  vx: number
+  vy: number
+  size: number
+  age: number
+  maxAge: number
+  color: string
+}
+
 interface StarSpec {
   xNorm: number
   yNorm: number
@@ -414,7 +425,7 @@ export function AviatorJetXGame() {
     id: 'A',
     stake: 50,
     autoEjectEnabled: true,
-    autoEjectAt: 1.8,
+    autoEjectAt: 1.5,
     status: 'idle',
     lockedStake: 0,
     ejectedAt: null,
@@ -423,8 +434,8 @@ export function AviatorJetXGame() {
   const [cockpitB, setCockpitB] = useState<CockpitState>(() => ({
     id: 'B',
     stake: 25,
-    autoEjectEnabled: false,
-    autoEjectAt: 5.0,
+    autoEjectEnabled: true,
+    autoEjectAt: 10.0,
     status: 'idle',
     lockedStake: 0,
     ejectedAt: null,
@@ -516,6 +527,8 @@ export function AviatorJetXGame() {
     parachutes: ParachuteEntity[]
     shockwaves: ShockwaveRing[]
     sparks: CrashSpark[]
+    plasmaTrail: PlasmaTrailParticle[]
+    plasmaSeq: number
     lastHudSyncMs: number
   }>({
     phase: 'idle',
@@ -533,6 +546,8 @@ export function AviatorJetXGame() {
     parachutes: [],
     shockwaves: [],
     sparks: [],
+    plasmaTrail: [],
+    plasmaSeq: 0,
     lastHudSyncMs: 0,
   })
 
@@ -856,7 +871,7 @@ export function AviatorJetXGame() {
       if (totalNeeded <= 0 || totalNeeded > liveBalance) {
         playSound('lose')
         setHostMood('bust')
-        setHostCallout('INSUFFICIENT PRACTICE GC FOR ARMED COCKPIT(S)!')
+        setHostCallout('INSUFFICIENT GC FOR ARMED COCKPIT(S)!')
         if (forceFromAutoFly) {
           setAutoFly(false)
           autoFlyRef.current = false
@@ -939,6 +954,7 @@ export function AviatorJetXGame() {
       sim.parachutes = []
       sim.shockwaves = []
       sim.sparks = []
+      sim.plasmaTrail = []
       sim.lastHudSyncMs = 0
 
       setRivals(seededRivals)
@@ -1095,6 +1111,16 @@ export function AviatorJetXGame() {
           sp.vy += 240 * dt
           if (sp.life >= sp.maxLife) {
             sim.sparks.splice(i, 1)
+          }
+        }
+
+        for (let i = sim.plasmaTrail.length - 1; i >= 0; i -= 1) {
+          const pt = sim.plasmaTrail[i]
+          pt.age += dt
+          pt.x += pt.vx * dt
+          pt.y += pt.vy * dt
+          if (pt.age >= pt.maxAge) {
+            sim.plasmaTrail.splice(i, 1)
           }
         }
 
@@ -1329,6 +1355,74 @@ export function AviatorJetXGame() {
             ctx.stroke()
           }
 
+          // 4b. Live Horizontal Dashed Auto-Cashout Target Lines for Cockpit A & Cockpit B
+          const targetLineSpecs: Array<{
+            label: string
+            target: number
+            color: string
+            ejected: boolean
+          }> = []
+          const liveA = cockpitARef.current
+          const liveB = cockpitBRef.current
+          if (liveA.autoEjectEnabled && liveA.autoEjectAt >= 1.05) {
+            targetLineSpecs.push({
+              label: 'BET A',
+              target: liveA.autoEjectAt,
+              color: '#00e701',
+              ejected: liveA.status === 'ejected',
+            })
+          }
+          if (liveB.autoEjectEnabled && liveB.autoEjectAt >= 1.05) {
+            targetLineSpecs.push({
+              label: 'BET B',
+              target: liveB.autoEjectAt,
+              color: '#fbbf24',
+              ejected: liveB.status === 'ejected',
+            })
+          }
+
+          targetLineSpecs.forEach((spec, idx) => {
+            const targetProgress = Math.log10(Math.max(1, spec.target)) / 1.35
+            const aboveRange = targetProgress > 0.98
+            const lineY = aboveRange
+              ? 24 + idx * 20
+              : Math.max(
+                  24,
+                  Math.min(padBottom - 16, padBottom - maxPlotH * Math.pow(Math.max(0.04, targetProgress), 0.86)),
+                )
+            const strokeCol = spec.ejected ? '#00e701' : spec.color
+
+            ctx.save()
+            ctx.strokeStyle = strokeCol
+            ctx.globalAlpha = aboveRange ? 0.52 : spec.ejected ? 0.92 : 0.78
+            ctx.lineWidth = spec.ejected ? 1.8 : 1.4
+            ctx.setLineDash([7, 5])
+            ctx.beginPath()
+            ctx.moveTo(padLeft, lineY)
+            ctx.lineTo(cssW - 70, lineY)
+            ctx.stroke()
+            ctx.setLineDash([])
+
+            const pillText = `${aboveRange ? '↑ ' : ''}${spec.label} · ${spec.target.toFixed(2)}×${spec.ejected ? ' ✓' : ''}`
+            ctx.font = '900 9.5px ui-monospace, SFMono-Regular, monospace'
+            const tw = ctx.measureText(pillText).width + 12
+            const px = cssW - 72 - tw
+            const py = lineY - 9
+            ctx.globalAlpha = 0.92
+            ctx.fillStyle = 'rgba(4, 12, 28, 0.92)'
+            ctx.beginPath()
+            ctx.roundRect(px, py, tw, 17, 5)
+            ctx.fill()
+            ctx.strokeStyle = strokeCol
+            ctx.lineWidth = 1.2
+            ctx.stroke()
+            ctx.fillStyle = spec.ejected ? '#86efac' : strokeCol
+            ctx.textAlign = 'center'
+            ctx.textBaseline = 'middle'
+            ctx.fillText(pillText, px + tw / 2, py + 8.8)
+            ctx.restore()
+          })
+
           // 5. Mach-Cone & Crash Shockwave Rings
           for (const sw of sim.shockwaves) {
             ctx.save()
@@ -1352,11 +1446,64 @@ export function AviatorJetXGame() {
             drawParachuteEntity(ctx, p)
           }
 
-          // 7. Supersonic Stealth Jet pitching along curve tangent
+          // 7. Supersonic Stealth Jet pitching along curve tangent + Glowing Thruster Plasma Trails
           const pLast = pts[pts.length - 1]
           const pPrev = pts[Math.max(0, pts.length - 3)]
           const tangentRad = Math.atan2(pLast.y - pPrev.y, pLast.x - pPrev.x)
           const clampedPitch = Math.max(-0.72, Math.min(0.15, tangentRad))
+
+          if (!reducedMotion && sim.phase === 'flying') {
+            const cosP = Math.cos(clampedPitch)
+            const sinP = Math.sin(clampedPitch)
+            const plasmaColors =
+              sim.multiplier >= 10
+                ? ['#fef08a', '#e879f9', '#fb7185']
+                : sim.multiplier >= 2
+                  ? ['#e0f2fe', '#22d3ee', '#38bdf8']
+                  : ['#ecfdf5', '#38bdf8', '#f59e0b']
+
+            for (let e = 0; e < 3; e += 1) {
+              sim.plasmaSeq += 1
+              const h1 = Math.sin(sim.plasmaSeq * 12.9898 + 1.3) * 43758.5453
+              const j1 = (h1 - Math.floor(h1)) * 2 - 1
+              const h2 = Math.sin(sim.plasmaSeq * 78.233 + 4.7) * 28461.1234
+              const j2 = (h2 - Math.floor(h2)) * 2 - 1
+              const nozzleOffset = e % 2 === 0 ? -5.5 : 5.5
+              const nx = endX - cosP * 18 - sinP * nozzleOffset
+              const ny = endY - sinP * 18 + cosP * nozzleOffset
+              const speed = 75 + Math.abs(j1) * 95
+              sim.plasmaTrail.push({
+                x: nx + j1 * 2.4,
+                y: ny + j2 * 2.4,
+                vx: -cosP * speed + j2 * 18,
+                vy: -sinP * speed + j1 * 18,
+                size: 2.2 + Math.abs(j1) * (sim.multiplier >= 5 ? 4.2 : 3.0),
+                age: 0,
+                maxAge: 0.34 + Math.abs(j2) * 0.28,
+                color: plasmaColors[sim.plasmaSeq % plasmaColors.length],
+              })
+            }
+            if (sim.plasmaTrail.length > 78) {
+              sim.plasmaTrail.splice(0, sim.plasmaTrail.length - 78)
+            }
+          }
+
+          if (sim.plasmaTrail.length > 0) {
+            ctx.save()
+            ctx.globalCompositeOperation = 'lighter'
+            for (const pt of sim.plasmaTrail) {
+              const frac = Math.max(0, 1 - pt.age / pt.maxAge)
+              ctx.globalAlpha = frac * 0.78
+              ctx.fillStyle = pt.color
+              ctx.shadowColor = pt.color
+              ctx.shadowBlur = 12
+              ctx.beginPath()
+              ctx.arc(pt.x, pt.y, Math.max(0.7, pt.size * frac), 0, Math.PI * 2)
+              ctx.fill()
+            }
+            ctx.restore()
+          }
+
           drawStealthJet(
             ctx,
             endX,
@@ -1441,7 +1588,7 @@ export function AviatorJetXGame() {
       const otherArmedStake = other.status === 'armed' ? other.lockedStake : 0
       if (desiredStake + otherArmedStake > balance) {
         playSound('lose')
-        setHostCallout('ARMED STAKES EXCEED PRACTICE BANKROLL!')
+        setHostCallout('ARMED STAKES EXCEED BANKROLL!')
         return
       }
 
@@ -1981,6 +2128,45 @@ export function AviatorJetXGame() {
                   <Gauge className="h-3.5 w-3.5" />
                   Turbo Mach {turboMach ? '2×' : '1×'}
                 </button>
+
+                <button
+                  type="button"
+                  disabled={flightPhase === 'flying'}
+                  onClick={() => {
+                    const desiredA = round2(Math.max(1, cockpitARef.current.stake))
+                    const desiredB = round2(Math.max(1, cockpitBRef.current.stake))
+                    if (desiredA + desiredB > balance) {
+                      playSound('lose')
+                      setHostCallout('ARMED STAKES EXCEED BANKROLL!')
+                      return
+                    }
+                    playSound('chip')
+                    triggerHaptic('tap')
+                    updateCockpit('A', (p) => ({
+                      ...p,
+                      autoEjectEnabled: true,
+                      autoEjectAt: 1.5,
+                      status: 'armed',
+                      lockedStake: desiredA,
+                      ejectedAt: null,
+                      returnGc: null,
+                    }))
+                    updateCockpit('B', (p) => ({
+                      ...p,
+                      autoEjectEnabled: true,
+                      autoEjectAt: 10.0,
+                      status: 'armed',
+                      lockedStake: desiredB,
+                      ejectedAt: null,
+                      returnGc: null,
+                    }))
+                    setHostCallout('DUAL SPLIT ARMED: BET A 1.5× + BET B 10×!')
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/65 bg-amber-500/16 px-3 py-2 text-xs font-black text-amber-200 transition hover:bg-amber-500/25 disabled:opacity-40"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  Arm 1.5× + 10×
+                </button>
               </div>
 
               <button
@@ -2135,8 +2321,8 @@ export function AviatorJetXGame() {
                 <span className="text-[9.5px] text-slate-400">Virtual GC</span>
               </div>
               <p className="mt-1 leading-4 text-slate-400">
-                Set Cockpit A to Auto-Eject around <strong className="text-white">1.80×</strong> to
-                secure steady practice returns while riding Cockpit B manually for{' '}
+                Set Cockpit A to Auto-Eject around <strong className="text-white">1.50×</strong> to
+                secure steady GC returns while riding Cockpit B for{' '}
                 <strong className="text-amber-300">10×+</strong> stratospheric runs!
               </p>
             </div>
@@ -2145,6 +2331,7 @@ export function AviatorJetXGame() {
 
         {/* Sticky Mobile Thumb-First Dock (< md) */}
         <div
+          data-mobile-thumb-bar="aviator-jetx-actions"
           data-mobile-show-dock="true"
           className="sticky bottom-0 z-30 mt-auto w-full rounded-t-2xl border-t border-[var(--border)] bg-[var(--bg-panel)]/95 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(0,0,0,0.48)] backdrop-blur-md md:hidden"
         >
@@ -2181,7 +2368,30 @@ export function AviatorJetXGame() {
             </span>
           </div>
 
-          {flightPhase === 'flying' && cockpitA.status === 'flying' ? (
+          {flightPhase === 'flying' && cockpitA.status === 'flying' && cockpitB.status === 'flying' ? (
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => ejectCockpit('A')}
+                className="flex min-h-[44px] flex-col items-center justify-center rounded-xl border-2 border-emerald-300 bg-gradient-to-r from-[#00e701] to-[#10b981] px-2 py-1.5 text-slate-950 shadow-[0_0_20px_rgba(0,231,1,0.4)] active:scale-[0.98]"
+              >
+                <span className="text-[10.5px] font-black uppercase leading-none">Cash Out A · {liveMultiplier.toFixed(2)}×</span>
+                <span className="mt-0.5 text-[10px] font-extrabold tabular-nums">
+                  +{formatCompactGc(round2(cockpitA.lockedStake * liveMultiplier))}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => ejectCockpit('B')}
+                className="flex min-h-[44px] flex-col items-center justify-center rounded-xl border-2 border-amber-300 bg-gradient-to-r from-amber-400 to-yellow-300 px-2 py-1.5 text-slate-950 shadow-[0_0_20px_rgba(251,191,36,0.4)] active:scale-[0.98]"
+              >
+                <span className="text-[10.5px] font-black uppercase leading-none">Cash Out B · {liveMultiplier.toFixed(2)}×</span>
+                <span className="mt-0.5 text-[10px] font-extrabold tabular-nums">
+                  +{formatCompactGc(round2(cockpitB.lockedStake * liveMultiplier))}
+                </span>
+              </button>
+            </div>
+          ) : flightPhase === 'flying' && cockpitA.status === 'flying' ? (
             <button
               type="button"
               onClick={() => ejectCockpit('A')}

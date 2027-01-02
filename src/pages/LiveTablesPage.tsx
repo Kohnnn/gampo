@@ -7,6 +7,9 @@ import { walletStore } from '../core/walletStore'
 import type { GameCatalogEntry, GameCategory } from '../core/types'
 
 const FEATURED_TABLE_SLUGS = [
+  'mahjong-vip',
+  'baccarat-squeeze',
+  'three-card-poker',
   'lightning-dice',
   'ultimate-holdem',
   'craps-live',
@@ -87,7 +90,7 @@ export function LiveTablesPage() {
 
   const spotlightTables = useMemo(
     () =>
-      (['lightning-dice', 'ultimate-holdem', 'craps-live'] as const)
+      (['mahjong-vip', 'baccarat-squeeze', 'three-card-poker'] as const)
         .map((slug) => catalogBySlug[slug])
         .filter(Boolean),
     [],
@@ -134,7 +137,7 @@ export function LiveTablesPage() {
               Live Tables
             </h1>
             <p className="mt-2 max-w-2xl text-xs leading-5 text-white/65 sm:text-sm sm:leading-6">
-              Lightning Dice 1,000× Tower, Ultimate Texas Hold’em, Craps Live, Bac Bo 4-Dice Studio, Lightning Roulette, Blackjack, Baccarat, and Arcade lounges — 100% Virtual Gold Coins.
+              Mahjong VIP Parlor, VIP Baccarat Squeeze, Three Card Poker, Lightning Dice 1,000× Tower, Ultimate Texas Hold’em, Craps Live, Bac Bo 4-Dice Studio, Lightning Roulette, Blackjack, and Arcade lounges — 100% Virtual Gold Coins.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
@@ -179,7 +182,11 @@ export function LiveTablesPage() {
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {spotlightTables.map((game) => {
                 const isFeatured =
-                  String(game.slug) === 'lightning-dice' || String(game.slug) === 'ultimate-holdem'
+                  String(game.slug) === 'mahjong-vip' ||
+                  String(game.slug) === 'baccarat-squeeze' ||
+                  String(game.slug) === 'three-card-poker' ||
+                  String(game.slug) === 'lightning-dice' ||
+                  String(game.slug) === 'ultimate-holdem'
                 return (
                   <Link
                     key={game.slug}

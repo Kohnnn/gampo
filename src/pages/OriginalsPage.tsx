@@ -31,6 +31,7 @@ const CS2_SPOTLIGHT_SLUGS = [
 const CS2_SET: ReadonlySet<string> = new Set(CS2_SPOTLIGHT_SLUGS)
 
 const ORIGINALS_PRIORITY_ORDER = [
+  'derby-live',
   'skin-jackpot',
   'skin-coinflip',
   'case-battles',

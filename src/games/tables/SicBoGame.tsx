@@ -107,15 +107,32 @@ interface RollRecord {
   isTriple: boolean
 }
 
-/** Crisp gold Macau casino chip marker placed on the active betting zone */
-function ActiveGoldChip() {
+/** Crisp gold Macau casino chip marker placed on the active betting zone with win-chip pulse */
+function ActiveGoldChip({ won = false }: { won?: boolean }) {
   return (
     <motion.span
       initial={{ scale: 0.5, y: -8, opacity: 0 }}
-      animate={{ scale: 1, y: 0, opacity: 1 }}
-      transition={{ type: 'spring', stiffness: 400, damping: 20 }}
+      animate={
+        won
+          ? {
+              scale: [1, 1.24, 1.05],
+              y: 0,
+              opacity: 1,
+              boxShadow: [
+                '0 3px 10px rgba(251,191,36,0.65)',
+                '0 0 24px rgba(0,231,1,0.95)',
+                '0 3px 14px rgba(251,191,36,0.8)',
+              ],
+            }
+          : { scale: 1, y: 0, opacity: 1 }
+      }
+      transition={won ? { duration: 0.65, repeat: 1 } : { type: 'spring', stiffness: 400, damping: 20 }}
       aria-hidden="true"
-      className="pointer-events-none absolute -right-1.5 -top-1.5 z-20 flex h-6 w-6 items-center justify-center rounded-full border-2 border-dashed border-amber-100 bg-gradient-to-br from-amber-300 via-yellow-500 to-amber-700 text-[9px] font-black text-[#1d1202] shadow-[0_3px_10px_rgba(251,191,36,0.65)]"
+      className={`pointer-events-none absolute -right-1.5 -top-1.5 z-20 flex h-6 w-6 items-center justify-center rounded-full border-2 border-dashed text-[9px] font-black text-[#1d1202] ${
+        won
+          ? 'border-white bg-gradient-to-br from-[#86efac] via-[#fde047] to-[#f59e0b]'
+          : 'border-amber-100 bg-gradient-to-br from-amber-300 via-yellow-500 to-amber-700 shadow-[0_3px_10px_rgba(251,191,36,0.65)]'
+      }`}
     >
       GC
     </motion.span>
@@ -327,16 +344,28 @@ export function SicBoGame() {
         </div>
       }
     >
-      {/* Macau Emerald-Gold VIP Hazard Felt */}
-      <div className="relative flex min-h-[520px] w-full flex-col items-center justify-between gap-4 overflow-x-clip overflow-y-hidden rounded-3xl border-2 border-amber-400/45 bg-[radial-gradient(ellipse_at_50%_24%,#0d4a36_0%,#072b20_52%,#041712_100%)] p-3.5 shadow-[inset_0_0_50px_rgba(0,0,0,0.55),0_24px_60px_rgba(0,0,0,0.6)] sm:p-6">
+      {/* Macau Obsidian-Gold VIP Hazard Felt */}
+      <div className="relative flex min-h-[520px] w-full flex-col items-center justify-between gap-4 overflow-x-clip overflow-y-hidden rounded-3xl border-2 border-amber-400/55 bg-[radial-gradient(ellipse_at_50%_22%,#0f513b_0%,#072b20_48%,#051513_82%,#04090f_100%)] p-3.5 shadow-[inset_0_1px_0_rgba(254,240,138,0.34),inset_0_0_54px_rgba(0,0,0,0.62),0_24px_60px_rgba(0,0,0,0.68)] sm:p-6">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-emerald-400 via-amber-300 to-emerald-400"
+          className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-amber-500/40 via-yellow-200 to-amber-500/40"
         />
         {/* Ornate Macau Double Gold Inner Trim */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-2.5 rounded-xl border border-amber-400/25"
+          className="pointer-events-none absolute inset-2.5 rounded-2xl border border-amber-300/30 shadow-[inset_0_0_24px_rgba(251,191,36,0.08)]"
+        />
+        {/* Winning Spotlight Overhead Beam */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-56 transition-opacity duration-300"
+          style={{
+            opacity: outcomeTone === 'win' ? 0.9 : 0.35,
+            background:
+              outcomeTone === 'win'
+                ? 'radial-gradient(ellipse at 50% 0%, rgba(251,191,36,0.28) 0%, rgba(0,231,1,0.16) 42%, transparent 74%)'
+                : 'radial-gradient(ellipse at 50% 0%, rgba(251,191,36,0.14) 0%, transparent 70%)',
+          }}
         />
 
         {/* Top VIP Macau Crest + Status + Streak + Recent Totals */}
@@ -619,7 +648,7 @@ export function SicBoGame() {
                         {isTripleZoneHit ? 'TRIPLE' : 'HIT'}
                       </span>
                     )}
-                    {active && <ActiveGoldChip />}
+                    {active && <ActiveGoldChip won={justHit} />}
                     <span className="text-xs font-extrabold">{bet.label}</span>
                     <span
                       className={`mt-1 rounded-full px-2 py-0.5 text-[10px] font-black tabular-nums ${
@@ -676,7 +705,7 @@ export function SicBoGame() {
                         className="pointer-events-none absolute -inset-0.5 rounded-xl border-2 border-amber-300/90"
                       />
                     )}
-                    {active && <ActiveGoldChip />}
+                    {active && <ActiveGoldChip won={justHit} />}
                     <span className="text-sm font-black leading-none tabular-nums">{bet.targetTotal}</span>
                     <span className="mt-1 text-[10px] font-bold text-amber-300 tabular-nums">
                       {scaleMult(bet.multiplier)}×

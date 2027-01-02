@@ -1646,6 +1646,27 @@ export function buildFallbackFixtures(nowMs = Date.now()): SportsFixture[] {
   return FALLBACK_SEEDS.map((seed) => materializeFallbackSeed(seed, nowMs))
 }
 
+export function buildInstantSportsbookFeed(nowMs = Date.now()): SportsbookFeedResult {
+  const fixtures = rankFixtures(buildFallbackFixtures(nowMs))
+  return {
+    fixtures,
+    isLiveFeed: false,
+    generatedAt: new Date(nowMs).toISOString(),
+    cached: false,
+    sourceCounts: {
+      sportsGameOdds: 0,
+      pandascore: 0,
+      apiFootball: 0,
+      simFallback: fixtures.length,
+    },
+    realEventCount: 0,
+    realOddsCount: 0,
+    estimatedOddsCount: fixtures.length,
+    marqueeCount: fixtures.filter((f) => f.marqueeScore >= 80).length,
+    fallbackReason: null,
+  }
+}
+
 // ============================================================================
 // Public Normalization & Live Fetch Entrypoints
 // ============================================================================

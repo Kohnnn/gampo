@@ -55,59 +55,72 @@ const TOTAL_LANES = 7
 const CUTIN_MASCOT_SRC = '/assets/games/hosts/host-gameshow-win.webp?v=2120'
 
 const CAR_PALETTES = [
-  { body: '#ef4444', trim: '#fca5a5', glow: '#f43f5e' },
-  { body: '#06b6d4', trim: '#a5f3fc', glow: '#22d3ee' },
-  { body: '#f59e0b', trim: '#fef08a', glow: '#fbbf24' },
-  { body: '#a855f7', trim: '#e9d5ff', glow: '#c084fc' },
+  { body: 'from-rose-500 via-red-600 to-rose-800', border: 'border-rose-300/80', glow: 'shadow-[0_0_16px_rgba(244,63,94,0.65)]', stripe: 'bg-rose-200' },
+  { body: 'from-cyan-400 via-sky-500 to-cyan-800', border: 'border-cyan-200/80', glow: 'shadow-[0_0_16px_rgba(34,211,238,0.65)]', stripe: 'bg-cyan-100' },
+  { body: 'from-amber-400 via-orange-500 to-amber-800', border: 'border-amber-200/80', glow: 'shadow-[0_0_16px_rgba(251,191,36,0.65)]', stripe: 'bg-yellow-100' },
+  { body: 'from-fuchsia-500 via-purple-600 to-indigo-900', border: 'border-purple-200/80', glow: 'shadow-[0_0_16px_rgba(192,132,252,0.65)]', stripe: 'bg-purple-100' },
 ] as const
 
-function NeonTrafficCarSvg({ paletteIdx }: { paletteIdx: number }) {
+const HOP_FEATHER_SPARKS = [
+  { x: -24, y: -18, rot: -32 },
+  { x: 24, y: -16, rot: 36 },
+  { x: -18, y: 16, rot: -55 },
+  { x: 18, y: 14, rot: 50 },
+] as const
+
+function NeonTrafficRacer({ paletteIdx }: { paletteIdx: number }) {
   const pal = CAR_PALETTES[paletteIdx % CAR_PALETTES.length]
   return (
-    <svg viewBox="0 0 60 100" className="h-auto w-full max-w-[42px] select-none" aria-hidden="true">
-      {/* Headlight beams */}
-      <polygon points="14,94 6,100 24,100" fill="#fef08a" opacity="0.55" />
-      <polygon points="46,94 36,100 54,100" fill="#fef08a" opacity="0.55" />
-      {/* Tail light glow */}
-      <rect x="13" y="4" width="11" height="4" rx="2" fill={pal.glow} />
-      <rect x="36" y="4" width="11" height="4" rx="2" fill={pal.glow} />
-      {/* Chassis */}
-      <rect x="10" y="8" width="40" height="82" rx="12" fill={pal.body} stroke={pal.trim} strokeWidth="2" />
-      {/* Windshield & cabin */}
-      <rect x="15" y="25" width="30" height="44" rx="7" fill="#090d16" stroke={pal.trim} strokeOpacity="0.6" strokeWidth="1.2" />
-      {/* Hood racing stripe */}
-      <line x1="30" y1="69" x2="30" y2="87" stroke={pal.trim} strokeWidth="2.4" strokeLinecap="round" />
-      {/* Headlights */}
-      <rect x="14" y="86" width="9" height="4" rx="2" fill="#fef9c3" />
-      <rect x="37" y="86" width="9" height="4" rx="2" fill="#fef9c3" />
-    </svg>
+    <div
+      aria-hidden="true"
+      className="relative mx-auto flex h-[68px] w-[34px] flex-col items-center justify-between select-none"
+    >
+      {/* Tail light glow bar */}
+      <div className="flex w-6 justify-between px-0.5">
+        <span className="h-1 w-2 rounded-full bg-rose-400 shadow-[0_0_8px_#f43f5e]" />
+        <span className="h-1 w-2 rounded-full bg-rose-400 shadow-[0_0_8px_#f43f5e]" />
+      </div>
+      {/* Sleek neon racer chassis */}
+      <div
+        className={`relative flex h-[56px] w-[30px] flex-col items-center justify-between overflow-hidden rounded-[9px] border bg-gradient-to-b p-1 ${pal.body} ${pal.border} ${pal.glow}`}
+      >
+        <span className={`pointer-events-none absolute inset-y-1 left-1/2 w-[2px] -translate-x-1/2 opacity-75 ${pal.stripe}`} />
+        <div className="relative z-10 mt-1.5 h-6 w-5 rounded-[4px] border border-white/30 bg-[#070b14]/95 shadow-inner" />
+        <div className="relative z-10 flex w-full justify-between px-0.5">
+          <span className="h-1.5 w-2 rounded-full bg-yellow-100 shadow-[0_0_8px_#fef08a]" />
+          <span className="h-1.5 w-2 rounded-full bg-yellow-100 shadow-[0_0_8px_#fef08a]" />
+        </div>
+      </div>
+      {/* Twin headlight cones */}
+      <div className="pointer-events-none -mt-1 flex w-8 justify-between">
+        <span className="h-4 w-3 rounded-b-full bg-gradient-to-b from-yellow-200/75 to-transparent blur-[1px]" />
+        <span className="h-4 w-3 rounded-b-full bg-gradient-to-b from-yellow-200/75 to-transparent blur-[1px]" />
+      </div>
+    </div>
   )
 }
 
-function NeonChickenSvg({ busted }: { busted: boolean }) {
+function NeonRunnerCrest({ busted }: { busted: boolean }) {
   return (
-    <svg viewBox="0 0 64 64" className="h-auto w-full max-w-[46px] select-none" aria-hidden="true">
-      <circle cx="32" cy="34" r="24" fill={busted ? 'rgba(239,68,68,0.28)' : 'rgba(0,231,1,0.22)'} />
-      {/* Crest comb */}
-      <path d="M25 14 C27 7 33 8 34 14 C37 9 42 12 39 18 Z" fill="#f43f5e" />
-      {/* Sculpted golden-white runner body */}
-      <ellipse cx="32" cy="36" rx="16" ry="17" fill="#fef9c3" stroke="#fbbf24" strokeWidth="2.4" />
-      {/* Wing */}
-      <ellipse cx="23" cy="38" rx="6" ry="9" fill="#fde047" stroke="#f59e0b" strokeWidth="1.5" />
-      {/* Beak */}
-      <polygon points="45,30 56,34 45,38" fill="#f97316" stroke="#fef08a" strokeWidth="1.2" />
-      {/* Eye */}
+    <div
+      aria-hidden="true"
+      className={`relative flex h-11 w-11 items-center justify-center rounded-full border-2 shadow-lg select-none ${
+        busted
+          ? 'border-rose-400 bg-[radial-gradient(circle_at_35%_30%,#fda4af_0%,#dc2626_55%,#450a0a_100%)] shadow-[0_0_22px_rgba(244,63,94,0.85)]'
+          : 'border-amber-200 bg-[radial-gradient(circle_at_35%_30%,#fef9c3_0%,#facc15_46%,#b45309_100%)] shadow-[0_0_22px_rgba(0,231,1,0.65)]'
+      }`}
+    >
+      <span
+        className={`pointer-events-none absolute -top-1.5 h-2 w-4 rounded-t-full ${
+          busted ? 'bg-rose-300' : 'bg-rose-500 shadow-[0_0_6px_#f43f5e]'
+        }`}
+      />
       {busted ? (
-        <path d="M35 25 L41 31 M41 25 L35 31" stroke="#ef4444" strokeWidth="2.5" strokeLinecap="round" />
+        <AlertTriangle className="h-5 w-5 text-white drop-shadow" />
       ) : (
-        <>
-          <circle cx="38" cy="28" r="3" fill="#090d16" />
-          <circle cx="39" cy="27" r="1" fill="#ffffff" />
-        </>
+        <Flame className="h-5 w-5 text-[#1b0f02] drop-shadow" />
       )}
-      {/* Feet */}
-      <path d="M26 52 L24 58 M38 52 L40 58" stroke="#f59e0b" strokeWidth="3" strokeLinecap="round" />
-    </svg>
+    </div>
   )
 }
 
@@ -242,11 +255,12 @@ export function ChickenCrossGame() {
       const payout = round2(stake * nextMultiplier)
       creditReturn(payout, 'chickencross', { difficulty, multiplier: nextMultiplier, reason: 'coop' })
       playSound('bigwin')
+      triggerHaptic('bigWin')
       finish(payout, true, nextMultiplier)
       return
     }
     playSound('win', { step: nextLane + 1 })
-    triggerHaptic('win')
+    triggerHaptic('cascade')
   }
 
   const cashOut = () => {
@@ -566,7 +580,33 @@ export function ChickenCrossGame() {
                       }}
                     />
 
-                    {/* Speeding Neon SVG Traffic Cars in Uncleared Lanes */}
+                    {/* Ambient overhead asphalt spotlight + animated hazard warning stripes on next target */}
+                    <span
+                      aria-hidden="true"
+                      className={`pointer-events-none absolute inset-x-0 top-0 h-16 ${
+                        isBusted
+                          ? 'bg-[radial-gradient(ellipse_at_50%_0%,rgba(244,63,94,0.38)_0%,transparent_75%)]'
+                          : isNextTarget
+                            ? 'bg-[radial-gradient(ellipse_at_50%_0%,rgba(251,191,36,0.32)_0%,transparent_75%)]'
+                            : isCleared
+                              ? 'bg-[radial-gradient(ellipse_at_50%_0%,rgba(0,231,1,0.28)_0%,transparent_75%)]'
+                              : 'bg-[radial-gradient(ellipse_at_50%_0%,rgba(148,163,184,0.1)_0%,transparent_70%)]'
+                      }`}
+                    />
+                    {isNextTarget && !reducedMotion && (
+                      <motion.span
+                        aria-hidden="true"
+                        animate={{ opacity: [0.35, 0.85, 0.35] }}
+                        transition={{ duration: 0.9, repeat: Infinity }}
+                        className="pointer-events-none absolute inset-x-0 bottom-0 h-2"
+                        style={{
+                          backgroundImage:
+                            'repeating-linear-gradient(45deg, rgba(251,191,36,0.75) 0 6px, rgba(15,23,42,0.85) 6px 12px)',
+                        }}
+                      />
+                    )}
+
+                    {/* Speeding Neon Cyber-Racer in Uncleared Lanes */}
                     {isUnclearedTraffic && (
                       <motion.div
                         aria-hidden="true"
@@ -585,9 +625,9 @@ export function ChickenCrossGame() {
                                 delay: (idx * 0.27) % 1.2,
                               }
                         }
-                        className="pointer-events-none absolute left-1/2 top-0 z-10 w-10 -translate-x-1/2 opacity-85"
+                        className="pointer-events-none absolute left-1/2 top-0 z-10 w-10 -translate-x-1/2 opacity-90"
                       >
-                        <NeonTrafficCarSvg paletteIdx={idx} />
+                        <NeonTrafficRacer paletteIdx={idx} />
                       </motion.div>
                     )}
 
@@ -606,16 +646,31 @@ export function ChickenCrossGame() {
                       {isNextTarget ? 'HOP' : isCoop ? 'COOP' : `L${idx + 1}`}
                     </span>
 
-                    {/* Center Glowing Golden Multiplier Manhole Cover + Runner / Fire Trail */}
+                    {/* Center Glowing Golden Multiplier Manhole Cover + Runner / Feather Spark Flash */}
                     <div className="relative z-20 flex flex-col items-center justify-center">
                       {isCurrentRunner || isBusted ? (
                         <motion.div
-                          initial={reducedMotion ? false : { y: -12, scale: 0.85 }}
+                          key={`runner-${hopGlowKey}-${isBusted}`}
+                          initial={reducedMotion ? false : { y: -14, scale: 0.82 }}
                           animate={{ y: 0, scale: 1 }}
                           transition={{ type: 'spring', stiffness: 420, damping: 20 }}
-                          className="mb-1 w-11"
+                          className="relative mb-1 flex items-center justify-center"
                         >
-                          <NeonChickenSvg busted={isBusted} />
+                          {isCurrentRunner && !isBusted && !reducedMotion && (
+                            <>
+                              {HOP_FEATHER_SPARKS.map((sp, sIdx) => (
+                                <motion.span
+                                  key={`feather-${hopGlowKey}-${sIdx}`}
+                                  aria-hidden="true"
+                                  initial={{ opacity: 0.95, x: 0, y: 0, scale: 0.5, rotate: 0 }}
+                                  animate={{ opacity: 0, x: sp.x, y: sp.y, scale: 1.2, rotate: sp.rot }}
+                                  transition={{ duration: 0.45, ease: 'easeOut' }}
+                                  className="pointer-events-none absolute h-2.5 w-1.5 rounded-full bg-gradient-to-b from-yellow-100 to-[#00e701] shadow-[0_0_8px_#00e701]"
+                                />
+                              ))}
+                            </>
+                          )}
+                          <NeonRunnerCrest busted={isBusted} />
                         </motion.div>
                       ) : isCleared ? (
                         <motion.div

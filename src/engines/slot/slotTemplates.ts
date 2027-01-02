@@ -31,6 +31,7 @@ export const STANDALONE_SLOT_IDS = [
   'sakura-phantom',
   'prism-pop',
   'obsidian-shatter',
+  'jade-qipao-ways',
 ] as const
 
 export type StandaloneSlotId = (typeof STANDALONE_SLOT_IDS)[number]
@@ -60,6 +61,7 @@ export type SlotSignatureMechanic =
   | 'sandstorm-chain'
   | 'cluster-jumping-wilds'
   | 'xbomb-row-shatter'
+  | 'gold-plated-ways'
 
 export type SlotCabinetTheme =
   | 'vault-steel'
@@ -114,6 +116,7 @@ export type SlotEngineStyle =
   | 'trinity-5x5'
   | 'cluster-7x7'
   | 'shatter-6x6'
+  | 'ways-2000-45554'
 
 export type SlotSymbolKind = 'regular' | 'wild' | 'scatter' | 'bonus' | 'multiplier'
 
@@ -176,6 +179,7 @@ export type SlotUniqueTwistId =
   | 'sakura-blood-moon-xways'
   | 'prism-jumping-clusters'
   | 'obsidian-row-shatter'
+  | 'jade-qipao-gold-ways'
 
 export interface SlotUniqueEvent {
   twistId: SlotUniqueTwistId
@@ -337,6 +341,7 @@ const SLOT_BGM_THEMES: Record<SlotTemplateId, string> = {
   'sakura-phantom': 'spirit',
   'prism-pop': 'gummy',
   'obsidian-shatter': 'forge',
+  'jade-qipao-ways': 'spirit',
   'tome-of-life': 'mummy',
 }
 
@@ -371,6 +376,7 @@ const SLOT_MECHANIC_SHORT_BADGES: Record<SlotTemplateId, string> = {
   'sakura-phantom': 'BLOOD MOON xWAYS',
   'prism-pop': 'JUMPING WILDS',
   'obsidian-shatter': 'xBOMB SHATTER',
+  'jade-qipao-ways': 'GOLD WAYS 2000',
   'tome-of-life': 'BOOK EXPAND',
 }
 
@@ -405,6 +411,7 @@ const SLOT_ENGINE_STYLES: Record<SlotTemplateId, SlotEngineStyle> = {
   'sakura-phantom': 'megaways-6r',
   'prism-pop': 'cluster-7x7',
   'obsidian-shatter': 'shatter-6x6',
+  'jade-qipao-ways': 'ways-2000-45554',
   'tome-of-life': 'standard-5x3',
 }
 
@@ -567,6 +574,11 @@ const SLOT_UNIQUE_TWISTS: Record<
     badge: 'xBOMB ROW-SHATTER',
     desc: 'Starts at 6×3 (729 ways) with 3 locked steel rows — every cascade win or xBomb Wild detonation shatters another row open up to 6×6 (46,656 ways) plus Nudging Golden Mystery Stacks up to 20,000×!',
   },
+  'jade-qipao-ways': {
+    id: 'jade-qipao-gold-ways',
+    badge: 'GOLD → WILD WAYS',
+    desc: '4-5-5-5-4 (2,000 Ways) cascading grid where Gold-Plated tiles on middle reels 2–4 flip into glowing Wilds whenever they win, climbing the Imperial Lantern Trail 1×→2×→3×→5× (2×→4×→6×→10× in Free Spins with 100% Gold Reel 3) up to 25,000×!',
+  },
 }
 
 function specialVisualSpec(cfg: TemplateConfig): {
@@ -576,11 +588,13 @@ function specialVisualSpec(cfg: TemplateConfig): {
   multiplier: { badgeText: string; glowColor: number; glowHex: string }
 } {
   const wildSpec =
-    cfg.signatureMechanic === 'cluster-jumping-wilds'
-      ? { badgeText: 'PRISM WILD', glowColor: 0x38bdf8, glowHex: '#38bdf8' }
-      : cfg.signatureMechanic === 'xbomb-row-shatter'
-        ? { badgeText: 'xBOMB WILD', glowColor: 0xf97316, glowHex: '#f97316' }
-        : cfg.id === 'astral-valkyrie'
+    cfg.signatureMechanic === 'gold-plated-ways'
+      ? { badgeText: 'GOLD WILD', glowColor: 0xfbbf24, glowHex: '#fbbf24' }
+      : cfg.signatureMechanic === 'cluster-jumping-wilds'
+        ? { badgeText: 'PRISM WILD', glowColor: 0x38bdf8, glowHex: '#38bdf8' }
+        : cfg.signatureMechanic === 'xbomb-row-shatter'
+          ? { badgeText: 'xBOMB WILD', glowColor: 0xf97316, glowHex: '#f97316' }
+          : cfg.id === 'astral-valkyrie'
       ? { badgeText: 'ECLIPSE WILD', glowColor: 0x818cf8, glowHex: '#818cf8' }
       : cfg.id === 'sakura-phantom'
         ? { badgeText: 'PHANTOM WILD', glowColor: 0xf43f5e, glowHex: '#f43f5e' }
@@ -597,18 +611,22 @@ function specialVisualSpec(cfg: TemplateConfig): {
                   : { badgeText: 'WILD', glowColor: 0xffd700, glowHex: '#ffd700' }
 
   const scatterSpec =
-    cfg.signatureMechanic === 'book-expand'
-      ? { badgeText: 'BOOK SCATTER', glowColor: 0xf43f5e, glowHex: '#f43f5e' }
-      : cfg.signatureMechanic === 'orb-accumulator'
-        ? { badgeText: 'ZEUS SCATTER', glowColor: 0xf43f5e, glowHex: '#f43f5e' }
-        : { badgeText: 'SCATTER', glowColor: 0xf43f5e, glowHex: '#f43f5e' }
+    cfg.signatureMechanic === 'gold-plated-ways'
+      ? { badgeText: 'LANTERN', glowColor: 0xf43f5e, glowHex: '#f43f5e' }
+      : cfg.signatureMechanic === 'book-expand'
+        ? { badgeText: 'BOOK SCATTER', glowColor: 0xf43f5e, glowHex: '#f43f5e' }
+        : cfg.signatureMechanic === 'orb-accumulator'
+          ? { badgeText: 'ZEUS SCATTER', glowColor: 0xf43f5e, glowHex: '#f43f5e' }
+          : { badgeText: 'SCATTER', glowColor: 0xf43f5e, glowHex: '#f43f5e' }
 
   const bonusSpec =
-    cfg.signatureMechanic === 'xbomb-row-shatter'
-      ? { badgeText: 'MYSTERY STACK', glowColor: 0xfbbf24, glowHex: '#fbbf24' }
-      : cfg.signatureMechanic === 'cluster-jumping-wilds'
-        ? { badgeText: 'PRISM ORB', glowColor: 0xe879f9, glowHex: '#e879f9' }
-        : cfg.id === 'astral-valkyrie'
+    cfg.signatureMechanic === 'gold-plated-ways'
+      ? { badgeText: 'JADE SEAL', glowColor: 0x34d399, glowHex: '#34d399' }
+      : cfg.signatureMechanic === 'xbomb-row-shatter'
+        ? { badgeText: 'MYSTERY STACK', glowColor: 0xfbbf24, glowHex: '#fbbf24' }
+        : cfg.signatureMechanic === 'cluster-jumping-wilds'
+          ? { badgeText: 'PRISM ORB', glowColor: 0xe879f9, glowHex: '#e879f9' }
+          : cfg.id === 'astral-valkyrie'
       ? { badgeText: 'ECLIPSE ORB', glowColor: 0xf59e0b, glowHex: '#f59e0b' }
       : cfg.id === 'sakura-phantom'
         ? { badgeText: 'BLOOD MOON', glowColor: 0xe11d48, glowHex: '#e11d48' }
@@ -627,11 +645,13 @@ function specialVisualSpec(cfg: TemplateConfig): {
                     : { badgeText: 'BONUS', glowColor: 0x10b981, glowHex: '#10b981' }
 
   const multiplierSpec =
-    cfg.signatureMechanic === 'orb-accumulator'
-      ? { badgeText: 'ORB MULT', glowColor: 0xa855f7, glowHex: '#a855f7' }
-      : cfg.signatureMechanic === 'multiplier-spots'
-        ? { badgeText: 'SPOT MULT', glowColor: 0xa855f7, glowHex: '#a855f7' }
-        : { badgeText: 'MULT ×', glowColor: 0xa855f7, glowHex: '#a855f7' }
+    cfg.signatureMechanic === 'gold-plated-ways'
+      ? { badgeText: 'TRAIL ×', glowColor: 0xfbbf24, glowHex: '#fbbf24' }
+      : cfg.signatureMechanic === 'orb-accumulator'
+        ? { badgeText: 'ORB MULT', glowColor: 0xa855f7, glowHex: '#a855f7' }
+        : cfg.signatureMechanic === 'multiplier-spots'
+          ? { badgeText: 'SPOT MULT', glowColor: 0xa855f7, glowHex: '#a855f7' }
+          : { badgeText: 'MULT ×', glowColor: 0xa855f7, glowHex: '#a855f7' }
 
   return {
     wild: wildSpec,
@@ -662,8 +682,8 @@ function buildSymbols(cfg: TemplateConfig): SlotSymbolDefinition[] {
   const [wMid1, wMid2, wHero] = cfg.premiumWeights ?? [18.5, 22.0, 13.5]
 
   const isMegaways = cfg.mechanicFamily === 'megaways'
-  // On 6-reel Megaways, royal ranks (10/J/Q/K/A) require 4+ consecutive ways while Premiums pay on 3+ ways,
-  // matching authentic high-volatility Megaways hit frequency (20-26%) across variable 2-7 row reels.
+  // On Megaways & 2,000-Ways grids, royal ranks (10/J/Q/K/A) require 4+ consecutive ways while Premiums pay on 3+ ways,
+  // matching authentic high-volatility ways hit frequency (20-32%).
   const lowRankPay = (p: Record<number, number>): Record<number, number> => {
     const scaled = scalePayoutTable(p, scale)
     if (!isMegaways) return scaled
@@ -682,8 +702,8 @@ function buildSymbols(cfg: TemplateConfig): SlotSymbolDefinition[] {
   ]
 
   const premiums: SlotSymbolDefinition[] = [
-    { id: `${prefix}-mid1`, label: mid1Label, kind: 'regular', color: atmosphere.glow, weight: wMid1, asset: overrides?.mid1 ?? asset(`${directory}/${prefix}-mid1.webp`), payouts: scalePayoutTable({ 3: 0.55, 4: 1.5, 5: 3.8, 6: 7.8 }, scale) },
-    { id: `${prefix}-mid2`, label: mid2Label, kind: 'regular', color: atmosphere.highlight, weight: wMid2, asset: overrides?.mid2 ?? asset(`${directory}/${prefix}-mid2.webp`), payouts: scalePayoutTable({ 3: 0.42, 4: 1.15, 5: 2.9, 6: 6.0 }, scale) },
+    { id: `${prefix}-mid1`, label: mid1Label, kind: 'regular', color: atmosphere.glow, weight: wMid1, asset: overrides?.mid1 ?? asset(`${directory}/${prefix}-mid1.webp`), payouts: cfg.signatureMechanic === 'gold-plated-ways' ? lowRankPay({ 3: 0.55, 4: 1.5, 5: 3.8, 6: 7.8 }) : scalePayoutTable({ 3: 0.55, 4: 1.5, 5: 3.8, 6: 7.8 }, scale) },
+    { id: `${prefix}-mid2`, label: mid2Label, kind: 'regular', color: atmosphere.highlight, weight: wMid2, asset: overrides?.mid2 ?? asset(`${directory}/${prefix}-mid2.webp`), payouts: cfg.signatureMechanic === 'gold-plated-ways' ? lowRankPay({ 3: 0.42, 4: 1.15, 5: 2.9, 6: 6.0 }) : scalePayoutTable({ 3: 0.42, 4: 1.15, 5: 2.9, 6: 6.0 }, scale) },
     { id: `${prefix}-hero`, label: heroLabel, kind: 'regular', color: atmosphere.rim, weight: wHero, asset: overrides?.hero ?? asset(`${directory}/${prefix}-hero.webp`), payouts: scalePayoutTable({ 3: 0.85, 4: 2.5, 5: 8.0, 6: 16.0 }, scale) },
   ]
 
@@ -2242,6 +2262,69 @@ export const SLOT_TEMPLATES: Record<SlotTemplateId, SlotTemplate> = {
     premiumLabels: ['OBSIDIAN CORE', 'MOLTEN CROWN', 'FORGE HAMMER'],
     atmosphere: { surface: 0x1c1414, surfaceDeep: 0x090607, rim: 0xf97316, glow: 0xfbbf24, highlight: 0xfef3c7, accentHex: '#f97316' },
   }),
+  'jade-qipao-ways': createTemplate({
+    id: 'jade-qipao-ways',
+    title: 'Jade Qipao Ways',
+    subtitle: '4-5-5-5-4 Gold-Plated Ways & Imperial Lantern Trail',
+    mechanicFamily: 'megaways',
+    mechanicLabel: 'Gold-Plated Ways 2,000',
+    signatureMechanic: 'gold-plated-ways',
+    engineStyle: 'ways-2000-45554',
+    coverPath: '/assets/games/covers/jade-qipao-ways.webp',
+    mascotAsset: '/assets/games/slots/mascots/jade-qipao-ways.webp',
+    mascotWinAsset: '/assets/games/slots/mascots/jade-qipao-ways-win.webp',
+    expandedWildAsset: '/assets/games/slots/mascots/jade-qipao-ways-wild-splash.webp',
+    backdropAsset: '/assets/games/slots/backdrops/jade-qipao-ways.webp',
+    featureVignetteAsset: '/assets/games/slots/vignettes/jade-qipao-ways-feature.webp',
+    mascotName: 'Mei-Lan',
+    mascotTitle: 'Imperial Jade Empress',
+    mascotDialogue: [
+      'Gold-Plated tiles on middle reels flip into glowing Wilds!',
+      'Climb the Imperial Lantern Trail: 1× → 2× → 3× → 5×!',
+      'Free Spins gild Reel 3 100% Gold up to 10× Lantern!',
+      '2,000 cascading Ways await beneath the emerald pavilion!',
+    ],
+    mascotCelebrateCallout: 'GOLD → WILD! 10× LANTERN!',
+    cabinetTheme: 'dojo-torii',
+    ambientParticle: 'gold-dust',
+    mechanicBadge: 'GOLD-PLATED 2,000 WAYS',
+    mechanicShortBadge: 'GOLD WAYS 2000',
+    bgmTheme: 'spirit',
+    mechanicDescription: '4-5-5-5-4 (2,000 Ways) cascading grid where Gold-Plated symbols on middle reels 2–4 transform into glowing Wilds when they win, escalating the Imperial Lantern Multiplier Trail 1×→2×→3×→5× (2×→4×→6×→10× in Free Spins with Reel 3 100% Gold-Plated) up to 25,000×.',
+    featureBuyTiers: [
+      { id: 'boost', label: 'Jade Ante', subtitle: 'Elevated Gold-Plated tiles & Lantern Scatters', costMultiplier: 1.5, badge: '1.5× BOOST' },
+      { id: 'standard', label: 'Imperial Free Spins', subtitle: '3+ scatters · 10 FS with 2×→10× Lantern Trail & 100% Gold Reel 3', costMultiplier: 100, guaranteedScatters: 3, startMultiplier: 2, badge: '100× BONUS' },
+      { id: 'super', label: 'Super Jade Dynasty', subtitle: '4 scatters · 2× Lantern Trail, 100% Gold Reel 3 + 2 Pre-Charged Wilds', costMultiplier: 250, guaranteedScatters: 4, startMultiplier: 2, badge: '250× SUPER' },
+    ],
+    volatility: 'Very High',
+    maxWin: '25,000×',
+    nominalRtpPct: 96.4,
+    directory: 'qipao',
+    prefix: 'jade-qipao-ways',
+    symbolAssets: {
+      hero: '/assets/games/slots/qipao/jade-qipao-ways-hero.webp',
+      wild: '/assets/games/slots/qipao/jade-qipao-ways-wild.webp',
+      scatter: '/assets/games/slots/qipao/jade-qipao-ways-scatter.webp',
+      bonus: '/assets/games/slots/qipao/jade-qipao-ways-bonus.webp',
+      mid1: '/assets/games/slots/qipao/jade-qipao-ways-mid1.webp',
+      mid2: '/assets/games/slots/qipao/jade-qipao-ways-mid2.webp',
+      multiplier: '/assets/games/slots/qipao/jade-qipao-ways-mid3.webp',
+    },
+    reels: 5,
+    rows: 5,
+    minRows: 4,
+    maxRows: 5,
+    freeSpinCount: 10,
+    paytableScale: 0.48,
+    wildWeight: 0.55,
+    scatterWeight: 1.75,
+    bonusWeight: 1.4,
+    multWeight: 1.1,
+    rankWeights: [15, 15.5, 16, 16.5, 17],
+    premiumWeights: [15.5, 16.5, 7.5],
+    premiumLabels: ['JADE EMPRESS', 'GOLD LANTERN', 'IMPERIAL FAN'],
+    atmosphere: { surface: 0x0b221a, surfaceDeep: 0x040f0b, rim: 0x34d399, glow: 0xfbbf24, highlight: 0xfef3c7, accentHex: '#34d399' },
+  }),
   'tome-of-life': createTemplate({
     id: 'tome-of-life',
     title: 'Tome of Life',
@@ -2314,4 +2397,5 @@ export interface SlotRollReceipt {
   syncedReels?: number[]
   roamingWilds?: Array<{ col: number; row: number; multiplier: number }>
   lanternMerged?: { col: number; row: number; m1: number; m2: number; merged: number }
+  goldPlatedCells?: Array<[number, number]>
 }

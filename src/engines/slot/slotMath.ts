@@ -38,6 +38,7 @@ export interface SlotCascadeStep {
   winningCells: Array<[number, number]>
   cascadeMultiplier: number
   stepPayout: number
+  goldPlatedCells?: Array<[number, number]>
 }
 
 export interface SlotDuelMultiplier {
@@ -168,6 +169,19 @@ export interface ObsidianMysteryReveal {
   extraFs?: number
 }
 
+export interface GoldWildFlip {
+  col: number
+  row: number
+  step: number
+}
+
+export interface LanternTrailState {
+  ladder: readonly number[]
+  currentIndex: number
+  currentMultiplier: number
+  freeSpinMode: boolean
+}
+
 export type ChargeMeterModifier =
   | 'random-wilds'
   | 'symbol-upgrade'
@@ -230,6 +244,7 @@ export interface EvaluateSlotOptions {
   previousJumpingWilds?: JumpingWild[]
   jumpingWilds?: JumpingWild[]
   previousUnlockedRows?: number
+  goldPlatedCells?: Array<[number, number]>
   lanternMerged?: { col: number; row: number; m1: number; m2: number; merged: number }
   bookSpecialSymbolId?: string
   topTrackerRow?: string[]
@@ -280,6 +295,9 @@ export interface SlotEvaluation {
   unlockedRows?: number
   xbombDetonations?: XBombDetonation[]
   obsidianMysteryReveals?: ObsidianMysteryReveal[]
+  goldPlatedCells?: Array<[number, number]>
+  goldWildFlips?: GoldWildFlip[]
+  lanternTrail?: LanternTrailState
   syncedReels?: number[]
   chargeMeter?: ChargeMeterState
   bookSpecialSymbolId?: string
@@ -388,9 +406,15 @@ const OLYMPUS_CASCADE_BASE = [1, 1.15, 1.4, 1.8, 2.5, 3.5] as const
 const OLYMPUS_CASCADE_FS = [1, 2, 3, 5, 8, 12, 15] as const
 const RHYTHM_CASCADE_BASE = [1, 1.2, 1.5, 2.2, 3.5, 5] as const
 const PRISM_CASCADE_LADDER = [1, 1, 1.15, 1.3, 1.5, 2] as const
+const GOLD_PLATED_REEL_HEIGHTS: readonly number[] = [4, 5, 5, 5, 4]
+const LANTERN_TRAIL_BASE = [1, 2, 3, 5] as const
+const LANTERN_TRAIL_FS = [2, 4, 6, 10] as const
 const FULL_BOARD_FORTUNE_MULT = 10
 
 function getCascadeLadder(template: SlotTemplate, isFreeSpin: boolean, isSuper: boolean): readonly number[] {
+  if (template.signatureMechanic === 'gold-plated-ways') {
+    return isFreeSpin || isSuper ? LANTERN_TRAIL_FS : LANTERN_TRAIL_BASE
+  }
   if (template.signatureMechanic === 'cluster-jumping-wilds') {
     return PRISM_CASCADE_LADDER
   }
@@ -579,6 +603,8 @@ function secondChanceRescueHeadline(templateId: SlotTemplateId): string {
       return 'KITSUNE NINE-TAIL RESCUE!'
     case 'valkyrie-frost':
       return 'VALKYRIE FROST RESCUE!'
+    case 'jade-qipao-ways':
+      return 'IMPERIAL LANTERN RESCUE!'
     default:
       return 'MASCOT SECOND-CHANCE RESCUE!'
   }
@@ -796,6 +822,9 @@ function weightedSymbolExcludingWild(
 }
 
 function rollReelHeights(template: SlotTemplate, options?: SpinSlotOptions): number[] {
+  if (template.signatureMechanic === 'gold-plated-ways') {
+    return [...GOLD_PLATED_REEL_HEIGHTS]
+  }
   if (template.signatureMechanic === 'xbomb-row-shatter') {
     const startRows =
       options?.featureTier === 'super'
@@ -1388,6 +1417,35 @@ export function createSlotGrid(templateId: SlotTemplateId | string, options?: Sp
     }
   }
 
+  // Jade Qipao Ways (gold-plated-ways): deterministic Gold-Plated middle reels (1, 2, 3),
+  // 100% Gold-Plated Reel 2 during Free Spins, and 2 pre-charged Wilds on Super Bonus!
+  let goldPlatedCells: Array<[number, number]> | undefined
+  if (template.signatureMechanic === 'gold-plated-ways') {
+    if (options?.featureTier === 'super' && wildSym) {
+      const preWildSeeds: Array<[number, number]> = [
+        [1, 2],
+        [3, 2],
+      ]
+      for (const [wc, wr] of preWildSeeds) {
+        const activeH = Math.min(reelHeights[wc] ?? template.rows, template.rows)
+        let targetRow = Math.min(activeH - 1, wr)
+        if (scatterSym && symbols[wc][targetRow] === scatterSym.id) {
+          targetRow = (targetRow + 1) % activeH
+        }
+        symbols[wc][targetRow] = wildSym.id
+      }
+    }
+    goldPlatedCells = rollGoldPlatedCells(
+      template,
+      symbols,
+      reelHeights,
+      `slot:${template.id}:gold-plate`,
+      Boolean(options?.freeSpin),
+      options?.featureTier === 'super',
+      options?.featureTier === 'boost',
+    )
+  }
+
   return {
     fairness: firstFairness ?? nextRoll(`slot:${template.id}:fallback`),
     templateId: template.id,
@@ -1397,6 +1455,7 @@ export function createSlotGrid(templateId: SlotTemplateId | string, options?: Sp
     ...(syncedReels ? { syncedReels } : {}),
     ...(roamingWilds ? { roamingWilds } : {}),
     ...(lanternMerged ? { lanternMerged } : {}),
+    ...(goldPlatedCells ? { goldPlatedCells } : {}),
   }
 }
 
@@ -1709,6 +1768,134 @@ function hopJumpingWildsAndRefill(
 
 const OBSIDIAN_COIN_POOL = [2, 2, 3, 5, 8, 10, 15, 25, 50, 100] as const
 
+/**
+ * Deterministic Gold-Plated middle-reel (cols 1, 2, 3) spawning for `gold-plated-ways`.
+ * During Free Spins (or Super Bonus), Reel 2 (column index 2) spawns 100% Gold-Plated for all regular symbols!
+ */
+function rollGoldPlatedCells(
+  template: SlotTemplate,
+  grid: SlotGrid,
+  reelHeights: number[],
+  scopePrefix: string,
+  isFreeSpin: boolean,
+  isSuper: boolean,
+  isBoost = false,
+): Array<[number, number]> {
+  const plated: Array<[number, number]> = []
+  for (let col = 1; col <= Math.min(3, template.reels - 2); col += 1) {
+    const activeH = Math.min(reelHeights[col] ?? template.rows, grid[col]?.length ?? template.rows)
+    for (let row = 0; row < activeH; row += 1) {
+      const sym = symbolAt(template, grid[col][row])
+      if (sym.kind !== 'regular') continue
+      if (col === 2 && (isFreeSpin || isSuper)) {
+        plated.push([col, row])
+        continue
+      }
+      const chance =
+        col === 2
+          ? (isBoost ? 0.42 : 0.34)
+          : (isFreeSpin || isSuper ? 0.34 : isBoost ? 0.30 : 0.24)
+      if (nextFloat(`${scopePrefix}:${col}:${row}`) < chance) {
+        plated.push([col, row])
+      }
+    }
+  }
+  return plated
+}
+
+/**
+ * Cascade drop for `gold-plated-ways`:
+ * - Any winning cell that is Gold-Plated does NOT vanish — it stays in place and flips into a Wild!
+ * - Non-winning Gold-Plated survivors keep their gold plating as they fall by gravity.
+ * - Fresh incoming middle-reel regular symbols roll deterministic Gold-Plated status (Reel 2 = 100% Gold in FS).
+ */
+function dropGoldPlatedCascadeGrid(
+  template: SlotTemplate,
+  grid: SlotGrid,
+  winningCells: Array<[number, number]>,
+  goldPlatedSet: Set<string>,
+  reelHeights: number[],
+  stepIndex: number,
+  isFreeSpin: boolean,
+  isSuper: boolean,
+  mode: OddsMode = 'strict',
+): {
+  nextGrid: SlotGrid
+  nextGoldSet: Set<string>
+  flips: GoldWildFlip[]
+} {
+  const wildSym = getTemplateMeta(template).wild
+  const winSet = new Set(winningCells.map(([c, r]) => `${c}:${r}`))
+  const flippedSet = new Set<string>()
+  const flips: GoldWildFlip[] = []
+
+  if (wildSym) {
+    for (const [c, r] of winningCells) {
+      const key = `${c}:${r}`
+      if (flippedSet.has(key)) continue
+      if (goldPlatedSet.has(key) && grid[c]?.[r] !== wildSym.id) {
+        flippedSet.add(key)
+        flips.push({ col: c, row: r, step: stepIndex })
+      }
+    }
+  }
+
+  const nextGoldSet = new Set<string>()
+  const nextGrid: SlotGrid = grid.map((col, colIndex) => {
+    const activeH = Math.min(reelHeights[colIndex] ?? template.rows, col.length)
+    const pinnedRows = new Set<number>()
+    for (let r = 0; r < activeH; r += 1) {
+      if (flippedSet.has(`${colIndex}:${r}`)) pinnedRows.add(r)
+    }
+
+    const survivors: Array<{ id: string; isGold: boolean }> = []
+    for (let r = 0; r < activeH; r += 1) {
+      const key = `${colIndex}:${r}`
+      if (pinnedRows.has(r)) continue
+      if (winSet.has(key)) continue
+      survivors.push({ id: col[r], isGold: goldPlatedSet.has(key) })
+    }
+
+    const nonPinnedSlots = activeH - pinnedRows.size
+    const missing = Math.max(0, nonPinnedSlots - survivors.length)
+    const incoming: Array<{ id: string; isGold: boolean }> = Array.from({ length: missing }, (_, idx) => {
+      const r = nextRoll(`slot:${template.id}:gold-cascade:${stepIndex}:${colIndex}:${idx}`).roll
+      const sym =
+        colIndex === 0
+          ? weightedSymbolExcludingWild(template, r, mode)
+          : weightedSymbol(template, r, mode)
+      let isGold = false
+      if (colIndex >= 1 && colIndex <= 3 && sym.kind === 'regular') {
+        if (colIndex === 2 && (isFreeSpin || isSuper)) {
+          isGold = true
+        } else {
+          const chance = colIndex === 2 ? 0.34 : isFreeSpin || isSuper ? 0.34 : 0.24
+          isGold = nextFloat(`slot:${template.id}:gold-cascade-plate:${stepIndex}:${colIndex}:${idx}`) < chance
+        }
+      }
+      return { id: sym.id, isGold }
+    })
+
+    const combined = [...incoming, ...survivors]
+    const outCol = [...col]
+    let cursor = 0
+    for (let r = 0; r < activeH; r += 1) {
+      if (pinnedRows.has(r) && wildSym) {
+        outCol[r] = wildSym.id
+      } else {
+        const entry = combined[cursor++]
+        outCol[r] = entry?.id ?? template.symbols[0].id
+        if (entry?.isGold) {
+          nextGoldSet.add(`${colIndex}:${r}`)
+        }
+      }
+    }
+    return outCol
+  })
+
+  return { nextGrid, nextGoldSet, flips }
+}
+
 function evaluateClusterGrid(
   template: SlotTemplate,
   grid: SlotGrid,
@@ -1844,13 +2031,15 @@ export function evaluateSlot(
   const safeStake = Number.isFinite(stake) && stake > 0 ? stake : 1
   const reelHeights = options?.reelHeights
     ? [...options.reelHeights]
-    : template.signatureMechanic === 'xbomb-row-shatter'
-      ? Array.from({ length: template.reels }, () =>
-          options?.featureTier === 'super'
-            ? (template.maxRows ?? 6)
-            : Math.max(template.minRows ?? 3, Math.min(template.maxRows ?? 6, Math.floor(options?.previousUnlockedRows ?? 3))),
-        )
-      : Array.from({ length: template.reels }, () => template.rows)
+    : template.signatureMechanic === 'gold-plated-ways'
+      ? [...GOLD_PLATED_REEL_HEIGHTS]
+      : template.signatureMechanic === 'xbomb-row-shatter'
+        ? Array.from({ length: template.reels }, () =>
+            options?.featureTier === 'super'
+              ? (template.maxRows ?? 6)
+              : Math.max(template.minRows ?? 3, Math.min(template.maxRows ?? 6, Math.floor(options?.previousUnlockedRows ?? 3))),
+          )
+        : Array.from({ length: template.reels }, () => template.rows)
   const isSuper = options?.featureTier === 'super'
   const isFreeSpin = Boolean(options?.freeSpin)
   let waysToWin = hasDynamicReelHeights(template)
@@ -2507,6 +2696,49 @@ export function evaluateSlot(
     }
   }
 
+  // Jade Qipao Ways (gold-plated-ways): track Gold-Plated middle-reel cells, Gold->Wild flips, & Imperial Lantern Trail
+  let initialGoldPlatedCells: Array<[number, number]> | undefined
+  let activeGoldSet: Set<string> | undefined
+  let goldWildFlips: GoldWildFlip[] | undefined
+  let lanternTrail: LanternTrailState | undefined
+  if (template.signatureMechanic === 'gold-plated-ways') {
+    waysToWin = reelHeights.reduce((prod, h) => prod * h, 1)
+    if (options?.goldPlatedCells) {
+      initialGoldPlatedCells = options.goldPlatedCells.map(([c, r]) => [c, r] as [number, number])
+    } else {
+      initialGoldPlatedCells = rollGoldPlatedCells(
+        template,
+        workingGrid,
+        reelHeights,
+        `slot:${template.id}:eval-gold-plate`,
+        isFreeSpin,
+        isSuper,
+        options?.featureTier === 'boost',
+      )
+    }
+    // Enforce 100% Gold-Plated Reel 2 (col index 2) during Free Spins / Super Bonus on regular symbols
+    if (isFreeSpin || isSuper) {
+      const existing = new Set(initialGoldPlatedCells.map(([c, r]) => `${c}:${r}`))
+      const col2H = Math.min(reelHeights[2] ?? template.rows, workingGrid[2]?.length ?? template.rows)
+      for (let r = 0; r < col2H; r += 1) {
+        const sym = symbolAt(template, workingGrid[2][r])
+        if (sym.kind === 'regular' && !existing.has(`2:${r}`)) {
+          initialGoldPlatedCells.push([2, r])
+          existing.add(`2:${r}`)
+        }
+      }
+    }
+    activeGoldSet = new Set(initialGoldPlatedCells.map(([c, r]) => `${c}:${r}`))
+    goldWildFlips = []
+    const activeLadder = isFreeSpin || isSuper ? LANTERN_TRAIL_FS : LANTERN_TRAIL_BASE
+    lanternTrail = {
+      ladder: activeLadder,
+      currentIndex: 0,
+      currentMultiplier: activeLadder[0],
+      freeSpinMode: isFreeSpin || isSuper,
+    }
+  }
+
   // Evaluate wins according to template mechanic family
   const evaluateOnce = (g: SlotGrid, tracker?: string[], activeJumpingWilds?: readonly JumpingWild[]): SlotWin[] => {
     let rawWins: SlotWin[]
@@ -2516,6 +2748,8 @@ export function evaluateSlot(
       rawWins = evaluateMegawaysGrid(template, g, reelHeights, safeStake, tracker)
       if (template.signatureMechanic === 'xbomb-row-shatter' && isFreeSpin) {
         rawWins = rawWins.map((w) => ({ ...w, amount: w.amount * 0.54 }))
+      } else if (template.signatureMechanic === 'gold-plated-ways' && isFreeSpin) {
+        rawWins = rawWins.map((w) => ({ ...w, amount: w.amount * 1.42 }))
       }
     } else if (template.mechanicFamily === 'tumble') {
       rawWins = evaluateClusterGrid(template, g, reelHeights, safeStake)
@@ -2937,7 +3171,9 @@ export function evaluateSlot(
     let stepTracker = topTrackerRow ? [...topTrackerRow] : undefined
     let stepWins = wins
     let stepIdx = 0
-    while (stepIdx < cascadeLadder.length) {
+    const maxCascadeSteps =
+      template.signatureMechanic === 'gold-plated-ways' ? 6 : cascadeLadder.length
+    while (stepIdx < maxCascadeSteps) {
       // Find active xBombs for obsidian-shatter
       const stepXBombs: Array<[number, number]> = []
       if (template.signatureMechanic === 'xbomb-row-shatter' && wildSymbol) {
@@ -2958,12 +3194,21 @@ export function evaluateSlot(
         wins = boostedStepWins
       }
 
-      // Compute step multiplier: obsidian-shatter uses its own progressive shatterMult (+1x per win/xBomb)
+      // Compute step multiplier: obsidian-shatter uses its own progressive shatterMult (+1x per win/xBomb);
+      // gold-plated-ways climbs the Imperial Lantern Trail [1,2,3,5] base / [2,4,6,10] FS (capped at last rung).
+      const trailIdx = Math.min(stepIdx, cascadeLadder.length - 1)
       const stepMult =
         template.signatureMechanic === 'xbomb-row-shatter'
           ? obsidianShatterMult
-          : cascadeLadder[stepIdx]
+          : cascadeLadder[trailIdx]
       maxCascadeMultiplier = Math.max(maxCascadeMultiplier, stepMult)
+      if (template.signatureMechanic === 'gold-plated-ways' && lanternTrail) {
+        lanternTrail = {
+          ...lanternTrail,
+          currentIndex: trailIdx,
+          currentMultiplier: stepMult,
+        }
+      }
 
       const stepWinCells = boostedStepWins.flatMap((w) => w.cells)
       const removeCells: Array<[number, number]> = [...stepWinCells]
@@ -3021,6 +3266,13 @@ export function evaluateSlot(
       chargeClearedCount += uniqueStepKeys.size
       const stepBase = boostedStepWins.reduce((sum, w) => sum + w.amount, 0)
       const stepPayout = stepBase * stepMult
+      const stepGoldSnapshot =
+        template.signatureMechanic === 'gold-plated-ways' && activeGoldSet
+          ? Array.from(activeGoldSet).map((k) => {
+              const [cStr, rStr] = k.split(':')
+              return [Number(cStr), Number(rStr)] as [number, number]
+            })
+          : undefined
       cascades.push({
         step: stepIdx + 1,
         grid: stepGrid.map((c) => [...c]),
@@ -3028,12 +3280,30 @@ export function evaluateSlot(
         winningCells: removeCells,
         cascadeMultiplier: stepMult,
         stepPayout,
+        ...(stepGoldSnapshot ? { goldPlatedCells: stepGoldSnapshot } : {}),
       })
       if (stepIdx > 0) {
         cascadeTotalPayout += stepPayout
       }
 
-      if (template.signatureMechanic === 'cluster-jumping-wilds' && jumpingWilds) {
+      if (template.signatureMechanic === 'gold-plated-ways' && activeGoldSet) {
+        const dropped = dropGoldPlatedCascadeGrid(
+          template,
+          stepGrid,
+          stepWinCells,
+          activeGoldSet,
+          reelHeights,
+          stepIdx + 1,
+          isFreeSpin,
+          isSuper,
+          mode,
+        )
+        stepGrid = dropped.nextGrid
+        activeGoldSet = dropped.nextGoldSet
+        if (dropped.flips.length > 0 && goldWildFlips) {
+          goldWildFlips.push(...dropped.flips)
+        }
+      } else if (template.signatureMechanic === 'cluster-jumping-wilds' && jumpingWilds) {
         const hopped = hopJumpingWildsAndRefill(
           template,
           stepGrid,
@@ -3491,6 +3761,28 @@ export function evaluateSlot(
           accentHex: template.atmosphere.accentHex,
         }
       }
+    } else if (template.signatureMechanic === 'gold-plated-ways') {
+      const flips = goldWildFlips ?? []
+      const peakTrail = lanternTrail?.currentMultiplier ?? maxCascadeMultiplier
+      if (flips.length > 0 || peakTrail >= 2) {
+        uniqueEvent = {
+          twistId: 'jade-qipao-gold-ways',
+          headline:
+            flips.length > 0
+              ? `GOLD → WILD! ${peakTrail}× LANTERN!`
+              : `IMPERIAL LANTERN ${peakTrail}×!`,
+          detail:
+            flips.length > 0
+              ? `${flips.length} Gold-Plated tile${flips.length === 1 ? '' : 's'} flipped into Wilds across ${cascades.length} cascade${cascades.length === 1 ? '' : 's'} (${peakTrail}× Lantern Trail)!`
+              : `Imperial Lantern Trail climbed to ${peakTrail}× across 2,000 Ways!`,
+          bonusMultiplier: peakTrail,
+          affectedCells:
+            flips.length > 0
+              ? flips.map((f) => [f.col, f.row] as [number, number])
+              : wins.flatMap((w) => w.cells).slice(0, 8),
+          accentHex: template.atmosphere.accentHex,
+        }
+      }
     } else if (template.signatureMechanic === 'xbomb-row-shatter') {
       const unlocked = unlockedRows ?? 3
       const detonations = xbombDetonations?.length ?? 0
@@ -3538,11 +3830,17 @@ export function evaluateSlot(
   const combinedMechanicBoost = Math.min(maxEffectiveBoost, 1 + activeMechanicExtras)
   const baseMultExtra = Math.max(0, multiplier - 1)
   const persistentExtra =
-    template.signatureMechanic === 'cluster-jumping-wilds'
-      ? Math.max(0, (persistentMult - 1) * 0.25)
-      : template.signatureMechanic === 'xbomb-row-shatter'
-        ? Math.max(0, (persistentMult - 1) * 0.30)
-        : Math.max(0, persistentMult - 1)
+    template.signatureMechanic === 'gold-plated-ways'
+      ? Math.max(0, (persistentMult - 1) * 0.20)
+      : template.signatureMechanic === 'cluster-jumping-wilds'
+        ? Math.max(0, (persistentMult - 1) * 0.25)
+        : template.signatureMechanic === 'xbomb-row-shatter'
+          ? Math.max(0, (persistentMult - 1) * 0.30)
+          : Math.max(0, persistentMult - 1)
+  const goldStep0Extra =
+    template.signatureMechanic === 'gold-plated-ways' && (isFreeSpin || isSuper) && wins.length > 0
+      ? 1
+      : 0
   const cascadeExtra = Math.max(0, maxCascadeMultiplier - 1)
 
   const effectiveMultiplier = Math.min(
@@ -3552,7 +3850,7 @@ export function evaluateSlot(
 
   const lineBoostForPayout = Math.min(
     maxEffectiveBoost,
-    combinedMechanicBoost + baseMultExtra + persistentExtra,
+    combinedMechanicBoost + baseMultExtra + persistentExtra + goldStep0Extra,
   )
 
   const cascadeBoostForPayout = Math.min(
@@ -3642,6 +3940,9 @@ export function evaluateSlot(
     ...(unlockedRows !== undefined ? { unlockedRows } : {}),
     ...(xbombDetonations !== undefined ? { xbombDetonations } : {}),
     ...(obsidianMysteryReveals !== undefined ? { obsidianMysteryReveals } : {}),
+    ...(initialGoldPlatedCells !== undefined ? { goldPlatedCells: initialGoldPlatedCells } : {}),
+    ...(goldWildFlips !== undefined ? { goldWildFlips } : {}),
+    ...(lanternTrail !== undefined ? { lanternTrail } : {}),
     ...(syncedReels !== undefined ? { syncedReels } : {}),
     ...(chargeMeter !== undefined ? { chargeMeter } : {}),
     ...(bookSpecialSymbolId !== undefined ? { bookSpecialSymbolId } : {}),
@@ -3789,6 +4090,7 @@ export function spinSlot(
     previousRoamingWilds: options?.previousRoamingWilds,
     previousJumpingWilds: options?.previousJumpingWilds,
     previousUnlockedRows: options?.previousUnlockedRows,
+    goldPlatedCells: roll.goldPlatedCells,
     roamingWilds: roll.roamingWilds,
     lanternMerged: roll.lanternMerged,
     bookSpecialSymbolId: options?.bookSpecialSymbolId,

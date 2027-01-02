@@ -39,13 +39,13 @@ function collectSourceFiles(targetPath: string, excludeBasenames = new Set<strin
 }
 
 describe('core/catalog', () => {
-  it('contains all 97 unique catalog titles covering all 97 GAME_SLUGS, all 30 standalone slots, and Wave 10–14 + Wave 3E flagships', () => {
-    expect(GAME_CATALOG).toHaveLength(97)
-    expect(GAME_SLUGS).toHaveLength(97)
-    expect(STANDALONE_SLOT_IDS).toHaveLength(30)
+  it('contains all 102 unique catalog titles covering all 102 GAME_SLUGS, all 31 standalone slots, and Wave 10–14 + Wave 3E + v2.16.0 flagships', () => {
+    expect(GAME_CATALOG).toHaveLength(102)
+    expect(GAME_SLUGS).toHaveLength(102)
+    expect(STANDALONE_SLOT_IDS).toHaveLength(31)
 
     const slugs = GAME_CATALOG.map((entry) => entry.slug)
-    expect(new Set(slugs).size).toBe(97)
+    expect(new Set(slugs).size).toBe(102)
 
     for (const coreSlug of GAME_SLUGS) {
       expect(catalogBySlug[coreSlug]).toBeDefined()
@@ -585,6 +585,100 @@ describe('core/catalog', () => {
         expect(findGameByRoute(`/${alias}`)?.slug).toBe(expected.slug)
       }
     }
+
+    const v216Expectations = [
+      {
+        slug: 'jade-qipao-ways',
+        title: 'Jade Qipao Ways',
+        category: 'slots',
+        engine: 'slot',
+        cover: '/assets/games/covers/jade-qipao-ways.webp',
+        rtpPct: 96.4,
+        houseEdgePct: 3.6,
+        maxWin: '25,000×',
+        volatility: 'Very High',
+        aliases: ['jadeqipao', 'qipao-ways', 'mahjong-ways'],
+        ambientTheme: 'shrine',
+        bgmFolder: 'spirit',
+      },
+      {
+        slug: 'mahjong-vip',
+        title: 'Mahjong VIP',
+        category: 'tables',
+        engine: 'table',
+        cover: '/assets/games/covers/mahjong-vip.webp',
+        rtpPct: 96.2,
+        houseEdgePct: 3.8,
+        maxWin: '50×',
+        volatility: 'Medium',
+        aliases: ['mahjong', 'mahjongvip', 'macau-mahjong'],
+        ambientTheme: 'macau-velvet',
+        bgmFolder: 'games/baccarat',
+      },
+      {
+        slug: 'baccarat-squeeze',
+        title: 'VIP Baccarat Squeeze',
+        category: 'tables',
+        engine: 'table',
+        cover: '/assets/games/covers/baccarat-squeeze.webp',
+        rtpPct: 98.9,
+        houseEdgePct: 1.1,
+        maxWin: '11×',
+        volatility: 'Low',
+        aliases: ['baccaratsqueeze', 'squeeze-baccarat'],
+        ambientTheme: 'macau-velvet',
+        bgmFolder: 'games/baccarat',
+      },
+      {
+        slug: 'three-card-poker',
+        title: 'Three Card Poker',
+        category: 'tables',
+        engine: 'table',
+        cover: '/assets/games/covers/three-card-poker.webp',
+        rtpPct: 97.9,
+        houseEdgePct: 2.1,
+        maxWin: '1,000×',
+        volatility: 'Med-High',
+        aliases: ['threecardpoker', '3-card-poker', '3cp'],
+        ambientTheme: 'macau-velvet',
+        bgmFolder: 'games/poker',
+      },
+      {
+        slug: 'derby-live',
+        title: 'Cyber Derby Live',
+        category: 'originals',
+        engine: 'curve',
+        cover: '/assets/games/covers/derby-live.webp',
+        rtpPct: 96.0,
+        houseEdgePct: 4.0,
+        maxWin: '120×',
+        volatility: 'High',
+        aliases: ['derbylive', 'cyber-derby', 'horse-racing'],
+        ambientTheme: 'neon-showtime',
+        bgmFolder: 'games/crash',
+      },
+    ] as const
+    for (const expected of v216Expectations) {
+      const entry = catalogBySlug[expected.slug]
+      expect(entry).toBeDefined()
+      expect(entry.title).toBe(expected.title)
+      expect(entry.category).toBe(expected.category)
+      expect(entry.engine).toBe(expected.engine)
+      expect(entry.route).toBe(`/${expected.slug}`)
+      expect(entry.cover).toBe(expected.cover)
+      expect(entry.rtpPct).toBe(expected.rtpPct)
+      expect(entry.houseEdgePct).toBe(expected.houseEdgePct)
+      expect(entry.maxWin).toBe(expected.maxWin)
+      expect(entry.volatility).toBe(expected.volatility)
+      expect(entry.isNew).toBe(true)
+      expect(entry.recommended).toBe(true)
+      expect(findGameByRoute(`/${expected.slug}`)?.slug).toBe(expected.slug)
+      expect(resolveAmbientTheme(expected.slug)).toBe(expected.ambientTheme)
+      expect(resolveGameBgmFolder(expected.slug)).toBe(expected.bgmFolder)
+      for (const alias of expected.aliases) {
+        expect(findGameByRoute(`/${alias}`)?.slug).toBe(expected.slug)
+      }
+    }
   })
 
   it('has unique valid routes and resolves routes and aliases via findGameByRoute', () => {
@@ -622,11 +716,11 @@ describe('core/catalog', () => {
     }
   })
 
-  it('verifies all 97 dedicated WebP covers in catalog.ts and all 31 widescreen slot backdrops exist on disk under public/', () => {
+  it('verifies all 102 dedicated WebP covers in catalog.ts and all 32 widescreen slot backdrops exist on disk under public/', () => {
     const dedicatedEntries = GAME_CATALOG.filter((entry) =>
       entry.cover.startsWith('/assets/games/covers/'),
     )
-    expect(dedicatedEntries).toHaveLength(97)
+    expect(dedicatedEntries).toHaveLength(102)
 
     for (const entry of dedicatedEntries) {
       expect(entry.cover.endsWith('.webp'), `Expected WebP cover for ${entry.slug}: ${entry.cover}`).toBe(true)
@@ -635,7 +729,7 @@ describe('core/catalog', () => {
     }
 
     const backdropIds = [...STANDALONE_SLOT_IDS, 'tome-of-life']
-    expect(backdropIds).toHaveLength(31)
+    expect(backdropIds).toHaveLength(32)
     for (const slotId of backdropIds) {
       const backdropPath = resolve(PUBLIC_DIR, `assets/games/slots/backdrops/${slotId}.webp`)
       expect(existsSync(backdropPath), `Missing widescreen backdrop for ${slotId}`).toBe(true)
@@ -644,7 +738,7 @@ describe('core/catalog', () => {
     }
   })
 
-  it('verifies every cover across all 97 catalog titles exists on disk under public/', () => {
+  it('verifies every cover across all 102 catalog titles exists on disk under public/', () => {
     for (const entry of GAME_CATALOG) {
       const diskPath = resolve(PUBLIC_DIR, entry.cover.replace(/^\//, ''))
       expect(existsSync(diskPath), `Missing cover for ${entry.slug}: ${entry.cover}`).toBe(true)
