@@ -22,7 +22,8 @@ import {
   Zap,
 } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
-import { BigWinOverlay, FairnessModal, LiveBetsTable } from '../../ui'
+import { BigWinOverlay, FairnessModal, GameFeatureSplash, GamesForYouStrip, LiveBetsTable } from '../../ui'
+import type { GameFeatureSplashTab } from '../../ui/GameFeatureSplash'
 import { BonusHuntDrawer } from '../../ui/BonusHuntDrawer'
 import {
   DEFAULT_AUTO_SPIN_CONFIG,
@@ -531,6 +532,8 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
   const creditReturn = useWalletStore((state) => state.creditReturn)
   const pushToast = useWalletStore((state) => state.pushToast)
   const togglePinnedGame = useWalletStore((state) => state.togglePinnedGame)
+  const recordGameVisit = useWalletStore((state) => state.recordGameVisit)
+  const dismissedIntros = useWalletStore((state) => state.dismissedIntros)
 
   const collectMode = useBonusHuntStore((s) => s.collectMode)
   const pendingReplay = useBonusHuntStore((s) => s.pendingReplay)
@@ -617,6 +620,16 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
   const template = slotTemplates[templateId]
   const liveRtpPct = oddsBoostedRtp(template.nominalRtpPct, oddsMode)
   const workspaceGame = (standalone ? templateId : 'slots') as GameSlug
+  const guideSlug = (templateId === 'tome-of-life' ? 'tomeoflife' : templateId) as GameSlug
+  const [guideOpen, setGuideOpen] = useState(() => !dismissedIntros.includes(guideSlug))
+  const [guideInitialTab, setGuideInitialTab] = useState<GameFeatureSplashTab>('guide')
+
+  useEffect(() => {
+    recordGameVisit(guideSlug)
+    setGuideInitialTab('guide')
+    setGuideOpen(!useWalletStore.getState().dismissedIntros.includes(guideSlug))
+  }, [guideSlug, recordGameVisit])
+
   const pinned = useWalletStore((s) => s.pinnedGames.includes(workspaceGame))
 
   const stopAutoSpin = useCallback((reason?: string) => {
@@ -3523,11 +3536,25 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
           </div>
         )}
 
-        {/* Live Practice Feed & Fairness Footer */}
+        {/* Curated Related Games For You + Live Practice Feed */}
+        <GamesForYouStrip currentGame={guideSlug} />
         <div className="mt-5">
           <LiveBetsTable currentGame={workspaceGame} />
         </div>
       </main>
+
+      <GameFeatureSplash
+        slug={guideSlug}
+        open={guideOpen}
+        onClose={() => setGuideOpen(false)}
+        onRequestOpen={(tab) => {
+          setGuideInitialTab(tab ?? 'guide')
+          setGuideOpen(true)
+        }}
+        initialTab={guideInitialTab}
+        currentStake={stake}
+        presentation="modal"
+      />
 
       <BonusHuntDrawer
         open={bonusHuntOpen}
