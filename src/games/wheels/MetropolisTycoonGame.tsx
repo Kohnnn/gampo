@@ -1048,7 +1048,12 @@ export function MetropolisTycoonGame() {
   const [hostCallout, setHostCallout] = useState<string>('WELCOME TO METROPOLIS PENTHOUSE!')
   const [wheelHistory, setWheelHistory] = useState<WheelHistoryEntry[]>([])
   const [results, setResults] = useState<BetResult[]>([])
-  const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
+  const [bigWin, setBigWin] = useState<{
+    amount: number
+    multiplier: number
+    hitContext?: string
+    hitSubdetail?: string
+  } | null>(null)
 
   // Session EV / Stats
   const [sessionStats, setSessionStats] = useState({
@@ -1365,7 +1370,12 @@ export function MetropolisTycoonGame() {
       if (payout > 0) {
         if (effectiveMult >= 8 || finalMult >= 40) {
           playSound('bigwin')
-          setBigWin({ amount: payout, multiplier: effectiveMult })
+          setBigWin({
+            amount: payout,
+            multiplier: effectiveMult,
+            hitContext: `${isBonusRound ? 'BOARDWALK BONUS' : SEGMENT_META[segment].label.toUpperCase()} · ${finalMult.toLocaleString('en-US')}×`,
+            hitSubdetail: carryUsed > 1 ? `${carryUsed}× Chance Carry Boost · ${note}` : note,
+          })
           setHostMood('bigwin')
           setHostCallout(`METROPOLIS JACKPOT! +${formatCompactGc(payout)}!`)
           confetti({ particleCount: 110, spread: 80, origin: { y: 0.55 } })
@@ -2680,6 +2690,9 @@ export function MetropolisTycoonGame() {
         multiplier={bigWin?.multiplier}
         gameSlug="metropolis-tycoon"
         gameTitle="Metropolis Tycoon Live"
+        isMidGame={false}
+        hitContext={bigWin?.hitContext}
+        hitSubdetail={bigWin?.hitSubdetail}
         onClose={() => setBigWin(null)}
       />
     </GameWorkspace>

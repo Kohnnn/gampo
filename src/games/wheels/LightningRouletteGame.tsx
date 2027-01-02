@@ -647,7 +647,13 @@ export function LightningRouletteGame() {
 
   const [arenaMode, setArenaMode] = useState<ArenaMode>('lightning')
   const [results, setResults] = useState<BetResult[]>([])
-  const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number; title: string } | null>(null)
+  const [bigWin, setBigWin] = useState<{
+    amount: number
+    multiplier: number
+    title: string
+    hitContext?: string
+    hitSubdetail?: string
+  } | null>(null)
 
   // Lightning Roulette state
   const [chipValue, setChipValue] = useState<ChipValue>(25)
@@ -896,6 +902,12 @@ export function LightningRouletteGame() {
             amount: payout,
             multiplier: roundMultiplier,
             title: hitLightningStraight ? `⚡ ${landedStrikeMult}× Lightning Hit!` : 'Lightning Roulette',
+            hitContext: hitLightningStraight
+              ? `${landedStrikeMult}× LIGHTNING STRIKE · POCKET #${number}`
+              : `POCKET #${number} · ${roundMultiplier.toFixed(2)}×`,
+            hitSubdetail: hitLightningStraight
+              ? `Straight-Up Lightning Hit · Stake ${formatCredits(stake)} → ${formatCredits(payout)}`
+              : `Stake ${formatCredits(stake)} → Returned ${formatCredits(payout)}`,
           })
           playSound('bigwin')
         } else {
@@ -962,6 +974,8 @@ export function LightningRouletteGame() {
             amount: payout,
             multiplier: effMult,
             title: `${tier.name} Scratch Jackpot`,
+            hitContext: `${tier.name.toUpperCase()} SCRATCH · ${effMult.toFixed(1)}×`,
+            hitSubdetail: `Card Cost ${formatCredits(card.cost)} → Returned ${formatCredits(payout)}`,
           })
           playSound('bigwin')
         } else {
@@ -2001,6 +2015,9 @@ export function LightningRouletteGame() {
         multiplier={bigWin?.multiplier}
         gameSlug="lightning-roulette"
         gameTitle={bigWin?.title ?? 'Lightning Roulette'}
+        isMidGame={false}
+        hitContext={bigWin?.hitContext}
+        hitSubdetail={bigWin?.hitSubdetail}
         onClose={() => setBigWin(null)}
       />
     </GameWorkspace>

@@ -602,7 +602,12 @@ export function MegaBallGame() {
   )
   const [drawHistory, setDrawHistory] = useState<DrawHistoryItem[]>([])
   const [results, setResults] = useState<BetResult[]>([])
-  const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
+  const [bigWin, setBigWin] = useState<{
+    amount: number
+    multiplier: number
+    hitContext?: string
+    hitSubdetail?: string
+  } | null>(null)
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const chamberBallsRef = useRef<ChamberBall[]>(createChamberBalls('mega-ball:chamber'))
@@ -1067,6 +1072,12 @@ export function MegaBallGame() {
           setBigWin({
             amount: totalReturnGc,
             multiplier: Math.max(effectiveMult, highestCardMult),
+            hitContext: `${rolledMegaMult}× MEGA BALL · ${totalLinesWon} LINE${
+              totalLinesWon === 1 ? '' : 'S'
+            }`,
+            hitSubdetail: `Ball #${ball21} boosted ${megaHitCards.length} of ${activeCardsSnapshot.length} Card${
+              activeCardsSnapshot.length === 1 ? '' : 's'
+            }`,
           })
           setHostMood('bigwin')
           setHostCallout(
@@ -1084,6 +1095,10 @@ export function MegaBallGame() {
             setBigWin({
               amount: totalReturnGc,
               multiplier: Math.max(effectiveMult, highestCardMult),
+              hitContext: `${totalLinesWon} LINE${totalLinesWon === 1 ? '' : 'S'} COMPLETED · ${Math.max(effectiveMult, highestCardMult).toFixed(1)}×`,
+              hitSubdetail: `21st Mega Ball #${ball21} (${rolledMegaMult}×) · ${activeCardsSnapshot.length} Active Card${
+                activeCardsSnapshot.length === 1 ? '' : 's'
+              }`,
             })
             setHostMood('bigwin')
             confetti({ particleCount: 95, spread: 75, origin: { y: 0.54 } })
@@ -1932,6 +1947,9 @@ export function MegaBallGame() {
         multiplier={bigWin?.multiplier}
         gameSlug="mega-ball"
         gameTitle="Mega Ball 100× Live"
+        isMidGame={false}
+        hitContext={bigWin?.hitContext}
+        hitSubdetail={bigWin?.hitSubdetail}
         onClose={() => setBigWin(null)}
       />
     </GameWorkspace>

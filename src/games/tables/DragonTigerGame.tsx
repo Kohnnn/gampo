@@ -611,7 +611,12 @@ export function DragonTigerGame() {
   const [previewSide, setPreviewSide] = useState<'dragon' | 'tiger' | null>(null)
   const [results, setResults] = useState<BetResult[]>([])
   const [message, setMessage] = useState('Stack Practice GC on Dragon, Tiger, Tie, or Suited Tie to deal')
-  const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
+  const [bigWin, setBigWin] = useState<{
+    amount: number
+    multiplier: number
+    hitContext?: string
+    hitSubdetail?: string
+  } | null>(null)
 
   const timersRef = useRef<number[]>([])
   const dealingRef = useRef(false)
@@ -837,7 +842,20 @@ export function DragonTigerGame() {
         }
 
         if (totalReturn > totalStake && effectiveMultiplier >= getBigWinThreshold('dragon-tiger')) {
-          setBigWin({ amount: totalReturn, multiplier: effectiveMultiplier })
+          const outcomeHeadline =
+            outcome === 'suitedTie'
+              ? 'SUITED TIE 50:1'
+              : outcome === 'tie'
+                ? 'TIE 11:1'
+                : outcome === 'dragon'
+                  ? 'DRAGON VICTORY'
+                  : 'TIGER VICTORY'
+          setBigWin({
+            amount: totalReturn,
+            multiplier: effectiveMultiplier,
+            hitContext: `${outcomeHeadline} · ${effectiveMultiplier.toFixed(2)}×`,
+            hitSubdetail: `Dragon ${nextDragon.rank}${SUIT_GLYPH[nextDragon.suit]} vs Tiger ${nextTiger.rank}${SUIT_GLYPH[nextTiger.suit]}`,
+          })
         }
 
         coupSeqRef.current += 1
@@ -2071,6 +2089,9 @@ export function DragonTigerGame() {
         multiplier={bigWin?.multiplier}
         gameSlug="dragon-tiger"
         gameTitle="Dragon Tiger VIP"
+        isMidGame={false}
+        hitContext={bigWin?.hitContext}
+        hitSubdetail={bigWin?.hitSubdetail}
         onClose={() => setBigWin(null)}
       />
     </GameWorkspace>

@@ -624,6 +624,21 @@ export function GameWorkspace({
 
               <span className="mx-0.5 h-4 w-px bg-[var(--border)]" aria-hidden="true" />
 
+              {/* Quick Jump to Live Practice Feed below the fold */}
+              <button
+                type="button"
+                onClick={() => {
+                  playSound('click')
+                  document.getElementById('gampo-live-feed')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                }}
+                aria-label="Jump to live practice feed"
+                title="Jump down to Live Practice Feed"
+                className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-2 text-[11px] font-bold text-[var(--text-secondary)] transition hover:border-[var(--accent-secondary)]/50 hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
+              >
+                <span aria-hidden="true">↓</span>
+                <span className="hidden lg:inline">Feed</span>
+              </button>
+
               {/* Fairness Shield */}
               <button
                 type="button"
@@ -643,7 +658,7 @@ export function GameWorkspace({
         </div>
 
         {/* Sleek Tabbed Live Practice Feed directly below the game frame */}
-        <div className="mt-5">
+        <div id="gampo-live-feed" className="mt-5 scroll-mt-20">
           <LiveBetsTable currentGame={game} />
         </div>
       </main>

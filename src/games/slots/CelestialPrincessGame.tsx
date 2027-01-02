@@ -1197,9 +1197,14 @@ export function CelestialPrincessGame() {
 
   // Workspace Results & BigWinOverlay
   const [results, setResults] = useState<BetResult[]>([])
-  const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number; key: string } | null>(
-    null,
-  )
+  const [bigWin, setBigWin] = useState<{
+    amount: number
+    multiplier: number
+    key: string
+    hitContext?: string
+    hitSubdetail?: string
+    isBonusFinale?: boolean
+  } | null>(null)
 
   const mountedRef = useRef(true)
   const timerIdsRef = useRef<number[]>([])
@@ -1537,6 +1542,9 @@ export function CelestialPrincessGame() {
           amount: cumulativeGc,
           multiplier: finalTotalMult,
           key: `cp-fs-${entryReceipt.nonce}`,
+          hitContext: `STARLIGHT FREE SPINS FINALE · ${finalTotalMult.toFixed(1)}×`,
+          hitSubdetail: `${played} Celestial Spins · Sticky Global Multiplier ${Math.max(1, stickyGlobal)}×`,
+          isBonusFinale: true,
         })
         confetti({ particleCount: 120, spread: 85, origin: { y: 0.55 } })
       } else {
@@ -1555,7 +1563,7 @@ export function CelestialPrincessGame() {
   // ---------------------------------------------------------------------------
   // Primary Base Spin Handler
   // ---------------------------------------------------------------------------
-  const executeSingleSpin = useCallback(async () => {
+  const executeSingleSpin = useCallback(async (fromAuto = false) => {
     if (spinning || fsActive) return false
     const currentBalance = walletStore.getState().balance
     const cost = round2(anteBet ? stake * ANTE_COST_MULT : stake)
@@ -1573,7 +1581,7 @@ export function CelestialPrincessGame() {
     }
 
     setSpinning(true)
-    setBigWin(null)
+    if (!fromAuto) setBigWin(null)
     setTumbleFeed([])
     setPrincessMood('spin')
     setPrincessCallout('Twirling the Celestial Reels!')
@@ -1647,6 +1655,12 @@ export function CelestialPrincessGame() {
           amount: baseReturnGc,
           multiplier: plan.finalWinMult,
           key: `cp-base-${plan.receipt.nonce}`,
+          hitContext: `STARLIGHT CASCADE · ${plan.finalWinMult.toFixed(1)}×`,
+          hitSubdetail:
+            plan.orbSum > 0
+              ? `${plan.steps.length} Cascade${plan.steps.length === 1 ? '' : 's'} · Winged Hearts ×${plan.orbSum}`
+              : `${plan.steps.length} Starlight Cascade${plan.steps.length === 1 ? '' : 's'}`,
+          isBonusFinale: false,
         })
         confetti({ particleCount: 95, spread: 74, origin: { y: 0.58 } })
       } else {
@@ -1719,7 +1733,7 @@ export function CelestialPrincessGame() {
     const id = window.setTimeout(() => {
       if (!mountedRef.current || autoStopRef.current) return
       setAutoRemaining((n) => Math.max(0, n - 1))
-      void executeSingleSpin()
+      void executeSingleSpin(true)
     }, delay)
     return () => window.clearTimeout(id)
   }, [autoRemaining, executeSingleSpin, fsActive, spinning, turboMode])
@@ -1745,12 +1759,14 @@ export function CelestialPrincessGame() {
     setAutoRemaining(0)
   }, [])
 
+  const isBigWinMidGame = autoRemaining > 0 || (fsActive && !bigWin?.isBonusFinale)
+
   useGameSpacebar(
     () => {
       autoStopRef.current = false
       void executeSingleSpin()
     },
-    !spinning && !fsActive && !paytableOpen && !bigWin && effectiveSpinCost <= balance,
+    !spinning && !fsActive && !paytableOpen && (!bigWin || isBigWinMidGame) && effectiveSpinCost <= balance,
   )
 
   const displayMultOrbValue = fsActive ? Math.max(1, fsGlobalMult) : Math.max(1, activeOrbMult)
@@ -2655,6 +2671,9 @@ export function CelestialPrincessGame() {
         gameSlug="celestial-princess"
         gameTitle="Celestial Princess 1000"
         mascotUrl={PRINCESS_ART_URL}
+        isMidGame={isBigWinMidGame}
+        hitContext={bigWin?.hitContext}
+        hitSubdetail={bigWin?.hitSubdetail}
         onClose={() => setBigWin(null)}
       />
     </GameWorkspace>

@@ -1588,6 +1588,10 @@ const AMBIENT_THEME_ALIASES: Readonly<Record<string, AmbientThemeId>> = {
     'stock-market-live': 'space',
     stockmarketlive: 'space',
     'stock-market': 'space',
+    'pulse-markets': 'space',
+    pulsemarkets: 'space',
+    'prediction-markets': 'space',
+    'polymarket-5m': 'space',
 }
 
 export function resolveAmbientTheme(themeId: string): AmbientThemeId {
@@ -2155,6 +2159,7 @@ export const GAME_BGM_FOLDER_MAP: Readonly<Record<string, string>> = {
     'mega-ball': 'games/keno',
     'dragon-tiger': 'games/baccarat',
     'stock-market-live': 'games/crash',
+    'pulse-markets': 'games/crash',
 }
 
 function sanitizeBgmFolder(skinFolder: string): string {

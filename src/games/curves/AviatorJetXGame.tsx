@@ -439,7 +439,13 @@ export function AviatorJetXGame() {
     rollU: number
     crashPoint: number
   } | null>(null)
-  const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
+  const [bigWin, setBigWin] = useState<{
+    amount: number
+    multiplier: number
+    hitContext?: string
+    hitSubdetail?: string
+    isMidGame?: boolean
+  } | null>(null)
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const rafRef = useRef<number | null>(null)
@@ -650,7 +656,15 @@ export function AviatorJetXGame() {
       setResults((prev) => [betResult, ...prev].slice(0, 16))
 
       if (exitMult >= getBigWinThreshold('crash')) {
-        setBigWin({ amount: returnGc, multiplier: exitMult })
+        const otherCockpit = cockpitId === 'A' ? cockpitBRef.current : cockpitARef.current
+        const otherFlying = otherCockpit.status === 'flying'
+        setBigWin({
+          amount: returnGc,
+          multiplier: exitMult,
+          hitContext: `COCKPIT ${cockpitId} EJECT · ${exitMult.toFixed(2)}×`,
+          hitSubdetail: `Stake ${formatCompactGc(current.lockedStake)} → Returned ${formatCompactGc(returnGc)} (+${formatCompactGc(net)} Net)`,
+          isMidGame: otherFlying || autoFlyRef.current,
+        })
       }
     },
     [spawnParachute],
@@ -1430,7 +1444,7 @@ export function AviatorJetXGame() {
   // Universal Spacebar: Space = Launch Flight / Eject Cockpit A; Shift+Space = Eject Cockpit B (never scrolls page down)
   useGameSpacebar(
     () => {
-      if (bigWin) return
+      if (bigWin && !bigWin.isMidGame) return
       if (simRef.current.phase === 'flying') {
         if (cockpitARef.current.status === 'flying') {
           ejectCockpit('A')
@@ -1442,7 +1456,7 @@ export function AviatorJetXGame() {
     true,
     {
       onShiftTrigger: () => {
-        if (bigWin) return
+        if (bigWin && !bigWin.isMidGame) return
         if (simRef.current.phase === 'flying' && cockpitBRef.current.status === 'flying') {
           ejectCockpit('B')
         }
@@ -2117,6 +2131,9 @@ export function AviatorJetXGame() {
         multiplier={bigWin?.multiplier}
         gameSlug="aviator-jetx"
         gameTitle="Aviator JetX"
+        isMidGame={Boolean(bigWin?.isMidGame)}
+        hitContext={bigWin?.hitContext}
+        hitSubdetail={bigWin?.hitSubdetail}
         onClose={() => setBigWin(null)}
       />
     </GameWorkspace>

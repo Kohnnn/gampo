@@ -887,6 +887,9 @@ export function MoonlightTrinityGame() {
     multiplier: number
     key: string
     mascotUrl: string
+    hitContext?: string
+    hitSubdetail?: string
+    isBonusFinale?: boolean
   } | null>(null)
 
   const mountedRef = useRef(true)
@@ -1304,6 +1307,9 @@ export function MoonlightTrinityGame() {
           multiplier: finalTotalMult,
           key: `mt-fs-${trigger.receipt.nonce}`,
           mascotUrl: spec.artUrl,
+          hitContext: `TRINITY BONUS FINALE · ${finalTotalMult.toFixed(1)}×`,
+          hitSubdetail: `${spec.name} · Peak Cascade Multiplier ${persistentMult}×`,
+          isBonusFinale: true,
         })
         confetti({ particleCount: 115, spread: 84, origin: { y: 0.55 } })
       } else {
@@ -1322,7 +1328,7 @@ export function MoonlightTrinityGame() {
   // ---------------------------------------------------------------------------
   // Primary Base Spin (Match-3+ Gravity -> Girl Power -> Free Trinity Spin -> Grid Clear!)
   // ---------------------------------------------------------------------------
-  const executeBaseSpin = useCallback(async () => {
+  const executeBaseSpin = useCallback(async (fromAuto = false) => {
     if (spinning || fsActive || pendingBonus) return false
     const currentBalance = walletStore.getState().balance
     if (stake <= 0 || stake > currentBalance) {
@@ -1338,7 +1344,7 @@ export function MoonlightTrinityGame() {
     }
 
     setSpinning(true)
-    setBigWin(null)
+    if (!fromAuto) setBigWin(null)
     setSpinWonGc(0)
     setCascadeMult(1)
     setTrinityMeter(0)
@@ -1562,6 +1568,12 @@ export function MoonlightTrinityGame() {
           multiplier: boostedMult,
           key: `mt-base-${receipt.nonce}`,
           mascotUrl: HEROINES[curHeroine].artUrl,
+          hitContext:
+            curMeter >= 3
+              ? `TRINITY OVERDRIVE · ${boostedMult.toFixed(1)}×`
+              : `TRINITY CASCADE · ${boostedMult.toFixed(1)}×`,
+          hitSubdetail: `${HEROINES[curHeroine].name} · Peak Multiplier ${curMult}×`,
+          isBonusFinale: false,
         })
         confetti({ particleCount: 90, spread: 72, origin: { y: 0.58 } })
       } else {
@@ -1617,7 +1629,7 @@ export function MoonlightTrinityGame() {
     const id = window.setTimeout(() => {
       if (!mountedRef.current || autoStopRef.current) return
       setAutoRemaining((n) => Math.max(0, n - 1))
-      void executeBaseSpin()
+      void executeBaseSpin(true)
     }, turboMode ? 220 : 520)
     return () => window.clearTimeout(id)
   }, [autoRemaining, executeBaseSpin, fsActive, pendingBonus, spinning, turboMode])
@@ -1640,12 +1652,14 @@ export function MoonlightTrinityGame() {
     setAutoRemaining(0)
   }, [])
 
+  const isBigWinMidGame = autoRemaining > 0 || (fsActive && !bigWin?.isBonusFinale)
+
   useGameSpacebar(
     () => {
       autoStopRef.current = false
       void executeBaseSpin()
     },
-    !spinning && !fsActive && !pendingBonus && !paytableOpen && !bigWin && stake <= balance,
+    !spinning && !fsActive && !pendingBonus && !paytableOpen && (!bigWin || isBigWinMidGame) && stake <= balance,
   )
 
   // Remaining non-empty tiles count for visual grid-clear suspense!
@@ -2547,6 +2561,9 @@ export function MoonlightTrinityGame() {
         gameSlug="moonlight-trinity"
         gameTitle="Moonlight Trinity"
         mascotUrl={bigWin?.mascotUrl ?? currentHeroineSpec.artUrl}
+        isMidGame={isBigWinMidGame}
+        hitContext={bigWin?.hitContext}
+        hitSubdetail={bigWin?.hitSubdetail}
         onClose={() => setBigWin(null)}
       />
     </GameWorkspace>

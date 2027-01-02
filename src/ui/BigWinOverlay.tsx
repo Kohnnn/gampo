@@ -1,19 +1,40 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { Award, Check, Copy, Crown, Flame, Gem, Gift, Sparkles, Trophy, X } from 'lucide-react'
+import {
+  Award,
+  Check,
+  Copy,
+  Crosshair,
+  Crown,
+  Flame,
+  Gem,
+  Gift,
+  Pause,
+  Radio,
+  Sparkles,
+  TrendingUp,
+  Trophy,
+  X,
+  Zap,
+} from 'lucide-react'
 import { playSound } from '../core/audio'
 import {
   WIN_TIER_SPECS,
   classifyWinTier,
+  getBigWinTiming,
+  resolveBigWinPresentationMode,
+  type BigWinPresentationMode,
   type WinCelebrationTier,
   type WinTierSpec,
 } from '../core/bigWinThresholds'
 import { formatCredits } from '../core/format'
 import { progressionStore } from '../core/progressionStore'
 import { walletStore } from '../core/walletStore'
-import { STANDALONE_SLOT_IDS } from '../engines/slot/slotTemplates'
-
-const SLOT_MASCOT_SLUGS = new Set<string>([...STANDALONE_SLOT_IDS, 'tome-of-life'])
+import {
+  SLOT_TEMPLATES,
+  type SlotTemplate,
+  type SlotTemplateId,
+} from '../engines/slot/slotTemplates'
 
 interface CameoSparkleSpec {
   left: string
@@ -45,6 +66,14 @@ export interface BigWinOverlayProps {
   gameTitle?: string
   roundKey?: string
   mascotUrl?: string
+  /** 'side-ribbon' = non-blocking corner pop-aside during active play; 'center-modal' = full celebration at round/bonus end; 'auto' resolves from isMidGame */
+  presentationMode?: BigWinPresentationMode
+  /** True while auto-spin, free-spin chain, or live multi-position trading is running -> renders non-blocking side-ribbon pop-aside */
+  isMidGame?: boolean
+  /** Contextual hit headline badge e.g. "20× MEGA BALL · 2 LINES" or "LONG 250× INDEX · +412% ROI" */
+  hitContext?: string
+  /** Secondary hit telemetry line e.g. "Entry 47,240 → Exit 47,490" or "Starlight Cascade ×12" */
+  hitSubdetail?: string
 }
 
 interface MilestoneRelicSummary {
@@ -94,7 +123,7 @@ const TIER_VISUALS: Record<WinCelebrationTier, TierVisualTheme> = {
     badgeBg: 'rgba(0, 231, 1, 0.16)',
     barGradient: 'linear-gradient(90deg, #00c74d 0%, #00e701 100%)',
     medallionBg: 'radial-gradient(circle at 30% 25%, #dcfce7 0%, #22c55e 45%, #065f46 100%)',
-    particleCount: 24,
+    particleCount: 26,
     gemHex: '#00e701',
     icon: Sparkles,
   },
@@ -107,7 +136,7 @@ const TIER_VISUALS: Record<WinCelebrationTier, TierVisualTheme> = {
     badgeBg: 'rgba(255, 212, 59, 0.18)',
     barGradient: 'linear-gradient(90deg, #f59f00 0%, #ffd43b 100%)',
     medallionBg: 'radial-gradient(circle at 30% 25%, #fff9db 0%, #ffd43b 45%, #b45309 100%)',
-    particleCount: 40,
+    particleCount: 42,
     gemHex: '#ffd43b',
     icon: Trophy,
   },
@@ -152,103 +181,343 @@ const TIER_VISUALS: Record<WinCelebrationTier, TierVisualTheme> = {
   },
 }
 
-interface GameWinSkin {
-  id: 'default' | 'arena-ko' | 'western-saloon' | 'olympus-thunder' | 'velvet-table' | 'cs2-tactical'
-  badgeLabel?: string
-  ringGradient?: string
-  cardBg?: string
-  sunbeamColor?: string
-  shockwaveColor?: string
+export type GameWinSkinId =
+  | 'game-show-studio'
+  | 'trading-terminal'
+  | 'anime-slot'
+  | 'arena-ko'
+  | 'western-saloon'
+  | 'olympus-thunder'
+  | 'velvet-table'
+  | 'cs2-tactical'
+  | 'arcade-original'
+
+export type GameWinParticleStyle =
+  | 'studio-spotlight'
+  | 'terminal-ticks'
+  | 'anime-sparkles'
+  | 'ko-sparks'
+  | 'saloon-gold'
+  | 'olympus-lightning'
+  | 'velvet-chips'
+  | 'tactical-shards'
+  | 'arcade-neon'
+
+export interface GameWinSkin {
+  id: GameWinSkinId
+  badgeLabel: string
+  headerPill?: string
+  showSubtitle?: string
+  ringGradient: string
+  cardBg: string
+  barGradient: string
+  sunbeamColor: string
+  shockwaveColor: string
   secondaryShockwaveColor?: string
-  glowColor?: string
-  gemHex?: string
-  accentHex?: string
-  particleStyle: 'classic' | 'ko-sparks' | 'saloon-gold' | 'olympus-lightning' | 'velvet-chips' | 'tactical-shards'
+  glowColor: string
+  gemHex: string
+  accentHex: string
+  defaultMascotUrl?: string
+  copyLabel?: string
+  particleStyle: GameWinParticleStyle
 }
 
-function resolveGameWinSkin(gameSlug?: string): GameWinSkin {
+const GAME_SHOW_SUBTITLES: Record<string, string> = {
+  'mega-ball': 'MEGA BALL MULTIPLIER DRAW',
+  'crazy-pachinko': 'PACHINKO BONUS WALL',
+  'crazy-wheel': 'SHOWDOWN STUDIO WHEEL',
+  crazywheel: 'SHOWDOWN STUDIO WHEEL',
+  'showdown-wheel': 'SHOWDOWN STUDIO WHEEL',
+  'metropolis-tycoon': 'TYCOON BOARDWALK BONUS',
+  'bankers-vault': 'VAULT BREACH PAYOUT',
+  'funky-disco': 'DIGIWHEEL STUDIO GROOVE',
+  'aviator-jetx': 'AVIATOR JETX EJECT',
+  'lightning-roulette': 'HIGH-VOLTAGE LIGHTNING HIT',
+  'bonus-battles': 'BONUS BATTLE ARENA SWEEP',
+  bonusbattles: 'BONUS BATTLE ARENA SWEEP',
+  'slot-bonus-battles': 'BONUS BATTLE ARENA SWEEP',
+}
+
+const TRADING_SUBTITLES: Record<string, string> = {
+  'leverage-arena': 'PERPETUAL FUTURES EXECUTION',
+  'stock-market-live': 'LIVE EQUITIES FLOOR EXECUTION',
+  'pulse-markets': 'PULSE PREDICTION MARKET SETTLEMENT',
+}
+
+const VELVET_TABLE_SLUGS = new Set<string>([
+  'blackjack',
+  '21',
+  'baccarat',
+  'poker',
+  'roulette',
+  'videopoker',
+  'video-poker',
+  'hilo',
+  'hilocards',
+  'dragon-tiger',
+  'sicbo',
+  'sic-bo',
+  'war',
+  'casinowar',
+  'casino-war',
+  'tarot',
+])
+
+const CS2_TACTICAL_SLUGS = new Set<string>([
+  'cases',
+  'upgrader',
+  'skin-upgrader',
+  'roll',
+  'roulette-15',
+  'packs',
+  'case-battles',
+  'cs-cases',
+])
+
+function lookupSlotTemplate(slug: string): SlotTemplate | null {
+  const normalized = slug === 'tomeoflife' ? 'tome-of-life' : slug
+  if (Object.prototype.hasOwnProperty.call(SLOT_TEMPLATES, normalized)) {
+    return SLOT_TEMPLATES[normalized as SlotTemplateId]
+  }
+  return null
+}
+
+function hexToRgba(hex: string, alpha: number): string {
+  const cleaned = hex.replace('#', '').trim()
+  if (cleaned.length !== 6) return `rgba(255, 212, 59, ${alpha})`
+  const r = Number.parseInt(cleaned.slice(0, 2), 16)
+  const g = Number.parseInt(cleaned.slice(2, 4), 16)
+  const b = Number.parseInt(cleaned.slice(4, 6), 16)
+  if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) {
+    return `rgba(255, 212, 59, ${alpha})`
+  }
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`
+}
+
+export function resolveGameWinSkin(gameSlug?: string): GameWinSkin {
   const slug = (gameSlug ?? '').trim().toLowerCase()
+
+  // 1. TV Game Show Broadcast Studio (9 live show titles)
+  if (Object.prototype.hasOwnProperty.call(GAME_SHOW_SUBTITLES, slug)) {
+    return {
+      id: 'game-show-studio',
+      headerPill: 'ON AIR · LIVE STUDIO HIT',
+      showSubtitle: GAME_SHOW_SUBTITLES[slug],
+      badgeLabel: 'LIVE STUDIO HIT',
+      ringGradient: 'linear-gradient(135deg, #38bdf8 0%, #e879f9 50%, #facc15 100%)',
+      cardBg:
+        'radial-gradient(ellipse at 50% 0%, rgba(56, 189, 248, 0.30) 0%, rgba(217, 70, 239, 0.16) 36%, rgba(8, 12, 30, 0.97) 74%)',
+      barGradient: 'linear-gradient(90deg, #38bdf8 0%, #e879f9 50%, #facc15 100%)',
+      sunbeamColor: '#38bdf8',
+      shockwaveColor: '#e879f9',
+      secondaryShockwaveColor: '#facc15',
+      glowColor: 'rgba(56, 189, 248, 0.62)',
+      gemHex: '#e879f9',
+      accentHex: '#38bdf8',
+      particleStyle: 'studio-spotlight',
+    }
+  }
+
+  // 2. Wall Street / Perpetual Futures Trading Execution Card
+  if (Object.prototype.hasOwnProperty.call(TRADING_SUBTITLES, slug)) {
+    return {
+      id: 'trading-terminal',
+      headerPill: 'EXECUTION RECEIPT · VERIFIED',
+      showSubtitle: TRADING_SUBTITLES[slug],
+      badgeLabel: 'TRADE EXECUTED',
+      ringGradient: 'linear-gradient(135deg, #34d399 0%, #10b981 52%, #f59e0b 100%)',
+      cardBg:
+        'radial-gradient(ellipse at 50% 0%, rgba(16, 185, 129, 0.24) 0%, rgba(6, 12, 18, 0.98) 68%)',
+      barGradient: 'linear-gradient(90deg, #10b981 0%, #34d399 55%, #f59e0b 100%)',
+      sunbeamColor: '#10b981',
+      shockwaveColor: '#34d399',
+      secondaryShockwaveColor: '#f59e0b',
+      glowColor: 'rgba(16, 185, 129, 0.56)',
+      gemHex: '#34d399',
+      accentHex: '#34d399',
+      copyLabel: 'Copy PnL Card',
+      particleStyle: 'terminal-ticks',
+    }
+  }
+
+  // 3. Bespoke Heroine Flagship Slots (keep signature themes + enrich with mascot & mechanic badge)
   if (slug === 'iron-fist') {
+    const tpl = SLOT_TEMPLATES['iron-fist']
     return {
       id: 'arena-ko',
+      headerPill: 'CHAMPIONSHIP RING KNOCKOUT',
+      showSubtitle: tpl.mechanicShortBadge,
       badgeLabel: 'ARENA KO',
       ringGradient: 'linear-gradient(135deg, #fff3bf 0%, #ff6b35 46%, #dc2626 100%)',
       cardBg: 'radial-gradient(ellipse at 50% 0%, rgba(239, 68, 68, 0.34) 0%, rgba(30, 10, 8, 0.97) 66%)',
+      barGradient: 'linear-gradient(90deg, #dc2626 0%, #ff6b35 55%, #fbbf24 100%)',
       sunbeamColor: '#ff5722',
       shockwaveColor: '#ff6b35',
       secondaryShockwaveColor: '#fbbf24',
       glowColor: 'rgba(239, 68, 68, 0.66)',
       gemHex: '#ff5722',
       accentHex: '#ff6b35',
+      defaultMascotUrl: '/assets/games/slots/mascots/iron-fist.webp',
       particleStyle: 'ko-sparks',
     }
   }
   if (slug === 'wanted-revelation') {
+    const tpl = SLOT_TEMPLATES['wanted-revelation']
     return {
       id: 'western-saloon',
+      headerPill: 'FRONTIER DUEL BOUNTY',
+      showSubtitle: tpl.mechanicShortBadge,
       badgeLabel: 'SALOON BOUNTY',
       ringGradient: 'linear-gradient(135deg, #fef08a 0%, #f59e0b 50%, #9a3412 100%)',
       cardBg: 'radial-gradient(ellipse at 50% 0%, rgba(245, 158, 11, 0.32) 0%, rgba(28, 15, 7, 0.97) 66%)',
+      barGradient: 'linear-gradient(90deg, #b45309 0%, #f59e0b 55%, #fef08a 100%)',
       sunbeamColor: '#f59e0b',
       shockwaveColor: '#fbbf24',
       secondaryShockwaveColor: '#f97316',
       glowColor: 'rgba(245, 158, 11, 0.62)',
       gemHex: '#f59e0b',
       accentHex: '#f6a141',
+      defaultMascotUrl: '/assets/games/slots/mascots/wanted-revelation.webp',
       particleStyle: 'saloon-gold',
     }
   }
   if (slug === 'gates-ascent') {
+    const tpl = SLOT_TEMPLATES['gates-ascent']
     return {
       id: 'olympus-thunder',
+      headerPill: 'SUMMIT LIGHTNING BLESSING',
+      showSubtitle: tpl.mechanicShortBadge,
       badgeLabel: 'OLYMPUS THUNDER',
       ringGradient: 'linear-gradient(135deg, #e0f2fe 0%, #38bdf8 46%, #fbbf24 100%)',
       cardBg: 'radial-gradient(ellipse at 50% 0%, rgba(56, 189, 248, 0.32) 0%, rgba(10, 18, 36, 0.97) 66%)',
+      barGradient: 'linear-gradient(90deg, #0284c7 0%, #38bdf8 55%, #fbbf24 100%)',
       sunbeamColor: '#38bdf8',
       shockwaveColor: '#38bdf8',
       secondaryShockwaveColor: '#fbcd5b',
       glowColor: 'rgba(56, 189, 248, 0.64)',
       gemHex: '#38bdf8',
       accentHex: '#38bdf8',
+      defaultMascotUrl: '/assets/games/slots/mascots/gates-ascent.webp',
       particleStyle: 'olympus-lightning',
     }
   }
-  if (
-    slug === 'blackjack' ||
-    slug === 'baccarat' ||
-    slug === 'poker' ||
-    slug === 'roulette' ||
-    slug === 'video-poker' ||
-    slug === 'hilo'
-  ) {
+
+  // 4. Anime Slots (Celestial Princess, Moonlight Trinity, and all 21 SLOT_TEMPLATES + slots studio)
+  if (slug === 'celestial-princess') {
+    return {
+      id: 'anime-slot',
+      headerPill: 'CELESTIAL STARLIGHT CELEBRATION',
+      showSubtitle: 'STARLIGHT CASCADE',
+      badgeLabel: 'STARLIGHT CASCADE',
+      ringGradient: 'linear-gradient(135deg, #fff1f2 0%, #f472b6 48%, #fde047 100%)',
+      cardBg:
+        'radial-gradient(ellipse at 50% 0%, rgba(244, 114, 182, 0.34) 0%, rgba(251, 146, 60, 0.14) 40%, rgba(22, 13, 46, 0.97) 72%)',
+      barGradient: 'linear-gradient(90deg, #f472b6 0%, #fb923c 52%, #fde047 100%)',
+      sunbeamColor: '#f472b6',
+      shockwaveColor: '#f472b6',
+      secondaryShockwaveColor: '#fde047',
+      glowColor: 'rgba(244, 114, 182, 0.64)',
+      gemHex: '#f472b6',
+      accentHex: '#f472b6',
+      defaultMascotUrl: '/assets/games/slots/mascots/celestial-princess.webp',
+      particleStyle: 'anime-sparkles',
+    }
+  }
+  if (slug === 'moonlight-trinity') {
+    return {
+      id: 'anime-slot',
+      headerPill: 'LUNAR SANCTUARY CELEBRATION',
+      showSubtitle: 'TRINITY OVERDRIVE',
+      badgeLabel: 'TRINITY OVERDRIVE',
+      ringGradient: 'linear-gradient(135deg, #f5d0fe 0%, #c084fc 48%, #f43f5e 100%)',
+      cardBg:
+        'radial-gradient(ellipse at 50% 0%, rgba(192, 132, 252, 0.34) 0%, rgba(244, 63, 94, 0.14) 40%, rgba(16, 11, 40, 0.97) 72%)',
+      barGradient: 'linear-gradient(90deg, #a855f7 0%, #f43f5e 52%, #fde047 100%)',
+      sunbeamColor: '#c084fc',
+      shockwaveColor: '#c084fc',
+      secondaryShockwaveColor: '#f43f5e',
+      glowColor: 'rgba(192, 132, 252, 0.64)',
+      gemHex: '#c084fc',
+      accentHex: '#c084fc',
+      defaultMascotUrl: '/assets/games/slots/mascots/trinity-ruby.webp',
+      particleStyle: 'anime-sparkles',
+    }
+  }
+
+  const slotTemplate = lookupSlotTemplate(slug)
+  if (slotTemplate) {
+    const accent = slotTemplate.atmosphere.accentHex
+    return {
+      id: 'anime-slot',
+      headerPill: `${slotTemplate.mechanicLabel.toUpperCase()} HIT`,
+      showSubtitle: slotTemplate.uniqueTwistBadge,
+      badgeLabel: slotTemplate.mechanicShortBadge,
+      ringGradient: `linear-gradient(135deg, #fff9db 0%, ${accent} 52%, #f472b6 100%)`,
+      cardBg: `radial-gradient(ellipse at 50% 0%, ${hexToRgba(accent, 0.32)} 0%, rgba(15, 14, 30, 0.97) 70%)`,
+      barGradient: `linear-gradient(90deg, ${accent} 0%, #fde047 100%)`,
+      sunbeamColor: accent,
+      shockwaveColor: accent,
+      secondaryShockwaveColor: '#fde047',
+      glowColor: hexToRgba(accent, 0.62),
+      gemHex: accent,
+      accentHex: accent,
+      defaultMascotUrl:
+        slotTemplate.mascotWinAsset ?? `/assets/games/slots/mascots/${slotTemplate.id}.webp`,
+      particleStyle: 'anime-sparkles',
+    }
+  }
+  if (slug === 'slots' || slug === 'slots-lobby' || slug === 'slot-factory') {
+    return {
+      id: 'anime-slot',
+      headerPill: 'MULTI-SLOT STUDIO CELEBRATION',
+      showSubtitle: 'SIGNATURE REEL PAYOUT',
+      badgeLabel: 'SLOT STUDIO',
+      ringGradient: 'linear-gradient(135deg, #fff3bf 0%, #f5c84b 50%, #f472b6 100%)',
+      cardBg:
+        'radial-gradient(ellipse at 50% 0%, rgba(245, 200, 75, 0.30) 0%, rgba(20, 14, 34, 0.97) 68%)',
+      barGradient: 'linear-gradient(90deg, #f5c84b 0%, #f472b6 100%)',
+      sunbeamColor: '#f5c84b',
+      shockwaveColor: '#f5c84b',
+      secondaryShockwaveColor: '#f472b6',
+      glowColor: 'rgba(245, 200, 75, 0.60)',
+      gemHex: '#f5c84b',
+      accentHex: '#f5c84b',
+      defaultMascotUrl: '/assets/games/slots/mascots/vault-rush.webp',
+      particleStyle: 'anime-sparkles',
+    }
+  }
+
+  // 5. High-Roller Velvet VIP Tables
+  if (VELVET_TABLE_SLUGS.has(slug)) {
     return {
       id: 'velvet-table',
-      badgeLabel: 'VELVET VIP',
+      headerPill: 'HIGH-ROLLER VELVET SALON',
+      badgeLabel: 'VIP TABLE PAYOUT',
       ringGradient: 'linear-gradient(135deg, #fef08a 0%, #10b981 48%, #047857 100%)',
       cardBg: 'radial-gradient(ellipse at 50% 0%, rgba(16, 185, 129, 0.30) 0%, rgba(6, 26, 20, 0.97) 66%)',
+      barGradient: 'linear-gradient(90deg, #059669 0%, #34d399 55%, #fef08a 100%)',
       sunbeamColor: '#10b981',
       shockwaveColor: '#34d399',
       secondaryShockwaveColor: '#ffd43b',
       glowColor: 'rgba(16, 185, 129, 0.58)',
       gemHex: '#34d399',
-      accentHex: '#10b981',
+      accentHex: '#34d399',
       particleStyle: 'velvet-chips',
     }
   }
-  if (
-    slug === 'cases' ||
-    slug === 'upgrader' ||
-    slug === 'roll' ||
-    slug === 'case-battles' ||
-    slug === 'cs-cases'
-  ) {
+
+  // 6. CS2 Tactical Covert Unbox Spotlight
+  if (CS2_TACTICAL_SLUGS.has(slug)) {
     return {
       id: 'cs2-tactical',
+      headerPill: 'COVERT UNBOX SPOTLIGHT',
       badgeLabel: 'TACTICAL DROP',
-      ringGradient: 'linear-gradient(135deg, #6ee7b7 0%, #06b6d4 52%, #0f766e 100%)',
-      cardBg: 'radial-gradient(ellipse at 50% 0%, rgba(6, 182, 212, 0.28) 0%, rgba(7, 19, 26, 0.97) 66%)',
+      ringGradient: 'linear-gradient(135deg, #fb7185 0%, #f59e0b 48%, #22d3ee 100%)',
+      cardBg:
+        'radial-gradient(ellipse at 50% 0%, rgba(244, 63, 94, 0.24) 0%, rgba(6, 182, 212, 0.16) 42%, rgba(7, 17, 25, 0.97) 72%)',
+      barGradient: 'linear-gradient(90deg, #fb7185 0%, #f59e0b 50%, #22d3ee 100%)',
       sunbeamColor: '#22d3ee',
-      shockwaveColor: '#34d399',
+      shockwaveColor: '#fb7185',
       secondaryShockwaveColor: '#22d3ee',
       glowColor: 'rgba(34, 211, 238, 0.58)',
       gemHex: '#22d3ee',
@@ -256,9 +525,23 @@ function resolveGameWinSkin(gameSlug?: string): GameWinSkin {
       particleStyle: 'tactical-shards',
     }
   }
+
+  // 7. Electric Neon Arcade Originals (all 25 originals/arcade titles + fallback)
   return {
-    id: 'default',
-    particleStyle: 'classic',
+    id: 'arcade-original',
+    headerPill: 'ELECTRIC ARCADE SURGE',
+    badgeLabel: 'MULTIPLIER SURGE',
+    ringGradient: 'linear-gradient(135deg, #22d3ee 0%, #00e701 48%, #a855f7 100%)',
+    cardBg:
+      'radial-gradient(ellipse at 50% 0%, rgba(34, 211, 238, 0.24) 0%, rgba(168, 85, 247, 0.14) 42%, rgba(9, 14, 28, 0.97) 72%)',
+    barGradient: 'linear-gradient(90deg, #22d3ee 0%, #00e701 52%, #a855f7 100%)',
+    sunbeamColor: '#22d3ee',
+    shockwaveColor: '#00e701',
+    secondaryShockwaveColor: '#a855f7',
+    glowColor: 'rgba(0, 231, 1, 0.54)',
+    gemHex: '#22d3ee',
+    accentHex: '#00e701',
+    particleStyle: 'arcade-neon',
   }
 }
 
@@ -286,27 +569,13 @@ function specForTier(tier: WinCelebrationTier): WinTierSpec {
   return WIN_TIER_SPECS.find((item) => item.tier === tier) ?? WIN_TIER_SPECS[0]
 }
 
-function tierDurationMs(tier: WinCelebrationTier, turbo: boolean): number {
-  if (turbo) {
-    if (tier === 'epic') return 1450
-    if (tier === 'super') return 1300
-    if (tier === 'mega') return 1150
-    return 900
-  }
-  if (tier === 'epic') return 6000
-  if (tier === 'super') return 5000
-  if (tier === 'mega') return 4200
-  if (tier === 'big') return 3200
-  return 2300
-}
-
-function tierRampMs(tier: WinCelebrationTier, turbo: boolean): number {
-  if (turbo) return 420
-  if (tier === 'epic') return 3200
-  if (tier === 'super') return 2600
-  if (tier === 'mega') return 2000
-  if (tier === 'big') return 1350
-  return 620
+function SkinEmblemIcon({ skinId, className }: { skinId: GameWinSkinId; className?: string }) {
+  if (skinId === 'game-show-studio') return <Radio className={className} />
+  if (skinId === 'trading-terminal') return <TrendingUp className={className} />
+  if (skinId === 'cs2-tactical') return <Crosshair className={className} />
+  if (skinId === 'arcade-original') return <Zap className={className} />
+  if (skinId === 'anime-slot') return <Sparkles className={className} />
+  return <Crown className={className} />
 }
 
 export function BigWinOverlay({
@@ -319,6 +588,10 @@ export function BigWinOverlay({
   gameTitle,
   roundKey,
   mascotUrl,
+  presentationMode = 'auto',
+  isMidGame = false,
+  hitContext,
+  hitSubdetail,
 }: BigWinOverlayProps) {
   const reducedMotionHook = useReducedMotion()
   const storeReducedMotion = walletStore((s) => s.reducedMotion)
@@ -331,40 +604,61 @@ export function BigWinOverlay({
       ? multiplier
       : 5
 
+  const effectiveMode = resolveBigWinPresentationMode(presentationMode, isMidGame)
+
   const targetSpec = useMemo(
     () => classifyWinTier(effectiveMultiplier) ?? WIN_TIER_SPECS[0],
     [effectiveMultiplier],
   )
   const targetTierIdx = TIER_ORDER.indexOf(targetSpec.tier)
 
+  const timing = useMemo(
+    () =>
+      getBigWinTiming({
+        tier: targetSpec.tier,
+        multiplier: effectiveMultiplier,
+        mode: effectiveMode,
+        turbo: turboMode,
+        reducedMotion: reduced,
+        autoDismissMs,
+      }),
+    [autoDismissMs, effectiveMode, effectiveMultiplier, reduced, targetSpec.tier, turboMode],
+  )
+
+  const gameSkin = useMemo(() => resolveGameWinSkin(gameSlug), [gameSlug])
+
   const [visible, setVisible] = useState(Boolean(open))
-  const [skipped, setSkipped] = useState(false)
+  const [phase, setPhase] = useState<'rolling' | 'holding'>('rolling')
   const [displayAmount, setDisplayAmount] = useState(0)
   const [activeTier, setActiveTier] = useState<WinCelebrationTier>('nice')
   const [shockwaveKey, setShockwaveKey] = useState(0)
   const [copied, setCopied] = useState(false)
   const [mascotLoadFailed, setMascotLoadFailed] = useState(false)
+  const [isHovered, setIsHovered] = useState(false)
+  const [isFocusedWithin, setIsFocusedWithin] = useState(false)
   const [milestoneBanner, setMilestoneBanner] = useState<{
     bonusGc: number
     bonusVipXp: number
     relicTitle: string | null
   } | null>(null)
 
+  const isPaused = isHovered || isFocusedWithin
+
   const resolvedMascotUrl = useMemo(() => {
-    if (mascotUrl && mascotUrl.trim().length > 0) {
-      return mascotUrl.includes('?') ? mascotUrl : `${mascotUrl}?v=293`
-    }
-    if (gameSlug && SLOT_MASCOT_SLUGS.has(gameSlug)) {
-      return `/assets/games/slots/mascots/${gameSlug}.webp?v=293`
-    }
-    return null
-  }, [gameSlug, mascotUrl])
+    const raw =
+      mascotUrl && mascotUrl.trim().length > 0
+        ? mascotUrl.trim()
+        : gameSkin.defaultMascotUrl ?? null
+    if (!raw) return null
+    return raw.includes('?') ? raw : `${raw}?v=293`
+  }, [gameSkin.defaultMascotUrl, mascotUrl])
 
   useEffect(() => {
     setMascotLoadFailed(false)
   }, [resolvedMascotUrl])
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const holdBarRef = useRef<HTMLSpanElement | null>(null)
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
 
@@ -373,19 +667,19 @@ export function BigWinOverlay({
   const activeRoundKeyRef = useRef<string>('')
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const wasOpenRef = useRef(false)
-
-  const durationMs = autoDismissMs ?? tierDurationMs(targetSpec.tier, turboMode)
-  const rampDurationMs = Math.min(Math.max(220, durationMs * 0.62), tierRampMs(targetSpec.tier, turboMode))
+  const remainingHoldMsRef = useRef(timing.holdDurationMs)
+  const isPausedRef = useRef(isPaused)
+  isPausedRef.current = isPaused
 
   const activeSpec = useMemo(() => specForTier(activeTier), [activeTier])
   const visual = TIER_VISUALS[activeSpec.tier]
-  const gameSkin = useMemo(() => resolveGameWinSkin(gameSlug), [gameSlug])
-  const skinRingGradient = gameSkin.ringGradient ?? visual.ringGradient
-  const skinCardBg = gameSkin.cardBg ?? visual.cardBg
-  const skinGlowColor = gameSkin.glowColor ?? visual.glowColor
-  const skinSunbeamHex = gameSkin.sunbeamColor ?? activeSpec.accentHex
-  const skinShockwaveHex = gameSkin.shockwaveColor ?? activeSpec.accentHex
-  const skinAccentHex = gameSkin.accentHex ?? activeSpec.accentHex
+  const skinRingGradient = gameSkin.ringGradient
+  const skinCardBg = gameSkin.cardBg
+  const skinBarGradient = gameSkin.barGradient
+  const skinGlowColor = gameSkin.glowColor
+  const skinSunbeamHex = gameSkin.sunbeamColor
+  const skinShockwaveHex = gameSkin.shockwaveColor
+  const skinAccentHex = gameSkin.accentHex
   const TierIcon = visual.icon
 
   const dismiss = useCallback(() => {
@@ -393,24 +687,34 @@ export function BigWinOverlay({
     onCloseRef.current?.()
   }, [])
 
+  const fastForwardToHold = useCallback(() => {
+    setDisplayAmount(safeAmount)
+    setActiveTier(targetSpec.tier)
+    remainingHoldMsRef.current = timing.holdDurationMs
+    if (holdBarRef.current) {
+      holdBarRef.current.style.transform = 'scaleX(1)'
+    }
+    setPhase('holding')
+    setShockwaveKey((k) => k + 1)
+    playSound('slotSlam')
+  }, [safeAmount, targetSpec.tier, timing.holdDurationMs])
+
   const skipOrDismiss = useCallback(() => {
-    if (!skipped && !reduced && displayAmount < safeAmount * 0.98) {
-      setSkipped(true)
-      setDisplayAmount(safeAmount)
-      setActiveTier(targetSpec.tier)
-      setShockwaveKey((k) => k + 1)
-      playSound('slotSlam')
+    if (phase === 'rolling' && !reduced && displayAmount < safeAmount * 0.98) {
+      fastForwardToHold()
       return
     }
     dismiss()
-  }, [dismiss, displayAmount, reduced, safeAmount, skipped, targetSpec.tier])
+  }, [dismiss, displayAmount, fastForwardToHold, phase, reduced, safeAmount])
 
-  // Open lifecycle, milestone recording (once per roundKey), and auto-dismiss timer
+  // Open lifecycle, milestone recording (once per roundKey), and entrance SFX
   useEffect(() => {
     if (!open) {
       wasOpenRef.current = false
       setVisible(false)
       setCopied(false)
+      setIsHovered(false)
+      setIsFocusedWithin(false)
       return undefined
     }
 
@@ -419,15 +723,30 @@ export function BigWinOverlay({
       openSeqRef.current += 1
     }
 
-    setVisible(true)
-    setSkipped(false)
-    setCopied(false)
-    setActiveTier(reduced ? targetSpec.tier : 'nice')
-    setShockwaveKey((k) => k + 1)
+    const skipRollup = reduced || safeAmount === 0 || timing.rampDurationMs <= 0
 
-    // Entrance audio cue
+    setVisible(true)
+    setCopied(false)
+    setIsHovered(false)
+    setIsFocusedWithin(false)
+    setPhase(skipRollup ? 'holding' : 'rolling')
+    setDisplayAmount(skipRollup ? safeAmount : 0)
+    setActiveTier(skipRollup || effectiveMode === 'side-ribbon' ? targetSpec.tier : 'nice')
+    setShockwaveKey((k) => k + 1)
+    remainingHoldMsRef.current = timing.holdDurationMs
+    if (holdBarRef.current) {
+      holdBarRef.current.style.transform = 'scaleX(1)'
+    }
+
+    // Entrance audio cue (with TV Studio broadcast brass fanfare for game-show-studio)
     if (!turboMode) {
-      if (reduced) {
+      if (gameSkin.id === 'game-show-studio') {
+        if (targetSpec.tier === 'epic') {
+          playSound('slotJackpot')
+        } else {
+          playSound('slotBonusIntro', { volumeScale: 0.78 })
+        }
+      } else if (skipRollup) {
         if (targetSpec.tier === 'epic') playSound('slotJackpot')
         else if (targetSpec.tier === 'super' || targetSpec.tier === 'mega') playSound('bigwin')
         else playSound('win')
@@ -470,17 +789,14 @@ export function BigWinOverlay({
       setMilestoneBanner(null)
     }
 
-    const timer = window.setTimeout(() => {
-      setVisible(false)
-      onCloseRef.current?.()
-    }, Math.max(250, durationMs))
-
-    return () => window.clearTimeout(timer)
+    return undefined
   }, [
-    durationMs,
+    effectiveMode,
     effectiveMultiplier,
+    gameSkin.id,
     gameSlug,
     gameTitle,
+    hitContext,
     open,
     reduced,
     roundKey,
@@ -490,51 +806,57 @@ export function BigWinOverlay({
     targetSpec.relicTitle,
     targetSpec.tier,
     targetTierIdx,
+    timing.holdDurationMs,
+    timing.rampDurationMs,
     turboMode,
   ])
 
-  // Smooth rolling GC odometer + live tier escalation (NICE -> BIG -> MEGA -> SUPER -> EPIC)
+  // Smooth rolling GC odometer + live tier escalation -> transitions cleanly to 'holding' on finish
   useEffect(() => {
-    if (!open || !visible) return undefined
-    if (reduced || skipped || safeAmount === 0) {
+    if (!open || !visible || phase !== 'rolling') return undefined
+    if (reduced || safeAmount === 0 || timing.rampDurationMs <= 0) {
       setDisplayAmount(safeAmount)
       setActiveTier(targetSpec.tier)
+      remainingHoldMsRef.current = timing.holdDurationMs
+      setPhase('holding')
       return undefined
     }
 
     let rafId = 0
     const startTs = performance.now()
-    let lastTierIndex = 0
+    let lastTierIndex = effectiveMode === 'side-ribbon' ? targetTierIdx : 0
     let lastTickTs = 0
 
     const step = (now: number) => {
-      const progress = Math.min(1, (now - startTs) / rampDurationMs)
+      const progress = Math.min(1, (now - startTs) / timing.rampDurationMs)
       const eased = 1 - Math.pow(1 - progress, 2.2)
       setDisplayAmount(safeAmount * eased)
 
-      const liveMult = effectiveMultiplier * eased
-      const liveSpec = classifyWinTier(liveMult) ?? WIN_TIER_SPECS[0]
-      const liveIndex = Math.min(targetTierIdx, TIER_ORDER.indexOf(liveSpec.tier))
+      if (effectiveMode === 'center-modal') {
+        const liveMult = effectiveMultiplier * eased
+        const liveSpec = classifyWinTier(liveMult) ?? WIN_TIER_SPECS[0]
+        const liveIndex = Math.min(targetTierIdx, TIER_ORDER.indexOf(liveSpec.tier))
 
-      if (liveIndex > lastTierIndex) {
-        lastTierIndex = liveIndex
-        const nextTier = TIER_ORDER[liveIndex]
-        setActiveTier(nextTier)
-        setShockwaveKey((k) => k + 1)
-        if (nextTier === 'epic') {
-          playSound('slotJackpot')
-        } else if (nextTier === 'super') {
-          playSound('bigwin')
-        } else if (nextTier === 'mega') {
-          playSound('slotCoinShower')
-        } else if (nextTier === 'big') {
-          playSound('win', { step: 2 })
+        if (liveIndex > lastTierIndex) {
+          lastTierIndex = liveIndex
+          const nextTier = TIER_ORDER[liveIndex]
+          setActiveTier(nextTier)
+          setShockwaveKey((k) => k + 1)
+          if (nextTier === 'epic') {
+            playSound('slotJackpot')
+          } else if (nextTier === 'super') {
+            playSound('bigwin')
+          } else if (nextTier === 'mega') {
+            playSound('slotCoinShower')
+          } else if (nextTier === 'big') {
+            playSound('win', { step: 2 })
+          }
         }
       }
 
       if (!turboMode && progress < 0.96 && now - lastTickTs >= 95) {
         lastTickTs = now
-        playSound('tick', { rate: 0.96 + progress * 0.52, volumeScale: 0.32 })
+        playSound('tick', { rate: 0.96 + progress * 0.52, volumeScale: effectiveMode === 'side-ribbon' ? 0.2 : 0.32 })
       }
 
       if (progress < 1) {
@@ -542,29 +864,69 @@ export function BigWinOverlay({
       } else {
         setDisplayAmount(safeAmount)
         setActiveTier(targetSpec.tier)
+        remainingHoldMsRef.current = timing.holdDurationMs
+        if (holdBarRef.current) {
+          holdBarRef.current.style.transform = 'scaleX(1)'
+        }
+        setPhase('holding')
       }
     }
 
-    setDisplayAmount(0)
-    setActiveTier('nice')
     rafId = window.requestAnimationFrame(step)
     return () => window.cancelAnimationFrame(rafId)
   }, [
+    effectiveMode,
     effectiveMultiplier,
     open,
-    rampDurationMs,
+    phase,
     reduced,
     safeAmount,
-    skipped,
     targetSpec.tier,
     targetTierIdx,
+    timing.holdDurationMs,
+    timing.rampDurationMs,
     turboMode,
     visible,
   ])
 
-  // Deterministic HTML5 <canvas> metallic gold/gem coin fountain shower (ZERO Math.random())
+  // Post-rollup hold timer with pause-on-hover/focus and smooth hairline progress bar
   useEffect(() => {
-    if (!open || !visible || reduced) return undefined
+    if (!open || !visible || phase !== 'holding') return undefined
+
+    let rafId = 0
+    let prevTs = performance.now()
+    const totalHoldMs = Math.max(250, timing.holdDurationMs)
+
+    const tickHold = (now: number) => {
+      const dt = Math.min(100, Math.max(0, now - prevTs))
+      prevTs = now
+
+      const tabHidden = typeof document !== 'undefined' && document.hidden
+      if (!isPausedRef.current && !tabHidden) {
+        remainingHoldMsRef.current = Math.max(0, remainingHoldMsRef.current - dt)
+      }
+
+      const ratio = Math.max(0, Math.min(1, remainingHoldMsRef.current / totalHoldMs))
+      if (holdBarRef.current) {
+        holdBarRef.current.style.transform = `scaleX(${ratio})`
+      }
+
+      if (remainingHoldMsRef.current <= 0) {
+        setVisible(false)
+        onCloseRef.current?.()
+        return
+      }
+
+      rafId = window.requestAnimationFrame(tickHold)
+    }
+
+    rafId = window.requestAnimationFrame(tickHold)
+    return () => window.cancelAnimationFrame(rafId)
+  }, [open, phase, timing.holdDurationMs, visible])
+
+  // Deterministic HTML5 <canvas> celebration shower in center-modal (ZERO Math.random())
+  useEffect(() => {
+    if (!open || !visible || reduced || effectiveMode !== 'center-modal') return undefined
     const canvas = canvasRef.current
     if (!canvas) return undefined
     const ctx = canvas.getContext('2d')
@@ -585,7 +947,8 @@ export function BigWinOverlay({
     window.addEventListener('resize', resize)
 
     const count = TIER_VISUALS[targetSpec.tier].particleCount
-    const gemHex = gameSkin.gemHex ?? TIER_VISUALS[targetSpec.tier].gemHex
+    const gemHex = gameSkin.gemHex
+    const accentHex = gameSkin.accentHex
     const particleStyle = gameSkin.particleStyle
     const seedBase = Math.round(safeAmount * 13 + effectiveMultiplier * 37) + 11
     const continuousShower = targetTierIdx >= 2
@@ -647,7 +1010,10 @@ export function BigWinOverlay({
         }
 
         const flipScale = Math.max(0.18, Math.abs(Math.cos(p.phase)))
-        const alpha = p.y > height * 0.88 ? Math.max(0, 1 - (p.y - height * 0.88) / (height * 0.16)) : 0.94
+        const alpha =
+          p.y > height * 0.88
+            ? Math.max(0, 1 - (p.y - height * 0.88) / (height * 0.16))
+            : 0.94
 
         ctx.save()
         ctx.globalAlpha = alpha
@@ -655,9 +1021,8 @@ export function BigWinOverlay({
         ctx.rotate(p.rot)
 
         if (p.isGem) {
-          const r = p.size * 0.92
+          const r = p.size * 0.95
           if (particleStyle === 'ko-sparks') {
-            // Crimson-orange KO impact burst star
             ctx.beginPath()
             for (let k = 0; k < 8; k += 1) {
               const ang = (k / 8) * Math.PI * 2
@@ -672,7 +1037,6 @@ export function BigWinOverlay({
             ctx.strokeStyle = '#fff3bf'
             ctx.stroke()
           } else if (particleStyle === 'olympus-lightning') {
-            // Electric cyan lightning bolt shard
             ctx.beginPath()
             ctx.moveTo(r * 0.25, -r * 1.15)
             ctx.lineTo(-r * 0.48, r * 0.05)
@@ -687,7 +1051,6 @@ export function BigWinOverlay({
             ctx.strokeStyle = '#e0f2fe'
             ctx.stroke()
           } else if (particleStyle === 'tactical-shards') {
-            // CS2 tactical emerald-cyan chevron/hex shard
             ctx.beginPath()
             for (let k = 0; k < 6; k += 1) {
               const ang = (k / 6) * Math.PI * 2
@@ -697,11 +1060,48 @@ export function BigWinOverlay({
               else ctx.lineTo(px, py)
             }
             ctx.closePath()
-            ctx.fillStyle = i % 8 === 0 ? '#10b981' : '#22d3ee'
+            ctx.fillStyle = i % 8 === 0 ? '#fb7185' : i % 12 === 0 ? '#f59e0b' : '#22d3ee'
             ctx.fill()
             ctx.lineWidth = 1.3
             ctx.strokeStyle = '#ecfeff'
             ctx.stroke()
+          } else if (particleStyle === 'anime-sparkles' || particleStyle === 'studio-spotlight') {
+            // 4-point star sparkle
+            ctx.beginPath()
+            for (let k = 0; k < 8; k += 1) {
+              const ang = (k / 8) * Math.PI * 2
+              const rad = k % 2 === 0 ? r * 1.25 : r * 0.36
+              if (k === 0) ctx.moveTo(Math.cos(ang) * rad, Math.sin(ang) * rad)
+              else ctx.lineTo(Math.cos(ang) * rad, Math.sin(ang) * rad)
+            }
+            ctx.closePath()
+            ctx.fillStyle =
+              particleStyle === 'studio-spotlight'
+                ? i % 8 === 0
+                  ? '#38bdf8'
+                  : i % 12 === 0
+                    ? '#facc15'
+                    : '#e879f9'
+                : i % 8 === 0
+                  ? '#fde047'
+                  : accentHex
+            ctx.fill()
+            ctx.lineWidth = 1.2
+            ctx.strokeStyle = '#ffffff'
+            ctx.stroke()
+          } else if (particleStyle === 'terminal-ticks') {
+            // Crisp green/gold bullish candlestick bar
+            ctx.strokeStyle = '#34d399'
+            ctx.lineWidth = 1.5
+            ctx.beginPath()
+            ctx.moveTo(0, -r * 1.2)
+            ctx.lineTo(0, r * 1.2)
+            ctx.stroke()
+            ctx.fillStyle = i % 8 === 0 ? '#f59e0b' : '#10b981'
+            ctx.fillRect(-r * 0.42, -r * 0.65, r * 0.84, r * 1.3)
+            ctx.strokeStyle = '#ecfdf5'
+            ctx.lineWidth = 1
+            ctx.strokeRect(-r * 0.42, -r * 0.65, r * 0.84, r * 1.3)
           } else {
             ctx.beginPath()
             ctx.moveTo(0, -r)
@@ -714,7 +1114,6 @@ export function BigWinOverlay({
             ctx.lineWidth = 1.4
             ctx.strokeStyle = 'rgba(255,255,255,0.85)'
             ctx.stroke()
-            // Inner specular facet
             ctx.beginPath()
             ctx.moveTo(0, -r * 0.55)
             ctx.lineTo(r * 0.36, 0)
@@ -725,7 +1124,6 @@ export function BigWinOverlay({
             ctx.fill()
           }
         } else if (particleStyle === 'velvet-chips' && i % 2 === 0) {
-          // Emerald velvet & gold casino chip rain
           ctx.scale(flipScale, 1)
           ctx.beginPath()
           ctx.arc(0, 0, p.size * 1.05, 0, Math.PI * 2)
@@ -742,8 +1140,16 @@ export function BigWinOverlay({
           ctx.arc(0, 0, p.size * 0.42, 0, Math.PI * 2)
           ctx.fillStyle = '#047857'
           ctx.fill()
+        } else if (particleStyle === 'arcade-neon' && i % 3 === 0) {
+          ctx.scale(flipScale, 1)
+          ctx.beginPath()
+          ctx.arc(0, 0, p.size * 0.95, 0, Math.PI * 2)
+          ctx.fillStyle = i % 6 === 0 ? '#00e701' : '#22d3ee'
+          ctx.fill()
+          ctx.lineWidth = 1.6
+          ctx.strokeStyle = '#f5d0fe'
+          ctx.stroke()
         } else {
-          // Metallic 3D-foreshortened GC gold coin
           ctx.scale(flipScale, 1)
           ctx.beginPath()
           ctx.arc(0, 0, p.size, 0, Math.PI * 2)
@@ -758,7 +1164,6 @@ export function BigWinOverlay({
           ctx.strokeStyle = '#fff3bf'
           ctx.stroke()
 
-          // Inner embossed rim
           ctx.beginPath()
           ctx.arc(0, 0, p.size * 0.68, 0, Math.PI * 2)
           ctx.lineWidth = 1
@@ -777,14 +1182,27 @@ export function BigWinOverlay({
       window.removeEventListener('resize', resize)
       ctx.clearRect(0, 0, width, height)
     }
-  }, [effectiveMultiplier, gameSkin.gemHex, gameSkin.particleStyle, open, reduced, safeAmount, targetSpec.tier, targetTierIdx, visible])
+  }, [
+    effectiveMode,
+    effectiveMultiplier,
+    gameSkin.accentHex,
+    gameSkin.gemHex,
+    gameSkin.particleStyle,
+    open,
+    reduced,
+    safeAmount,
+    targetSpec.tier,
+    targetTierIdx,
+    visible,
+  ])
 
-  // Instant 1-click / Spacebar skip or Escape dismiss
+  // Keyboard handling ONLY in center-modal mode (ZERO Spacebar/Escape interception in side-ribbon!)
   useEffect(() => {
-    if (!visible) return undefined
+    if (!visible || effectiveMode !== 'center-modal') return undefined
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        dismiss()
+        event.preventDefault()
+        skipOrDismiss()
       } else if (event.key === ' ' || event.code === 'Space') {
         event.preventDefault()
         skipOrDismiss()
@@ -792,7 +1210,7 @@ export function BigWinOverlay({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [dismiss, skipOrDismiss, visible])
+  }, [effectiveMode, skipOrDismiss, visible])
 
   useEffect(() => {
     return () => {
@@ -859,7 +1277,13 @@ export function BigWinOverlay({
       const relicSuffix = milestoneBanner?.relicTitle
         ? ` · Relic Unlocked: ${milestoneBanner.relicTitle}`
         : ''
-      const summary = `${title} · ${targetSpec.label} (${multLabel}) · +${formatCredits(safeAmount)} (Virtual Practice GC)${relicSuffix}`
+      const contextPart = hitContext ? ` · ${hitContext}` : ''
+      const subdetailPart = hitSubdetail ? ` · ${hitSubdetail}` : ''
+
+      const summary =
+        gameSkin.id === 'trading-terminal'
+          ? `GamPo Trading Floor · ${title}${contextPart || ` · ${targetSpec.label}`} (${multLabel}) · +${formatCredits(safeAmount)} (Virtual Practice GC)${subdetailPart}${relicSuffix}`
+          : `${title} · ${targetSpec.label} (${multLabel})${contextPart} · +${formatCredits(safeAmount)} (Virtual Practice GC)${subdetailPart}${relicSuffix}`
 
       if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
         void navigator.clipboard.writeText(summary).catch(() => {})
@@ -872,22 +1296,241 @@ export function BigWinOverlay({
         copyTimerRef.current = null
       }, 1800)
     },
-    [effectiveMultiplier, gameSlug, gameTitle, milestoneBanner?.relicTitle, multiplier, safeAmount, targetSpec.label],
+    [
+      effectiveMultiplier,
+      gameSkin.id,
+      gameSlug,
+      gameTitle,
+      hitContext,
+      hitSubdetail,
+      milestoneBanner?.relicTitle,
+      multiplier,
+      safeAmount,
+      targetSpec.label,
+    ],
   )
+
+  const handleCollectAndContinue = useCallback(
+    (event: React.MouseEvent) => {
+      event.stopPropagation()
+      playSound('cashout')
+      dismiss()
+    },
+    [dismiss],
+  )
+
+  const handleCardBlurCapture = useCallback((event: React.FocusEvent<HTMLDivElement>) => {
+    const nextTarget = event.relatedTarget as Node | null
+    if (!event.currentTarget.contains(nextTarget)) {
+      setIsFocusedWithin(false)
+    }
+  }, [])
+
+  const multBadgeText =
+    multiplier !== undefined && Number.isFinite(multiplier) && multiplier > 0
+      ? `${multiplier.toFixed(2)}×`
+      : `${effectiveMultiplier.toFixed(2)}×`
 
   return (
     <AnimatePresence>
-      {visible && (
+      {visible && effectiveMode === 'side-ribbon' && (
+        <div
+          key={`side-ribbon-wrap-${safeAmount}-${multiplier ?? 0}-${roundKey ?? ''}`}
+          data-bigwin-mode="side-ribbon"
+          className="pointer-events-none fixed right-4 top-20 z-[80] w-[calc(100vw-2rem)] max-w-[340px]"
+        >
+          <motion.div
+            data-win-skin={gameSkin.id}
+            role="status"
+            aria-live="polite"
+            initial={{ opacity: 0, x: reduced ? 0 : 48, scale: reduced ? 1 : 0.96 }}
+            animate={{ opacity: 1, x: 0, scale: 1 }}
+            exit={{ opacity: 0, x: reduced ? 0 : 44, scale: reduced ? 1 : 0.96 }}
+            transition={{ duration: reduced ? 0.08 : 0.24, ease: [0.22, 1, 0.36, 1] }}
+            onMouseEnter={() => setIsHovered(true)}
+            onMouseLeave={() => setIsHovered(false)}
+            onFocusCapture={() => setIsFocusedWithin(true)}
+            onBlurCapture={handleCardBlurCapture}
+            onClick={() => {
+              if (phase === 'rolling') fastForwardToHold()
+            }}
+            className="pointer-events-auto relative overflow-hidden rounded-2xl p-[1.5px] shadow-2xl"
+            style={{
+              background: skinRingGradient,
+              boxShadow: `0 14px 36px ${skinGlowColor}, 0 0 18px ${skinGlowColor}`,
+            }}
+          >
+            <div
+              className="relative overflow-hidden rounded-[15px] px-3 py-2.5 backdrop-blur-xl"
+              style={{ background: skinCardBg }}
+            >
+              {gameSkin.id === 'trading-terminal' && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 opacity-20"
+                  style={{
+                    backgroundImage:
+                      'linear-gradient(to right, rgba(52,211,153,0.3) 1px, transparent 1px), linear-gradient(to bottom, rgba(52,211,153,0.3) 1px, transparent 1px)',
+                    backgroundSize: '18px 18px',
+                  }}
+                />
+              )}
+
+              <div className="relative flex items-center gap-3">
+                {/* Mini Heroine Cameo or Game-Family Emblem */}
+                {resolvedMascotUrl && !mascotLoadFailed ? (
+                  <div
+                    data-testid="bigwin-live2d-cameo"
+                    data-cameo-renderer="css-gpu"
+                    className="relative flex h-[54px] w-[50px] shrink-0 items-end justify-center overflow-hidden rounded-xl border"
+                    style={{
+                      borderColor: `${skinAccentHex}99`,
+                      background: `radial-gradient(ellipse at 50% 25%, ${skinAccentHex}48 0%, rgba(12, 14, 28, 0.94) 76%)`,
+                      boxShadow: `0 0 16px ${skinGlowColor}`,
+                    }}
+                  >
+                    <img
+                      src={resolvedMascotUrl}
+                      alt={`${gameTitle || gameSlug || 'Hero'} mini cameo`}
+                      decoding="async"
+                      onError={() => setMascotLoadFailed(true)}
+                      className="max-h-[50px] max-w-[46px] select-none object-contain object-bottom"
+                    />
+                  </div>
+                ) : (
+                  <div
+                    data-testid="bigwin-sovereign-crest"
+                    aria-hidden="true"
+                    className="grid h-[50px] w-[50px] shrink-0 place-items-center rounded-xl border"
+                    style={{
+                      borderColor: `${skinAccentHex}88`,
+                      background: `radial-gradient(circle at 50% 35%, ${skinAccentHex}42 0%, rgba(10, 14, 26, 0.94) 75%)`,
+                      boxShadow: `0 0 16px ${skinGlowColor}`,
+                    }}
+                  >
+                    <SkinEmblemIcon
+                      skinId={gameSkin.id}
+                      className="h-5 w-5 drop-shadow-[0_0_8px_rgba(255,255,255,0.45)]"
+                    />
+                  </div>
+                )}
+
+                {/* Telemetry & Rolling Payout */}
+                <div className="min-w-0 flex-1 text-left">
+                  <div className="flex items-center justify-between gap-1.5">
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <span
+                        className="truncate rounded-full border px-2 py-0.5 text-[9.5px] font-black uppercase tracking-[0.14em]"
+                        style={{
+                          borderColor: `${skinAccentHex}66`,
+                          background: 'rgba(0, 0, 0, 0.48)',
+                          color: skinAccentHex,
+                        }}
+                      >
+                        {targetSpec.label} · {multBadgeText}
+                      </span>
+                      {isPaused && phase === 'holding' && (
+                        <span
+                          aria-label="Countdown paused"
+                          className="inline-flex items-center gap-0.5 rounded-full bg-white/10 px-1.5 py-0.5 text-[8.5px] font-bold uppercase tracking-wider text-slate-200"
+                        >
+                          <Pause className="h-2.5 w-2.5" />
+                        </span>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        dismiss()
+                      }}
+                      aria-label="Dismiss win ribbon"
+                      className="grid h-6 w-6 shrink-0 place-items-center rounded-lg border border-white/10 bg-black/40 text-slate-300 transition hover:bg-white/15 hover:text-white"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+
+                  <p className="mt-1 truncate text-[10.5px] font-extrabold uppercase tracking-[0.09em] text-slate-200">
+                    {hitContext || gameSkin.showSubtitle || gameTitle || gameSkin.badgeLabel}
+                  </p>
+
+                  {hitSubdetail && (
+                    <p className="truncate text-[10px] font-medium text-slate-300/85 tabular-nums">
+                      {hitSubdetail}
+                    </p>
+                  )}
+
+                  <div className="mt-1 flex items-center justify-between gap-2">
+                    <p
+                      className="bg-clip-text text-xl font-black leading-none text-transparent tabular-nums"
+                      style={{ backgroundImage: visual.titleGradient }}
+                    >
+                      +{formatCredits(displayAmount)}
+                    </p>
+
+                    <div className="flex items-center gap-1">
+                      {milestoneBanner && (
+                        <button
+                          type="button"
+                          onClick={handleOpenBonusChest}
+                          className="inline-flex items-center gap-1 rounded-lg border border-amber-300/50 bg-amber-400/20 px-2 py-1 text-[10px] font-black uppercase tracking-wider text-amber-200 transition hover:bg-amber-400/30"
+                        >
+                          <Gift className="h-3 w-3" />
+                          <span>Chest</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={handleCopyHitCard}
+                        aria-label={gameSkin.copyLabel ?? 'Copy hit card'}
+                        className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/10 px-2 py-1 text-[10px] font-bold text-slate-100 transition hover:border-white/35 hover:bg-white/20"
+                      >
+                        {copied ? (
+                          <>
+                            <Check className="h-3 w-3 text-[#00e701]" />
+                            <span className="text-[#00e701]">Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3 w-3" />
+                            <span>Copy</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Post-rollup slim countdown bar (drains ONLY during hold, pauses on hover/focus) */}
+              <span
+                ref={holdBarRef}
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] origin-left will-change-transform"
+                style={{
+                  background: skinBarGradient,
+                  transform: 'scaleX(1)',
+                }}
+              />
+            </div>
+          </motion.div>
+        </div>
+      )}
+
+      {visible && effectiveMode === 'center-modal' && (
         <motion.div
-          key={`cinema-win-backdrop-${safeAmount}-${multiplier ?? 0}`}
+          key={`cinema-win-backdrop-${safeAmount}-${multiplier ?? 0}-${roundKey ?? ''}`}
+          data-bigwin-mode="center-modal"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: reduced ? 0.08 : 0.22 }}
           onClick={skipOrDismiss}
-          className="fixed inset-0 z-[85] flex items-center justify-center bg-black/55 p-4 backdrop-blur-[3px]"
+          className="fixed inset-0 z-[85] flex items-center justify-center bg-black/58 p-4 backdrop-blur-[3px]"
         >
-          {/* Deterministic HTML5 Canvas Coin & Gem Fountain */}
+          {/* Deterministic HTML5 Canvas Celebration Fountain */}
           {!reduced && (
             <canvas
               ref={canvasRef}
@@ -899,7 +1542,7 @@ export function BigWinOverlay({
           {/* Rotating Radial Sunbeams behind modal */}
           <div
             aria-hidden="true"
-            className="gampo-sunbeam-spin pointer-events-none absolute z-[1] h-[440px] w-[440px] rounded-full opacity-45 blur-[1px]"
+            className="gampo-sunbeam-spin pointer-events-none absolute z-[1] h-[460px] w-[460px] rounded-full opacity-45 blur-[1px]"
             style={{
               background: `repeating-conic-gradient(from 0deg, ${skinSunbeamHex}42 0deg 14deg, transparent 14deg 30deg)`,
               maskImage: 'radial-gradient(circle, rgba(0,0,0,0.92) 15%, transparent 70%)',
@@ -935,26 +1578,76 @@ export function BigWinOverlay({
           )}
 
           <motion.div
-            key={`win-card-${safeAmount}-${multiplier ?? 0}`}
+            key={`win-card-${safeAmount}-${multiplier ?? 0}-${roundKey ?? ''}`}
             data-win-skin={gameSkin.id}
+            data-bigwin-mode="center-modal"
             role="status"
             aria-live="polite"
             initial={{ opacity: 0, y: reduced ? 0 : 18, scale: reduced ? 1 : 0.86 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: reduced ? 0 : -12, scale: reduced ? 1 : 0.94 }}
             transition={{ duration: reduced ? 0.08 : 0.28, ease: [0.22, 1, 0.36, 1] }}
-            onClick={skipOrDismiss}
-            className="relative z-10 w-full max-w-[440px] cursor-pointer select-none rounded-3xl p-[2px]"
+            onClick={(event) => {
+              event.stopPropagation()
+              skipOrDismiss()
+            }}
+            onMouseEnter={() => setIsHovered(true)}
+            onMouseLeave={() => setIsHovered(false)}
+            onFocusCapture={() => setIsFocusedWithin(true)}
+            onBlurCapture={handleCardBlurCapture}
+            className="relative z-10 w-full max-w-[460px] cursor-pointer select-none rounded-3xl p-[2px]"
             style={{
               background: skinRingGradient,
               boxShadow: `0 22px 64px ${skinGlowColor}, 0 0 32px ${skinGlowColor}`,
             }}
           >
             <div
-              className="relative flex flex-col items-center overflow-hidden rounded-[22px] px-6 pb-5 pt-6 text-center backdrop-blur-xl"
+              className="relative flex flex-col items-center overflow-hidden rounded-[22px] px-6 pb-5 pt-5 text-center backdrop-blur-xl"
               style={{ background: skinCardBg }}
             >
               {/* Theme-Specific Skin Accents inside Victory Card */}
+              {gameSkin.id === 'game-show-studio' && (
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 460 280"
+                  preserveAspectRatio="none"
+                  className="pointer-events-none absolute inset-0 h-full w-full opacity-45"
+                >
+                  <polygon points="0,0 130,0 240,280 50,280" fill="url(#studio-beam-l)" />
+                  <polygon points="460,0 330,0 220,280 410,280" fill="url(#studio-beam-r)" />
+                  <defs>
+                    <linearGradient id="studio-beam-l" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.45" />
+                      <stop offset="100%" stopColor="#38bdf8" stopOpacity="0" />
+                    </linearGradient>
+                    <linearGradient id="studio-beam-r" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#e879f9" stopOpacity="0.45" />
+                      <stop offset="100%" stopColor="#facc15" stopOpacity="0" />
+                    </linearGradient>
+                  </defs>
+                </svg>
+              )}
+              {gameSkin.id === 'trading-terminal' && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 opacity-25"
+                  style={{
+                    backgroundImage:
+                      'linear-gradient(to right, rgba(52,211,153,0.28) 1px, transparent 1px), linear-gradient(to bottom, rgba(52,211,153,0.28) 1px, transparent 1px)',
+                    backgroundSize: '22px 22px',
+                  }}
+                />
+              )}
+              {gameSkin.id === 'anime-slot' && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-2 rounded-2xl border opacity-45"
+                  style={{
+                    borderColor: `${skinAccentHex}66`,
+                    boxShadow: `inset 0 0 28px ${skinGlowColor}`,
+                  }}
+                />
+              )}
               {gameSkin.id === 'arena-ko' && (
                 <div
                   aria-hidden="true"
@@ -997,18 +1690,29 @@ export function BigWinOverlay({
               )}
               {gameSkin.id === 'cs2-tactical' && (
                 <div aria-hidden="true" className="pointer-events-none absolute inset-2.5">
-                  <span className="absolute left-0 top-0 h-4 w-4 border-l-2 border-t-2 border-emerald-400/80" />
-                  <span className="absolute right-0 top-0 h-4 w-4 border-r-2 border-t-2 border-cyan-400/80" />
-                  <span className="absolute bottom-0 left-0 h-4 w-4 border-b-2 border-l-2 border-cyan-400/80" />
-                  <span className="absolute bottom-0 right-0 h-4 w-4 border-b-2 border-r-2 border-emerald-400/80" />
+                  <span className="absolute left-0 top-0 h-4 w-4 border-l-2 border-t-2 border-rose-400/85" />
+                  <span className="absolute right-0 top-0 h-4 w-4 border-r-2 border-t-2 border-cyan-400/85" />
+                  <span className="absolute bottom-0 left-0 h-4 w-4 border-b-2 border-l-2 border-amber-400/85" />
+                  <span className="absolute bottom-0 right-0 h-4 w-4 border-b-2 border-r-2 border-rose-400/85" />
                 </div>
               )}
               {gameSkin.id === 'velvet-table' && (
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-2 rounded-2xl border border-emerald-300/25 shadow-[inset_0_0_24px_rgba(16,185,129,0.22)]"
+                  className="pointer-events-none absolute inset-2 rounded-2xl border border-emerald-300/30 shadow-[inset_0_0_26px_rgba(16,185,129,0.24)]"
                 />
               )}
+              {gameSkin.id === 'arcade-original' && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 opacity-20"
+                  style={{
+                    backgroundImage:
+                      'radial-gradient(circle at 18% 14%, rgba(34, 211, 238, 0.7) 0%, transparent 32%), radial-gradient(circle at 82% 16%, rgba(168, 85, 247, 0.65) 0%, transparent 34%)',
+                  }}
+                />
+              )}
+
               {/* Close button */}
               <button
                 type="button"
@@ -1017,25 +1721,53 @@ export function BigWinOverlay({
                   dismiss()
                 }}
                 aria-label="Dismiss win banner"
-                className="absolute right-3 top-3 grid h-8 w-8 place-items-center rounded-xl border border-white/10 bg-black/35 text-slate-300 transition hover:bg-white/15 hover:text-white"
+                className="absolute right-3 top-3 z-20 grid h-8 w-8 place-items-center rounded-xl border border-white/10 bg-black/40 text-slate-300 transition hover:bg-white/15 hover:text-white"
               >
                 <X className="h-4 w-4" />
               </button>
 
-              {/* Spotlighted Victory Stage: Zero-WebGL GPU-Accelerated Hero Celebration Cameo (or GamPo Sovereign Crown Crest) + 3D Spinning Tier Medallion */}
-              <div className="relative mb-3 flex items-center justify-center gap-4">
+              {/* Top Skin Header Pill (ON AIR / EXECUTION RECEIPT / VIP SALON / etc.) */}
+              {gameSkin.headerPill && (
+                <div className="relative z-10 mb-3 flex flex-wrap items-center justify-center gap-1.5">
+                  <span
+                    className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[9.5px] font-black uppercase tracking-[0.18em]"
+                    style={{
+                      borderColor:
+                        gameSkin.id === 'game-show-studio'
+                          ? 'rgba(244, 63, 94, 0.6)'
+                          : `${skinAccentHex}66`,
+                      background:
+                        gameSkin.id === 'game-show-studio'
+                          ? 'rgba(244, 63, 94, 0.18)'
+                          : 'rgba(0, 0, 0, 0.45)',
+                      color:
+                        gameSkin.id === 'game-show-studio' ? '#fda4af' : skinAccentHex,
+                    }}
+                  >
+                    {gameSkin.id === 'game-show-studio' && (
+                      <span className="h-1.5 w-1.5 rounded-full bg-rose-400 shadow-[0_0_8px_#fb7185]" />
+                    )}
+                    {gameSkin.id === 'trading-terminal' && (
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
+                    )}
+                    {gameSkin.headerPill}
+                  </span>
+                </div>
+              )}
+
+              {/* Spotlighted Victory Stage: Heroine Celebration Cameo (or Themed Family Crest) + 3D Spinning Tier Medallion */}
+              <div className="relative z-10 mb-3 flex items-center justify-center gap-4">
                 {resolvedMascotUrl && !mascotLoadFailed ? (
                   <div
                     data-testid="bigwin-live2d-cameo"
                     data-cameo-renderer="css-gpu"
-                    className="relative flex h-[96px] w-[86px] shrink-0 items-end justify-center overflow-hidden rounded-2xl border shadow-2xl"
+                    className="relative flex h-[98px] w-[88px] shrink-0 items-end justify-center overflow-hidden rounded-2xl border shadow-2xl"
                     style={{
-                      borderColor: `${activeSpec.accentHex}99`,
-                      background: `radial-gradient(ellipse at 50% 22%, ${activeSpec.accentHex}52 0%, rgba(16, 18, 34, 0.92) 72%)`,
-                      boxShadow: `0 0 30px ${visual.glowColor}, inset 0 1px 0 rgba(255,255,255,0.34)`,
+                      borderColor: `${skinAccentHex}99`,
+                      background: `radial-gradient(ellipse at 50% 22%, ${skinAccentHex}52 0%, rgba(16, 18, 34, 0.92) 72%)`,
+                      boxShadow: `0 0 30px ${skinGlowColor}, inset 0 1px 0 rgba(255,255,255,0.34)`,
                     }}
                   >
-                    {/* Golden Rotating Spotlight Rays behind Hero */}
                     <div
                       aria-hidden="true"
                       className={
@@ -1044,23 +1776,23 @@ export function BigWinOverlay({
                           : 'gampo-sunbeam-spin pointer-events-none absolute -inset-6 opacity-60'
                       }
                       style={{
-                        background: `repeating-conic-gradient(from 0deg, rgba(255, 212, 59, 0.36) 0deg 15deg, transparent 15deg 34deg)`,
+                        background:
+                          'repeating-conic-gradient(from 0deg, rgba(255, 212, 59, 0.36) 0deg 15deg, transparent 15deg 34deg)',
                         maskImage: 'radial-gradient(circle, rgba(0,0,0,0.95) 18%, transparent 72%)',
-                        WebkitMaskImage: 'radial-gradient(circle, rgba(0,0,0,0.95) 18%, transparent 72%)',
+                        WebkitMaskImage:
+                          'radial-gradient(circle, rgba(0,0,0,0.95) 18%, transparent 72%)',
                       }}
                     />
 
-                    {/* Vertical Golden Spotlight Cone */}
                     <div
                       aria-hidden="true"
                       className="pointer-events-none absolute inset-x-1 top-0 h-full opacity-55"
                       style={{
-                        background: `linear-gradient(180deg, rgba(255, 243, 191, 0.44) 0%, ${activeSpec.accentHex}24 58%, transparent 96%)`,
+                        background: `linear-gradient(180deg, rgba(255, 243, 191, 0.44) 0%, ${skinAccentHex}24 58%, transparent 96%)`,
                         clipPath: 'polygon(30% 0%, 70% 0%, 96% 100%, 4% 100%)',
                       }}
                     />
 
-                    {/* Layered Concentric CSS Aura Rings */}
                     <motion.div
                       aria-hidden="true"
                       animate={
@@ -1075,39 +1807,19 @@ export function BigWinOverlay({
                       }
                       className="pointer-events-none absolute left-1/2 top-1/2 h-[68px] w-[68px] -translate-x-1/2 -translate-y-1/2 rounded-full border"
                       style={{
-                        borderColor: `${activeSpec.accentHex}aa`,
-                        boxShadow: `0 0 18px ${activeSpec.accentHex}80`,
-                      }}
-                    />
-                    <motion.div
-                      aria-hidden="true"
-                      animate={
-                        reduced
-                          ? undefined
-                          : { scale: [1.04, 0.9, 1.04], opacity: [0.75, 0.35, 0.75] }
-                      }
-                      transition={
-                        reduced
-                          ? undefined
-                          : { duration: 1.5, repeat: Infinity, ease: 'easeInOut' }
-                      }
-                      className="pointer-events-none absolute left-1/2 top-1/2 h-[50px] w-[50px] -translate-x-1/2 -translate-y-1/2 rounded-full border"
-                      style={{
-                        borderColor: 'rgba(255, 243, 191, 0.75)',
-                        boxShadow: '0 0 14px rgba(255, 212, 59, 0.55)',
+                        borderColor: `${skinAccentHex}aa`,
+                        boxShadow: `0 0 18px ${skinAccentHex}80`,
                       }}
                     />
 
-                    {/* Glowing Stage Floor Disc */}
                     <div
                       aria-hidden="true"
                       className="pointer-events-none absolute bottom-1 h-2.5 w-[74%] rounded-full blur-[2px]"
                       style={{
-                        background: `radial-gradient(ellipse at center, rgba(255, 243, 191, 0.9) 0%, ${activeSpec.accentHex}88 55%, transparent 100%)`,
+                        background: `radial-gradient(ellipse at center, rgba(255, 243, 191, 0.9) 0%, ${skinAccentHex}88 55%, transparent 100%)`,
                       }}
                     />
 
-                    {/* Spring Hop-Bounce GPU-Accelerated Hero Cameo Image */}
                     <motion.img
                       src={resolvedMascotUrl}
                       alt={`${gameTitle || gameSlug || 'Hero'} victory cameo`}
@@ -1134,13 +1846,12 @@ export function BigWinOverlay({
                               rotate: { duration: 0.92, repeat: Infinity, ease: [0.22, 1, 0.36, 1] },
                             }
                       }
-                      className="relative z-10 max-h-[88px] max-w-[78px] select-none object-contain object-bottom will-change-transform"
+                      className="relative z-10 max-h-[90px] max-w-[80px] select-none object-contain object-bottom will-change-transform"
                       style={{
-                        filter: `drop-shadow(0 0 12px rgba(255, 212, 59, 0.85)) drop-shadow(0 0 6px ${activeSpec.accentHex})`,
+                        filter: `drop-shadow(0 0 12px rgba(255, 212, 59, 0.85)) drop-shadow(0 0 6px ${skinAccentHex})`,
                       }}
                     />
 
-                    {/* Deterministic Floating Celebration Sparkle Dots (ZERO Math.random()) */}
                     <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
                       {CAMEO_SPARKLES.map((sparkle, idx) => (
                         <span
@@ -1151,10 +1862,10 @@ export function BigWinOverlay({
                             bottom: sparkle.bottom,
                             width: `${sparkle.sizePx}px`,
                             height: `${sparkle.sizePx}px`,
-                            backgroundColor: sparkle.isGold ? '#fff3bf' : activeSpec.accentHex,
+                            backgroundColor: sparkle.isGold ? '#fff3bf' : skinAccentHex,
                             boxShadow: sparkle.isGold
                               ? '0 0 6px #ffd43b, 0 0 2px #ffffff'
-                              : `0 0 6px ${activeSpec.accentHex}`,
+                              : `0 0 6px ${skinAccentHex}`,
                             opacity: reduced ? 0.72 : undefined,
                             animation: reduced
                               ? undefined
@@ -1168,32 +1879,47 @@ export function BigWinOverlay({
                   <div
                     data-testid="bigwin-sovereign-crest"
                     aria-hidden="true"
-                    className="relative grid h-[80px] w-[80px] shrink-0 place-items-center rounded-2xl border shadow-2xl"
+                    className="relative grid h-[82px] w-[82px] shrink-0 place-items-center rounded-2xl border shadow-2xl"
                     style={{
-                      borderColor: `${activeSpec.accentHex}88`,
-                      background: `radial-gradient(circle at 50% 35%, ${activeSpec.accentHex}48 0%, rgba(12, 16, 30, 0.92) 74%)`,
-                      boxShadow: `0 0 26px ${visual.glowColor}, inset 0 1px 0 rgba(255, 255, 255, 0.32)`,
+                      borderColor: `${skinAccentHex}88`,
+                      background: `radial-gradient(circle at 50% 35%, ${skinAccentHex}48 0%, rgba(12, 16, 30, 0.92) 74%)`,
+                      boxShadow: `0 0 26px ${skinGlowColor}, inset 0 1px 0 rgba(255, 255, 255, 0.32)`,
                     }}
                   >
                     <div
-                      className={reduced ? 'absolute inset-1.5 rounded-full border border-dashed' : 'gampo-sunbeam-spin absolute inset-1.5 rounded-full border border-dashed'}
-                      style={{ borderColor: `${activeSpec.accentHex}99` }}
+                      className={
+                        reduced
+                          ? 'absolute inset-1.5 rounded-full border border-dashed'
+                          : 'gampo-sunbeam-spin absolute inset-1.5 rounded-full border border-dashed'
+                      }
+                      style={{ borderColor: `${skinAccentHex}99` }}
                     />
                     <div
                       className="relative grid h-12 w-12 place-items-center rounded-full border"
                       style={{
                         borderColor: '#fff3bf',
-                        background: `radial-gradient(circle at 30% 25%, #fff9db 0%, ${activeSpec.accentHex} 55%, #1e1b2e 100%)`,
-                        boxShadow: `0 0 18px ${visual.glowColor}`,
+                        background: `radial-gradient(circle at 30% 25%, #fff9db 0%, ${skinAccentHex} 55%, #1e1b2e 100%)`,
+                        boxShadow: `0 0 18px ${skinGlowColor}`,
                       }}
                     >
-                      <Crown className="h-6 w-6 text-slate-950 drop-shadow-[0_1px_4px_rgba(255,255,255,0.65)]" />
+                      <SkinEmblemIcon
+                        skinId={gameSkin.id}
+                        className="h-6 w-6 text-slate-950 drop-shadow-[0_1px_4px_rgba(255,255,255,0.65)]"
+                      />
                     </div>
                     <span
                       className="absolute bottom-1 rounded-full bg-black/75 px-1.5 py-[1px] text-[7.5px] font-black uppercase tracking-[0.16em]"
                       style={{ color: '#fff3bf' }}
                     >
-                      SOVEREIGN
+                      {gameSkin.id === 'trading-terminal'
+                        ? 'VERIFIED'
+                        : gameSkin.id === 'game-show-studio'
+                          ? 'STUDIO'
+                          : gameSkin.id === 'cs2-tactical'
+                            ? 'COVERT'
+                            : gameSkin.id === 'arcade-original'
+                              ? 'ARCADE'
+                              : 'VIP'}
                     </span>
                   </div>
                 )}
@@ -1219,22 +1945,22 @@ export function BigWinOverlay({
                 </div>
               </div>
 
-              {/* Game Title + Sublabel + Multiplier */}
-              <div className="flex flex-wrap items-center justify-center gap-2">
+              {/* Game Title + Skin Badge + Multiplier */}
+              <div className="relative z-10 flex flex-wrap items-center justify-center gap-2">
                 {gameTitle && (
-                  <span className="rounded-full border border-white/15 bg-black/40 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-200">
+                  <span className="rounded-full border border-white/15 bg-black/45 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-200">
                     {gameTitle}
                   </span>
                 )}
                 <span
-                  className="rounded-full border px-2.5 py-0.5 text-[10px] font-black uppercase tracking-[0.18em]"
+                  className="rounded-full border px-2.5 py-0.5 text-[10px] font-black uppercase tracking-[0.16em]"
                   style={{
                     borderColor: `${skinAccentHex}66`,
-                    background: visual.badgeBg,
+                    background: 'rgba(0, 0, 0, 0.42)',
                     color: skinAccentHex,
                   }}
                 >
-                  {gameSkin.badgeLabel ?? visual.sublabel}
+                  {gameSkin.showSubtitle ?? gameSkin.badgeLabel}
                 </span>
                 {multiplier !== undefined && Number.isFinite(multiplier) && multiplier > 0 && (
                   <span className="rounded-full border border-amber-300/45 bg-amber-400/15 px-2.5 py-0.5 text-xs font-black text-amber-200 tabular-nums">
@@ -1245,7 +1971,7 @@ export function BigWinOverlay({
 
               {/* Tier Headline */}
               <h2
-                className="mt-1.5 bg-clip-text text-4xl font-black tracking-tight text-transparent sm:text-5xl"
+                className="relative z-10 mt-1.5 bg-clip-text text-4xl font-black tracking-tight text-transparent sm:text-5xl"
                 style={{
                   backgroundImage: visual.titleGradient,
                   filter: `drop-shadow(0 4px 14px ${visual.glowColor})`,
@@ -1254,8 +1980,33 @@ export function BigWinOverlay({
                 {activeSpec.label}
               </h2>
 
+              {/* Contextual Hit Telemetry Strip (Trading PnL Receipt or Game Hit Context) */}
+              {(hitContext || hitSubdetail) && (
+                <div
+                  className={`relative z-10 mt-2.5 w-full rounded-xl border px-3.5 py-2 ${
+                    gameSkin.id === 'trading-terminal'
+                      ? 'border-emerald-400/35 bg-slate-950/85 font-mono text-left'
+                      : 'border-white/12 bg-black/38 text-center'
+                  }`}
+                >
+                  {hitContext && (
+                    <p
+                      className="text-[11px] font-black uppercase tracking-[0.12em]"
+                      style={{ color: skinAccentHex }}
+                    >
+                      {hitContext}
+                    </p>
+                  )}
+                  {hitSubdetail && (
+                    <p className="mt-0.5 text-[11px] font-semibold text-slate-200/90 tabular-nums">
+                      {hitSubdetail}
+                    </p>
+                  )}
+                </div>
+              )}
+
               {/* Smooth Rolling GC Odometer */}
-              <div className="mt-3 w-full rounded-2xl border border-white/15 bg-black/50 px-5 py-2.5 shadow-inner">
+              <div className="relative z-10 mt-3 w-full rounded-2xl border border-white/15 bg-black/52 px-5 py-2.5 shadow-inner">
                 <p
                   className="bg-clip-text text-3xl font-black leading-none text-transparent tabular-nums sm:text-4xl"
                   style={{ backgroundImage: visual.titleGradient }}
@@ -1270,10 +2021,11 @@ export function BigWinOverlay({
               {/* Custom Milestone Reward Banner for MEGA / SUPER / EPIC */}
               {milestoneBanner && (
                 <div
-                  className="mt-3 w-full rounded-2xl border px-3.5 py-2.5 text-left shadow-lg"
+                  className="relative z-10 mt-3 w-full rounded-2xl border px-3.5 py-2.5 text-left shadow-lg"
                   style={{
                     borderColor: `${targetSpec.accentHex}66`,
-                    background: 'linear-gradient(135deg, rgba(15, 23, 42, 0.88) 0%, rgba(30, 27, 46, 0.84) 100%)',
+                    background:
+                      'linear-gradient(135deg, rgba(15, 23, 42, 0.90) 0%, rgba(30, 27, 46, 0.86) 100%)',
                   }}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -1325,12 +2077,12 @@ export function BigWinOverlay({
                 </div>
               )}
 
-              {/* Actions: Copy Hit Card + Skip/Dismiss hint */}
-              <div className="mt-3.5 flex w-full items-center justify-between gap-2">
+              {/* Actions: Copy Hit Card / Copy PnL Card + Collect & Continue (for 25x+ / Mega+) or Skip/Hold status */}
+              <div className="relative z-10 mt-3.5 flex w-full flex-wrap items-center justify-between gap-2">
                 <button
                   type="button"
                   onClick={handleCopyHitCard}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/8 px-3 py-1.5 text-[11px] font-bold text-slate-100 transition hover:border-white/35 hover:bg-white/15"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-[11px] font-bold text-slate-100 transition hover:border-white/35 hover:bg-white/18"
                 >
                   {copied ? (
                     <>
@@ -1340,24 +2092,52 @@ export function BigWinOverlay({
                   ) : (
                     <>
                       <Copy className="h-3.5 w-3.5" />
-                      <span>Copy Hit Card</span>
+                      <span>{gameSkin.copyLabel ?? 'Copy Hit Card'}</span>
                     </>
                   )}
                 </button>
 
-                <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-300/80">
-                  Click or Space to {skipped ? 'close' : 'skip'}
-                </span>
+                {timing.requiresCollectCta ? (
+                  <button
+                    type="button"
+                    onClick={handleCollectAndContinue}
+                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-emerald-300/60 bg-gradient-to-r from-[#00c74d] to-[#00e701] px-4 py-2 text-xs font-black uppercase tracking-[0.12em] text-slate-950 shadow-[0_0_20px_rgba(0,231,1,0.35)] transition hover:brightness-110 active:scale-[0.98]"
+                  >
+                    <Check className="h-3.5 w-3.5 stroke-[3]" />
+                    <span>Collect &amp; Continue</span>
+                  </button>
+                ) : (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-300/85">
+                    {phase === 'rolling' ? (
+                      'Click or Space to skip'
+                    ) : isPaused ? (
+                      <>
+                        <Pause className="h-3 w-3 text-amber-300" />
+                        <span className="text-amber-200">Hold Paused</span>
+                      </>
+                    ) : (
+                      'Click or Space to continue'
+                    )}
+                  </span>
+                )}
               </div>
 
-              {/* Auto-dismiss countdown hairline */}
-              <motion.span
+              {timing.requiresCollectCta && isPaused && phase === 'holding' && (
+                <p className="relative z-10 mt-1.5 inline-flex items-center gap-1 text-[9.5px] font-bold uppercase tracking-[0.14em] text-amber-200/90">
+                  <Pause className="h-2.5 w-2.5" />
+                  <span>Auto-close paused while hovering</span>
+                </p>
+              )}
+
+              {/* Post-rollup countdown hairline (stays full while rolling, drains smoothly during hold, pauses on hover/focus) */}
+              <span
+                ref={holdBarRef}
                 aria-hidden="true"
-                initial={{ scaleX: 1 }}
-                animate={{ scaleX: 0 }}
-                transition={{ duration: Math.max(0.25, durationMs / 1000), ease: 'linear' }}
-                className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] origin-left"
-                style={{ background: visual.barGradient }}
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] origin-left will-change-transform"
+                style={{
+                  background: skinBarGradient,
+                  transform: 'scaleX(1)',
+                }}
               />
             </div>
           </motion.div>

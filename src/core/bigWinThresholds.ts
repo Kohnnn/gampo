@@ -1,5 +1,29 @@
 export type WinCelebrationTier = 'nice' | 'big' | 'mega' | 'super' | 'epic'
 
+export type BigWinPresentationMode = 'auto' | 'side-ribbon' | 'center-modal'
+export type ResolvedBigWinPresentationMode = 'side-ribbon' | 'center-modal'
+
+export interface BigWinTimingConfig {
+  rampDurationMs: number
+  holdDurationMs: number
+  totalDurationMs: number
+  requiresCollectCta: boolean
+}
+
+export const SIDE_RIBBON_RAMP_MS = 700
+export const SIDE_RIBBON_HOLD_MS = 3800
+export const CENTER_STANDARD_HOLD_MS = 4200
+export const CENTER_MAJOR_HOLD_MS = 8500
+export const MAJOR_HOLD_MIN_MULTIPLIER = 25
+
+export const CENTER_RAMP_MS_BY_TIER: Record<WinCelebrationTier, number> = {
+  nice: 1100,
+  big: 1600,
+  mega: 2200,
+  super: 2700,
+  epic: 3200,
+}
+
 export interface WinTierSpec {
   tier: WinCelebrationTier
   label: string
@@ -108,4 +132,64 @@ export function classifyWinTier(multiplier: number): WinTierSpec | null {
     }
   }
   return matched
+}
+
+export function resolveBigWinPresentationMode(
+  presentationMode?: BigWinPresentationMode,
+  isMidGame?: boolean,
+): ResolvedBigWinPresentationMode {
+  if (presentationMode === 'side-ribbon') return 'side-ribbon'
+  if (presentationMode !== 'center-modal' && Boolean(isMidGame)) return 'side-ribbon'
+  return 'center-modal'
+}
+
+export function isMajorCelebrationHit(
+  tier: WinCelebrationTier,
+  multiplier?: number,
+): boolean {
+  if (tier === 'mega' || tier === 'super' || tier === 'epic') return true
+  return (
+    multiplier !== undefined &&
+    Number.isFinite(multiplier) &&
+    multiplier >= MAJOR_HOLD_MIN_MULTIPLIER
+  )
+}
+
+export function getBigWinTiming(params: {
+  tier: WinCelebrationTier
+  multiplier?: number
+  mode: ResolvedBigWinPresentationMode
+  turbo?: boolean
+  reducedMotion?: boolean
+  autoDismissMs?: number
+}): BigWinTimingConfig {
+  const { tier, multiplier, mode, turbo = false, reducedMotion = false, autoDismissMs } = params
+  const major = isMajorCelebrationHit(tier, multiplier)
+
+  const baseRampMs =
+    mode === 'side-ribbon' ? SIDE_RIBBON_RAMP_MS : CENTER_RAMP_MS_BY_TIER[tier]
+  const rampDurationMs = reducedMotion
+    ? 0
+    : turbo
+      ? Math.round(baseRampMs / 2)
+      : baseRampMs
+
+  const defaultHoldMs =
+    mode === 'side-ribbon'
+      ? SIDE_RIBBON_HOLD_MS
+      : major
+        ? CENTER_MAJOR_HOLD_MS
+        : CENTER_STANDARD_HOLD_MS
+
+  const holdDurationMs =
+    autoDismissMs !== undefined && Number.isFinite(autoDismissMs) && autoDismissMs > 0
+      ? Math.max(250, Math.round(autoDismissMs))
+      : defaultHoldMs
+
+  return {
+    rampDurationMs,
+    holdDurationMs,
+    totalDurationMs: rampDurationMs + holdDurationMs,
+    requiresCollectCta: mode === 'center-modal' && major,
+  }
 }

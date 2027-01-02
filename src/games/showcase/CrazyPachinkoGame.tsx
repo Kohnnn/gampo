@@ -792,7 +792,12 @@ export function CrazyPachinkoGame() {
   )
   const [dropHistory, setDropHistory] = useState<DropHistoryItem[]>([])
   const [results, setResults] = useState<BetResult[]>([])
-  const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
+  const [bigWin, setBigWin] = useState<{
+    amount: number
+    multiplier: number
+    hitContext?: string
+    hitSubdetail?: string
+  } | null>(null)
 
   // Refs for 60fps Canvas Physics Engine
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -1033,7 +1038,15 @@ export function CrazyPachinkoGame() {
 
       if (effectiveMult >= 5 || rawMult >= 35 || ctx.doublesHit > 0) {
         playSound('bigwin')
-        setBigWin({ amount: returnGc, multiplier: Math.max(effectiveMult, rawMult) })
+        setBigWin({
+          amount: returnGc,
+          multiplier: Math.max(effectiveMult, rawMult),
+          hitContext: `${rawMult.toLocaleString('en-US')}× PACHINKO BUCKET #${bucketIdx + 1}`,
+          hitSubdetail:
+            ctx.doublesHit > 0
+              ? `${ctx.doublesHit}× DOUBLE Cascade · Slot Boost ${ctx.slotBoost}×`
+              : `Slot Boost ${ctx.slotBoost}× · Effective ${effectiveMult.toFixed(2)}× Return`,
+        })
         setHostMood('bigwin')
         setHostCallout(`PACHINKO JACKPOT! ${rawMult.toLocaleString()}× → ${formatCompactGc(returnGc)}!`)
         confetti({ particleCount: 115, spread: 85, origin: { y: 0.52 } })
@@ -2480,6 +2493,9 @@ export function CrazyPachinkoGame() {
         multiplier={bigWin?.multiplier}
         gameSlug="crazy-pachinko"
         gameTitle="Crazy Pachinko Live"
+        isMidGame={false}
+        hitContext={bigWin?.hitContext}
+        hitSubdetail={bigWin?.hitSubdetail}
         onClose={() => setBigWin(null)}
       />
     </GameWorkspace>

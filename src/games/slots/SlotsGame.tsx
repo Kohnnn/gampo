@@ -539,7 +539,13 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
   const [bonusHuntOpen, setBonusHuntOpen] = useState(false)
   const [fairnessOpen, setFairnessOpen] = useState(false)
   const [isFullscreen, setIsFullscreen] = useState(false)
-  const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
+  const [bigWin, setBigWin] = useState<{
+    amount: number
+    multiplier: number
+    hitContext?: string
+    hitSubdetail?: string
+    isBonusFinale?: boolean
+  } | null>(null)
   const [bonusBanner, setBonusBanner] = useState<BonusBanner | null>(null)
   const [preBonusOffer, setPreBonusOffer] = useState<PreBonusOffer | null>(null)
   const [lastEvaluation, setLastEvaluation] = useState<SlotEvaluation | null>(null)
@@ -803,12 +809,29 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     }
     // Zero modal stacking: >= 15x uses PixiSlotCabinet's extended 4-tier Beat 4 celebration; 10x-14.99x uses BigWinOverlay
     if (betStake > 0 && payout >= betStake * 10 && payout < betStake * 15) {
-      setBigWin({ amount: payout, multiplier: payout / betStake })
+      const hitMult = payout / betStake
+      setBigWin({
+        amount: payout,
+        multiplier: hitMult,
+        hitContext: `${template.mechanicShortBadge} · ${hitMult.toFixed(1)}×`,
+        hitSubdetail: freeSpin
+          ? `Free Spins · ${result.waysToWin.toLocaleString('en-US')} Ways · ${formatMultiplier(result.effectiveMultiplier)}`
+          : `${template.uniqueTwistBadge} · ${result.waysToWin.toLocaleString('en-US')} Ways`,
+        isBonusFinale: false,
+      })
       playSound('bigwin')
     } else if (betStake > 0 && payout >= betStake * 15) {
       playSound('bigwin')
     }
-  }, [storeLocalReplay, template.id, template.title, templateId, workspaceGame])
+  }, [
+    storeLocalReplay,
+    template.id,
+    template.mechanicShortBadge,
+    template.title,
+    template.uniqueTwistBadge,
+    templateId,
+    workspaceGame,
+  ])
 
   const queue = useCallback((action: () => void) => {
     if (timerRef.current) clearTimeout(timerRef.current)
@@ -819,7 +842,6 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
   const startFreeSpin = useCallback(() => {
     const pending = pendingRef.current
     if (!pending || pending.freeRemaining <= 0) return
-    setBigWin(null)
     cabinetRef.current?.spin(speedRef.current, {
       freeSpin: true,
       featureTier: pending.featureTier,
@@ -970,7 +992,17 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
         },
         4800,
       )
-      if (pending.roundPayout >= pending.stake * 10) {
+      if (pending.roundPayout >= pending.stake * 15) {
+        const finaleMult = pending.roundPayout / Math.max(1, pending.stake)
+        playSound('slotCoinShower')
+        setBigWin({
+          amount: round2(pending.roundPayout),
+          multiplier: finaleMult,
+          hitContext: `${(modeLabel ?? 'Free Spins').toUpperCase()} FINALE · ${finaleMult.toFixed(1)}×`,
+          hitSubdetail: `${pending.freeSpinsPlayed} Free Spins · Peak ${formatMultiplier(pending.peakMultiplier)}`,
+          isBonusFinale: true,
+        })
+      } else if (pending.roundPayout >= pending.stake * 10) {
         playSound('slotCoinShower')
       }
     }
@@ -1594,10 +1626,16 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
       setWinPulseKey((k) => k + 1)
 
       if (res.totalValue >= finishedPending.stake * 10 && res.totalValue < finishedPending.stake * 15) {
+        const vaultMult = res.totalValue / Math.max(1, finishedPending.stake)
         playSound(res.jackpotDrop ? 'slotJackpot' : 'slotCoinShower')
         setBigWin({
           amount: round2(res.totalValue),
-          multiplier: res.totalValue / Math.max(1, finishedPending.stake),
+          multiplier: vaultMult,
+          hitContext: res.jackpotDrop
+            ? `${res.jackpotDrop.tier.toUpperCase()} VAULT · ${vaultMult.toFixed(1)}×`
+            : `${template.mechanicShortBadge} · ${vaultMult.toFixed(1)}×`,
+          hitSubdetail: `${res.lockedCoins.length} Vault Coins Locked in ${nextIndex} Respins`,
+          isBonusFinale: true,
         })
       } else if (res.totalValue >= finishedPending.stake * 15) {
         playSound(res.jackpotDrop ? 'slotJackpot' : 'slotCoinShower')
@@ -1623,7 +1661,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
 
     const delay = speedRef.current === 'instant' ? 110 : speedRef.current === 'turbo' ? 360 : 780
     holdTimerRef.current = setTimeout(stepHoldAndWinRespin, delay)
-  }, [creditReturn, finishOrContinue, showBanner, templateId, workspaceGame])
+  }, [creditReturn, finishOrContinue, showBanner, template.mechanicShortBadge, templateId, workspaceGame])
 
   // Vault Rush: Interactive Pick-a-Vault Steel Door before Respin 1
   const handlePickVaultDoor = useCallback((doorIdx: number) => {
@@ -2064,7 +2102,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
       customCostMultiplier?: number
     },
   ): boolean => {
-    setBigWin(null)
+    if (!autoActiveRef.current) setBigWin(null)
     clearBanner()
     setFeatureBuyOpen(false)
     setPaytableOpen(false)
@@ -2218,6 +2256,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     busy,
     closeVegasBonusWheel,
     deadMansHand,
+    freeSpins,
     handlePickVaultDoor,
     launchDustRailCarBonus,
     launchPreBonusOffer,
@@ -2285,9 +2324,10 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
         }
       }
       if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
+      if (document.querySelector('[data-bigwin-mode="center-modal"]')) return
       event.preventDefault()
       event.stopImmediatePropagation()
-      setBigWin(null)
+      if (!autoActiveRef.current && freeSpins <= 0) setBigWin(null)
       if (vegasWheel) {
         if (!vegasWheel.spinning && vegasWheel.landedIndex === null) {
           spinVegasBonusWheel()
@@ -2327,6 +2367,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
     busy,
     closeVegasBonusWheel,
     deadMansHand,
+    freeSpins,
     handlePickVaultDoor,
     launchDustRailCarBonus,
     launchPreBonusOffer,
@@ -3470,6 +3511,9 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
         gameSlug={template.id}
         gameTitle={template.title}
         mascotUrl={`/assets/games/slots/mascots/${template.id}.webp?v=293`}
+        isMidGame={autoActive || (freeSpins > 0 && !bigWin?.isBonusFinale)}
+        hitContext={bigWin?.hitContext}
+        hitSubdetail={bigWin?.hitSubdetail}
         onClose={() => setBigWin(null)}
       />
 

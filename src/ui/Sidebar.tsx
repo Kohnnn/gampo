@@ -101,6 +101,7 @@ const CASINO_SECTIONS: NavSection[] = [
       { label: 'Slot Bonus Battles', to: '/bonus-battles', icon: Swords, badge: 'NEW', badgeTone: 'new' },
       { label: 'Crazy Showdown Wheel', to: '/crazy-wheel', icon: Disc3, badge: 'NEW', badgeTone: 'new' },
       { label: '1000× Leverage Arena', to: '/leverage-arena', icon: TrendingUp, badge: 'NEW', badgeTone: 'new' },
+      { label: 'Pulse Markets 5M', to: '/pulse-markets', icon: Zap, badge: 'NEW', badgeTone: 'new' },
       { label: 'Lightning Roulette', to: '/lightning-roulette', icon: Zap, badge: 'NEW', badgeTone: 'new' },
     ],
   },

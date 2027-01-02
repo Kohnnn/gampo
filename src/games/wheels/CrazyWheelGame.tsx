@@ -714,7 +714,12 @@ export function CrazyWheelGame() {
   const [hostCallout, setHostCallout] = useState<string>('PLACE YOUR CHIPS — TOP SLOT LIVE!')
   const [spinHistory, setSpinHistory] = useState<SpinHistoryItem[]>([])
   const [results, setResults] = useState<BetResult[]>([])
-  const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
+  const [bigWin, setBigWin] = useState<{
+    amount: number
+    multiplier: number
+    hitContext?: string
+    hitSubdetail?: string
+  } | null>(null)
   const [activeBonus, setActiveBonus] = useState<ActiveBonusState | null>(null)
 
   // Wheel canvas animation refs
@@ -941,7 +946,14 @@ export function CrazyWheelGame() {
       if (payout > 0) {
         if (effectiveMult >= 8 || finalMultiplierOnSpot >= 25) {
           playSound('bigwin')
-          setBigWin({ amount: payout, multiplier: effectiveMult })
+          setBigWin({
+            amount: payout,
+            multiplier: effectiveMult,
+            hitContext: `${spec.label.toUpperCase()} · ${finalMultiplierOnSpot.toLocaleString('en-US')}×`,
+            hitSubdetail: ctx.topSlotMatched
+              ? `Top Slot ${ctx.topSlot.multiplier}× Boost Matched · ${detailNote}`
+              : detailNote,
+          })
           setHostMood('bigwin')
           setHostCallout(`MONSTER SHOWDOWN! +${formatCredits(payout)}!`)
           confetti({ particleCount: 120, spread: 80, origin: { y: 0.54 } })
@@ -2285,6 +2297,9 @@ export function CrazyWheelGame() {
         multiplier={bigWin?.multiplier}
         gameSlug="crazy-wheel"
         gameTitle="Crazy Showdown Wheel"
+        isMidGame={false}
+        hitContext={bigWin?.hitContext}
+        hitSubdetail={bigWin?.hitSubdetail}
         onClose={() => setBigWin(null)}
       />
     </GameWorkspace>

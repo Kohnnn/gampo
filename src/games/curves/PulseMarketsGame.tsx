@@ -1,0 +1,2830 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
+import {
+  Activity,
+  ArrowDownRight,
+  ArrowUpRight,
+  CheckCircle2,
+  Clock,
+  Flame,
+  Keyboard,
+  Lock,
+  Radio,
+  Repeat,
+  Rocket,
+  ShieldCheck,
+  Sparkles,
+  Target,
+  TrendingDown,
+  TrendingUp,
+  Users,
+  Zap,
+} from 'lucide-react'
+import { BigWinOverlay, GameWorkspace } from '../../ui'
+import { playSound } from '../../core/audio'
+import { getBigWinThreshold } from '../../core/bigWinThresholds'
+import { formatCredits, formatMultiplier, round2 } from '../../core/format'
+import {
+  formatAssetPrice,
+  LIVE_ASSET_MAP,
+  LIVE_ASSETS,
+  useLiveMarketFeed,
+  type LiveAssetId,
+  type LiveTickEvent,
+} from '../../core/liveMarketFeed'
+import { getOddsModeConfig, oddsBoostedRtp, oddsModeStore } from '../../core/oddsModeStore'
+import {
+  BREAKOUT_BAND_PCT,
+  BULLSEYE_BAND_PCT,
+  LOCKOUT_SECONDS,
+  MICRO_TICK_INTERVAL_MS,
+  PULSE_BASE_RTP_PCT,
+  PULSE_WINDOW_MAP,
+  PULSE_WINDOWS,
+  computeBinaryPricing,
+  computeCrowdPoolSnapshot,
+  computeEarlyCashOut,
+  computeSideBetQuotes,
+  findHitLightningZone,
+  formatMarketClock,
+  generateCrowdOrder,
+  generateLightningZones,
+  getStreakParlayBonus,
+  settleRound,
+  stepHybridPrice,
+  stepSimTurboPrice,
+  type CrowdOrderEntry,
+  type LightningZone,
+  type PulseBinarySide,
+  type PulseFeedMode,
+  type PulseTicket,
+  type PulseTicketKind,
+  type PulseWindowId,
+  type RoundSettlementResult,
+} from '../../core/pulseMarkets'
+import { nextFloat, nextRoll } from '../../core/rng'
+import { useGameSpacebar } from '../../core/useGameSpacebar'
+import type { BetResult, GameSlug } from '../../core/types'
+import { useWalletStore } from '../../core/walletStore'
+
+const GAME_SLUG = 'pulse-markets' as GameSlug
+const MAX_TICKETS_PER_ROUND = 8
+const SETTLE_COOLDOWN_MS = 2600
+const MAX_PRICE_POINTS = 1400
+const CROWD_TAPE_LIMIT = 14
+const HISTORY_LIMIT = 14
+
+type RoundPhase = 'open' | 'locked' | 'settled'
+
+interface PricePoint {
+  timeMs: number
+  elapsedSec: number
+  price: number
+}
+
+interface CanvasBurst {
+  startedAt: number
+  tone: 'win' | 'lightning' | 'cashout' | 'loss' | 'push'
+  headline: string
+  subline: string
+}
+
+interface SettledMarketSummary {
+  id: string
+  roundId: number
+  assetId: LiveAssetId
+  windowId: PulseWindowId
+  strikePrice: number
+  closePrice: number
+  deltaPct: number
+  winningSide: PulseBinarySide | 'TIE'
+  lightningMultiplier: number
+  bullseyeHit: boolean
+  breakoutHit: boolean
+  playerStaked: number
+  playerPayout: number
+  playerPnl: number
+  effectiveMult: number
+  createdAt: number
+}
+
+interface PulseBigWinState {
+  amount: number
+  multiplier: number
+  hitContext: string
+  hitSubdetail: string
+  roundKey: string
+}
+
+interface QuickStakeChip {
+  label: string
+  amount: number
+}
+
+function getAdaptiveQuickStakes(balance: number): QuickStakeChip[] {
+  const cap = Math.max(1, balance)
+  const presets: QuickStakeChip[] =
+    balance >= 1_000_000
+      ? [
+          { label: '1K', amount: 1_000 },
+          { label: '10K', amount: 10_000 },
+          { label: '50K', amount: 50_000 },
+          { label: '100K', amount: 100_000 },
+        ]
+      : [
+          { label: '10', amount: 10 },
+          { label: '50', amount: 50 },
+          { label: '250', amount: 250 },
+          { label: '1K', amount: 1_000 },
+        ]
+  return presets.map((p) => ({
+    label: p.label,
+    amount: round2(Math.min(cap, Math.max(1, p.amount))),
+  }))
+}
+
+function formatSignedDeltaPct(deltaFrac: number): string {
+  const pct = deltaFrac * 100
+  const sign = pct > 0 ? '+' : ''
+  return `${sign}${pct.toFixed(3)}%`
+}
+
+function formatQuoteValue(price: number, decimals: number): string {
+  return formatAssetPrice(price, decimals)
+}
+
+export function PulseMarketsGame() {
+  const balance = useWalletStore((s) => s.balance)
+  const placeStake = useWalletStore((s) => s.placeStake)
+  const creditReturn = useWalletStore((s) => s.creditReturn)
+  const turboMode = useWalletStore((s) => s.turboMode)
+  const reducedMotion = useWalletStore((s) => s.reducedMotion)
+
+  const oddsMode = oddsModeStore((s) => s.mode)
+  const oddsCfg = useMemo(() => getOddsModeConfig(oddsMode), [oddsMode])
+  const effectiveRtpPct = useMemo(
+    () => oddsBoostedRtp(PULSE_BASE_RTP_PCT, oddsMode),
+    [oddsMode],
+  )
+  const sideBetQuotes = useMemo(() => computeSideBetQuotes(oddsMode), [oddsMode])
+
+  // Core market controls
+  const [assetId, setAssetId] = useState<LiveAssetId>('BTC')
+  const [feedMode, setFeedMode] = useState<PulseFeedMode>('hybrid')
+  const [windowId, setWindowId] = useState<PulseWindowId>('30s')
+  const [stakeInput, setStakeInput] = useState<string>('50')
+  const [spaceSide, setSpaceSide] = useState<PulseBinarySide>('YES')
+  const [rolloverEnabled, setRolloverEnabled] = useState<boolean>(false)
+  const [hoverSideBet, setHoverSideBet] = useState<'BULLSEYE' | 'BREAKOUT' | null>(null)
+
+  // Live round state (mirrored to refs for 60fps canvas & deterministic timer callbacks)
+  const initialAssetMeta = LIVE_ASSET_MAP.BTC
+  const [roundId, setRoundId] = useState<number>(1)
+  const [roundPhase, setRoundPhase] = useState<RoundPhase>('open')
+  const [remainingSec, setRemainingSec] = useState<number>(PULSE_WINDOW_MAP['30s'].durationSec)
+  const [cooldownSec, setCooldownSec] = useState<number>(0)
+  const [strikePrice, setStrikePrice] = useState<number>(initialAssetMeta.fallbackBasePrice)
+  const [displayPrice, setDisplayPrice] = useState<number>(initialAssetMeta.fallbackBasePrice)
+  const [zones, setZones] = useState<[LightningZone, LightningZone]>(() =>
+    generateLightningZones({
+      roundId: 1,
+      assetId: 'BTC',
+      strikePrice: initialAssetMeta.fallbackBasePrice,
+    }),
+  )
+  const [activeTickets, setActiveTickets] = useState<PulseTicket[]>([])
+  const [winStreak, setWinStreak] = useState<number>(0)
+  const [crowdTape, setCrowdTape] = useState<CrowdOrderEntry[]>([])
+  const [settledHistory, setSettledHistory] = useState<SettledMarketSummary[]>([])
+  const [results, setResults] = useState<BetResult[]>([])
+  const [statusBanner, setStatusBanner] = useState<{
+    tone: 'emerald' | 'rose' | 'gold' | 'violet' | 'slate'
+    title: string
+    detail: string
+  } | null>(null)
+  const [bigWin, setBigWin] = useState<PulseBigWinState | null>(null)
+
+  const assetMeta = LIVE_ASSET_MAP[assetId]
+  const windowSpec = PULSE_WINDOW_MAP[windowId]
+
+  // Refs for real-time engine & canvas loop
+  const assetIdRef = useRef<LiveAssetId>(assetId)
+  const feedModeRef = useRef<PulseFeedMode>(feedMode)
+  const windowIdRef = useRef<PulseWindowId>(windowId)
+  const oddsModeRef = useRef(oddsMode)
+  const rolloverEnabledRef = useRef(rolloverEnabled)
+  const reducedMotionRef = useRef(reducedMotion)
+  const hoverSideBetRef = useRef<'BULLSEYE' | 'BREAKOUT' | null>(hoverSideBet)
+
+  assetIdRef.current = assetId
+  feedModeRef.current = feedMode
+  windowIdRef.current = windowId
+  oddsModeRef.current = oddsMode
+  rolloverEnabledRef.current = rolloverEnabled
+  reducedMotionRef.current = reducedMotion
+  hoverSideBetRef.current = hoverSideBet
+
+  const roundIdRef = useRef<number>(1)
+  const roundPhaseRef = useRef<RoundPhase>('open')
+  const roundStartedAtRef = useRef<number>(Date.now())
+  const roundEndsAtRef = useRef<number>(Date.now() + PULSE_WINDOW_MAP['30s'].durationMs)
+  const settleEndsAtRef = useRef<number>(0)
+  const strikePriceRef = useRef<number>(initialAssetMeta.fallbackBasePrice)
+  const displayPriceRef = useRef<number>(initialAssetMeta.fallbackBasePrice)
+  const realAnchorPriceRef = useRef<number>(initialAssetMeta.fallbackBasePrice)
+  const simAnchorPriceRef = useRef<number>(initialAssetMeta.fallbackBasePrice)
+  const realSnapAppliedRef = useRef<boolean>(false)
+  const momentumRef = useRef<number>(0)
+  const tickSeqRef = useRef<number>(0)
+  const crowdSeqRef = useRef<number>(0)
+  const lastHeartbeatSecRef = useRef<number>(-1)
+  const zonesRef = useRef<[LightningZone, LightningZone]>(zones)
+  const ticketsRef = useRef<PulseTicket[]>([])
+  const winStreakRef = useRef<number>(0)
+  const lastBinarySideRef = useRef<PulseBinarySide>('YES')
+  const pendingRolloverRef = useRef<{ side: PulseBinarySide; amount: number } | null>(null)
+  const priceHistoryRef = useRef<PricePoint[]>([
+    { timeMs: Date.now(), elapsedSec: 0, price: initialAssetMeta.fallbackBasePrice },
+  ])
+  const burstRef = useRef<CanvasBurst | null>(null)
+  const yRangeRef = useRef<{ min: number; max: number } | null>(null)
+  const bannerTimerRef = useRef<number | null>(null)
+
+  const canvasWrapRef = useRef<HTMLDivElement | null>(null)
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+
+  const showBanner = useCallback(
+    (
+      tone: 'emerald' | 'rose' | 'gold' | 'violet' | 'slate',
+      title: string,
+      detail: string,
+      durationMs = 3600,
+    ) => {
+      setStatusBanner({ tone, title, detail })
+      if (bannerTimerRef.current !== null) {
+        window.clearTimeout(bannerTimerRef.current)
+      }
+      bannerTimerRef.current = window.setTimeout(() => {
+        setStatusBanner(null)
+        bannerTimerRef.current = null
+      }, durationMs)
+    },
+    [],
+  )
+
+  // Live Binance / Kraken / Coinbase feed (disabled cleanly in SIM TURBO)
+  const handleLiveTick = useCallback((tick: LiveTickEvent) => {
+    if (tick.assetId !== assetIdRef.current) return
+    if (!Number.isFinite(tick.price) || tick.price <= 0) return
+
+    const prevReal = realAnchorPriceRef.current
+    realAnchorPriceRef.current = tick.price
+
+    const isGenuineReal = tick.source !== 'sim'
+    const jumpedFar = prevReal > 0 && Math.abs(tick.price - prevReal) / prevReal > 0.004
+
+    // Snap initial chart anchor cleanly to real Binance price if no open tickets yet
+    if (
+      feedModeRef.current !== 'sim' &&
+      (!realSnapAppliedRef.current || (isGenuineReal && jumpedFar)) &&
+      ticketsRef.current.length === 0
+    ) {
+      if (isGenuineReal) {
+        realSnapAppliedRef.current = true
+      }
+      const now = Date.now()
+      const elapsedSec = Math.max(0, (now - roundStartedAtRef.current) / 1000)
+      displayPriceRef.current = tick.price
+      strikePriceRef.current = tick.price
+      simAnchorPriceRef.current = tick.price
+      momentumRef.current = 0
+      const freshZones = generateLightningZones({
+        roundId: roundIdRef.current,
+        assetId: tick.assetId,
+        strikePrice: tick.price,
+      })
+      zonesRef.current = freshZones
+      priceHistoryRef.current = [{ timeMs: now, elapsedSec, price: tick.price }]
+      yRangeRef.current = null
+      setStrikePrice(tick.price)
+      setDisplayPrice(tick.price)
+      setZones(freshZones)
+      return
+    }
+
+    // In PURE REAL mode, push live exchange ticks straight onto the curve
+    if (feedModeRef.current === 'real' && roundPhaseRef.current !== 'settled') {
+      const now = Date.now()
+      const spec = PULSE_WINDOW_MAP[windowIdRef.current]
+      const elapsedSec = Math.min(spec.durationSec, Math.max(0, (now - roundStartedAtRef.current) / 1000))
+      displayPriceRef.current = tick.price
+      priceHistoryRef.current.push({ timeMs: now, elapsedSec, price: tick.price })
+      if (priceHistoryRef.current.length > MAX_PRICE_POINTS) {
+        priceHistoryRef.current.splice(0, priceHistoryRef.current.length - MAX_PRICE_POINTS)
+      }
+      setDisplayPrice(tick.price)
+    }
+  }, [])
+
+  const liveFeed = useLiveMarketFeed(assetId, feedMode !== 'sim', {
+    onTick: handleLiveTick,
+  })
+
+  // Start a fresh prediction round with locked Strike Price & 2 deterministic Lightning Zones
+  const startFreshRound = useCallback(
+    (opts: {
+      nextRoundId: number
+      targetAssetId: LiveAssetId
+      targetWindowId: PulseWindowId
+      anchorPrice: number
+      consumeRollover?: boolean
+    }) => {
+      const {
+        nextRoundId,
+        targetAssetId,
+        targetWindowId,
+        anchorPrice,
+        consumeRollover = false,
+      } = opts
+
+      const spec = PULSE_WINDOW_MAP[targetWindowId]
+      const safeAnchor =
+        Number.isFinite(anchorPrice) && anchorPrice > 0
+          ? anchorPrice
+          : LIVE_ASSET_MAP[targetAssetId].fallbackBasePrice
+      const now = Date.now()
+
+      const freshZones = generateLightningZones({
+        roundId: nextRoundId,
+        assetId: targetAssetId,
+        strikePrice: safeAnchor,
+      })
+
+      roundIdRef.current = nextRoundId
+      roundPhaseRef.current = 'open'
+      roundStartedAtRef.current = now
+      roundEndsAtRef.current = now + spec.durationMs
+      settleEndsAtRef.current = 0
+      strikePriceRef.current = safeAnchor
+      displayPriceRef.current = safeAnchor
+      simAnchorPriceRef.current = safeAnchor
+      momentumRef.current = 0
+      lastHeartbeatSecRef.current = -1
+      zonesRef.current = freshZones
+      ticketsRef.current = []
+      priceHistoryRef.current = [{ timeMs: now, elapsedSec: 0, price: safeAnchor }]
+      yRangeRef.current = null
+
+      setRoundId(nextRoundId)
+      setRoundPhase('open')
+      setRemainingSec(spec.durationSec)
+      setCooldownSec(0)
+      setStrikePrice(safeAnchor)
+      setDisplayPrice(safeAnchor)
+      setZones(freshZones)
+      setActiveTickets([])
+
+      // Seed 4 fresh crowd orders for immediate Polymarket room energy
+      const openingPricing = computeBinaryPricing({
+        currentPrice: safeAnchor,
+        strikePrice: safeAnchor,
+        remainingSec: spec.durationSec,
+        durationSec: spec.durationSec,
+        assetId: targetAssetId,
+        oddsMode: oddsModeRef.current,
+      })
+      const openingSideBets = computeSideBetQuotes(oddsModeRef.current)
+      const seedOrders: CrowdOrderEntry[] = []
+      for (let i = 0; i < 4; i += 1) {
+        crowdSeqRef.current += 1
+        seedOrders.push(
+          generateCrowdOrder({
+            roundId: nextRoundId,
+            orderSeq: crowdSeqRef.current,
+            pricing: openingPricing,
+            sideBets: openingSideBets,
+            nowMs: now - (3 - i) * 700,
+          }),
+        )
+      }
+      setCrowdTape(seedOrders.reverse())
+
+      // Execute Double-Or-Nothing Rollover if armed & previous round won
+      const pendingRollover = pendingRolloverRef.current
+      pendingRolloverRef.current = null
+      if (consumeRollover && rolloverEnabledRef.current && pendingRollover) {
+        const currentBal = useWalletStore.getState().balance
+        const rideStake = round2(Math.min(currentBal, pendingRollover.amount))
+        if (rideStake >= 1 && placeStake(rideStake, GAME_SLUG)) {
+          const receipt = nextRoll('pulse-markets')
+          const side = pendingRollover.side
+          const mult = side === 'YES' ? openingPricing.yesMultiplier : openingPricing.noMultiplier
+          const prob = side === 'YES' ? openingPricing.pYes : openingPricing.pNo
+          const cents = side === 'YES' ? openingPricing.yesCents : openingPricing.noCents
+          const rolledTicket: PulseTicket = {
+            id: `pm-roll-${nextRoundId}-${receipt.nonce}`,
+            roundId: nextRoundId,
+            assetId: targetAssetId,
+            kind: side,
+            stake: rideStake,
+            entryPrice: safeAnchor,
+            entryProb: prob,
+            entryCents: cents,
+            entryMultiplier: mult,
+            createdAt: now,
+            elapsedSec: 0,
+          }
+          ticketsRef.current = [rolledTicket]
+          setActiveTickets([rolledTicket])
+          playSound('chip', { rate: 1.12 })
+          showBanner(
+            'gold',
+            `ROLLOVER LAUNCHED · ${formatCredits(rideStake)} ON ${side} ${side === 'YES' ? '↑' : '↓'}`,
+            `Riding your last win into Round #${nextRoundId} @ ${cents}¢ (${formatMultiplier(mult)})`,
+          )
+        }
+      }
+    },
+    [placeStake, showBanner],
+  )
+
+  // Settle the active market round at 00:00 buzzer
+  const executeRoundSettlement = useCallback(() => {
+    if (roundPhaseRef.current === 'settled') return
+
+    const now = Date.now()
+    const currentRoundId = roundIdRef.current
+    const currentAssetId = assetIdRef.current
+    const currentWindowId = windowIdRef.current
+    const strike = strikePriceRef.current
+    const closePrice = displayPriceRef.current
+    const currentZones = zonesRef.current
+    const heldTickets = ticketsRef.current.slice()
+    const prevStreak = winStreakRef.current
+
+    roundPhaseRef.current = 'settled'
+    settleEndsAtRef.current = now + SETTLE_COOLDOWN_MS
+    setRoundPhase('settled')
+    setRemainingSec(0)
+    setCooldownSec(Math.ceil(SETTLE_COOLDOWN_MS / 1000))
+
+    const settlement: RoundSettlementResult = settleRound({
+      roundId: currentRoundId,
+      strikePrice: strike,
+      closePrice,
+      zones: currentZones,
+      tickets: heldTickets,
+      previousStreak: prevStreak,
+    })
+
+    // Heartbeat buzzer ring on market expiry
+    playSound('bankerRing', { volumeScale: heldTickets.length > 0 ? 0.92 : 0.35 })
+
+    if (heldTickets.length > 0) {
+      creditReturn(settlement.totalPayout, GAME_SLUG, {
+        roundId: currentRoundId,
+        assetId: currentAssetId,
+        windowId: currentWindowId,
+        winningSide: settlement.winningSide,
+        multiplier: settlement.effectiveRoundMultiplier,
+        lightningMultiplier: settlement.hitLightningZone?.multiplier ?? 1,
+        streak: settlement.nextStreak,
+      })
+
+      winStreakRef.current = settlement.nextStreak
+      setWinStreak(settlement.nextStreak)
+
+      const hitLightningBoost = settlement.ticketOutcomes.some(
+        (o) => o.outcome === 'win' && o.lightningMultiplier > 1,
+      )
+      const hitSideBetWin = settlement.ticketOutcomes.some(
+        (o) =>
+          o.outcome === 'win' &&
+          (o.ticket.kind === 'BULLSEYE' || o.ticket.kind === 'BREAKOUT'),
+      )
+
+      const deltaText = formatSignedDeltaPct(settlement.deltaPct)
+      const spec = LIVE_ASSET_MAP[currentAssetId]
+
+      if (settlement.totalPnl > 0) {
+        if (hitLightningBoost) {
+          playSound('thunder', { volumeScale: 0.9 })
+          playSound('slotCoinShower', { volumeScale: 0.8 })
+        }
+        const bigWinThreshold = getBigWinThreshold('pulse-markets')
+        const qualifiesBigWin =
+          settlement.effectiveRoundMultiplier >= bigWinThreshold ||
+          (settlement.effectiveRoundMultiplier >= 2.8 &&
+            (hitLightningBoost || hitSideBetWin || settlement.appliedParlay.bonusPct >= 25))
+
+        if (qualifiesBigWin) {
+          playSound('bigwin')
+          const parts: string[] = [
+            `${spec.shortLabel} ${settlement.winningSide === 'YES' ? 'YES ↑' : settlement.winningSide === 'NO' ? 'NO ↓' : 'TIE'}`,
+          ]
+          if (hitLightningBoost && settlement.hitLightningZone) {
+            parts.push(`⚡ ${settlement.hitLightningZone.multiplier}× LIGHTNING`)
+          }
+          if (hitSideBetWin) {
+            parts.push(settlement.bullseyeHit ? '🎯 BULLSEYE PIN' : '🚀 BREAKOUT SURGE')
+          }
+          if (settlement.appliedParlay.bonusPct > 0) {
+            parts.push(`🔥 ${settlement.nextStreak}W +${settlement.appliedParlay.bonusPct}%`)
+          }
+          setBigWin({
+            amount: settlement.totalPayout,
+            multiplier: settlement.effectiveRoundMultiplier,
+            hitContext: parts.join(' · '),
+            hitSubdetail: `Strike ${formatQuoteValue(strike, spec.decimals)} → Close ${formatQuoteValue(closePrice, spec.decimals)} (${deltaText})`,
+            roundKey: `pm-r${currentRoundId}-${now}`,
+          })
+        } else {
+          playSound('win')
+        }
+
+        burstRef.current = {
+          startedAt: performance.now(),
+          tone: hitLightningBoost ? 'lightning' : 'win',
+          headline: hitLightningBoost && settlement.hitLightningZone
+            ? `⚡ ${settlement.hitLightningZone.multiplier}× LIGHTNING HIT · ${formatMultiplier(settlement.effectiveRoundMultiplier)}`
+            : `${settlement.winningSide} ${settlement.winningSide === 'YES' ? '↑' : '↓'} WINS · ${formatMultiplier(settlement.effectiveRoundMultiplier)}`,
+          subline: `+${formatCredits(settlement.totalPnl)}${settlement.appliedParlay.bonusPct > 0 ? ` · 🔥 +${settlement.appliedParlay.bonusPct}% PARLAY` : ''}`,
+        }
+
+        showBanner(
+          hitLightningBoost ? 'gold' : 'emerald',
+          hitLightningBoost && settlement.hitLightningZone
+            ? `⚡ ${settlement.hitLightningZone.multiplier}× LIGHTNING BOOST! +${formatCredits(settlement.totalPnl)}`
+            : `MARKET WON! +${formatCredits(settlement.totalPnl)} (${formatMultiplier(settlement.effectiveRoundMultiplier)})`,
+          `Closed ${formatQuoteValue(closePrice, spec.decimals)} (${deltaText}) vs Strike ${formatQuoteValue(strike, spec.decimals)}`,
+          4200,
+        )
+
+        // Stage Double-Or-Nothing Rollover if armed
+        if (rolloverEnabledRef.current) {
+          const winningBinary = settlement.ticketOutcomes.find(
+            (o) =>
+              o.outcome === 'win' && (o.ticket.kind === 'YES' || o.ticket.kind === 'NO'),
+          )
+          const nextSide: PulseBinarySide =
+            winningBinary && (winningBinary.ticket.kind === 'YES' || winningBinary.ticket.kind === 'NO')
+              ? winningBinary.ticket.kind
+              : lastBinarySideRef.current
+          pendingRolloverRef.current = {
+            side: nextSide,
+            amount: settlement.totalPayout,
+          }
+        }
+      } else if (settlement.totalPnl === 0 && settlement.totalPayout > 0) {
+        playSound('click')
+        burstRef.current = {
+          startedAt: performance.now(),
+          tone: 'push',
+          headline: 'EXACT STRIKE TIE · PUSH',
+          subline: `${formatCredits(settlement.totalPayout)} returned`,
+        }
+        showBanner(
+          'slate',
+          'EXACT STRIKE TIE · 1.00× PUSH',
+          `Closed right on ${formatQuoteValue(strike, spec.decimals)} · Stake returned`,
+        )
+      } else {
+        playSound('lose')
+        pendingRolloverRef.current = null
+        burstRef.current = {
+          startedAt: performance.now(),
+          tone: 'loss',
+          headline: `${settlement.winningSide === 'YES' ? 'YES ↑' : 'NO ↓'} SETTLED`,
+          subline: `${formatCredits(settlement.totalPnl)} · Streak Reset`,
+        }
+        showBanner(
+          'rose',
+          `BUZZER SETTLED ${settlement.winningSide} (${deltaText})`,
+          `${formatCredits(settlement.totalPnl)} net · Fresh market opening now`,
+        )
+      }
+
+      const betResult: BetResult = {
+        id: `pulse-r${currentRoundId}-${now}`,
+        game: GAME_SLUG,
+        stake: settlement.totalStake,
+        payout: settlement.totalPayout,
+        net: settlement.totalPnl,
+        multiplier: settlement.effectiveRoundMultiplier,
+        won: settlement.totalPnl > 0,
+        createdAt: now,
+        meta: {
+          assetId: currentAssetId,
+          windowId: currentWindowId,
+          winningSide: settlement.winningSide,
+          deltaPct: settlement.deltaPct,
+          lightningMultiplier: settlement.hitLightningZone?.multiplier ?? 1,
+        },
+      }
+      setResults((prev) => [betResult, ...prev].slice(0, 14))
+    } else {
+      burstRef.current = {
+        startedAt: performance.now(),
+        tone: settlement.hitLightningZone ? 'lightning' : 'push',
+        headline:
+          settlement.winningSide === 'TIE'
+            ? 'MARKET TIE'
+            : `${settlement.winningSide} ${settlement.winningSide === 'YES' ? '↑' : '↓'} WINS`,
+        subline: settlement.hitLightningZone
+          ? `⚡ ${settlement.hitLightningZone.multiplier}× ${settlement.hitLightningZone.side} ZONE · ${formatSignedDeltaPct(settlement.deltaPct)}`
+          : formatSignedDeltaPct(settlement.deltaPct),
+      }
+    }
+
+    const summary: SettledMarketSummary = {
+      id: `settled-${currentRoundId}-${now}`,
+      roundId: currentRoundId,
+      assetId: currentAssetId,
+      windowId: currentWindowId,
+      strikePrice: strike,
+      closePrice,
+      deltaPct: settlement.deltaPct,
+      winningSide: settlement.winningSide,
+      lightningMultiplier: settlement.hitLightningZone?.multiplier ?? 1,
+      bullseyeHit: settlement.bullseyeHit,
+      breakoutHit: settlement.breakoutHit,
+      playerStaked: settlement.totalStake,
+      playerPayout: settlement.totalPayout,
+      playerPnl: settlement.totalPnl,
+      effectiveMult: settlement.effectiveRoundMultiplier,
+      createdAt: now,
+    }
+    setSettledHistory((prev) => [summary, ...prev].slice(0, HISTORY_LIMIT))
+    ticketsRef.current = []
+    setActiveTickets([])
+  }, [creditReturn, showBanner])
+
+  // 250ms Deterministic Micro-Tick Engine (Hybrid Live + Sim Turbo) & Crowd Tape Pulse
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const now = Date.now()
+      const phase = roundPhaseRef.current
+      const spec = PULSE_WINDOW_MAP[windowIdRef.current]
+
+      if (phase === 'settled') {
+        const leftMs = settleEndsAtRef.current - now
+        if (leftMs <= 0) {
+          const nextAnchor =
+            feedModeRef.current === 'sim'
+              ? displayPriceRef.current
+              : realAnchorPriceRef.current > 0
+                ? realAnchorPriceRef.current
+                : displayPriceRef.current
+          startFreshRound({
+            nextRoundId: roundIdRef.current + 1,
+            targetAssetId: assetIdRef.current,
+            targetWindowId: windowIdRef.current,
+            anchorPrice: nextAnchor,
+            consumeRollover: true,
+          })
+        } else {
+          setCooldownSec(Math.max(1, Math.ceil(leftMs / 1000)))
+        }
+        return
+      }
+
+      const msLeft = roundEndsAtRef.current - now
+      const secLeft = Math.max(0, msLeft / 1000)
+      const elapsedSec = Math.min(spec.durationSec, Math.max(0, (now - roundStartedAtRef.current) / 1000))
+
+      // Step price deterministically every 250ms in HYBRID LIVE & SIM TURBO modes
+      const mode = feedModeRef.current
+      let latestPrice = displayPriceRef.current
+
+      if (mode === 'hybrid') {
+        tickSeqRef.current += 1
+        const step = stepHybridPrice({
+          currentPrice: displayPriceRef.current,
+          realAnchorPrice: realAnchorPriceRef.current,
+          assetId: assetIdRef.current,
+          tickSeq: tickSeqRef.current,
+          prevMomentum: momentumRef.current,
+        })
+        latestPrice = step.nextPrice
+        momentumRef.current = step.nextMomentum
+        displayPriceRef.current = latestPrice
+        priceHistoryRef.current.push({ timeMs: now, elapsedSec, price: latestPrice })
+        if (priceHistoryRef.current.length > MAX_PRICE_POINTS) {
+          priceHistoryRef.current.splice(0, priceHistoryRef.current.length - MAX_PRICE_POINTS)
+        }
+        setDisplayPrice(latestPrice)
+      } else if (mode === 'sim') {
+        tickSeqRef.current += 1
+        const step = stepSimTurboPrice({
+          currentPrice: displayPriceRef.current,
+          anchorPrice: simAnchorPriceRef.current,
+          assetId: assetIdRef.current,
+          tickSeq: tickSeqRef.current,
+          prevMomentum: momentumRef.current,
+        })
+        latestPrice = step.nextPrice
+        momentumRef.current = step.nextMomentum
+        displayPriceRef.current = latestPrice
+        priceHistoryRef.current.push({ timeMs: now, elapsedSec, price: latestPrice })
+        if (priceHistoryRef.current.length > MAX_PRICE_POINTS) {
+          priceHistoryRef.current.splice(0, priceHistoryRef.current.length - MAX_PRICE_POINTS)
+        }
+        setDisplayPrice(latestPrice)
+      } else {
+        // PURE REAL: keep continuous time point on curve even between quiet exchange ticks
+        const hist = priceHistoryRef.current
+        const lastPt = hist[hist.length - 1]
+        if (!lastPt || now - lastPt.timeMs >= 240) {
+          hist.push({ timeMs: now, elapsedSec, price: latestPrice })
+          if (hist.length > MAX_PRICE_POINTS) {
+            hist.splice(0, hist.length - MAX_PRICE_POINTS)
+          }
+        }
+      }
+
+      // Final 10-second heartbeat audio countdown
+      if (secLeft > 0 && secLeft <= 10) {
+        const ceilSec = Math.ceil(secLeft)
+        if (ceilSec !== lastHeartbeatSecRef.current && ceilSec >= 1 && ceilSec <= 10) {
+          lastHeartbeatSecRef.current = ceilSec
+          const hasTickets = ticketsRef.current.length > 0
+          playSound('tick', {
+            rate: 0.96 + (10 - ceilSec) * 0.045,
+            volumeScale: hasTickets ? (ceilSec <= 3 ? 0.9 : 0.58) : ceilSec <= 3 ? 0.42 : 0.24,
+          })
+        }
+      }
+
+      // Transition to final 3-second lockout or 00:00 buzzer settlement
+      if (msLeft <= 0) {
+        executeRoundSettlement()
+        return
+      }
+
+      if (secLeft <= LOCKOUT_SECONDS && phase === 'open') {
+        roundPhaseRef.current = 'locked'
+        setRoundPhase('locked')
+      }
+      setRemainingSec(secLeft)
+
+      // Deterministic crowd whale tape injection (~38% chance per 250ms tick -> ~1.5 orders/sec)
+      if (nextFloat(`pulse:tape-gate:${roundIdRef.current}:${tickSeqRef.current}:${Math.floor(elapsedSec * 4)}`) < 0.36) {
+        crowdSeqRef.current += 1
+        const livePricing = computeBinaryPricing({
+          currentPrice: latestPrice,
+          strikePrice: strikePriceRef.current,
+          remainingSec: secLeft,
+          durationSec: spec.durationSec,
+          assetId: assetIdRef.current,
+          oddsMode: oddsModeRef.current,
+        })
+        const order = generateCrowdOrder({
+          roundId: roundIdRef.current,
+          orderSeq: crowdSeqRef.current,
+          pricing: livePricing,
+          sideBets: computeSideBetQuotes(oddsModeRef.current),
+          nowMs: now,
+        })
+        setCrowdTape((prev) => [order, ...prev].slice(0, CROWD_TAPE_LIMIT))
+      }
+    }, MICRO_TICK_INTERVAL_MS)
+
+    return () => window.clearInterval(timer)
+  }, [executeRoundSettlement, startFreshRound])
+
+  // Clean up status banner timer on unmount
+  useEffect(() => {
+    return () => {
+      if (bannerTimerRef.current !== null) {
+        window.clearTimeout(bannerTimerRef.current)
+      }
+    }
+  }, [])
+
+  // Derived live pricing, liquidity pool, and zone status
+  const pricing = useMemo(
+    () =>
+      computeBinaryPricing({
+        currentPrice: displayPrice,
+        strikePrice,
+        remainingSec,
+        durationSec: windowSpec.durationSec,
+        assetId,
+        oddsMode,
+      }),
+    [displayPrice, strikePrice, remainingSec, windowSpec.durationSec, assetId, oddsMode],
+  )
+
+  const activeLightningZone = useMemo(
+    () => findHitLightningZone(displayPrice, strikePrice, zones),
+    [displayPrice, strikePrice, zones],
+  )
+
+  const streakState = useMemo(() => getStreakParlayBonus(winStreak), [winStreak])
+  const nextWinStreakPreview = useMemo(
+    () => getStreakParlayBonus(winStreak + 1),
+    [winStreak],
+  )
+
+  const playerYesGc = useMemo(
+    () =>
+      activeTickets
+        .filter((t) => t.kind === 'YES')
+        .reduce((sum, t) => sum + t.stake, 0),
+    [activeTickets],
+  )
+  const playerNoGc = useMemo(
+    () =>
+      activeTickets
+        .filter((t) => t.kind === 'NO')
+        .reduce((sum, t) => sum + t.stake, 0),
+    [activeTickets],
+  )
+
+  const crowdPool = useMemo(
+    () =>
+      computeCrowdPoolSnapshot({
+        pYes: pricing.pYes,
+        roundId,
+        elapsedSec: Math.max(0, windowSpec.durationSec - remainingSec),
+        playerYesGc,
+        playerNoGc,
+      }),
+    [pricing.pYes, roundId, windowSpec.durationSec, remainingSec, playerYesGc, playerNoGc],
+  )
+
+  const parsedStake = useMemo(() => {
+    const num = Number(stakeInput)
+    if (!Number.isFinite(num) || num <= 0) return 0
+    return round2(num)
+  }, [stakeInput])
+
+  const quickStakes = useMemo(() => getAdaptiveQuickStakes(balance), [balance])
+
+  const isInBullseyeNow = Math.abs(pricing.deltaPct) <= BULLSEYE_BAND_PCT
+  const isInBreakoutNow = Math.abs(pricing.deltaPct) >= BREAKOUT_BAND_PCT
+  const canBuy =
+    roundPhase === 'open' &&
+    remainingSec > LOCKOUT_SECONDS &&
+    parsedStake >= 1 &&
+    parsedStake <= balance &&
+    activeTickets.length < MAX_TICKETS_PER_ROUND
+
+  // Buy YES / NO / BULLSEYE / BREAKOUT ticket
+  const handleBuyTicket = useCallback(
+    (kind: PulseTicketKind) => {
+      if (roundPhaseRef.current !== 'open') {
+        playSound('lose', { volumeScale: 0.35 })
+        showBanner(
+          'slate',
+          'ORDERBOOK LOCKED',
+          'Final 3-second buzzer lock — next round opens in moments',
+          2200,
+        )
+        return
+      }
+      if (ticketsRef.current.length >= MAX_TICKETS_PER_ROUND) {
+        showBanner(
+          'slate',
+          `MAX ${MAX_TICKETS_PER_ROUND} TICKETS PER ROUND`,
+          'Cash out a live ticket or ride to the 00:00 buzzer',
+          2200,
+        )
+        return
+      }
+
+      const stake = round2(Number(stakeInput))
+      const liveBalance = useWalletStore.getState().balance
+      if (!Number.isFinite(stake) || stake < 1 || stake > liveBalance) {
+        playSound('lose', { volumeScale: 0.35 })
+        showBanner(
+          'rose',
+          'INSUFFICIENT PRACTICE GC',
+          `Enter between 1 GC and ${formatCredits(liveBalance)}`,
+          2400,
+        )
+        return
+      }
+
+      if (!placeStake(stake, GAME_SLUG)) return
+
+      const now = Date.now()
+      const spec = PULSE_WINDOW_MAP[windowIdRef.current]
+      const secLeft = Math.max(0, (roundEndsAtRef.current - now) / 1000)
+      const elapsedSec = Math.min(spec.durationSec, Math.max(0, (now - roundStartedAtRef.current) / 1000))
+      const livePrice = displayPriceRef.current
+      const livePricing = computeBinaryPricing({
+        currentPrice: livePrice,
+        strikePrice: strikePriceRef.current,
+        remainingSec: secLeft,
+        durationSec: spec.durationSec,
+        assetId: assetIdRef.current,
+        oddsMode: oddsModeRef.current,
+      })
+      const liveSideBets = computeSideBetQuotes(oddsModeRef.current)
+      const receipt = nextRoll('pulse-markets')
+
+      let entryProb: number | null = null
+      let entryCents: number | null = null
+      let entryMultiplier: number
+
+      if (kind === 'YES') {
+        entryProb = livePricing.pYes
+        entryCents = livePricing.yesCents
+        entryMultiplier = livePricing.yesMultiplier
+        lastBinarySideRef.current = 'YES'
+      } else if (kind === 'NO') {
+        entryProb = livePricing.pNo
+        entryCents = livePricing.noCents
+        entryMultiplier = livePricing.noMultiplier
+        lastBinarySideRef.current = 'NO'
+      } else if (kind === 'BULLSEYE') {
+        entryMultiplier = liveSideBets.bullseyeMultiplier
+      } else {
+        entryMultiplier = liveSideBets.breakoutMultiplier
+      }
+
+      const ticket: PulseTicket = {
+        id: `pm-${roundIdRef.current}-${receipt.nonce}`,
+        roundId: roundIdRef.current,
+        assetId: assetIdRef.current,
+        kind,
+        stake,
+        entryPrice: livePrice,
+        entryProb,
+        entryCents,
+        entryMultiplier,
+        createdAt: now,
+        elapsedSec,
+      }
+
+      const nextList = [ticket, ...ticketsRef.current]
+      ticketsRef.current = nextList
+      setActiveTickets(nextList)
+
+      playSound('chip', { rate: kind === 'YES' ? 1.06 : kind === 'NO' ? 0.96 : 1.15 })
+
+      // Also echo player's own order onto the live crowd tape!
+      setCrowdTape((prev) =>
+        [
+          {
+            id: `you-${ticket.id}`,
+            handle: '@You',
+            side: kind,
+            stakeGc: stake,
+            priceCents: entryCents,
+            multiplier: entryMultiplier,
+            isWhale: stake >= 500,
+            createdAt: now,
+          },
+          ...prev,
+        ].slice(0, CROWD_TAPE_LIMIT),
+      )
+    },
+    [placeStake, showBanner, stakeInput],
+  )
+
+  // Early Cash-Out of a single binary YES/NO ticket
+  const handleCashOutTicket = useCallback(
+    (ticketId: string) => {
+      if (roundPhaseRef.current !== 'open') return
+      const target = ticketsRef.current.find((t) => t.id === ticketId)
+      if (!target || (target.kind !== 'YES' && target.kind !== 'NO')) return
+
+      const now = Date.now()
+      const spec = PULSE_WINDOW_MAP[windowIdRef.current]
+      const secLeft = Math.max(0, (roundEndsAtRef.current - now) / 1000)
+      const livePricing = computeBinaryPricing({
+        currentPrice: displayPriceRef.current,
+        strikePrice: strikePriceRef.current,
+        remainingSec: secLeft,
+        durationSec: spec.durationSec,
+        assetId: assetIdRef.current,
+        oddsMode: oddsModeRef.current,
+      })
+
+      const quote = computeEarlyCashOut({
+        ticket: target,
+        pricing: livePricing,
+        remainingSec: secLeft,
+      })
+      if (!quote.canCashOut) return
+
+      const remainingList = ticketsRef.current.filter((t) => t.id !== ticketId)
+      ticketsRef.current = remainingList
+      setActiveTickets(remainingList)
+
+      creditReturn(quote.cashOutValue, GAME_SLUG, {
+        roundId: target.roundId,
+        assetId: target.assetId,
+        kind: target.kind,
+        earlyCashOut: true,
+        multiplier: quote.effectiveMultiplier,
+      })
+
+      if (quote.pnl > 0) {
+        playSound('cashout')
+        if (quote.effectiveMultiplier >= 1.8) {
+          playSound('slotCoinShower', { volumeScale: 0.65 })
+        }
+        if (quote.effectiveMultiplier >= 3.0) {
+          const meta = LIVE_ASSET_MAP[target.assetId]
+          setBigWin({
+            amount: quote.cashOutValue,
+            multiplier: quote.effectiveMultiplier,
+            hitContext: `EARLY CASH-OUT · ${target.kind} ${target.entryCents ?? 50}¢ → ${quote.currentCents}¢`,
+            hitSubdetail: `${meta.shortLabel} · +${quote.roiPct.toFixed(1)}% Mark-to-Market Lock`,
+            roundKey: `pm-co-${target.id}`,
+          })
+        }
+      } else {
+        playSound('click')
+      }
+
+      burstRef.current = {
+        startedAt: performance.now(),
+        tone: quote.pnl >= 0 ? 'cashout' : 'push',
+        headline: `CASHED OUT ${target.kind} @ ${quote.currentCents}¢`,
+        subline: `${quote.pnl >= 0 ? '+' : ''}${formatCredits(quote.pnl)} (${quote.roiPct >= 0 ? '+' : ''}${quote.roiPct.toFixed(1)}%)`,
+      }
+
+      showBanner(
+        quote.pnl >= 0 ? 'emerald' : 'slate',
+        `CASHED OUT ${target.kind} FOR ${formatCredits(quote.cashOutValue)}`,
+        `Bought @ ${target.entryCents ?? 50}¢ → Sold @ ${quote.currentCents}¢ (${quote.roiPct >= 0 ? '+' : ''}${quote.roiPct.toFixed(1)}%)`,
+        3200,
+      )
+
+      setResults((prev) =>
+        [
+          {
+            id: `co-${target.id}`,
+            game: GAME_SLUG,
+            stake: target.stake,
+            payout: quote.cashOutValue,
+            net: quote.pnl,
+            multiplier: quote.effectiveMultiplier,
+            won: quote.pnl > 0,
+            createdAt: now,
+            meta: {
+              assetId: target.assetId,
+              kind: target.kind,
+              earlyCashOut: true,
+            },
+          },
+          ...prev,
+        ].slice(0, 14),
+      )
+    },
+    [creditReturn, showBanner],
+  )
+
+  const handleCashOutAll = useCallback(() => {
+    if (roundPhaseRef.current !== 'open') return
+    const binaryTickets = ticketsRef.current.filter(
+      (t) => t.kind === 'YES' || t.kind === 'NO',
+    )
+    if (binaryTickets.length === 0) return
+
+    const now = Date.now()
+    const spec = PULSE_WINDOW_MAP[windowIdRef.current]
+    const secLeft = Math.max(0, (roundEndsAtRef.current - now) / 1000)
+    if (secLeft <= LOCKOUT_SECONDS) return
+
+    const livePricing = computeBinaryPricing({
+      currentPrice: displayPriceRef.current,
+      strikePrice: strikePriceRef.current,
+      remainingSec: secLeft,
+      durationSec: spec.durationSec,
+      assetId: assetIdRef.current,
+      oddsMode: oddsModeRef.current,
+    })
+
+    let totalOut = 0
+    let totalStake = 0
+    for (const t of binaryTickets) {
+      const q = computeEarlyCashOut({ ticket: t, pricing: livePricing, remainingSec: secLeft })
+      if (q.canCashOut) {
+        totalOut = round2(totalOut + q.cashOutValue)
+        totalStake = round2(totalStake + t.stake)
+      }
+    }
+    if (totalOut <= 0) return
+
+    const remainingList = ticketsRef.current.filter(
+      (t) => t.kind !== 'YES' && t.kind !== 'NO',
+    )
+    ticketsRef.current = remainingList
+    setActiveTickets(remainingList)
+
+    const pnl = round2(totalOut - totalStake)
+    const mult = totalStake > 0 ? round2(totalOut / totalStake) : 0
+    creditReturn(totalOut, GAME_SLUG, {
+      roundId: roundIdRef.current,
+      earlyCashOut: true,
+      batchCount: binaryTickets.length,
+      multiplier: mult,
+    })
+
+    playSound(pnl >= 0 ? 'cashout' : 'click')
+    burstRef.current = {
+      startedAt: performance.now(),
+      tone: pnl >= 0 ? 'cashout' : 'push',
+      headline: `CASHED OUT ${binaryTickets.length} TICKETS`,
+      subline: `${pnl >= 0 ? '+' : ''}${formatCredits(pnl)}`,
+    }
+    showBanner(
+      pnl >= 0 ? 'emerald' : 'slate',
+      `BATCH CASH-OUT · ${formatCredits(totalOut)}`,
+      `Closed ${binaryTickets.length} binary tickets (${pnl >= 0 ? '+' : ''}${formatCredits(pnl)})`,
+      3200,
+    )
+  }, [creditReturn, showBanner])
+
+  // Switch Asset / Feed Mode / Prediction Window (blocked cleanly while tickets are open)
+  const handleSelectAsset = useCallback(
+    (nextAsset: LiveAssetId) => {
+      if (nextAsset === assetIdRef.current) return
+      if (ticketsRef.current.length > 0) {
+        playSound('click')
+        showBanner(
+          'slate',
+          'ACTIVE TICKETS OPEN',
+          'Cash out early or wait for the 00:00 buzzer before switching assets',
+          2400,
+        )
+        return
+      }
+      playSound('click')
+      const meta = LIVE_ASSET_MAP[nextAsset]
+      realSnapAppliedRef.current = false
+      realAnchorPriceRef.current = meta.fallbackBasePrice
+      pendingRolloverRef.current = null
+      assetIdRef.current = nextAsset
+      setAssetId(nextAsset)
+      startFreshRound({
+        nextRoundId: roundIdRef.current + 1,
+        targetAssetId: nextAsset,
+        targetWindowId: windowIdRef.current,
+        anchorPrice: meta.fallbackBasePrice,
+      })
+    },
+    [showBanner, startFreshRound],
+  )
+
+  const handleSelectFeedMode = useCallback(
+    (nextMode: PulseFeedMode) => {
+      if (nextMode === feedModeRef.current) return
+      if (ticketsRef.current.length > 0) {
+        playSound('click')
+        showBanner(
+          'slate',
+          'ACTIVE TICKETS OPEN',
+          'Wait for round settlement before switching feed mode',
+          2200,
+        )
+        return
+      }
+      playSound('click')
+      feedModeRef.current = nextMode
+      setFeedMode(nextMode)
+      if (nextMode === 'sim') {
+        simAnchorPriceRef.current = displayPriceRef.current
+      } else {
+        realSnapAppliedRef.current = false
+      }
+      startFreshRound({
+        nextRoundId: roundIdRef.current + 1,
+        targetAssetId: assetIdRef.current,
+        targetWindowId: windowIdRef.current,
+        anchorPrice:
+          nextMode === 'sim'
+            ? displayPriceRef.current
+            : realAnchorPriceRef.current || LIVE_ASSET_MAP[assetIdRef.current].fallbackBasePrice,
+      })
+    },
+    [showBanner, startFreshRound],
+  )
+
+  const handleSelectWindow = useCallback(
+    (nextWindow: PulseWindowId) => {
+      if (nextWindow === windowIdRef.current) return
+      if (ticketsRef.current.length > 0) {
+        playSound('click')
+        showBanner(
+          'slate',
+          'ACTIVE TICKETS OPEN',
+          'Settle or cash out open tickets before changing market duration',
+          2200,
+        )
+        return
+      }
+      playSound('click')
+      windowIdRef.current = nextWindow
+      setWindowId(nextWindow)
+      startFreshRound({
+        nextRoundId: roundIdRef.current + 1,
+        targetAssetId: assetIdRef.current,
+        targetWindowId: nextWindow,
+        anchorPrice: displayPriceRef.current,
+      })
+    },
+    [showBanner, startFreshRound],
+  )
+
+  // Spacebar quick-buy (Space = preferred side, Shift+Space = opposite side)
+  useGameSpacebar(
+    () => handleBuyTicket(spaceSide),
+    roundPhase === 'open' && !bigWin,
+    {
+      onShiftTrigger: () => handleBuyTicket(spaceSide === 'YES' ? 'NO' : 'YES'),
+    },
+  )
+
+  // 60FPS High-DPI HTML5 Canvas Renderer
+  useEffect(() => {
+    const canvas = canvasRef.current
+    const wrap = canvasWrapRef.current
+    if (!canvas || !wrap) return
+
+    let rafId = 0
+    let cssW = Math.max(280, wrap.clientWidth)
+    let cssH = Math.max(260, wrap.clientHeight)
+
+    const resize = () => {
+      cssW = Math.max(280, wrap.clientWidth)
+      cssH = Math.max(260, wrap.clientHeight)
+      const dpr = Math.min(2, window.devicePixelRatio || 1)
+      canvas.width = Math.round(cssW * dpr)
+      canvas.height = Math.round(cssH * dpr)
+    }
+    resize()
+
+    const ro = new ResizeObserver(resize)
+    ro.observe(wrap)
+
+    const draw = (nowPerf: number) => {
+      rafId = window.requestAnimationFrame(draw)
+      const ctx = canvas.getContext('2d')
+      if (!ctx) return
+
+      const dpr = canvas.width / Math.max(1, cssW)
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+
+      const w = cssW
+      const h = cssH
+      const padLeft = 14
+      const padRight = w < 460 ? 74 : 92
+      const padTop = 34
+      const padBottom = 26
+      const chartW = Math.max(100, w - padLeft - padRight)
+      const chartH = Math.max(120, h - padTop - padBottom)
+
+      const nowWall = Date.now()
+      const spec = PULSE_WINDOW_MAP[windowIdRef.current]
+      const meta = LIVE_ASSET_MAP[assetIdRef.current]
+      const strike = strikePriceRef.current
+      const livePrice = displayPriceRef.current
+      const currentZones = zonesRef.current
+      const [moonZone, crashZone] = currentZones
+      const phase = roundPhaseRef.current
+      const secLeft =
+        phase === 'settled' ? 0 : Math.max(0, (roundEndsAtRef.current - nowWall) / 1000)
+      const elapsedSec =
+        phase === 'settled'
+          ? spec.durationSec
+          : Math.min(spec.durationSec, Math.max(0, (nowWall - roundStartedAtRef.current) / 1000))
+
+      const reduced = reducedMotionRef.current
+      const pulse = reduced ? 0.5 : (Math.sin(nowPerf / 260) + 1) / 2
+      const fastPulse = reduced ? 0.5 : (Math.sin(nowPerf / 115) + 1) / 2
+
+      // 1. Deep Obsidian-Navy Trading Floor Backdrop
+      const bgGrad = ctx.createRadialGradient(w * 0.45, h * 0.15, 20, w * 0.5, h * 0.55, w * 0.85)
+      bgGrad.addColorStop(0, '#0d192b')
+      bgGrad.addColorStop(0.55, '#070e1a')
+      bgGrad.addColorStop(1, '#040811')
+      ctx.fillStyle = bgGrad
+      ctx.fillRect(0, 0, w, h)
+
+      // Determine visible X-time window (full duration for 30s/1m, smooth 60s rolling horizon for 5m)
+      const spanSec = spec.durationSec <= 60 ? spec.durationSec : 60
+      let viewStartSec = 0
+      let viewEndSec = spanSec
+      if (spec.durationSec > 60) {
+        if (elapsedSec > 46) {
+          viewEndSec = Math.min(spec.durationSec, elapsedSec + 14)
+          viewStartSec = Math.max(0, viewEndSec - 60)
+        }
+      }
+
+      const timeToX = (sec: number) =>
+        padLeft + ((sec - viewStartSec) / Math.max(1, viewEndSec - viewStartSec)) * chartW
+
+      // Filter visible price history
+      const allPts = priceHistoryRef.current
+      const visiblePts = allPts.filter((p) => p.elapsedSec >= viewStartSec - 1)
+      if (visiblePts.length === 0) {
+        visiblePts.push({ timeMs: nowWall, elapsedSec, price: livePrice })
+      }
+
+      // Compute smooth auto-framed Y bounds covering strike, price trajectory & both Lightning Zones
+      let targetMin = Math.min(strike, livePrice, crashZone.triggerPrice)
+      let targetMax = Math.max(strike, livePrice, moonZone.triggerPrice)
+      for (const pt of visiblePts) {
+        if (pt.price < targetMin) targetMin = pt.price
+        if (pt.price > targetMax) targetMax = pt.price
+      }
+
+      const hasBreakoutFocus =
+        hoverSideBetRef.current === 'BREAKOUT' ||
+        ticketsRef.current.some((t) => t.kind === 'BREAKOUT')
+      if (hasBreakoutFocus) {
+        targetMin = Math.min(targetMin, strike * (1 - BREAKOUT_BAND_PCT * 1.08))
+        targetMax = Math.max(targetMax, strike * (1 + BREAKOUT_BAND_PCT * 1.08))
+      }
+
+      const rawSpan = Math.max(strike * 0.0018, targetMax - targetMin)
+      const padY = rawSpan * 0.24
+      const desiredMin = targetMin - padY
+      const desiredMax = targetMax + padY
+
+      if (!yRangeRef.current) {
+        yRangeRef.current = { min: desiredMin, max: desiredMax }
+      } else {
+        const lerp = reduced ? 0.45 : 0.16
+        yRangeRef.current.min += (desiredMin - yRangeRef.current.min) * lerp
+        yRangeRef.current.max += (desiredMax - yRangeRef.current.max) * lerp
+      }
+
+      const yMin = yRangeRef.current.min
+      const yMax = Math.max(yMin + strike * 0.0004, yRangeRef.current.max)
+      const priceToY = (p: number) =>
+        padTop + (1 - (p - yMin) / (yMax - yMin)) * chartH
+
+      const strikeY = priceToY(strike)
+      const moonY = priceToY(moonZone.triggerPrice)
+      const crashY = priceToY(crashZone.triggerPrice)
+      const inMoonNow = livePrice >= moonZone.triggerPrice
+      const inCrashNow = livePrice <= crashZone.triggerPrice
+
+      // 2. Subtle Gridlines + Right Price Axis
+      ctx.save()
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)'
+      ctx.lineWidth = 1
+      ctx.setLineDash([3, 5])
+      const gridRows = 5
+      for (let i = 0; i <= gridRows; i += 1) {
+        const gy = padTop + (chartH / gridRows) * i
+        ctx.beginPath()
+        ctx.moveTo(padLeft, gy)
+        ctx.lineTo(padLeft + chartW, gy)
+        ctx.stroke()
+
+        const gridPrice = yMax - ((yMax - yMin) / gridRows) * i
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.62)'
+        ctx.font = '600 10px "JetBrains Mono", ui-monospace, monospace'
+        ctx.textAlign = 'left'
+        ctx.textBaseline = 'middle'
+        ctx.fillText(formatQuoteValue(gridPrice, meta.decimals), padLeft + chartW + 8, gy)
+      }
+      ctx.restore()
+
+      // 3. ⚡ MOON LIGHTNING ZONE (Top Neon Gold Band)
+      const moonTop = padTop
+      const moonBottom = Math.min(padTop + chartH, Math.max(padTop + 14, moonY))
+      if (moonBottom > moonTop) {
+        ctx.save()
+        const moonGrad = ctx.createLinearGradient(0, moonTop, 0, moonBottom)
+        moonGrad.addColorStop(
+          0,
+          inMoonNow
+            ? `rgba(250, 204, 21, ${0.32 + pulse * 0.14})`
+            : `rgba(245, 196, 81, ${0.15 + pulse * 0.07})`,
+        )
+        moonGrad.addColorStop(
+          1,
+          inMoonNow ? 'rgba(245, 158, 11, 0.18)' : 'rgba(245, 158, 11, 0.05)',
+        )
+        ctx.fillStyle = moonGrad
+        ctx.fillRect(padLeft, moonTop, chartW, moonBottom - moonTop)
+
+        ctx.strokeStyle = inMoonNow ? '#fde047' : 'rgba(250, 204, 21, 0.72)'
+        ctx.lineWidth = inMoonNow ? 1.8 : 1.2
+        ctx.setLineDash([6, 4])
+        ctx.beginPath()
+        ctx.moveTo(padLeft, moonBottom)
+        ctx.lineTo(padLeft + chartW, moonBottom)
+        ctx.stroke()
+        ctx.setLineDash([])
+
+        // Glowing MOON ZONE pill
+        const moonTag = `⚡ MOON ZONE +${(moonZone.thresholdPct * 100).toFixed(2)}% · ${moonZone.multiplier}× BOOST`
+        ctx.font = '800 9.5px "JetBrains Mono", ui-monospace, monospace'
+        const mtw = ctx.measureText(moonTag).width + 14
+        const pillY = Math.max(padTop + 4, moonBottom - 20)
+        ctx.fillStyle = inMoonNow ? 'rgba(250, 204, 21, 0.28)' : 'rgba(28, 22, 7, 0.85)'
+        ctx.strokeStyle = inMoonNow ? '#fde047' : 'rgba(250, 204, 21, 0.55)'
+        ctx.lineWidth = 1
+        ctx.beginPath()
+        ctx.roundRect(padLeft + 8, pillY, mtw, 17, 5)
+        ctx.fill()
+        ctx.stroke()
+        ctx.fillStyle = '#fef08a'
+        ctx.textAlign = 'left'
+        ctx.textBaseline = 'middle'
+        ctx.fillText(moonTag, padLeft + 15, pillY + 8.5)
+        ctx.restore()
+      }
+
+      // 4. ⚡ CRASH LIGHTNING ZONE (Bottom Neon Violet Band)
+      const crashTop = Math.max(padTop, Math.min(padTop + chartH - 14, crashY))
+      const crashBottom = padTop + chartH
+      if (crashBottom > crashTop) {
+        ctx.save()
+        const crashGrad = ctx.createLinearGradient(0, crashTop, 0, crashBottom)
+        crashGrad.addColorStop(
+          0,
+          inCrashNow ? 'rgba(192, 132, 252, 0.2)' : 'rgba(168, 85, 247, 0.06)',
+        )
+        crashGrad.addColorStop(
+          1,
+          inCrashNow
+            ? `rgba(192, 132, 252, ${0.34 + pulse * 0.14})`
+            : `rgba(168, 85, 247, ${0.18 + pulse * 0.07})`,
+        )
+        ctx.fillStyle = crashGrad
+        ctx.fillRect(padLeft, crashTop, chartW, crashBottom - crashTop)
+
+        ctx.strokeStyle = inCrashNow ? '#e879f9' : 'rgba(192, 132, 252, 0.72)'
+        ctx.lineWidth = inCrashNow ? 1.8 : 1.2
+        ctx.setLineDash([6, 4])
+        ctx.beginPath()
+        ctx.moveTo(padLeft, crashTop)
+        ctx.lineTo(padLeft + chartW, crashTop)
+        ctx.stroke()
+        ctx.setLineDash([])
+
+        const crashTag = `⚡ CRASH ZONE -${(crashZone.thresholdPct * 100).toFixed(2)}% · ${crashZone.multiplier}× BOOST`
+        ctx.font = '800 9.5px "JetBrains Mono", ui-monospace, monospace'
+        const ctw = ctx.measureText(crashTag).width + 14
+        const pillY = Math.min(padTop + chartH - 21, crashTop + 4)
+        ctx.fillStyle = inCrashNow ? 'rgba(192, 132, 252, 0.30)' : 'rgba(26, 10, 42, 0.86)'
+        ctx.strokeStyle = inCrashNow ? '#f0abfc' : 'rgba(192, 132, 252, 0.58)'
+        ctx.lineWidth = 1
+        ctx.beginPath()
+        ctx.roundRect(padLeft + 8, pillY, ctw, 17, 5)
+        ctx.fill()
+        ctx.stroke()
+        ctx.fillStyle = '#f5d0fe'
+        ctx.textAlign = 'left'
+        ctx.textBaseline = 'middle'
+        ctx.fillText(crashTag, padLeft + 15, pillY + 8.5)
+        ctx.restore()
+      }
+
+      // 5. Optional Side-Bet Corridor Highlights (Bullseye ±0.03% & Breakout ±0.12%)
+      const showBullseye =
+        hoverSideBetRef.current === 'BULLSEYE' ||
+        ticketsRef.current.some((t) => t.kind === 'BULLSEYE')
+      if (showBullseye) {
+        const yHi = priceToY(strike * (1 + BULLSEYE_BAND_PCT))
+        const yLo = priceToY(strike * (1 - BULLSEYE_BAND_PCT))
+        ctx.save()
+        ctx.fillStyle = 'rgba(34, 211, 238, 0.14)'
+        ctx.fillRect(padLeft, yHi, chartW, Math.max(4, yLo - yHi))
+        ctx.strokeStyle = 'rgba(34, 211, 238, 0.72)'
+        ctx.lineWidth = 1
+        ctx.setLineDash([3, 3])
+        ctx.beginPath()
+        ctx.moveTo(padLeft, yHi)
+        ctx.lineTo(padLeft + chartW, yHi)
+        ctx.moveTo(padLeft, yLo)
+        ctx.lineTo(padLeft + chartW, yLo)
+        ctx.stroke()
+        ctx.restore()
+      }
+
+      if (hasBreakoutFocus) {
+        const yUp = priceToY(strike * (1 + BREAKOUT_BAND_PCT))
+        const yDn = priceToY(strike * (1 - BREAKOUT_BAND_PCT))
+        ctx.save()
+        ctx.strokeStyle = 'rgba(244, 114, 182, 0.78)'
+        ctx.lineWidth = 1.2
+        ctx.setLineDash([4, 4])
+        ctx.beginPath()
+        ctx.moveTo(padLeft, yUp)
+        ctx.lineTo(padLeft + chartW, yUp)
+        ctx.moveTo(padLeft, yDn)
+        ctx.lineTo(padLeft + chartW, yDn)
+        ctx.stroke()
+        ctx.restore()
+      }
+
+      // 6. Vertical 00:00 Expiry Finish Wall (when visible in X horizon)
+      if (spec.durationSec <= viewEndSec + 0.1) {
+        const finishX = timeToX(spec.durationSec)
+        ctx.save()
+        const urgent = secLeft > 0 && secLeft <= 10
+        ctx.strokeStyle = urgent
+          ? `rgba(251, 191, 36, ${0.55 + fastPulse * 0.4})`
+          : 'rgba(248, 250, 252, 0.25)'
+        ctx.lineWidth = urgent ? 2 : 1.2
+        ctx.setLineDash([5, 4])
+        ctx.beginPath()
+        ctx.moveTo(finishX, padTop)
+        ctx.lineTo(finishX, padTop + chartH)
+        ctx.stroke()
+        ctx.restore()
+
+        // Lockout shaded final-3s strip right before finish wall
+        const lockX = timeToX(Math.max(viewStartSec, spec.durationSec - LOCKOUT_SECONDS))
+        if (finishX > lockX) {
+          ctx.save()
+          ctx.fillStyle =
+            secLeft <= LOCKOUT_SECONDS && phase !== 'settled'
+              ? `rgba(244, 63, 94, ${0.14 + fastPulse * 0.1})`
+              : 'rgba(244, 63, 94, 0.05)'
+          ctx.fillRect(lockX, padTop, finishX - lockX, chartH)
+          ctx.restore()
+        }
+      }
+
+      // 7. Glowing Strike Price ("PRICE TO BEAT") Horizontal Dashed White/Gold Line
+      ctx.save()
+      ctx.strokeStyle = '#fef3c7'
+      ctx.lineWidth = 1.6
+      ctx.shadowColor = 'rgba(250, 204, 21, 0.65)'
+      ctx.shadowBlur = 8
+      ctx.setLineDash([8, 5])
+      ctx.beginPath()
+      ctx.moveTo(padLeft, strikeY)
+      ctx.lineTo(padLeft + chartW, strikeY)
+      ctx.stroke()
+      ctx.setLineDash([])
+      ctx.shadowBlur = 0
+
+      // Left STRIKE pill
+      const strikeLabel = `PRICE TO BEAT · ${formatQuoteValue(strike, meta.decimals)}`
+      ctx.font = '800 9.5px "JetBrains Mono", ui-monospace, monospace'
+      const stw = ctx.measureText(strikeLabel).width + 12
+      const syClamped = Math.max(padTop + 20, Math.min(padTop + chartH - 20, strikeY))
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.92)'
+      ctx.strokeStyle = 'rgba(254, 240, 138, 0.75)'
+      ctx.lineWidth = 1
+      ctx.beginPath()
+      ctx.roundRect(padLeft + 8, syClamped - 9, stw, 18, 5)
+      ctx.fill()
+      ctx.stroke()
+      ctx.fillStyle = '#fef9c3'
+      ctx.textAlign = 'left'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(strikeLabel, padLeft + 14, syClamped)
+      ctx.restore()
+
+      // 8. Live Price Curve & Strike-Anchored Area Fill
+      const pts: { x: number; y: number; price: number }[] = visiblePts.map((p) => ({
+        x: Math.max(padLeft, Math.min(padLeft + chartW, timeToX(p.elapsedSec))),
+        y: Math.max(padTop + 2, Math.min(padTop + chartH - 2, priceToY(p.price))),
+        price: p.price,
+      }))
+      const liveTipX = Math.max(padLeft, Math.min(padLeft + chartW, timeToX(elapsedSec)))
+      const liveTipY = Math.max(padTop + 2, Math.min(padTop + chartH - 2, priceToY(livePrice)))
+      const lastRecorded = pts[pts.length - 1]
+      if (!lastRecorded || Math.abs(liveTipX - lastRecorded.x) > 0.5 || Math.abs(liveTipY - lastRecorded.y) > 0.5) {
+        pts.push({ x: liveTipX, y: liveTipY, price: livePrice })
+      }
+
+      const aboveStrike = livePrice >= strike
+      const strokeColor = inMoonNow
+        ? '#facc15'
+        : inCrashNow
+          ? '#e879f9'
+          : aboveStrike
+            ? '#00e701'
+            : '#fb7185'
+
+      if (pts.length >= 2) {
+        // Fill area between live price curve and Strike line
+        ctx.save()
+        ctx.beginPath()
+        ctx.moveTo(pts[0].x, strikeY)
+        for (const p of pts) ctx.lineTo(p.x, p.y)
+        ctx.lineTo(pts[pts.length - 1].x, strikeY)
+        ctx.closePath()
+
+        const fillGrad = ctx.createLinearGradient(0, padTop, 0, padTop + chartH)
+        if (aboveStrike) {
+          fillGrad.addColorStop(0, inMoonNow ? 'rgba(250, 204, 21, 0.28)' : 'rgba(0, 231, 1, 0.24)')
+          fillGrad.addColorStop(1, 'rgba(0, 231, 1, 0.03)')
+        } else {
+          fillGrad.addColorStop(0, 'rgba(251, 113, 133, 0.03)')
+          fillGrad.addColorStop(1, inCrashNow ? 'rgba(232, 121, 249, 0.30)' : 'rgba(251, 113, 133, 0.24)')
+        }
+        ctx.fillStyle = fillGrad
+        ctx.fill()
+
+        // Smooth glowing curve stroke
+        ctx.beginPath()
+        ctx.moveTo(pts[0].x, pts[0].y)
+        for (let i = 1; i < pts.length; i += 1) {
+          ctx.lineTo(pts[i].x, pts[i].y)
+        }
+        ctx.strokeStyle = strokeColor
+        ctx.lineWidth = 2.6
+        ctx.lineJoin = 'round'
+        ctx.lineCap = 'round'
+        ctx.shadowColor = strokeColor
+        ctx.shadowBlur = 11
+        ctx.stroke()
+        ctx.restore()
+      }
+
+      // 9. Plot Player's Active Ticket Entry Pins on Canvas
+      const openTickets = ticketsRef.current
+      for (const t of openTickets) {
+        if (t.elapsedSec < viewStartSec - 0.5) continue
+        const tx = Math.max(padLeft + 4, Math.min(padLeft + chartW - 4, timeToX(t.elapsedSec)))
+        const ty = Math.max(padTop + 10, Math.min(padTop + chartH - 10, priceToY(t.entryPrice)))
+        const pinColor =
+          t.kind === 'YES'
+            ? '#00e701'
+            : t.kind === 'NO'
+              ? '#fb7185'
+              : t.kind === 'BULLSEYE'
+                ? '#22d3ee'
+                : '#f472b6'
+        const pinText =
+          t.kind === 'YES' || t.kind === 'NO'
+            ? `${t.kind} ${t.entryCents ?? 50}¢`
+            : t.kind === 'BULLSEYE'
+              ? 'PIN'
+              : 'BRK'
+
+        ctx.save()
+        ctx.beginPath()
+        ctx.arc(tx, ty, 4.5, 0, Math.PI * 2)
+        ctx.fillStyle = pinColor
+        ctx.fill()
+        ctx.strokeStyle = '#ffffff'
+        ctx.lineWidth = 1.4
+        ctx.stroke()
+
+        ctx.font = '800 8.5px "JetBrains Mono", ui-monospace, monospace'
+        const ptw = ctx.measureText(pinText).width + 8
+        const bx = Math.max(padLeft + 2, Math.min(padLeft + chartW - ptw - 2, tx - ptw / 2))
+        const by = ty > padTop + 26 ? ty - 22 : ty + 8
+        ctx.fillStyle = 'rgba(7, 13, 24, 0.88)'
+        ctx.strokeStyle = pinColor
+        ctx.lineWidth = 1
+        ctx.beginPath()
+        ctx.roundRect(bx, by, ptw, 14, 4)
+        ctx.fill()
+        ctx.stroke()
+        ctx.fillStyle = '#f8fafc'
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'middle'
+        ctx.fillText(pinText, bx + ptw / 2, by + 7)
+        ctx.restore()
+      }
+
+      // 10. Pulsing Live Head Beacon + Right-Axis Live Price Pill
+      ctx.save()
+      ctx.beginPath()
+      ctx.arc(liveTipX, liveTipY, 7 + pulse * 7, 0, Math.PI * 2)
+      ctx.fillStyle =
+        strokeColor === '#fb7185'
+          ? `rgba(251, 113, 133, ${0.32 - pulse * 0.2})`
+          : strokeColor === '#facc15'
+            ? `rgba(250, 204, 21, ${0.38 - pulse * 0.22})`
+            : strokeColor === '#e879f9'
+              ? `rgba(232, 121, 249, ${0.38 - pulse * 0.22})`
+              : `rgba(0, 231, 1, ${0.34 - pulse * 0.2})`
+      ctx.fill()
+
+      ctx.beginPath()
+      ctx.arc(liveTipX, liveTipY, 4.4, 0, Math.PI * 2)
+      ctx.fillStyle = '#ffffff'
+      ctx.fill()
+      ctx.strokeStyle = strokeColor
+      ctx.lineWidth = 2.2
+      ctx.stroke()
+
+      // Right-axis glowing live quote badge
+      const rightTag = formatQuoteValue(livePrice, meta.decimals)
+      const tagX = padLeft + chartW + 4
+      const tagW = padRight - 8
+      const tagY = Math.max(padTop + 10, Math.min(padTop + chartH - 10, liveTipY))
+      ctx.fillStyle = strokeColor
+      ctx.beginPath()
+      ctx.roundRect(tagX, tagY - 10, tagW, 20, 5)
+      ctx.fill()
+      ctx.fillStyle = '#040811'
+      ctx.font = '900 10px "JetBrains Mono", ui-monospace, monospace'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(rightTag, tagX + tagW / 2, tagY)
+      ctx.restore()
+
+      // 11. Bottom Time Axis Labels
+      ctx.save()
+      ctx.font = '600 9.5px "JetBrains Mono", ui-monospace, monospace'
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.58)'
+      ctx.textBaseline = 'bottom'
+      const ticks = 4
+      for (let i = 0; i <= ticks; i += 1) {
+        const secVal = viewStartSec + ((viewEndSec - viewStartSec) / ticks) * i
+        const tx = timeToX(secVal)
+        ctx.textAlign = i === 0 ? 'left' : i === ticks ? 'right' : 'center'
+        const label =
+          Math.abs(secVal - spec.durationSec) < 0.25
+            ? '00:00 BUZZER'
+            : `-${formatMarketClock(Math.max(0, spec.durationSec - secVal))}`
+        ctx.fillText(label, tx, h - 6)
+      }
+      ctx.restore()
+
+      // 12. Final 10-Second Tension Border Vignette
+      if (phase !== 'settled' && secLeft > 0 && secLeft <= 10) {
+        ctx.save()
+        const isLocked = secLeft <= LOCKOUT_SECONDS
+        ctx.strokeStyle = isLocked
+          ? `rgba(244, 63, 94, ${0.35 + fastPulse * 0.45})`
+          : `rgba(251, 191, 36, ${0.22 + fastPulse * 0.3})`
+        ctx.lineWidth = isLocked ? 3.5 : 2
+        ctx.strokeRect(1.5, 1.5, w - 3, h - 3)
+        ctx.restore()
+      }
+
+      // 13. Settlement / Cash-Out Shockwave Callout Overlay
+      const burst = burstRef.current
+      if (burst) {
+        const age = nowPerf - burst.startedAt
+        const duration = 2200
+        if (age >= duration) {
+          burstRef.current = null
+        } else {
+          const p = age / duration
+          const alpha = p < 0.12 ? p / 0.12 : p > 0.7 ? Math.max(0, (1 - p) / 0.3) : 1
+          const ringR = 14 + p * (reduced ? 28 : 96)
+          const burstColor =
+            burst.tone === 'lightning'
+              ? '#facc15'
+              : burst.tone === 'win' || burst.tone === 'cashout'
+                ? '#00e701'
+                : burst.tone === 'loss'
+                  ? '#fb7185'
+                  : '#94a3b8'
+
+          ctx.save()
+          ctx.globalAlpha = alpha * 0.55
+          ctx.beginPath()
+          ctx.arc(liveTipX, liveTipY, ringR, 0, Math.PI * 2)
+          ctx.strokeStyle = burstColor
+          ctx.lineWidth = 2.5 * (1 - p * 0.6)
+          ctx.stroke()
+
+          ctx.globalAlpha = alpha
+          ctx.font = '900 12px "JetBrains Mono", ui-monospace, monospace'
+          const hw = ctx.measureText(burst.headline).width
+          ctx.font = '700 10.5px "JetBrains Mono", ui-monospace, monospace'
+          const sw = ctx.measureText(burst.subline).width
+          const boxW = Math.min(chartW - 16, Math.max(hw, sw) + 30)
+          const boxH = 44
+          const bx = padLeft + (chartW - boxW) / 2
+          const by = padTop + 26 - (reduced ? 0 : Math.min(10, p * 22))
+
+          ctx.fillStyle = 'rgba(7, 13, 24, 0.92)'
+          ctx.strokeStyle = burstColor
+          ctx.lineWidth = 1.6
+          ctx.beginPath()
+          ctx.roundRect(bx, by, boxW, boxH, 10)
+          ctx.fill()
+          ctx.stroke()
+
+          ctx.textAlign = 'center'
+          ctx.textBaseline = 'middle'
+          ctx.fillStyle = burstColor
+          ctx.font = '900 12px "JetBrains Mono", ui-monospace, monospace'
+          ctx.fillText(burst.headline, bx + boxW / 2, by + 16)
+          ctx.fillStyle = '#f8fafc'
+          ctx.font = '700 10.5px "JetBrains Mono", ui-monospace, monospace'
+          ctx.fillText(burst.subline, bx + boxW / 2, by + 32)
+          ctx.restore()
+        }
+      }
+    }
+
+    rafId = window.requestAnimationFrame(draw)
+    return () => {
+      window.cancelAnimationFrame(rafId)
+      ro.disconnect()
+    }
+  }, [])
+
+  // Status badge metadata for live feed source
+  const feedBadge = useMemo(() => {
+    if (feedMode === 'sim') {
+      return {
+        label: 'SIM TURBO',
+        dot: 'bg-violet-400',
+        tone: 'border-violet-400/35 bg-violet-500/15 text-violet-200',
+        pulse: true,
+      }
+    }
+    if (liveFeed.status === 'live-ws') {
+      return {
+        label: feedMode === 'hybrid' ? 'BINANCE 1m + MICRO-TICKS' : 'BINANCE LIVE WS',
+        dot: 'bg-[#00e701]',
+        tone: 'border-[#00e701]/35 bg-[#00e701]/15 text-[#86efac]',
+        pulse: true,
+      }
+    }
+    if (liveFeed.status === 'live-rest') {
+      return {
+        label: feedMode === 'hybrid' ? `${liveFeed.sourceLabel} + TICKS` : liveFeed.sourceLabel,
+        dot: 'bg-sky-400',
+        tone: 'border-sky-400/35 bg-sky-500/15 text-sky-200',
+        pulse: true,
+      }
+    }
+    if (liveFeed.status === 'sim-fallback') {
+      return {
+        label: 'OFFLINE SIM ANCHOR',
+        dot: 'bg-amber-400',
+        tone: 'border-amber-400/35 bg-amber-500/15 text-amber-200',
+        pulse: false,
+      }
+    }
+    return {
+      label: 'CONNECTING FEED...',
+      dot: 'bg-amber-300',
+      tone: 'border-amber-400/30 bg-amber-500/10 text-amber-200',
+      pulse: true,
+    }
+  }, [feedMode, liveFeed.sourceLabel, liveFeed.status])
+
+  const binaryTicketCount = useMemo(
+    () => activeTickets.filter((t) => t.kind === 'YES' || t.kind === 'NO').length,
+    [activeTickets],
+  )
+
+  const totalOpenStake = useMemo(
+    () => round2(activeTickets.reduce((sum, t) => sum + t.stake, 0)),
+    [activeTickets],
+  )
+
+  const progressPct = Math.max(
+    0,
+    Math.min(100, (remainingSec / Math.max(1, windowSpec.durationSec)) * 100),
+  )
+
+  const [moonZone, crashZone] = zones
+
+  return (
+    <GameWorkspace
+      game={GAME_SLUG}
+      hideBetDock
+      activeRound={activeTickets.length > 0}
+      results={results}
+      turboMode={turboMode}
+    >
+      <div className="mx-auto flex w-full max-w-[1380px] min-w-0 flex-col gap-3">
+        {/* TOP MARKET COMMAND BAR */}
+        <div className="flex flex-col gap-2.5 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-3 shadow-inner">
+          {/* Row 1: Feed Modes + Prediction Windows + Live Status */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {/* 3 Feed Modes */}
+              <div
+                role="group"
+                aria-label="Price feed mode"
+                className="inline-flex flex-wrap rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] p-0.5"
+              >
+                {(
+                  [
+                    { id: 'hybrid', label: 'HYBRID LIVE', icon: Radio, active: 'bg-[#00e701]/20 text-[#86efac]' },
+                    { id: 'real', label: 'PURE REAL', icon: Activity, active: 'bg-sky-500/20 text-sky-200' },
+                    { id: 'sim', label: 'SIM TURBO', icon: Zap, active: 'bg-violet-500/20 text-violet-200' },
+                  ] as const
+                ).map((opt) => {
+                  const Icon = opt.icon
+                  const active = feedMode === opt.id
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => handleSelectFeedMode(opt.id)}
+                      className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[10.5px] font-black uppercase tracking-wide transition ${
+                        active ? opt.active : 'text-[var(--text-muted)] hover:text-white'
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5 shrink-0" />
+                      <span>{opt.label}</span>
+                    </button>
+                  )
+                })}
+              </div>
+
+              {/* 3 Prediction Windows */}
+              <div
+                role="group"
+                aria-label="Prediction market duration"
+                className="inline-flex rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] p-0.5"
+              >
+                {PULSE_WINDOWS.map((win) => {
+                  const active = windowId === win.id
+                  return (
+                    <button
+                      key={win.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => handleSelectWindow(win.id)}
+                      className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[10.5px] font-black uppercase tracking-wide transition ${
+                        active
+                          ? 'bg-amber-400/20 text-amber-200 shadow-[0_0_12px_rgba(250,204,21,0.18)]'
+                          : 'text-[var(--text-muted)] hover:text-white'
+                      }`}
+                    >
+                      <Clock className="h-3 w-3 shrink-0" />
+                      <span>{win.label}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            {/* Right Status Cluster */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-wider ${feedBadge.tone}`}
+              >
+                <span
+                  className={`h-2 w-2 rounded-full ${feedBadge.dot} ${
+                    feedBadge.pulse && !reducedMotion ? 'animate-pulse' : ''
+                  }`}
+                />
+                <span>{feedBadge.label}</span>
+              </span>
+
+              <span
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-wider ${
+                  winStreak >= 2
+                    ? 'border-amber-400/50 bg-amber-500/20 text-amber-200'
+                    : 'border-white/10 bg-white/5 text-slate-300'
+                }`}
+              >
+                <Flame className={`h-3 w-3 ${winStreak >= 2 ? 'text-amber-400' : 'text-slate-400'}`} />
+                <span>{streakState.label}</span>
+              </span>
+
+              <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-300">
+                <ShieldCheck className="h-3 w-3 text-[#00e701]" />
+                <span>Practice GC</span>
+              </span>
+            </div>
+          </div>
+
+          {/* Row 2: 6 Live Selectable Assets (Zero Clipping at 1440px & 390px) */}
+          <div
+            role="tablist"
+            aria-label="Live prediction markets"
+            className="grid grid-cols-3 gap-1.5 sm:grid-cols-6"
+          >
+            {LIVE_ASSETS.map((item) => {
+              const selected = item.id === assetId
+              const locked = activeTickets.length > 0 && !selected
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  disabled={locked}
+                  onClick={() => handleSelectAsset(item.id)}
+                  className={`flex min-w-0 items-center justify-between gap-1.5 rounded-xl border px-2.5 py-2 text-left transition ${
+                    selected
+                      ? 'border-[#00e701]/60 bg-[#00e701]/10 text-white shadow-[0_0_16px_rgba(0,231,1,0.14)]'
+                      : locked
+                        ? 'cursor-not-allowed border-[var(--border)] bg-[var(--bg-canvas)]/50 text-slate-500 opacity-60'
+                        : 'border-[var(--border)] bg-[var(--bg-canvas)] text-slate-300 hover:border-white/25 hover:text-white'
+                  }`}
+                >
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <span
+                      className="h-2.5 w-2.5 shrink-0 rounded-full"
+                      style={{ backgroundColor: item.accentHex }}
+                    />
+                    <span className="truncate text-xs font-black tracking-tight">
+                      {item.shortLabel}
+                    </span>
+                  </div>
+                  <span className="hidden text-[9.5px] font-bold uppercase tracking-wider text-slate-400 xl:inline">
+                    {item.badge}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
+        {/* MAIN 2-COLUMN TRADING + CASINO ARENA */}
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_372px]">
+          {/* LEFT COLUMN: LIVE POLYMARKET CHART + CROWD POOL + ACTIVE TICKETS */}
+          <div className="flex min-w-0 flex-col gap-3">
+            {/* LIVE CHART CARD */}
+            <div className="relative overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] shadow-xl">
+              {/* Top Telemetry Header */}
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[#08101d]/90 px-3.5 py-2.5">
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-black uppercase tracking-wider text-slate-300">
+                      #{roundId} · {assetMeta.pairLabel} · {windowSpec.label}
+                    </span>
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-black uppercase ${
+                        pricing.deltaPct >= 0
+                          ? 'bg-[#00e701]/15 text-[#86efac]'
+                          : 'bg-rose-500/15 text-rose-300'
+                      }`}
+                    >
+                      {pricing.deltaPct >= 0 ? (
+                        <TrendingUp className="h-3 w-3" />
+                      ) : (
+                        <TrendingDown className="h-3 w-3" />
+                      )}
+                      <span>{formatSignedDeltaPct(pricing.deltaPct)} vs Strike</span>
+                    </span>
+                    {activeLightningZone && (
+                      <span className="inline-flex items-center gap-1 rounded-md border border-amber-400/50 bg-amber-400/20 px-2 py-0.5 text-[10px] font-black uppercase text-amber-200">
+                        <Zap className="h-3 w-3 text-amber-300" />
+                        <span>
+                          IN {activeLightningZone.side} {activeLightningZone.multiplier}× ZONE!
+                        </span>
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-baseline gap-3">
+                    <span
+                      className={`font-mono text-2xl font-black tracking-tight tabular-nums sm:text-3xl ${
+                        activeLightningZone
+                          ? 'text-amber-300'
+                          : pricing.deltaPct >= 0
+                            ? 'text-[#00e701]'
+                            : 'text-rose-400'
+                      }`}
+                    >
+                      {formatQuoteValue(displayPrice, assetMeta.decimals)}
+                    </span>
+                    <span className="font-mono text-xs font-bold text-amber-200/90 tabular-nums">
+                      Strike: {formatQuoteValue(strikePrice, assetMeta.decimals)}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Countdown Buzzer Clock */}
+                <div className="flex items-center gap-2.5">
+                  <div
+                    className={`flex flex-col items-end rounded-xl border px-3 py-1.5 ${
+                      roundPhase === 'settled'
+                        ? 'border-amber-400/50 bg-amber-500/15 text-amber-200'
+                        : roundPhase === 'locked'
+                          ? 'border-rose-500/60 bg-rose-500/20 text-rose-200'
+                          : remainingSec <= 10
+                            ? 'border-amber-400/55 bg-amber-500/15 text-amber-200'
+                            : 'border-white/10 bg-[#040811] text-white'
+                    }`}
+                  >
+                    <span className="flex items-center gap-1 text-[9.5px] font-black uppercase tracking-widest opacity-80">
+                      {roundPhase === 'locked' ? (
+                        <>
+                          <Lock className="h-2.5 w-2.5" />
+                          <span>LOCKED · BUZZER</span>
+                        </>
+                      ) : roundPhase === 'settled' ? (
+                        <>
+                          <Sparkles className="h-2.5 w-2.5" />
+                          <span>NEXT IN {cooldownSec}S</span>
+                        </>
+                      ) : (
+                        <>
+                          <Clock className="h-2.5 w-2.5" />
+                          <span>TIME TO SETTLE</span>
+                        </>
+                      )}
+                    </span>
+                    <span className="font-mono text-xl font-black leading-tight tabular-nums sm:text-2xl">
+                      {roundPhase === 'settled' ? '00:00.0' : formatMarketClock(remainingSec)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Thin Neon Countdown Progress Strip */}
+              <div className="h-1 w-full bg-slate-900">
+                <div
+                  className={`h-full transition-[width] duration-200 ${
+                    roundPhase === 'locked'
+                      ? 'bg-rose-500'
+                      : remainingSec <= 10
+                        ? 'bg-amber-400'
+                        : 'bg-gradient-to-r from-[#00e701] via-emerald-400 to-cyan-400'
+                  }`}
+                  style={{ width: `${roundPhase === 'settled' ? 0 : progressPct}%` }}
+                />
+              </div>
+
+              {/* Live HTML5 Canvas Chart */}
+              <div
+                ref={canvasWrapRef}
+                className="relative h-[320px] w-full select-none sm:h-[385px]"
+              >
+                <canvas
+                  ref={canvasRef}
+                  aria-label={`Live ${assetMeta.shortLabel} prediction market chart`}
+                  className="block h-full w-full"
+                />
+
+                {/* Top-Right Compact Lightning Zone Summary Pills */}
+                <div className="pointer-events-none absolute top-2 right-20 hidden items-center gap-1.5 sm:flex">
+                  <span className="rounded-md border border-amber-400/40 bg-[#070e1a]/85 px-2 py-0.5 font-mono text-[10px] font-black text-amber-200">
+                    ⚡ MOON {moonZone.multiplier}×
+                  </span>
+                  <span className="rounded-md border border-fuchsia-400/40 bg-[#070e1a]/85 px-2 py-0.5 font-mono text-[10px] font-black text-fuchsia-200">
+                    ⚡ CRASH {crashZone.multiplier}×
+                  </span>
+                </div>
+
+                {/* Animated Status Banner Toast */}
+                <AnimatePresence>
+                  {statusBanner && (
+                    <motion.div
+                      initial={{ opacity: 0, y: 12 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -8 }}
+                      className={`pointer-events-none absolute bottom-3 left-3 right-3 mx-auto flex max-w-md flex-col items-center rounded-xl border px-3 py-2 text-center backdrop-blur-md sm:left-4 sm:right-24 ${
+                        statusBanner.tone === 'gold'
+                          ? 'border-amber-400/60 bg-amber-950/85 text-amber-100'
+                          : statusBanner.tone === 'emerald'
+                            ? 'border-[#00e701]/60 bg-emerald-950/85 text-emerald-100'
+                            : statusBanner.tone === 'rose'
+                              ? 'border-rose-500/60 bg-rose-950/85 text-rose-100'
+                              : statusBanner.tone === 'violet'
+                                ? 'border-violet-400/60 bg-violet-950/85 text-violet-100'
+                                : 'border-slate-500/50 bg-slate-900/90 text-slate-100'
+                      }`}
+                    >
+                      <span className="text-xs font-black uppercase tracking-wide">
+                        {statusBanner.title}
+                      </span>
+                      <span className="text-[11px] font-medium opacity-85">
+                        {statusBanner.detail}
+                      </span>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+
+              {/* LIVE POLYMARKET CROWD LIQUIDITY POOL BAR + WHALE TAPE */}
+              <div className="border-t border-[var(--border)] bg-[#070d18] px-3.5 py-2.5">
+                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-black">
+                  <span className="inline-flex items-center gap-1.5 text-[#86efac]">
+                    <Users className="h-3.5 w-3.5 text-[#00e701]" />
+                    <span>
+                      {crowdPool.yesSharePct}% YES ↑ · {crowdPool.yesPoolGc.toLocaleString('en-US')} GC
+                    </span>
+                  </span>
+                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                    Live Orderbook Liquidity
+                  </span>
+                  <span className="text-rose-300">
+                    {crowdPool.noPoolGc.toLocaleString('en-US')} GC · {crowdPool.noSharePct}% NO ↓
+                  </span>
+                </div>
+
+                {/* Split Sentiment Bar */}
+                <div className="flex h-2 w-full overflow-hidden rounded-full bg-slate-900">
+                  <div
+                    className="h-full bg-gradient-to-r from-emerald-500 to-[#00e701] transition-[width] duration-300"
+                    style={{ width: `${crowdPool.yesSharePct}%` }}
+                  />
+                  <div
+                    className="h-full bg-gradient-to-r from-rose-500 to-pink-500 transition-[width] duration-300"
+                    style={{ width: `${crowdPool.noSharePct}%` }}
+                  />
+                </div>
+
+                {/* Scrolling Crowd Whale Tape */}
+                <div className="mt-2 flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                  {crowdTape.map((item) => {
+                    const isYou = item.handle === '@You'
+                    const badgeTone =
+                      item.side === 'YES'
+                        ? 'border-[#00e701]/35 bg-[#00e701]/10 text-[#86efac]'
+                        : item.side === 'NO'
+                          ? 'border-rose-500/35 bg-rose-500/10 text-rose-200'
+                          : item.side === 'BULLSEYE'
+                            ? 'border-cyan-400/35 bg-cyan-500/10 text-cyan-200'
+                            : 'border-fuchsia-400/35 bg-fuchsia-500/10 text-fuchsia-200'
+                    return (
+                      <span
+                        key={item.id}
+                        className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10px] font-bold ${
+                          isYou
+                            ? 'border-amber-400/70 bg-amber-400/20 text-amber-100'
+                            : badgeTone
+                        }`}
+                      >
+                        <span className="font-black">{item.handle}</span>
+                        <span className="opacity-75">bought</span>
+                        <span className="font-black">
+                          {item.stakeGc.toLocaleString('en-US')} GC
+                        </span>
+                        <span>{item.side}</span>
+                        <span className="opacity-80">
+                          {item.priceCents !== null
+                            ? `@ ${item.priceCents}¢`
+                            : `@ ${formatMultiplier(item.multiplier)}`}
+                        </span>
+                      </span>
+                    )
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* ACTIVE TICKETS & EARLY CASH-OUT DESK */}
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-3">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-black uppercase tracking-wider text-white">
+                    Active Round Tickets ({activeTickets.length}/{MAX_TICKETS_PER_ROUND})
+                  </span>
+                  {totalOpenStake > 0 && (
+                    <span className="rounded-md bg-white/5 px-2 py-0.5 font-mono text-[11px] font-bold text-slate-300">
+                      At Risk: {formatCredits(totalOpenStake)}
+                    </span>
+                  )}
+                </div>
+
+                {binaryTicketCount >= 2 && roundPhase === 'open' && (
+                  <button
+                    type="button"
+                    onClick={handleCashOutAll}
+                    className="inline-flex items-center gap-1 rounded-lg border border-amber-400/50 bg-amber-400/15 px-2.5 py-1 text-[11px] font-black uppercase tracking-wide text-amber-200 transition hover:bg-amber-400/25"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    <span>Cash Out All ({binaryTicketCount})</span>
+                  </button>
+                )}
+              </div>
+
+              {activeTickets.length === 0 ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-white/10 bg-[var(--bg-canvas)]/60 px-3.5 py-3 text-xs text-slate-400">
+                  <span>
+                    No tickets in Round #{roundId} yet — buy{' '}
+                    <strong className="text-[#86efac]">YES ↑</strong>,{' '}
+                    <strong className="text-rose-300">NO ↓</strong>, or a high-voltage{' '}
+                    <strong className="text-cyan-300">Side-Bet</strong> before the final 3s lock!
+                  </span>
+                  <span className="inline-flex items-center gap-1 font-mono text-[10.5px] font-bold text-slate-300">
+                    <Keyboard className="h-3.5 w-3.5 text-amber-300" />
+                    <span>SPACE → {spaceSide}</span>
+                  </span>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {activeTickets.map((ticket) => {
+                    const isBinary = ticket.kind === 'YES' || ticket.kind === 'NO'
+                    const cashOutQuote = isBinary
+                      ? computeEarlyCashOut({ ticket, pricing, remainingSec })
+                      : null
+                    const potentialBaseWin = round2(ticket.stake * ticket.entryMultiplier)
+                    const matchingZone =
+                      ticket.kind === 'YES'
+                        ? moonZone
+                        : ticket.kind === 'NO'
+                          ? crashZone
+                          : null
+
+                    return (
+                      <div
+                        key={ticket.id}
+                        className="flex flex-col justify-between gap-2 rounded-xl border border-white/10 bg-[#070e1a] p-2.5"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex flex-col gap-0.5">
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className={`inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[10px] font-black uppercase ${
+                                  ticket.kind === 'YES'
+                                    ? 'bg-[#00e701]/20 text-[#86efac]'
+                                    : ticket.kind === 'NO'
+                                      ? 'bg-rose-500/20 text-rose-200'
+                                      : ticket.kind === 'BULLSEYE'
+                                        ? 'bg-cyan-500/20 text-cyan-200'
+                                        : 'bg-fuchsia-500/20 text-fuchsia-200'
+                                }`}
+                              >
+                                {ticket.kind === 'YES'
+                                  ? 'YES ↑'
+                                  : ticket.kind === 'NO'
+                                    ? 'NO ↓'
+                                    : ticket.kind === 'BULLSEYE'
+                                      ? '🎯 BULLSEYE'
+                                      : '🚀 BREAKOUT'}
+                              </span>
+                              <span className="font-mono text-xs font-black text-white">
+                                {formatCredits(ticket.stake)}
+                              </span>
+                            </div>
+                            <span className="font-mono text-[10.5px] text-slate-400">
+                              {isBinary
+                                ? `Entry ${ticket.entryCents}¢ → Live ${cashOutQuote?.currentCents ?? 50}¢ · Max ${formatCredits(potentialBaseWin)}`
+                                : `Target ${ticket.kind === 'BULLSEYE' ? '±0.03%' : '±0.12%'} · Pays ${formatCredits(potentialBaseWin)}`}
+                            </span>
+                            {matchingZone && (
+                              <span className="font-mono text-[10px] font-bold text-amber-300/90">
+                                ⚡ Up to {formatCredits(round2(potentialBaseWin * matchingZone.multiplier))} in {matchingZone.side} {matchingZone.multiplier}×
+                              </span>
+                            )}
+                          </div>
+
+                          <span className="font-mono text-xs font-black text-amber-300">
+                            {formatMultiplier(ticket.entryMultiplier)}
+                          </span>
+                        </div>
+
+                        {isBinary && cashOutQuote ? (
+                          <button
+                            type="button"
+                            disabled={!cashOutQuote.canCashOut}
+                            onClick={() => handleCashOutTicket(ticket.id)}
+                            className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 font-mono text-[11px] font-black transition ${
+                              !cashOutQuote.canCashOut
+                                ? 'cursor-not-allowed border border-rose-500/30 bg-rose-500/10 text-rose-300/80'
+                                : cashOutQuote.pnl >= 0
+                                  ? 'border border-[#00e701]/60 bg-[#00e701]/18 text-[#86efac] hover:bg-[#00e701]/28'
+                                  : 'border border-amber-400/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                            }`}
+                          >
+                            <span>
+                              {cashOutQuote.canCashOut
+                                ? `CASH OUT ${formatCredits(cashOutQuote.cashOutValue)}`
+                                : 'LOCKED · SWEAT BUZZER'}
+                            </span>
+                            <span>
+                              {cashOutQuote.roiPct >= 0 ? '+' : ''}
+                              {cashOutQuote.roiPct.toFixed(1)}%
+                            </span>
+                          </button>
+                        ) : (
+                          <div className="flex items-center justify-between rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 font-mono text-[10.5px] font-bold text-slate-300">
+                            <span>LOCKS TO 00:00 BUZZER</span>
+                            <span
+                              className={
+                                (ticket.kind === 'BULLSEYE' && isInBullseyeNow) ||
+                                (ticket.kind === 'BREAKOUT' && isInBreakoutNow)
+                                  ? 'text-[#00e701]'
+                                  : 'text-slate-400'
+                              }
+                            >
+                              {(ticket.kind === 'BULLSEYE' && isInBullseyeNow) ||
+                              (ticket.kind === 'BREAKOUT' && isInBreakoutNow)
+                                ? 'IN ZONE NOW'
+                                : 'TRACKING'}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* RECENT SETTLED MARKETS STRIP */}
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-2.5">
+              <div className="mb-1.5 flex items-center justify-between">
+                <span className="text-[10.5px] font-black uppercase tracking-wider text-slate-400">
+                  Recent Settled Markets
+                </span>
+                <span className="text-[10px] font-bold text-slate-500">
+                  {settledHistory.length} settled
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                {settledHistory.length === 0 ? (
+                  <span className="text-xs text-slate-500">
+                    Waiting for Round #{roundId} buzzer settlement...
+                  </span>
+                ) : (
+                  settledHistory.map((item) => {
+                    const isYes = item.winningSide === 'YES'
+                    const isTie = item.winningSide === 'TIE'
+                    return (
+                      <span
+                        key={item.id}
+                        className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1 font-mono text-[10.5px] font-black ${
+                          isTie
+                            ? 'border-slate-500/40 bg-slate-800/70 text-slate-200'
+                            : isYes
+                              ? 'border-[#00e701]/40 bg-[#00e701]/12 text-[#86efac]'
+                              : 'border-rose-500/40 bg-rose-500/12 text-rose-200'
+                        }`}
+                      >
+                        <span className="opacity-65">#{item.roundId}</span>
+                        <span>{item.assetId}</span>
+                        <span>{isTie ? 'TIE' : isYes ? 'YES ↑' : 'NO ↓'}</span>
+                        <span className="opacity-80">{formatSignedDeltaPct(item.deltaPct)}</span>
+                        {item.lightningMultiplier > 1 && (
+                          <span className="text-amber-300">⚡{item.lightningMultiplier}×</span>
+                        )}
+                        {item.playerStaked > 0 && (
+                          <span
+                            className={
+                              item.playerPnl >= 0 ? 'text-[#00e701]' : 'text-rose-300'
+                            }
+                          >
+                            {item.playerPnl >= 0 ? '+' : ''}
+                            {formatCredits(item.playerPnl)}
+                          </span>
+                        )}
+                      </span>
+                    )
+                  })
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* RIGHT COLUMN: ORDER TICKET + CASINO SIDE-BETS + STREAK PARLAY */}
+          <div className="flex min-w-0 flex-col gap-3">
+            {/* 1. POLYMARKET BINARY ORDER TICKET */}
+            <div className="flex flex-col gap-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-3.5 shadow-xl">
+              {/* Stake Input + Adaptive Chips */}
+              <div className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between text-[11px] font-bold">
+                  <span className="uppercase tracking-wider text-slate-400">
+                    Ticket Stake (GC)
+                  </span>
+                  <span className="font-mono text-slate-300">
+                    Bal: <strong className="text-white">{formatCredits(balance)}</strong>
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <div className="relative flex-1">
+                    <input
+                      type="number"
+                      min={1}
+                      step="any"
+                      aria-label="Ticket stake in practice credits"
+                      value={stakeInput}
+                      onChange={(e) => setStakeInput(e.target.value)}
+                      className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] px-3 py-2 font-mono text-sm font-black text-white outline-none transition focus:border-[#00e701]"
+                    />
+                    <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-[10px] font-black text-slate-500">
+                      GC
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playSound('click')
+                      setStakeInput(String(Math.max(1, round2(parsedStake / 2))))
+                    }}
+                    className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 py-2 text-xs font-black text-slate-300 hover:border-white/25 hover:text-white"
+                  >
+                    ½
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playSound('click')
+                      setStakeInput(String(Math.min(balance, Math.max(1, round2(parsedStake * 2)))))
+                    }}
+                    className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 py-2 text-xs font-black text-slate-300 hover:border-white/25 hover:text-white"
+                  >
+                    2×
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playSound('click')
+                      setStakeInput(String(Math.max(1, Math.floor(balance))))
+                    }}
+                    className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 py-2 text-[11px] font-black text-amber-300 hover:border-amber-400/50"
+                  >
+                    MAX
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-4 gap-1.5">
+                  {quickStakes.map((chip) => (
+                    <button
+                      key={chip.label}
+                      type="button"
+                      onClick={() => {
+                        playSound('chip', { volumeScale: 0.45 })
+                        setStakeInput(String(chip.amount))
+                      }}
+                      className="rounded-lg border border-white/10 bg-white/5 py-1 font-mono text-[11px] font-black text-slate-200 transition hover:border-[#00e701]/50 hover:bg-[#00e701]/10"
+                    >
+                      {chip.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Dual Polymarket YES ↑ vs NO ↓ Share Buy Buttons */}
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={!canBuy}
+                  onClick={() => handleBuyTicket('YES')}
+                  className={`group relative flex flex-col items-start justify-between gap-1.5 rounded-2xl border p-3 text-left transition ${
+                    canBuy
+                      ? 'border-[#00e701]/60 bg-gradient-to-b from-[#00e701]/24 to-emerald-950/60 text-white shadow-[0_0_24px_rgba(0,231,1,0.16)] hover:scale-[1.01] hover:border-[#00e701] active:scale-[0.99]'
+                      : 'cursor-not-allowed border-white/10 bg-white/5 text-slate-500 opacity-55'
+                  }`}
+                >
+                  <div className="flex w-full items-center justify-between">
+                    <span className="inline-flex items-center gap-1 text-sm font-black tracking-wide text-[#86efac]">
+                      <ArrowUpRight className="h-4 w-4" />
+                      <span>YES ↑</span>
+                    </span>
+                    <span className="rounded-md bg-black/40 px-1.5 py-0.5 font-mono text-xs font-black text-white">
+                      {pricing.yesCents}¢
+                    </span>
+                  </div>
+
+                  <div className="flex w-full items-baseline justify-between">
+                    <span className="font-mono text-xl font-black tabular-nums text-white">
+                      {formatMultiplier(pricing.yesMultiplier)}
+                    </span>
+                    <span className="font-mono text-[10px] font-black text-amber-300">
+                      ⚡×{moonZone.multiplier}
+                    </span>
+                  </div>
+
+                  <span className="font-mono text-[10px] font-bold text-emerald-200/85">
+                    Win {formatCredits(round2(parsedStake * pricing.yesMultiplier))}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!canBuy}
+                  onClick={() => handleBuyTicket('NO')}
+                  className={`group relative flex flex-col items-start justify-between gap-1.5 rounded-2xl border p-3 text-left transition ${
+                    canBuy
+                      ? 'border-rose-500/60 bg-gradient-to-b from-rose-500/24 to-rose-950/60 text-white shadow-[0_0_24px_rgba(244,63,94,0.16)] hover:scale-[1.01] hover:border-rose-400 active:scale-[0.99]'
+                      : 'cursor-not-allowed border-white/10 bg-white/5 text-slate-500 opacity-55'
+                  }`}
+                >
+                  <div className="flex w-full items-center justify-between">
+                    <span className="inline-flex items-center gap-1 text-sm font-black tracking-wide text-rose-200">
+                      <ArrowDownRight className="h-4 w-4" />
+                      <span>NO ↓</span>
+                    </span>
+                    <span className="rounded-md bg-black/40 px-1.5 py-0.5 font-mono text-xs font-black text-white">
+                      {pricing.noCents}¢
+                    </span>
+                  </div>
+
+                  <div className="flex w-full items-baseline justify-between">
+                    <span className="font-mono text-xl font-black tabular-nums text-white">
+                      {formatMultiplier(pricing.noMultiplier)}
+                    </span>
+                    <span className="font-mono text-[10px] font-black text-fuchsia-300">
+                      ⚡×{crashZone.multiplier}
+                    </span>
+                  </div>
+
+                  <span className="font-mono text-[10px] font-bold text-rose-200/85">
+                    Win {formatCredits(round2(parsedStake * pricing.noMultiplier))}
+                  </span>
+                </button>
+              </div>
+
+              {/* Spacebar Quick-Buy Selector */}
+              <div className="flex items-center justify-between rounded-xl border border-white/10 bg-[var(--bg-canvas)] px-2.5 py-1.5 text-[10.5px]">
+                <span className="inline-flex items-center gap-1.5 font-bold text-slate-400">
+                  <Keyboard className="h-3.5 w-3.5 text-amber-300" />
+                  <span>SPACE Quick-Buy</span>
+                </span>
+                <div className="inline-flex rounded-lg border border-white/10 bg-black/30 p-0.5">
+                  {(['YES', 'NO'] as const).map((side) => (
+                    <button
+                      key={side}
+                      type="button"
+                      onClick={() => {
+                        playSound('click')
+                        setSpaceSide(side)
+                      }}
+                      className={`rounded-md px-2 py-0.5 text-[10px] font-black ${
+                        spaceSide === side
+                          ? side === 'YES'
+                            ? 'bg-[#00e701]/25 text-[#86efac]'
+                            : 'bg-rose-500/25 text-rose-200'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {side} {side === 'YES' ? '↑' : '↓'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* 2. 🎯 HIGH-VOLTAGE CASINO SIDE-BETS */}
+            <div className="flex flex-col gap-2 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-3.5">
+              <div className="flex items-center justify-between">
+                <span className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-white">
+                  <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+                  <span>Casino Side-Bets</span>
+                </span>
+                <span className="text-[10px] font-bold text-slate-400">
+                  Stacks w/ Streak Parlay
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={!canBuy}
+                  onMouseEnter={() => setHoverSideBet('BULLSEYE')}
+                  onMouseLeave={() => setHoverSideBet(null)}
+                  onClick={() => handleBuyTicket('BULLSEYE')}
+                  className={`flex flex-col items-start gap-1 rounded-xl border p-2.5 text-left transition ${
+                    canBuy
+                      ? isInBullseyeNow
+                        ? 'border-cyan-400/75 bg-cyan-500/18 text-white shadow-[0_0_16px_rgba(34,211,238,0.18)]'
+                        : 'border-cyan-400/35 bg-cyan-950/35 text-cyan-100 hover:border-cyan-400/75'
+                      : 'cursor-not-allowed border-white/10 bg-white/5 text-slate-500 opacity-55'
+                  }`}
+                >
+                  <div className="flex w-full items-center justify-between">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-black uppercase text-cyan-200">
+                      <Target className="h-3.5 w-3.5" />
+                      <span>Bullseye</span>
+                    </span>
+                    <span className="font-mono text-xs font-black text-amber-300">
+                      {formatMultiplier(sideBetQuotes.bullseyeMultiplier)}
+                    </span>
+                  </div>
+                  <span className="font-mono text-[10px] text-cyan-200/80">
+                    Pin ±0.03% of Strike
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!canBuy}
+                  onMouseEnter={() => setHoverSideBet('BREAKOUT')}
+                  onMouseLeave={() => setHoverSideBet(null)}
+                  onClick={() => handleBuyTicket('BREAKOUT')}
+                  className={`flex flex-col items-start gap-1 rounded-xl border p-2.5 text-left transition ${
+                    canBuy
+                      ? isInBreakoutNow
+                        ? 'border-fuchsia-400/75 bg-fuchsia-500/20 text-white shadow-[0_0_16px_rgba(232,121,249,0.2)]'
+                        : 'border-fuchsia-400/35 bg-fuchsia-950/35 text-fuchsia-100 hover:border-fuchsia-400/75'
+                      : 'cursor-not-allowed border-white/10 bg-white/5 text-slate-500 opacity-55'
+                  }`}
+                >
+                  <div className="flex w-full items-center justify-between">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-black uppercase text-fuchsia-200">
+                      <Rocket className="h-3.5 w-3.5" />
+                      <span>Breakout</span>
+                    </span>
+                    <span className="font-mono text-xs font-black text-amber-300">
+                      {formatMultiplier(sideBetQuotes.breakoutMultiplier)}
+                    </span>
+                  </div>
+                  <span className="font-mono text-[10px] text-fuchsia-200/80">
+                    Surge ±0.12%+ Move
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {/* 3. 🔥 STREAK PARLAY LADDER + DOUBLE-OR-NOTHING ROLLOVER */}
+            <div className="flex flex-col gap-2.5 rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-3.5">
+              <div className="flex items-center justify-between">
+                <span className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-white">
+                  <Flame className="h-3.5 w-3.5 text-amber-400" />
+                  <span>Hot-Hand Parlay Streak</span>
+                </span>
+                <span className="font-mono text-[11px] font-black text-amber-300">
+                  Next Win: +{nextWinStreakPreview.bonusPct}%
+                </span>
+              </div>
+
+              {/* 4-Step Parlay Tier Pills */}
+              <div className="grid grid-cols-4 gap-1.5">
+                {[
+                  { req: 2, label: '2W', bonus: '+10%' },
+                  { req: 3, label: '3W', bonus: '+25%' },
+                  { req: 4, label: '4W', bonus: '+50%' },
+                  { req: 5, label: '5W+', bonus: '+100%' },
+                ].map((step) => {
+                  const unlocked = winStreak >= step.req
+                  const isNext = winStreak + 1 === step.req
+                  return (
+                    <div
+                      key={step.req}
+                      className={`flex flex-col items-center rounded-xl border py-1.5 font-mono transition ${
+                        unlocked
+                          ? 'border-amber-400/75 bg-amber-400/20 text-amber-200 shadow-[0_0_12px_rgba(250,204,21,0.18)]'
+                          : isNext
+                            ? 'border-amber-400/35 bg-amber-500/10 text-amber-100'
+                            : 'border-white/10 bg-[var(--bg-canvas)] text-slate-400'
+                      }`}
+                    >
+                      <span className="text-[10px] font-black">{step.label}</span>
+                      <span className="text-[11px] font-black">{step.bonus}</span>
+                    </div>
+                  )
+                })}
+              </div>
+
+              {/* 1-Click Double-Or-Nothing Rollover Toggle */}
+              <button
+                type="button"
+                role="switch"
+                aria-checked={rolloverEnabled}
+                onClick={() => {
+                  playSound('click')
+                  setRolloverEnabled((prev) => {
+                    const next = !prev
+                    if (!next) pendingRolloverRef.current = null
+                    return next
+                  })
+                }}
+                className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left transition ${
+                  rolloverEnabled
+                    ? 'border-amber-400/70 bg-gradient-to-r from-amber-500/20 to-orange-500/15 text-amber-100'
+                    : 'border-white/10 bg-[var(--bg-canvas)] text-slate-300 hover:border-white/25'
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  <Repeat
+                    className={`h-4 w-4 shrink-0 ${
+                      rolloverEnabled ? 'text-amber-300' : 'text-slate-400'
+                    }`}
+                  />
+                  <div className="flex flex-col">
+                    <span className="text-[11px] font-black uppercase tracking-wide">
+                      Double-Or-Nothing Rollover
+                    </span>
+                    <span className="text-[10px] opacity-75">
+                      Auto-rides winning payout into next market
+                    </span>
+                  </div>
+                </div>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase ${
+                    rolloverEnabled
+                      ? 'bg-amber-400 text-slate-950'
+                      : 'bg-white/10 text-slate-400'
+                  }`}
+                >
+                  {rolloverEnabled ? 'ARMED' : 'OFF'}
+                </span>
+              </button>
+
+              {/* Unified Odds Mode & RTP Transparency Strip */}
+              <div className="flex flex-wrap items-center justify-between gap-1 rounded-xl border border-white/10 bg-[var(--bg-canvas)]/70 px-2.5 py-1.5 text-[10.5px] text-slate-400">
+                <span>
+                  Odds Mode:{' '}
+                  <strong style={{ color: oddsCfg.accentHex }}>{oddsCfg.shortLabel}</strong>
+                </span>
+                <span className="font-mono font-bold text-slate-300">
+                  RTP {effectiveRtpPct.toFixed(2)}%
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <BigWinOverlay
+        open={Boolean(bigWin)}
+        amount={bigWin?.amount ?? 0}
+        multiplier={bigWin?.multiplier}
+        gameSlug={'pulse-markets' as GameSlug}
+        gameTitle="Pulse Markets 5M"
+        hitContext={bigWin?.hitContext}
+        hitSubdetail={bigWin?.hitSubdetail}
+        isMidGame={false}
+        roundKey={bigWin?.roundKey}
+        onClose={() => setBigWin(null)}
+      />
+    </GameWorkspace>
+  )
+}
+
+export default PulseMarketsGame

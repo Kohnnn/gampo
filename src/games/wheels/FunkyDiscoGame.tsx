@@ -749,7 +749,12 @@ export function FunkyDiscoGame() {
   const [hostCallout, setHostCallout] = useState<string>('DIGIWHEEL LIVE — 3–6 NEON DROPS EVERY SPIN!')
   const [spinHistory, setSpinHistory] = useState<SpinHistoryItem[]>([])
   const [results, setResults] = useState<BetResult[]>([])
-  const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
+  const [bigWin, setBigWin] = useState<{
+    amount: number
+    multiplier: number
+    hitContext?: string
+    hitSubdetail?: string
+  } | null>(null)
   const [activeBonus, setActiveBonus] = useState<ActiveBonusState | null>(null)
   const [dropStrobeSeq, setDropStrobeSeq] = useState(0)
   const [dropStrobeColor, setDropStrobeColor] = useState<string>('#e879f9')
@@ -972,7 +977,15 @@ export function FunkyDiscoGame() {
       if (returnGc > 0) {
         if (effectiveMult >= 5 || finalSpotReturnMult >= 25) {
           playSound('bigwin')
-          setBigWin({ amount: returnGc, multiplier: Math.max(effectiveMult, finalSpotReturnMult) })
+          setBigWin({
+            amount: returnGc,
+            multiplier: Math.max(effectiveMult, finalSpotReturnMult),
+            hitContext: `${spec.label.toUpperCase()} (${ctx.landedSegment.glyph}) · ${finalSpotReturnMult.toLocaleString('en-US')}×`,
+            hitSubdetail:
+              ctx.dropMult > 1
+                ? `Stayin' Alive ${ctx.dropMult}× Drop Boost · ${detailNote}`
+                : detailNote,
+          })
           setHostMood('bigwin')
           setHostCallout(`DISCO FEVER! +${formatCompactGc(returnGc)} RETURNED!`)
           confetti({ particleCount: 110, spread: 82, origin: { y: 0.54 } })
@@ -2349,6 +2362,9 @@ export function FunkyDiscoGame() {
         multiplier={bigWin?.multiplier}
         gameSlug="funky-disco"
         gameTitle="Funky Disco DigiWheel"
+        isMidGame={false}
+        hitContext={bigWin?.hitContext}
+        hitSubdetail={bigWin?.hitSubdetail}
         onClose={() => setBigWin(null)}
       />
     </GameWorkspace>

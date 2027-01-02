@@ -55,6 +55,14 @@ export function CasinoShell({ children, skin: skinProp }: CasinoShellProps) {
     applySkinToDocument(activeSkin)
   }, [activeSkin])
 
+  // Always snap viewport cleanly to top of the game stage when switching routes
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' })
+    document.documentElement.scrollTop = 0
+    document.body.scrollTop = 0
+  }, [location.pathname])
+
   useEffect(() => {
     writeStorage(UI_PREFS_KEY, prefs)
   }, [prefs])

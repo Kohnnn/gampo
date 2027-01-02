@@ -109,6 +109,7 @@ const PROMO_CARDS: PromoCardDef[] = [
 ]
 
 const LIVE_GAME_SHOW_SLUGS = [
+  'pulse-markets',
   'crazy-pachinko',
   'mega-ball',
   'dragon-tiger',
@@ -254,6 +255,7 @@ interface BigHitEntry {
 }
 
 const NEW_FLAGSHIP_SLUGS = [
+  'pulse-markets',
   'celestial-princess',
   'moonlight-trinity',
   'crazy-pachinko',
@@ -271,6 +273,7 @@ const NEW_FLAGSHIP_SLUGS = [
 ] as const
 
 const SEEDED_BIG_HITS: readonly BigHitEntry[] = [
+  { id: 'seed-pulse', slug: 'pulse-markets', player: 'Kuroha', multiplier: 18.4, payoutGc: 9_200, isPlayer: false, tag: '10× MOON' },
   { id: 'seed-celestial', slug: 'celestial-princess', player: 'Hana', multiplier: 500.0, payoutGc: 25_000, isPlayer: false, tag: '500× HEART' },
   { id: 'seed-moonlight', slug: 'moonlight-trinity', player: 'Sora', multiplier: 240.0, payoutGc: 12_000, isPlayer: false, tag: 'TRINITY FS' },
   { id: 'seed-pachinko', slug: 'crazy-pachinko', player: 'Ren', multiplier: 400.0, payoutGc: 20_000, isPlayer: false, tag: 'DOUBLE DROP' },

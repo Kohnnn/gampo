@@ -467,7 +467,12 @@ export function BankersVaultGame() {
   const [lastPayout, setLastPayout] = useState<number | null>(null)
   const [roundHistory, setRoundHistory] = useState<RoundHistoryItem[]>([])
   const [results, setResults] = useState<BetResult[]>([])
-  const [bigWin, setBigWin] = useState<{ amount: number; multiplier: number } | null>(null)
+  const [bigWin, setBigWin] = useState<{
+    amount: number
+    multiplier: number
+    hitContext?: string
+    hitSubdetail?: string
+  } | null>(null)
 
   const timerIdsRef = useRef<number[]>([])
   const mountedRef = useRef(true)
@@ -950,7 +955,19 @@ export function BankersVaultGame() {
 
       if (effectiveMult >= 4 || wonCaseMult >= 100) {
         playSound('bigwin')
-        setBigWin({ amount: payoutGc, multiplier: effectiveMult })
+        setBigWin({
+          amount: payoutGc,
+          multiplier: effectiveMult,
+          hitContext:
+            decision === 'DEAL'
+              ? beatBanker
+                ? `BANKER BEATEN · ${effectiveMult.toFixed(1)}× DEAL`
+                : `VAULT DEAL LOCKED · ${effectiveMult.toFixed(1)}×`
+              : decision === 'SWAP'
+                ? `BRIEFCASE SWAP HIT · ${wonCaseMult}×`
+                : `VAULT CASE #${String(playerCase.caseNumber).padStart(2, '0')} · ${wonCaseMult}×`,
+          hitSubdetail: headline,
+        })
         setHostMood('bigwin')
         setHostCallout(`VAULT LEGEND! COLLECTED ${formatCompactGc(payoutGc)}!`)
         confetti({ particleCount: 120, spread: 80, origin: { y: 0.54 } })
@@ -2171,6 +2188,9 @@ export function BankersVaultGame() {
         multiplier={bigWin?.multiplier}
         gameSlug="bankers-vault"
         gameTitle="Banker's Vault Live"
+        isMidGame={false}
+        hitContext={bigWin?.hitContext}
+        hitSubdetail={bigWin?.hitSubdetail}
         onClose={() => setBigWin(null)}
       />
     </GameWorkspace>

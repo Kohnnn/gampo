@@ -637,7 +637,7 @@ describe('engines/slot/slotMath', () => {
       expect(orb.color).toMatch(/^#[0-9a-f]{6}$/i)
     }
     expect(evalRes.globalOrbMultiplier).toBe(10 + orbSum)
-    expect(evalRes.effectiveMultiplier).toBeGreaterThanOrEqual(10 + orbSum)
+    expect(evalRes.effectiveMultiplier).toBeGreaterThanOrEqual(Math.min(500, 10 + orbSum))
   })
 
   it('advances collectorTrail stages (2x / 3x / 10x) and retriggers +10 free spins on river-catcher and bass-bayou', () => {

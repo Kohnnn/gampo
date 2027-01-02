@@ -87,6 +87,9 @@ const AviatorJetXGame = lazy(() =>
 const StockMarketLiveGame = lazy(() =>
   import('./games/curves/StockMarketLiveGame').then((m) => ({ default: m.StockMarketLiveGame })),
 )
+const PulseMarketsGame = lazy(() =>
+  import('./games/curves/PulseMarketsGame').then((m) => ({ default: m.PulseMarketsGame })),
+)
 
 // 9 Grid & Ascent Games (PixiGridEngine + Cluck 'N' Boom)
 const loadGrids = () => import('./games/grids')
@@ -240,6 +243,10 @@ export default function App() {
           <Route path="/stock-market-live" element={<StockMarketLiveGame />} />
           <Route path="/stockmarketlive" element={<Navigate replace to="/stock-market-live" />} />
           <Route path="/stock-market" element={<Navigate replace to="/stock-market-live" />} />
+          <Route path="/pulse-markets" element={<PulseMarketsGame />} />
+          <Route path="/pulsemarkets" element={<Navigate replace to="/pulse-markets" />} />
+          <Route path="/prediction-markets" element={<Navigate replace to="/pulse-markets" />} />
+          <Route path="/polymarket-5m" element={<Navigate replace to="/pulse-markets" />} />
 
           {/* 9 Grid & Ascent Games */}
           <Route path="/mines" element={<MinesGame />} />

@@ -7,7 +7,7 @@ export const GAME_SLUGS = [
   'bonus-battles', 'crazy-wheel', 'leverage-arena', 'lightning-roulette',
   'metropolis-tycoon', 'bankers-vault', 'funky-disco', 'aviator-jetx',
   'celestial-princess', 'moonlight-trinity', 'crazy-pachinko',
-  'mega-ball', 'dragon-tiger', 'stock-market-live',
+  'mega-ball', 'dragon-tiger', 'stock-market-live', 'pulse-markets',
 ] as const
 
 export type GameSlug = (typeof GAME_SLUGS)[number]
