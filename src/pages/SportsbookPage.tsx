@@ -1065,7 +1065,7 @@ export default function SportsbookPage() {
     const sys2Combos = system2ComboCount(picks.length)
 
     return (
-      <div className="flex flex-col">
+      <div className="relative flex flex-col">
         {/* Slip Tabs */}
         <div className="grid grid-cols-3 gap-1 border-b border-[var(--border)] bg-[#10161e] p-1.5">
           {(
@@ -1107,15 +1107,17 @@ export default function SportsbookPage() {
           })}
         </div>
 
-        {/* Notice Toast */}
+        {/* Floating Non-Blocking Notice Toast (0px shift to slip controls) */}
         {notice && (
           <div
-            className={`mx-3 mt-2.5 flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-xs font-semibold ${
+            role="status"
+            aria-live="polite"
+            className={`pointer-events-auto absolute inset-x-3 top-12 z-30 flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-xs font-semibold shadow-xl backdrop-blur-md ${
               notice.tone === 'win'
-                ? 'border-[#00e701]/40 bg-[#00e701]/10 text-[#9effa0]'
+                ? 'border-[#00e701]/55 bg-[#071f11]/95 text-[#9effa0]'
                 : notice.tone === 'error'
-                  ? 'border-[#de4c41]/50 bg-[#de4c41]/15 text-red-200'
-                  : 'border-[var(--border)] bg-[#1c2430] text-[var(--text-secondary)]'
+                  ? 'border-[#de4c41]/60 bg-[#2a0c12]/95 text-red-200'
+                  : 'border-[var(--border)] bg-[#1c2430]/95 text-[var(--text-secondary)]'
             }`}
           >
             <span className="min-w-0 flex-1">{notice.text}</span>

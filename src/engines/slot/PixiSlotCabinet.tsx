@@ -12118,8 +12118,8 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
             )}
           </div>
 
-          {/* Middle/Bottom: Compact Live Signature Mechanic HUD Tower + Docked Left-Wing Event Toast */}
-          <div className="space-y-2">
+          {/* Middle/Bottom: Compact Live Signature Mechanic HUD Tower + Floating Left-Wing Event Toast */}
+          <div className="relative">
             <div
               className={`rounded-2xl border p-2.5 shadow-xl backdrop-blur-md transition-all duration-300 ${
                 summitTowerPulsing && template.signatureMechanic === 'orb-accumulator' ? 'scale-[1.06]' : ''
@@ -12147,7 +12147,7 @@ export const PixiSlotCabinet = forwardRef<PixiSlotCabinetHandle, PixiSlotCabinet
                 data-left-wing-mechanic-toast="true"
                 role="status"
                 aria-live="polite"
-                className="w-full max-w-[200px] rounded-xl border bg-[#070b16]/90 px-2.5 py-1.5 shadow-xl backdrop-blur-md"
+                className="pointer-events-none absolute inset-x-0 top-full z-20 mt-2 w-full max-w-[200px] rounded-xl border bg-[#070b16]/90 px-2.5 py-1.5 shadow-xl backdrop-blur-md"
                 style={{
                   borderColor: `${activeUniqueEvent.accentHex ?? accentHex}88`,
                   boxShadow: `0 0 18px ${activeUniqueEvent.accentHex ?? accentHex}30`,

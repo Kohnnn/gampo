@@ -288,9 +288,13 @@ export function FlipGame() {
       }
     >
       <div className="mx-auto max-w-3xl space-y-4">
-        {results.length > 0 && (
-          <div className="no-scrollbar flex items-center justify-end gap-1.5 overflow-x-auto">
-            {results.slice(0, 8).map((item) => (
+        <div className="no-scrollbar flex min-h-[26px] items-center justify-end gap-1.5 overflow-x-auto">
+          {results.length === 0 ? (
+            <span className="text-[11px] font-semibold text-[var(--text-muted)]">
+              Recent flips appear here
+            </span>
+          ) : (
+            results.slice(0, 8).map((item) => (
               <span
                 key={item.id}
                 className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums ${
@@ -301,9 +305,9 @@ export function FlipGame() {
               >
                 {item.multiplier.toFixed(2)}×
               </span>
-            ))}
-          </div>
-        )}
+            ))
+          )}
+        </div>
 
         {/* Top Climbing Multiplier Ladder */}
         <div className="rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-3.5">
@@ -409,9 +413,13 @@ export function FlipGame() {
           </motion.button>
         </div>
 
-        {streakHistory.length > 0 && (
-          <div className="flex flex-wrap items-center justify-center gap-1.5">
-            {streakHistory.map((h, i) => (
+        <div className="flex min-h-[24px] flex-wrap items-center justify-center gap-1.5">
+          {streakHistory.length === 0 ? (
+            <span className="text-[10px] font-semibold text-[var(--text-muted)]">
+              Streak history appears here
+            </span>
+          ) : (
+            streakHistory.map((h, i) => (
               <span
                 key={`${h}-${i}`}
                 className={`rounded-full border px-2.5 py-0.5 text-[10px] font-black uppercase ${
@@ -422,9 +430,9 @@ export function FlipGame() {
               >
                 {h}
               </span>
-            ))}
-          </div>
-        )}
+            ))
+          )}
+        </div>
       </div>
 
       <BigWinOverlay

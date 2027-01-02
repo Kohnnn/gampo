@@ -1154,11 +1154,15 @@ export function Header({
                 Reset Balance to {STARTING_BALANCE.toLocaleString('en-US')} GC
               </button>
 
-              {walletNotice && (
-                <p className="rounded-lg border border-[var(--accent-primary)]/30 bg-[var(--accent-primary)]/10 px-3 py-2 text-xs font-medium text-[var(--accent-primary)]">
-                  {walletNotice}
-                </p>
-              )}
+              <div aria-live="polite" className="flex min-h-[34px] items-center">
+                {walletNotice ? (
+                  <p className="w-full rounded-lg border border-[var(--accent-primary)]/30 bg-[var(--accent-primary)]/10 px-3 py-1.5 text-xs font-medium text-[var(--accent-primary)]">
+                    {walletNotice}
+                  </p>
+                ) : (
+                  <span className="sr-only">Ready</span>
+                )}
+              </div>
 
               {/* Recent Practice Ledger */}
               <div className="border-t border-[var(--border)] pt-3">

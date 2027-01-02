@@ -1083,9 +1083,23 @@ export function CrashGame() {
           </AnimatePresence>
         </div>
 
-        {/* Dual-Bet Cockpit Strip (Independent Ticket A & Ticket B Live Ejection Controls) */}
-        {tickets.length > 0 && (
-          <div className="space-y-2">
+        {/* Dual-Bet Cockpit Strip (always height-reserved so takeoff/eject causes 0px shift) */}
+        <div className="space-y-2">
+          {tickets.length === 0 ? (
+            <div className="flex min-h-[58px] items-center justify-between gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)]/70 px-3.5 py-2.5 text-xs">
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center rounded bg-[var(--accent-primary)]/15 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#86efac]">
+                  Ticket A
+                </span>
+                <span className="font-semibold text-[var(--text-muted)]">
+                  Ready · Place practice stake to launch
+                </span>
+              </div>
+              <span className="shrink-0 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-slate-400">
+                STANDBY
+              </span>
+            </div>
+          ) : (
             <div
               className={`grid gap-2.5 ${
                 tickets.length > 1 ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'
@@ -1101,7 +1115,7 @@ export function CrashGame() {
                 return (
                   <div
                     key={ticket.id}
-                    className={`flex flex-wrap items-center justify-between gap-2.5 rounded-xl border px-3.5 py-2.5 transition ${
+                    className={`flex min-h-[58px] flex-wrap items-center justify-between gap-2.5 rounded-xl border px-3.5 py-2.5 transition ${
                       isCollected
                         ? 'border-[#00e701]/55 bg-[#072013]/75'
                         : isBusted
@@ -1177,36 +1191,49 @@ export function CrashGame() {
                 )
               })}
             </div>
+          )}
 
-            {active && flyingTickets.length === 2 && (
-              <div className="flex items-center justify-between rounded-xl border border-white/10 bg-[var(--bg-canvas)]/80 px-3.5 py-2 text-xs">
-                <span className="text-[var(--text-secondary)] tabular-nums">
-                  Combined Active Return:{' '}
-                  <strong className="text-[#00e701]">{totalFlyingReturn.toFixed(2)} GC</strong>
-                </span>
-                <button
-                  type="button"
-                  onClick={collectAllFlying}
-                  className="rounded-lg border border-[#00e701]/55 bg-[#00e701]/15 px-3 py-1 text-[11px] font-black uppercase tracking-wide text-[#86efac] transition hover:bg-[#00e701]/25"
-                >
-                  Collect Both @ {formatMultiplier(multiplier)}
-                </button>
-              </div>
-            )}
-          </div>
-        )}
+          {dual && (
+            <div className="flex min-h-[38px] items-center justify-between rounded-xl border border-white/10 bg-[var(--bg-canvas)]/80 px-3.5 py-1.5 text-xs">
+              <span className="text-[var(--text-secondary)] tabular-nums">
+                {active && flyingTickets.length === 2 ? (
+                  <>
+                    Combined Active Return:{' '}
+                    <strong className="text-[#00e701]">{totalFlyingReturn.toFixed(2)} GC</strong>
+                  </>
+                ) : (
+                  'Dual-Ticket Cockpit Armed'
+                )}
+              </span>
+              <button
+                type="button"
+                disabled={!(active && flyingTickets.length === 2)}
+                onClick={collectAllFlying}
+                className="rounded-lg border border-[#00e701]/55 bg-[#00e701]/15 px-3 py-1 text-[11px] font-black uppercase tracking-wide text-[#86efac] transition hover:bg-[#00e701]/25 disabled:cursor-not-allowed disabled:opacity-35"
+              >
+                {active && flyingTickets.length === 2
+                  ? `Collect Both @ ${formatMultiplier(multiplier)}`
+                  : 'Collect Both'}
+              </button>
+            </div>
+          )}
+        </div>
 
-        {/* Live Floor Riders Ejection Parachute Strip */}
-        {feed.length > 0 && (
-          <div
-            aria-label="Live floor riders ejection feed"
-            className="flex w-full min-w-0 max-w-full items-center gap-1.5 overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--bg-panel)]/70 px-3 py-2 no-scrollbar"
-          >
-            <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-black uppercase tracking-wider text-slate-400">
-              <Users className="h-3 w-3 text-cyan-300" />
-              <span>Floor Riders</span>
+        {/* Live Floor Riders Ejection Parachute Strip (fixed height so round launch causes 0px shift) */}
+        <div
+          aria-label="Live floor riders ejection feed"
+          className="no-scrollbar flex min-h-[38px] w-full min-w-0 max-w-full items-center gap-1.5 overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--bg-panel)]/70 px-3 py-2"
+        >
+          <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-black uppercase tracking-wider text-slate-400">
+            <Users className="h-3 w-3 text-cyan-300" />
+            <span>Floor Riders</span>
+          </span>
+          {feed.length === 0 ? (
+            <span className="text-[11px] font-semibold text-[var(--text-muted)]">
+              Floor riders board on launch
             </span>
-            {feed.map((entry) => (
+          ) : (
+            feed.map((entry) => (
               <span
                 key={entry.id}
                 className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10.5px] font-bold tabular-nums transition ${
@@ -1226,9 +1253,9 @@ export function CrashGame() {
                   <span className="text-slate-400">{entry.stake} GC</span>
                 )}
               </span>
-            ))}
-          </div>
-        )}
+            ))
+          )}
+        </div>
       </div>
 
       <AutoStrategyPanel

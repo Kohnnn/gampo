@@ -2552,12 +2552,12 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
   return (
     <div className="min-h-screen overflow-x-clip bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       <main className="mx-auto max-w-[1440px] px-2.5 py-1.5 sm:px-4 sm:py-2 lg:px-5">
-        {/* Top Cinema Breadcrumb & Slot Header Bar (Single clean sleek row) */}
+        {/* Top Cinema Breadcrumb & Slot Header Bar (Single clean non-wrapping row so streak/FS pills never shift stage) */}
         <header
-          className="mb-1.5 flex flex-wrap items-center justify-between gap-1.5 rounded-2xl border bg-[var(--bg-panel)]/90 px-3 py-1.5 shadow-lg backdrop-blur-md"
+          className="mb-1.5 flex min-h-[52px] flex-nowrap items-center justify-between gap-1.5 rounded-2xl border bg-[var(--bg-panel)]/90 px-3 py-1.5 shadow-lg backdrop-blur-md"
           style={{ borderColor: `${template.atmosphere.accentHex}38` }}
         >
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <div className="no-scrollbar flex min-w-0 flex-1 flex-nowrap items-center gap-2 overflow-x-auto">
             <Link
               to="/"
               title="Back to GamPo Lobby"
@@ -2630,7 +2630,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="no-scrollbar flex shrink-0 flex-nowrap items-center gap-1.5 overflow-x-auto">
             {templateId === 'iron-fist' && (
               <span
                 className="inline-flex items-center gap-1 rounded-full border border-orange-400/60 bg-orange-500/20 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-orange-200 tabular-nums"
@@ -2810,7 +2810,7 @@ export function SlotsGame({ initialTemplateId, standalone = false }: SlotsGamePr
                     Seed #{activeReplay.seed.slice(0, 10)}
                   </span>
                 </div>
-                <div className="flex flex-wrap items-center gap-1.5">
+                <div className="no-scrollbar flex shrink-0 flex-nowrap items-center gap-1.5 overflow-x-auto">
                   <div className="inline-flex rounded-lg border border-white/15 bg-black/50 p-0.5">
                     {(['normal', 'turbo', 'instant'] as const).map((sp) => (
                       <button

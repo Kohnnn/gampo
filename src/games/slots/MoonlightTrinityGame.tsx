@@ -2370,7 +2370,7 @@ export function MoonlightTrinityGame() {
                 </motion.div>
               </AnimatePresence>
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
+                <div className="flex h-4 items-center gap-1.5 overflow-hidden">
                   <span
                     className="block truncate text-[9.5px] font-black uppercase tracking-wider"
                     style={{ color: currentHeroineSpec.accent }}

@@ -906,66 +906,72 @@ export function UpgraderGame() {
                   : `Upgrade Now (${winChance.toFixed(2)}%)`}
             </button>
 
-            {/* Post-Spin Win/Loss Action Banner */}
-            {lastOutcome && !spinning && (
-              <div
-                className={`rounded-xl border p-3 text-xs ${
-                  lastOutcome.won
-                    ? 'border-[#00e701]/65 bg-[#00e701]/12'
-                    : 'border-[#de4c41]/60 bg-[#de4c41]/12'
-                }`}
-              >
-                {lastOutcome.won && lastOutcome.awardedRolled ? (
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1 font-black text-[#00e701]">
-                        <ShieldCheck className="h-4 w-4" />
-                        UPGRADE SECURED!
-                      </span>
-                      <span className="font-mono text-[10px] font-bold text-white/80 tabular-nums">
-                        Float {lastOutcome.awardedRolled.floatValue.toFixed(6)} · {lastOutcome.awardedRolled.wearShort}
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <div className="flex items-center justify-center rounded-lg border border-[#00e701]/40 bg-[#0d1117]/70 py-1.5 text-[11px] font-bold text-[#00e701]">
-                        {lastOutcome.sold ? 'Sold for GC' : 'Kept in Armory'}
+            {/* Post-Spin Win/Loss Action Banner (reserved height so radar stays locked) */}
+            <div className="min-h-[84px]">
+              {lastOutcome && !spinning ? (
+                <div
+                  className={`rounded-xl border p-3 text-xs ${
+                    lastOutcome.won
+                      ? 'border-[#00e701]/65 bg-[#00e701]/12'
+                      : 'border-[#de4c41]/60 bg-[#de4c41]/12'
+                  }`}
+                >
+                  {lastOutcome.won && lastOutcome.awardedRolled ? (
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1 font-black text-[#00e701]">
+                          <ShieldCheck className="h-4 w-4" />
+                          UPGRADE SECURED!
+                        </span>
+                        <span className="font-mono text-[10px] font-bold text-white/80 tabular-nums">
+                          Float {lastOutcome.awardedRolled.floatValue.toFixed(6)} · {lastOutcome.awardedRolled.wearShort}
+                        </span>
                       </div>
-                      <button
-                        type="button"
-                        disabled={lastOutcome.sold}
-                        onClick={handleSellAwarded}
-                        className="rounded-lg border border-[#f5a623]/60 bg-[#f5a623]/20 py-1.5 text-[11px] font-black text-[#f5a623] transition hover:bg-[#f5a623]/30 disabled:opacity-45"
-                      >
-                        Sell for {formatCredits(lastOutcome.awardedRolled.valueGc)}
-                      </button>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <div className="flex items-center justify-center rounded-lg border border-[#00e701]/40 bg-[#0d1117]/70 py-1.5 text-[11px] font-bold text-[#00e701]">
+                          {lastOutcome.sold ? 'Sold for GC' : 'Kept in Armory'}
+                        </div>
+                        <button
+                          type="button"
+                          disabled={lastOutcome.sold}
+                          onClick={handleSellAwarded}
+                          className="rounded-lg border border-[#f5a623]/60 bg-[#f5a623]/20 py-1.5 text-[11px] font-black text-[#f5a623] transition hover:bg-[#f5a623]/30 disabled:opacity-45"
+                        >
+                          Sell for {formatCredits(lastOutcome.awardedRolled.valueGc)}
+                        </button>
+                      </div>
+                      {!lastOutcome.sold && nextChainTarget && (
+                        <button
+                          type="button"
+                          onClick={handleChainUpgrade}
+                          className="flex w-full items-center justify-between gap-2 rounded-lg border border-[#00e701] bg-gradient-to-r from-[#00e701]/25 via-[#00e701]/15 to-[#f5a623]/20 px-3 py-2 text-left transition hover:brightness-115"
+                        >
+                          <span className="inline-flex items-center gap-1.5 text-[11px] font-black text-[#00e701]">
+                            <Zap className="h-3.5 w-3.5 shrink-0 fill-current" />
+                            Chain Upgrade → Next Tier
+                          </span>
+                          <span className="truncate font-mono text-[10px] font-black text-amber-200 tabular-nums">
+                            {formatMultiplier(
+                              nextChainTarget.valueGc /
+                                Math.max(0.01, lastOutcome.awardedRolled.valueGc),
+                            )}{' '}
+                            · {formatCredits(nextChainTarget.valueGc)}
+                          </span>
+                        </button>
+                      )}
                     </div>
-                    {!lastOutcome.sold && nextChainTarget && (
-                      <button
-                        type="button"
-                        onClick={handleChainUpgrade}
-                        className="flex w-full items-center justify-between gap-2 rounded-lg border border-[#00e701] bg-gradient-to-r from-[#00e701]/25 via-[#00e701]/15 to-[#f5a623]/20 px-3 py-2 text-left transition hover:brightness-115"
-                      >
-                        <span className="inline-flex items-center gap-1.5 text-[11px] font-black text-[#00e701]">
-                          <Zap className="h-3.5 w-3.5 shrink-0 fill-current" />
-                          Chain Upgrade → Next Tier
-                        </span>
-                        <span className="truncate font-mono text-[10px] font-black text-amber-200 tabular-nums">
-                          {formatMultiplier(
-                            nextChainTarget.valueGc /
-                              Math.max(0.01, lastOutcome.awardedRolled.valueGc),
-                          )}{' '}
-                          · {formatCredits(nextChainTarget.valueGc)}
-                        </span>
-                      </button>
-                    )}
-                  </div>
-                ) : (
-                  <p className="text-center font-bold text-[#ff766b]">
-                    Radar missed at {lastOutcome.roll.toFixed(2)} — input consumed.
-                  </p>
-                )}
-              </div>
-            )}
+                  ) : (
+                    <p className="py-3 text-center font-bold text-[#ff766b]">
+                      Radar missed at {lastOutcome.roll.toFixed(2)} — input consumed.
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <div className="flex min-h-[84px] items-center justify-center rounded-xl border border-dashed border-[var(--border)] bg-[var(--bg-canvas)]/50 px-3 text-center text-xs font-semibold text-[var(--text-muted)]">
+                  {spinning ? 'Scanning radar outcome…' : 'Select target skin & spin radar'}
+                </div>
+              )}
+            </div>
           </div>
         </section>
 

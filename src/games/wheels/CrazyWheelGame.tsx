@@ -1911,8 +1911,8 @@ export function CrazyWheelGame() {
               />
             </div>
 
-            {/* Rolling Win Odometer Payout Banner + Studio Status Bar */}
-            <div className="w-full space-y-1.5">
+            {/* Rolling Win Odometer Payout Banner (floating out-of-flow) + Studio Status Bar */}
+            <div className="relative w-full">
               <AnimatePresence>
                 {phase === 'settled' && lastPayout !== null && lastPayout > 0 && (
                   <motion.div
@@ -1920,7 +1920,7 @@ export function CrazyWheelGame() {
                     initial={reducedMotion ? { opacity: 1 } : { opacity: 0, y: 6, scale: 0.96 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0 }}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-emerald-400/60 bg-gradient-to-r from-emerald-500/20 via-amber-400/15 to-emerald-500/20 px-3 py-1.5 shadow-[0_0_22px_rgba(16,185,129,0.28)]"
+                    className="pointer-events-none absolute inset-x-0 bottom-[calc(100%+6px)] z-30 flex items-center justify-between gap-2 rounded-xl border border-emerald-400/60 bg-slate-950/92 px-3 py-1.5 shadow-[0_0_22px_rgba(16,185,129,0.35)] backdrop-blur-md"
                   >
                     <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.14em] text-emerald-200">
                       <Trophy className="h-3.5 w-3.5 text-amber-300" />

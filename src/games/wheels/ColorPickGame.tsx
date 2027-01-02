@@ -356,19 +356,19 @@ export function ColorPickGame() {
           })}
         </div>
 
-        {/* Result Toast Banner */}
-        <AnimatePresence>
-          {lastLanded && !spinning && (
-            <motion.div
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0 }}
-              className={`flex items-center justify-between rounded-2xl border px-4 py-3 text-sm font-bold ${
-                lastLanded.won
-                  ? 'border-[var(--accent-primary)]/60 bg-[var(--accent-primary)]/12 text-[var(--accent-primary)]'
-                  : 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)]'
-              }`}
-            >
+        {/* Result Readout Bar (fixed height so spin/settle causes 0px shift) */}
+        <div
+          aria-live="polite"
+          className={`flex min-h-[48px] items-center justify-between rounded-2xl border px-4 py-2.5 text-sm font-bold transition-colors ${
+            lastLanded && !spinning
+              ? lastLanded.won
+                ? 'border-[var(--accent-primary)]/60 bg-[var(--accent-primary)]/12 text-[var(--accent-primary)]'
+                : 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)]'
+              : 'border-[var(--border)] bg-[var(--bg-panel)]/70 text-[var(--text-muted)]'
+          }`}
+        >
+          {lastLanded && !spinning ? (
+            <>
               <span className="inline-flex items-center gap-2">
                 <Sparkles className="h-4 w-4" />
                 Landed on <strong style={{ color: COLORS[lastLanded.color].hex }}>{lastLanded.color} ({COLORS[lastLanded.color].multiplier}×)</strong>
@@ -376,9 +376,17 @@ export function ColorPickGame() {
               <span className="font-black tabular-nums">
                 {lastLanded.won ? `+${formatCredits(lastLanded.payout)}` : 'No Match'}
               </span>
-            </motion.div>
+            </>
+          ) : (
+            <>
+              <span className="inline-flex items-center gap-2 text-xs font-semibold">
+                <Sparkles className="h-3.5 w-3.5 opacity-60" />
+                {spinning ? 'Wheel spinning…' : 'Choose a color & spin'}
+              </span>
+              <span className="text-xs font-bold tabular-nums opacity-70">—</span>
+            </>
           )}
-        </AnimatePresence>
+        </div>
       </div>
 
       <BigWinOverlay

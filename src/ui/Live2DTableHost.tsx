@@ -270,7 +270,7 @@ export function Live2DTableHost({
         </div>
 
         {/* Inline Reactive Speech Bubble (never overflows or covers table cards) */}
-        <div className="relative min-h-[22px]">
+        <div className="relative flex h-6 items-center overflow-hidden">
           <AnimatePresence mode="wait">
             {activeCallout ? (
               <motion.div

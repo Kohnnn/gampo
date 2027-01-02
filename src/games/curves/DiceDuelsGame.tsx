@@ -623,30 +623,42 @@ export function DiceDuelsGame() {
           })}
         </div>
 
-        {/* Duel Outcome Strip */}
-        {lastOutcome && !rolling && (
-          <div
-            className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs font-bold ${
-              lastOutcome.playerWon
+        {/* Duel Outcome Strip (permanently reserved slot so rolling/settling causes 0px shift) */}
+        <div
+          aria-live="polite"
+          className={`flex min-h-[48px] flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-2.5 text-xs font-bold transition-colors ${
+            lastOutcome && !rolling
+              ? lastOutcome.playerWon
                 ? 'border-[#00e701]/60 bg-[#00e701]/12 text-[#00e701]'
                 : 'border-[#de4c41]/55 bg-[#de4c41]/12 text-[#ff766b]'
-            }`}
-          >
+              : 'border-[var(--border)] bg-[var(--bg-panel)]/70 text-[var(--text-muted)]'
+          }`}
+        >
+          {lastOutcome && !rolling ? (
+            <>
+              <div className="flex items-center gap-2">
+                <Trophy className="h-4 w-4 shrink-0" />
+                <span>
+                  {lastOutcome.playerWon
+                    ? `Victory! Your ${lastOutcome.playerRoll.toFixed(2)} swept the ${formatCredits(lastOutcome.pot)} arena pot.`
+                    : `${lastOutcome.winnerName} claimed the pot with ${lastOutcome.winningRoll.toFixed(2)} (your roll: ${lastOutcome.playerRoll.toFixed(2)}).`}
+                </span>
+              </div>
+              {lastOutcome.tieRounds > 0 && (
+                <span className="rounded-full bg-[#f5a623]/20 px-2.5 py-0.5 text-[10px] font-black text-[#f5a623]">
+                  {lastOutcome.tieRounds} Sudden-Death Tie-Break{lastOutcome.tieRounds > 1 ? 's' : ''}
+                </span>
+              )}
+            </>
+          ) : (
             <div className="flex items-center gap-2">
-              <Trophy className="h-4 w-4 shrink-0" />
+              <Trophy className="h-4 w-4 shrink-0 opacity-50" />
               <span>
-                {lastOutcome.playerWon
-                  ? `Victory! Your ${lastOutcome.playerRoll.toFixed(2)} swept the ${formatCredits(lastOutcome.pot)} arena pot.`
-                  : `${lastOutcome.winnerName} claimed the pot with ${lastOutcome.winningRoll.toFixed(2)} (your roll: ${lastOutcome.playerRoll.toFixed(2)}).`}
+                {rolling ? 'Rolling arena dice…' : 'Launch a duel to see the winner readout'}
               </span>
             </div>
-            {lastOutcome.tieRounds > 0 && (
-              <span className="rounded-full bg-[#f5a623]/20 px-2.5 py-0.5 text-[10px] font-black text-[#f5a623]">
-                {lastOutcome.tieRounds} Sudden-Death Tie-Break{lastOutcome.tieRounds > 1 ? 's' : ''}
-              </span>
-            )}
-          </div>
-        )}
+          )}
+        </div>
 
         {/* Recent Arena Round Feed */}
         <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] p-3.5">

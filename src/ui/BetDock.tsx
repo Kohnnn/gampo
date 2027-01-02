@@ -46,7 +46,6 @@ function formatCompactCredits(value: number): string {
 }
 
 function getHighRollerQuickStakes(balance: number, minStake: number, cap: number): QuickStakeChip[] {
-  if (balance < 5000) return []
   const rawChips: QuickStakeChip[] =
     balance >= 1_000_000
       ? [
@@ -66,12 +65,19 @@ function getHighRollerQuickStakes(balance: number, minStake: number, cap: number
             { label: '1%', amount: Math.max(minStake, Math.round(balance * 0.01)), isPct: true },
             { label: '5%', amount: Math.max(minStake, Math.round(balance * 0.05)), isPct: true },
           ]
-        : [
-            { label: '10', amount: 10 },
-            { label: '50', amount: 50 },
-            { label: '250', amount: 250 },
-            { label: '1K', amount: 1_000 },
-          ]
+        : balance >= 5_000
+          ? [
+              { label: '10', amount: 10 },
+              { label: '50', amount: 50 },
+              { label: '250', amount: 250 },
+              { label: '1K', amount: 1_000 },
+            ]
+          : [
+              { label: '1', amount: 1 },
+              { label: '5', amount: 5 },
+              { label: '25', amount: 25 },
+              { label: '100', amount: 100 },
+            ]
 
   return rawChips.map((chip) => ({
     ...chip,
@@ -478,44 +484,42 @@ export function BetDock({
           </div>
         </div>
 
-        {/* Adaptive High-Roller Quick-Stake Strip (shown when balance >= 5,000 GC) */}
-        {quickStakes.length > 0 && (
-          <div
-            data-high-roller-quick-stakes="bet-dock"
-            role="group"
-            aria-label="Quick practice stake presets"
-            className={`mt-1.5 grid w-full gap-1 ${
-              quickStakes.length === 6 ? 'grid-cols-6' : 'grid-cols-4'
-            }`}
-          >
-            {quickStakes.map((chip) => {
-              const isSelected = Math.abs(safeStake - chip.amount) < 0.01
-              const disabled = autoRunning || chip.amount > balance
-              return (
-                <button
-                  key={chip.label}
-                  type="button"
-                  disabled={disabled}
-                  title={`Set practice stake to ${formatCredits(chip.amount)}`}
-                  aria-label={`Quick stake ${chip.label} (${formatCredits(chip.amount)})`}
-                  onClick={() => {
-                    playSound('chip')
-                    changeStake(chip.amount)
-                  }}
-                  className={`min-w-0 truncate rounded-md border px-1 py-1 text-[10px] font-black leading-tight tabular-nums transition disabled:cursor-not-allowed disabled:opacity-35 ${
-                    isSelected
-                      ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/20 text-[var(--accent-gold)] shadow-[0_0_10px_rgba(255,206,0,0.2)]'
-                      : chip.isPct
-                        ? 'border-[var(--accent-primary)]/35 bg-[var(--accent-primary)]/10 text-[var(--accent-primary)] hover:border-[var(--accent-primary)]/70 hover:bg-[var(--accent-primary)]/20'
-                        : 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:border-[var(--accent-gold)]/55 hover:text-[var(--text-primary)]'
-                  }`}
-                >
-                  {chip.label}
-                </button>
-              )
-            })}
-          </div>
-        )}
+        {/* Adaptive Quick-Stake Strip (always rendered with fixed height so crossing balance thresholds causes 0px shift) */}
+        <div
+          data-high-roller-quick-stakes="bet-dock"
+          role="group"
+          aria-label="Quick practice stake presets"
+          className={`mt-1.5 grid h-6 w-full gap-1 ${
+            quickStakes.length === 6 ? 'grid-cols-6' : 'grid-cols-4'
+          }`}
+        >
+          {quickStakes.map((chip) => {
+            const isSelected = Math.abs(safeStake - chip.amount) < 0.01
+            const disabled = autoRunning || chip.amount > balance
+            return (
+              <button
+                key={chip.label}
+                type="button"
+                disabled={disabled}
+                title={`Set practice stake to ${formatCredits(chip.amount)}`}
+                aria-label={`Quick stake ${chip.label} (${formatCredits(chip.amount)})`}
+                onClick={() => {
+                  playSound('chip')
+                  changeStake(chip.amount)
+                }}
+                className={`h-6 min-w-0 truncate rounded-md border px-1 text-[10px] font-black leading-tight tabular-nums transition disabled:cursor-not-allowed disabled:opacity-35 ${
+                  isSelected
+                    ? 'border-[var(--accent-gold)] bg-[var(--accent-gold)]/20 text-[var(--accent-gold)] shadow-[0_0_10px_rgba(255,206,0,0.2)]'
+                    : chip.isPct
+                      ? 'border-[var(--accent-primary)]/35 bg-[var(--accent-primary)]/10 text-[var(--accent-primary)] hover:border-[var(--accent-primary)]/70 hover:bg-[var(--accent-primary)]/20'
+                      : 'border-[var(--border)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:border-[var(--accent-gold)]/55 hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {chip.label}
+              </button>
+            )
+          })}
+        </div>
       </div>
 
       {/* Profit on Win Read-Only Display (when expectedMultiplier is provided) */}
@@ -712,29 +716,27 @@ export function BetDock({
             </div>
           </div>
 
-          {/* Live Auto Status */}
-          {(autoRunning || roundsDone > 0 || stopReason) && (
-            <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-input)] px-2.5 py-2 text-[11px]">
-              <div className="flex items-center justify-between">
-                <span className="text-[var(--text-muted)] tabular-nums">
-                  Rounds: <strong className="text-[var(--text-primary)]">{roundsDone}</strong>
-                  {autoRounds > 0 ? ` / ${autoRounds}` : ' / ∞'}
-                </span>
-                <span
-                  title={formatCredits(sessionProfit)}
-                  className={`font-bold tabular-nums ${
-                    sessionProfit >= 0 ? 'text-[var(--accent-primary)]' : 'text-[var(--accent-danger)]'
-                  }`}
-                >
-                  {sessionProfit >= 0 ? '+' : ''}
-                  {formatCompactCredits(sessionProfit)}
-                </span>
-              </div>
-              {stopReason && (
-                <p className="mt-1 text-[10px] text-[var(--text-secondary)]">{stopReason}</p>
-              )}
+          {/* Live Auto Status (fixed height so Start/Stop Auto never shifts the CTA button) */}
+          <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-input)] px-2.5 py-2 text-[11px]">
+            <div className="flex items-center justify-between">
+              <span className="text-[var(--text-muted)] tabular-nums">
+                Rounds: <strong className="text-[var(--text-primary)]">{roundsDone}</strong>
+                {autoRounds > 0 ? ` / ${autoRounds}` : ' / ∞'}
+              </span>
+              <span
+                title={formatCredits(sessionProfit)}
+                className={`font-bold tabular-nums ${
+                  sessionProfit >= 0 ? 'text-[var(--accent-primary)]' : 'text-[var(--accent-danger)]'
+                }`}
+              >
+                {sessionProfit >= 0 ? '+' : ''}
+                {formatCompactCredits(sessionProfit)}
+              </span>
             </div>
-          )}
+            <p className="mt-1 h-4 truncate text-[10px] text-[var(--text-secondary)]">
+              {stopReason || (autoRunning ? 'Running auto rounds…' : 'Ready to start')}
+            </p>
+          </div>
         </div>
       )}
 
@@ -743,14 +745,14 @@ export function BetDock({
         <div className="space-y-2.5 border-t border-[var(--border)] pt-2.5">{children}</div>
       )}
 
-      {/* Primary CTA Button */}
+      {/* Primary CTA Button (single fixed-height slot: swaps cleanly in-place for Cash Out with 0px shift) */}
       {mode === 'auto' && supportsAuto ? (
         <motion.button
           type="button"
           disabled={!autoRunning && !canStartAuto}
           onClick={() => (autoRunning ? stopAuto('Auto rounds stopped.') : startAuto())}
           whileTap={reduced ? undefined : { scale: 0.98 }}
-          className={`flex w-full items-center justify-center gap-2 rounded-lg px-4 py-3 text-sm font-extrabold transition ${
+          className={`flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg px-4 py-3 text-sm font-extrabold transition ${
             autoRunning
               ? 'bg-[var(--accent-danger)] text-white shadow-[0_6px_20px_rgba(237,65,99,0.3)] hover:brightness-110'
               : 'stake-cta-primary'
@@ -768,6 +770,18 @@ export function BetDock({
             </>
           )}
         </motion.button>
+      ) : activeRound && onCashOut ? (
+        <motion.button
+          type="button"
+          onClick={() => {
+            playSound('cashout')
+            onCashOut()
+          }}
+          whileTap={reduced ? undefined : { scale: 0.98 }}
+          className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-[var(--accent-gold)]/60 bg-[var(--accent-gold)]/15 px-4 py-3 text-sm font-extrabold text-[var(--accent-gold)] shadow-[0_0_18px_rgba(245,166,35,0.2)] transition hover:bg-[var(--accent-gold)]/25"
+        >
+          Collect Practice Return
+        </motion.button>
       ) : (
         <motion.button
           type="button"
@@ -777,25 +791,10 @@ export function BetDock({
             onPlay?.(safeStake, 'manual')
           }}
           whileTap={reduced ? undefined : { scale: 0.98 }}
-          className="stake-cta-primary flex w-full items-center justify-center gap-2 rounded-lg px-4 py-3 text-sm font-extrabold"
+          className="stake-cta-primary flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg px-4 py-3 text-sm font-extrabold"
         >
           <Zap className="h-4 w-4 fill-current" />
           Place Practice Stake
-        </motion.button>
-      )}
-
-      {/* Cash Out CTA when activeRound */}
-      {activeRound && onCashOut && (
-        <motion.button
-          type="button"
-          onClick={() => {
-            playSound('cashout')
-            onCashOut()
-          }}
-          whileTap={reduced ? undefined : { scale: 0.98 }}
-          className="flex w-full items-center justify-center gap-2 rounded-lg border border-[var(--accent-gold)]/60 bg-[var(--accent-gold)]/15 px-4 py-2.5 text-sm font-extrabold text-[var(--accent-gold)] transition hover:bg-[var(--accent-gold)]/25"
-        >
-          Collect Practice Return
         </motion.button>
       )}
 

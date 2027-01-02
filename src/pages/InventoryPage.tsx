@@ -914,14 +914,15 @@ export default function InventoryPage() {
           </div>
         </div>
 
-        {/* Summary Toast / Banner */}
+        {/* Summary Toast / Banner (floating out-of-flow so selling items never shifts the inventory grid) */}
         {banner && (
           <div
             role="status"
-            className={`flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2 text-xs font-bold ${
+            aria-live="polite"
+            className={`fixed bottom-20 left-1/2 z-50 flex w-[min(460px,calc(100vw-2rem))] -translate-x-1/2 items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-xs font-bold shadow-2xl backdrop-blur-md md:bottom-6 ${
               banner.tone === 'success'
-                ? 'border-[var(--accent-primary)]/45 bg-[var(--accent-primary)]/12 text-[var(--accent-primary)]'
-                : 'border-amber-400/40 bg-amber-500/12 text-amber-200'
+                ? 'border-[var(--accent-primary)]/55 bg-[#071f11]/95 text-[var(--accent-primary)]'
+                : 'border-amber-400/50 bg-[#231807]/95 text-amber-200'
             }`}
           >
             <span className="flex items-center gap-2">

@@ -130,7 +130,6 @@ function formatCompactCredits(value: number): string {
 }
 
 function getHighRollerQuickStakes(balance: number, minStake: number, maxCap: number): QuickStakeChip[] {
-  if (balance < 5000) return []
   const rawChips: QuickStakeChip[] =
     balance >= 1_000_000
       ? [
@@ -150,12 +149,19 @@ function getHighRollerQuickStakes(balance: number, minStake: number, maxCap: num
             { label: '1%', amount: Math.max(minStake, Math.round(balance * 0.01)), isPct: true },
             { label: '5%', amount: Math.max(minStake, Math.round(balance * 0.05)), isPct: true },
           ]
-        : [
-            { label: '10', amount: 10 },
-            { label: '50', amount: 50 },
-            { label: '250', amount: 250 },
-            { label: '1K', amount: 1_000 },
-          ]
+        : balance >= 5_000
+          ? [
+              { label: '10', amount: 10 },
+              { label: '50', amount: 50 },
+              { label: '250', amount: 250 },
+              { label: '1K', amount: 1_000 },
+            ]
+          : [
+              { label: '1', amount: 1 },
+              { label: '5', amount: 5 },
+              { label: '25', amount: 25 },
+              { label: '100', amount: 100 },
+            ]
 
   return rawChips.map((chip) => ({
     ...chip,
@@ -788,41 +794,39 @@ export function SlotCinemaConsole({
             </div>
           </div>
 
-          {/* Adaptive Mobile High-Roller Quick-Stake Strip (single row, zero overflow on 390px) */}
-          {quickStakes.length > 0 && (
-            <div
-              data-high-roller-quick-stakes="mobile"
-              role="group"
-              aria-label="Quick practice stake presets"
-              className={`grid w-full gap-1 ${
-                quickStakes.length === 6 ? 'grid-cols-6' : 'grid-cols-4'
-              }`}
-            >
-              {quickStakes.map((chip) => {
-                const isSelected = Math.abs(stake - chip.amount) < 0.01
-                const disabled = controlsLocked || chip.amount > balance
-                return (
-                  <button
-                    key={chip.label}
-                    type="button"
-                    disabled={disabled}
-                    title={`Set practice stake to ${formatCredits(chip.amount)}`}
-                    aria-label={`Quick stake ${chip.label} (${formatCredits(chip.amount)})`}
-                    onClick={() => adjustStake(chip.amount)}
-                    className={`h-6 min-w-0 truncate rounded-lg border px-1 text-[10px] font-black tabular-nums transition active:scale-95 disabled:opacity-35 ${
-                      isSelected
-                        ? 'border-amber-300/80 bg-amber-400/25 text-amber-200'
-                        : chip.isPct
-                          ? 'border-emerald-400/40 bg-emerald-500/12 text-emerald-300'
-                          : 'border-white/10 bg-white/[0.05] text-slate-200'
-                    }`}
-                  >
-                    {chip.label}
-                  </button>
-                )
-              })}
-            </div>
-          )}
+          {/* Adaptive Mobile Quick-Stake Strip (always rendered with fixed height for 0px shift) */}
+          <div
+            data-high-roller-quick-stakes="mobile"
+            role="group"
+            aria-label="Quick practice stake presets"
+            className={`grid h-6 w-full gap-1 ${
+              quickStakes.length === 6 ? 'grid-cols-6' : 'grid-cols-4'
+            }`}
+          >
+            {quickStakes.map((chip) => {
+              const isSelected = Math.abs(stake - chip.amount) < 0.01
+              const disabled = controlsLocked || chip.amount > balance
+              return (
+                <button
+                  key={chip.label}
+                  type="button"
+                  disabled={disabled}
+                  title={`Set practice stake to ${formatCredits(chip.amount)}`}
+                  aria-label={`Quick stake ${chip.label} (${formatCredits(chip.amount)})`}
+                  onClick={() => adjustStake(chip.amount)}
+                  className={`h-6 min-w-0 truncate rounded-lg border px-1 text-[10px] font-black tabular-nums transition active:scale-95 disabled:opacity-35 ${
+                    isSelected
+                      ? 'border-amber-300/80 bg-amber-400/25 text-amber-200'
+                      : chip.isPct
+                        ? 'border-emerald-400/40 bg-emerald-500/12 text-emerald-300'
+                        : 'border-white/10 bg-white/[0.05] text-slate-200'
+                  }`}
+                >
+                  {chip.label}
+                </button>
+              )
+            })}
+          </div>
 
           {/* Row 2: Quick Feature Buy / Auto / Turbo / Hunt pills + Giant Ergonomic Circular SPIN (h-14 w-14) */}
           <div className="flex items-center justify-between gap-2">
@@ -1301,44 +1305,42 @@ export function SlotCinemaConsole({
               </div>
             </div>
 
-            {/* Inline Compact High-Roller Quick-Stake Strip right below Stake / Ante / Feature Buy */}
-            {quickStakes.length > 0 && (
-              <div
-                data-high-roller-quick-stakes="desktop"
-                role="group"
-                aria-label="Quick practice stake presets"
-                className="flex flex-wrap items-center justify-center gap-1"
-              >
-                <span className="text-[8.5px] font-black uppercase tracking-[0.14em] text-amber-300/85">
-                  {balance >= 1_000_000 ? 'VIP Stakes' : 'Quick Stakes'}
-                </span>
-                <div className="flex items-center gap-0.5">
-                  {quickStakes.map((chip) => {
-                    const isSelected = Math.abs(stake - chip.amount) < 0.01
-                    const disabled = controlsLocked || chip.amount > balance
-                    return (
-                      <button
-                        key={chip.label}
-                        type="button"
-                        disabled={disabled}
-                        title={`Set practice stake to ${formatCredits(chip.amount)}`}
-                        aria-label={`Quick stake ${chip.label} (${formatCredits(chip.amount)})`}
-                        onClick={() => adjustStake(chip.amount)}
-                        className={`min-w-[34px] rounded-md border px-1.5 py-0.5 text-[9.5px] font-black leading-none tabular-nums transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-35 ${
-                          isSelected
-                            ? 'border-amber-300/80 bg-amber-400/22 text-amber-200 shadow-[0_0_10px_rgba(251,191,36,0.22)]'
-                            : chip.isPct
-                              ? 'border-emerald-400/40 bg-emerald-500/12 text-emerald-300 hover:border-emerald-300/75 hover:bg-emerald-500/22'
-                              : 'border-white/12 bg-white/[0.05] text-slate-200 hover:border-amber-300/50 hover:bg-white/[0.1] hover:text-white'
-                        }`}
-                      >
-                        {chip.label}
-                      </button>
-                    )
-                  })}
-                </div>
+            {/* Inline Compact Quick-Stake Strip right below Stake / Ante / Feature Buy (fixed single row) */}
+            <div
+              data-high-roller-quick-stakes="desktop"
+              role="group"
+              aria-label="Quick practice stake presets"
+              className="flex h-[22px] flex-nowrap items-center justify-center gap-1"
+            >
+              <span className="shrink-0 text-[8.5px] font-black uppercase tracking-[0.14em] text-amber-300/85">
+                {balance >= 1_000_000 ? 'VIP Stakes' : 'Quick Stakes'}
+              </span>
+              <div className="flex flex-nowrap items-center gap-0.5">
+                {quickStakes.map((chip) => {
+                  const isSelected = Math.abs(stake - chip.amount) < 0.01
+                  const disabled = controlsLocked || chip.amount > balance
+                  return (
+                    <button
+                      key={chip.label}
+                      type="button"
+                      disabled={disabled}
+                      title={`Set practice stake to ${formatCredits(chip.amount)}`}
+                      aria-label={`Quick stake ${chip.label} (${formatCredits(chip.amount)})`}
+                      onClick={() => adjustStake(chip.amount)}
+                      className={`h-[20px] min-w-[34px] rounded-md border px-1.5 text-[9.5px] font-black leading-none tabular-nums transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-35 ${
+                        isSelected
+                          ? 'border-amber-300/80 bg-amber-400/22 text-amber-200 shadow-[0_0_10px_rgba(251,191,36,0.22)]'
+                          : chip.isPct
+                            ? 'border-emerald-400/40 bg-emerald-500/12 text-emerald-300 hover:border-emerald-300/75 hover:bg-emerald-500/22'
+                            : 'border-white/12 bg-white/[0.05] text-slate-200 hover:border-amber-300/50 hover:bg-white/[0.1] hover:text-white'
+                      }`}
+                    >
+                      {chip.label}
+                    </button>
+                  )
+                })}
               </div>
-            )}
+            </div>
           </div>
 
           {/* RIGHT SPIN CLUSTER: Speed Pills, Smart Auto-Spin Popover, Circular Spin Button */}

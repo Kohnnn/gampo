@@ -1116,43 +1116,6 @@ export function BlackjackGame() {
         )}
       </div>
 
-      <AnimatePresence>
-        {insurancePrompt && hands[0] && (
-          <motion.div
-            initial={{ opacity: 0, y: -6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            className="space-y-2 rounded-xl border border-[#f5cf6b]/65 bg-[#0a2319] p-2.5 shadow-lg"
-          >
-            <div className="flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-[#f5cf6b]">
-              <Shield className="h-3.5 w-3.5" />
-              <span>Insurance · 2:1</span>
-            </div>
-            <p className="text-[11px] leading-snug text-[var(--text-secondary)]">
-              Dealer shows Ace. Insure for{' '}
-              <strong className="text-white tabular-nums">{formatCredits(insuranceCost)}</strong>?
-            </p>
-            <div className="grid grid-cols-2 gap-1.5">
-              <button
-                type="button"
-                disabled={balance < insuranceCost}
-                onClick={() => handleInsuranceDecision(true)}
-                className="rounded-lg bg-[#f5cf6b] py-2 text-xs font-black text-[#171204] transition hover:brightness-110 disabled:opacity-40"
-              >
-                Insure
-              </button>
-              <button
-                type="button"
-                onClick={() => handleInsuranceDecision(false)}
-                className="rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] py-2 text-xs font-bold text-[var(--text-primary)] transition hover:bg-[var(--bg-surface-hover)]"
-              >
-                No Thanks
-              </button>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
       {/* 2×2 Tactile Action Button Grid with Live GTO Coach Highlight */}
       <div className="grid grid-cols-2 gap-2" role="group" aria-label="Blackjack hand actions">
         <button
@@ -1294,16 +1257,16 @@ export function BlackjackGame() {
           />
 
           {/* Top Felt Row: Live2D VIP Dealer + Status Pill + GTO Coach Toggle + Glowing Shoe Corner */}
-          <div className="relative z-10 flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <div className="relative z-10 flex flex-wrap items-center justify-between gap-2.5 sm:flex-nowrap">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 sm:flex-nowrap">
               <Live2DTableHost
                 hostId="blackjack"
                 mood={hostMood}
                 callout={hostCallout}
                 compact
-                className="w-full sm:w-auto sm:max-w-[260px]"
+                className="w-full shrink-0 sm:w-auto sm:max-w-[236px]"
               />
-              <span className="rounded-full border border-[#d6b25e]/35 bg-[#061e15]/90 px-3.5 py-1.5 text-xs font-bold text-[#e7efe9] shadow-md backdrop-blur-sm">
+              <span className="min-w-0 max-w-full flex-1 truncate rounded-full border border-[#d6b25e]/35 bg-[#061e15]/90 px-3.5 py-1.5 text-xs font-bold text-[#e7efe9] shadow-md backdrop-blur-sm">
                 {message}
               </span>
               <button
@@ -1313,7 +1276,7 @@ export function BlackjackGame() {
                   playSound('click')
                   setCoachEnabled((v) => !v)
                 }}
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-black tracking-wide transition ${
+                className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-[11px] font-black tracking-wide transition ${
                   coachEnabled
                     ? 'border-[#f5cf6b]/75 bg-[#f5cf6b]/20 text-[#fde68a] shadow-[0_0_16px_rgba(245,207,107,0.25)]'
                     : 'border-[#d6b25e]/25 bg-[#061e15]/80 text-[#9db8ab] hover:text-white'
@@ -1323,70 +1286,113 @@ export function BlackjackGame() {
                 <span>GTO Coach: {coachEnabled ? 'ON' : 'OFF'}</span>
               </button>
               {insuranceStake > 0 && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-[#f5cf6b]/60 bg-[#f5cf6b]/15 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-[#fde68a]">
+                <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-[#f5cf6b]/60 bg-[#f5cf6b]/15 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-[#fde68a]">
                   <Shield className="h-3 w-3" />
                   Insured {formatCredits(insuranceStake)}
                 </span>
               )}
             </div>
-            <GlowingShoeCorner remaining={shoeCards.length} />
+            <div className="shrink-0">
+              <GlowingShoeCorner remaining={shoeCards.length} />
+            </div>
           </div>
 
-          {/* Celebratory Pop-Aside Side-Bet Payout Badges (Perfect Pairs 25:1 & 21+3 100:1) */}
-          <AnimatePresence>
-            {sideBetPopWins.length > 0 && (
-              <motion.div
-                initial={{ opacity: 0, y: -12, scale: 0.9 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: -8, scale: 0.92 }}
-                role="status"
-                aria-live="polite"
-                className="relative z-20 mx-auto my-1.5 flex flex-wrap items-center justify-center gap-2"
-              >
-                {sideBetPopWins.map((hit) => (
-                  <div
-                    key={hit.id}
-                    className={`inline-flex items-center gap-2 rounded-full border-2 px-4 py-1.5 text-xs font-black tracking-wide shadow-xl backdrop-blur-sm ${
-                      hit.kind === 'poker213'
-                        ? 'border-cyan-300 bg-gradient-to-r from-cyan-950/95 via-sky-900/95 to-cyan-950/95 text-cyan-100 shadow-[0_0_28px_rgba(34,211,238,0.45)]'
-                        : 'border-fuchsia-300 bg-gradient-to-r from-fuchsia-950/95 via-purple-900/95 to-fuchsia-950/95 text-fuchsia-100 shadow-[0_0_28px_rgba(232,121,249,0.45)]'
-                    }`}
-                  >
-                    <Crown className="h-3.5 w-3.5 text-amber-300" />
-                    <span>
-                      {handCount > 1 ? `H${hit.seatNumber} · ` : ''}
-                      {hit.tier.toUpperCase()} ({hit.oddsLabel})
-                    </span>
-                    <span className="rounded-full bg-[#00e701]/20 px-2 py-0.5 text-[#86efac] tabular-nums">
-                      +{formatCredits(hit.profit)}
-                    </span>
-                  </div>
-                ))}
-              </motion.div>
-            )}
-          </AnimatePresence>
+          {/* Floating Non-Blocking Celebratory Callouts (Side-Bet Pop-Wins + Gold BLACKJACK 3:2) */}
+          <div className="pointer-events-none absolute inset-x-3 top-14 z-30 flex flex-col items-center gap-1.5">
+            <AnimatePresence>
+              {sideBetPopWins.length > 0 && (
+                <motion.div
+                  initial={{ opacity: 0, y: -12, scale: 0.9 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -8, scale: 0.92 }}
+                  role="status"
+                  aria-live="polite"
+                  className="flex flex-wrap items-center justify-center gap-2"
+                >
+                  {sideBetPopWins.map((hit) => (
+                    <div
+                      key={hit.id}
+                      className={`inline-flex items-center gap-2 rounded-full border-2 px-4 py-1.5 text-xs font-black tracking-wide shadow-xl backdrop-blur-sm ${
+                        hit.kind === 'poker213'
+                          ? 'border-cyan-300 bg-gradient-to-r from-cyan-950/95 via-sky-900/95 to-cyan-950/95 text-cyan-100 shadow-[0_0_28px_rgba(34,211,238,0.45)]'
+                          : 'border-fuchsia-300 bg-gradient-to-r from-fuchsia-950/95 via-purple-900/95 to-fuchsia-950/95 text-fuchsia-100 shadow-[0_0_28px_rgba(232,121,249,0.45)]'
+                      }`}
+                    >
+                      <Crown className="h-3.5 w-3.5 text-amber-300" />
+                      <span>
+                        {handCount > 1 ? `H${hit.seatNumber} · ` : ''}
+                        {hit.tier.toUpperCase()} ({hit.oddsLabel})
+                      </span>
+                      <span className="rounded-full bg-[#00e701]/20 px-2 py-0.5 text-[#86efac] tabular-nums">
+                        +{formatCredits(hit.profit)}
+                      </span>
+                    </div>
+                  ))}
+                </motion.div>
+              )}
+            </AnimatePresence>
 
-          {/* Celebratory Gold BLACKJACK 3:2 Shimmer Burst */}
+            <AnimatePresence>
+              {hasNaturalBlackjackBanner && (
+                <motion.div
+                  key={`bj-burst-${bjCelebrationKey}`}
+                  initial={{ opacity: 0, scale: 0.72, y: -10 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.85 }}
+                  transition={{ type: 'spring', stiffness: 360, damping: 20 }}
+                  className="inline-flex items-center gap-2 overflow-hidden rounded-full border-2 border-[#fde68a] bg-gradient-to-r from-[#b8861d] via-[#f8d774] to-[#c49222] px-5 py-1.5 text-xs font-black uppercase tracking-[0.22em] text-[#1c1303] shadow-[0_0_36px_rgba(245,207,107,0.68)]"
+                >
+                  <Sparkles className="h-4 w-4" />
+                  <span>BLACKJACK 3:2</span>
+                  <Sparkles className="h-4 w-4" />
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+
+          {/* Floating Interactive Insurance 2:1 Prompt on Felt (0px shift to Hit/Stand/Double/Split) */}
           <AnimatePresence>
-            {hasNaturalBlackjackBanner && (
+            {insurancePrompt && hands[0] && (
               <motion.div
-                key={`bj-burst-${bjCelebrationKey}`}
-                initial={{ opacity: 0, scale: 0.72, y: -10 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.85 }}
-                transition={{ type: 'spring', stiffness: 360, damping: 20 }}
-                className="relative z-20 mx-auto my-1 inline-flex items-center gap-2 overflow-hidden rounded-full border-2 border-[#fde68a] bg-gradient-to-r from-[#b8861d] via-[#f8d774] to-[#c49222] px-5 py-1.5 text-xs font-black uppercase tracking-[0.22em] text-[#1c1303] shadow-[0_0_36px_rgba(245,207,107,0.68)]"
+                initial={{ opacity: 0, scale: 0.94 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.94 }}
+                role="dialog"
+                aria-label="Insurance 2 to 1 prompt"
+                className="pointer-events-auto absolute left-1/2 top-1/2 z-30 w-[min(280px,calc(100%-1.5rem))] -translate-x-1/2 -translate-y-1/2 space-y-2 rounded-2xl border border-[#f5cf6b]/80 bg-[#071c14]/96 p-3.5 shadow-[0_18px_48px_rgba(0,0,0,0.75)] backdrop-blur-md"
               >
-                <Sparkles className="h-4 w-4" />
-                <span>BLACKJACK 3:2</span>
-                <Sparkles className="h-4 w-4" />
+                <div className="flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-[#f5cf6b]">
+                  <Shield className="h-3.5 w-3.5" />
+                  <span>Insurance · 2:1</span>
+                </div>
+                <p className="text-[11px] leading-snug text-[var(--text-secondary)]">
+                  Dealer shows Ace. Insure for{' '}
+                  <strong className="text-white tabular-nums">{formatCredits(insuranceCost)}</strong>?
+                </p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    disabled={balance < insuranceCost}
+                    onClick={() => handleInsuranceDecision(true)}
+                    className="rounded-lg bg-[#f5cf6b] py-2 text-xs font-black text-[#171204] transition hover:brightness-110 disabled:opacity-40"
+                  >
+                    Insure
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleInsuranceDecision(false)}
+                    className="rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] py-2 text-xs font-bold text-[var(--text-primary)] transition hover:bg-[var(--bg-surface-hover)]"
+                  >
+                    No Thanks
+                  </button>
+                </div>
               </motion.div>
             )}
           </AnimatePresence>
 
           {/* Dealer Hand Zone (Larger, Crisper Ivory Cards) */}
-          <div className="relative z-10 my-2 flex flex-col items-center gap-2.5">
-            <div className="flex items-center gap-2.5">
+          <div className="relative z-10 my-2 flex w-full flex-col items-center gap-2.5">
+            <div className="flex h-7 w-full items-center justify-center gap-2.5">
               <span className="text-[11px] font-extrabold uppercase tracking-[0.22em] text-[#d6c28e]">
                 Dealer
               </span>
@@ -1396,19 +1402,11 @@ export function BlackjackGame() {
             {dealer.length === 0 ? (
               <IdleCardSlots label="Dealer card slots" />
             ) : (
-              <div className="flex min-h-[136px] max-w-full items-center justify-center sm:min-h-[148px]">
+              <div className="flex h-[136px] w-full max-w-full items-center justify-center sm:h-[148px]">
                 {dealer.map((card, idx) => (
                   <div
                     key={`dealer-${card.rank}-${card.suit}-${idx}`}
-                    className={
-                      idx > 0
-                        ? dealer.length >= 5
-                          ? '-ml-11 sm:-ml-7'
-                          : dealer.length >= 4
-                            ? '-ml-9 sm:-ml-5'
-                            : '-ml-5 sm:-ml-4'
-                        : ''
-                    }
+                    className={idx > 0 ? '-ml-9 sm:-ml-5' : ''}
                     style={{ zIndex: idx + 1 }}
                   >
                     <PlayingCard
@@ -1478,15 +1476,14 @@ export function BlackjackGame() {
                 }
 
                 return (
-                  <motion.div
+                  <div
                     key={hand.id}
-                    layout
-                    className={`relative flex flex-col items-center gap-2 rounded-2xl p-3 transition ${
+                    className={`relative flex flex-col items-center gap-2 rounded-2xl border-2 p-3 transition ${
                       isActiveHand
-                        ? 'border-2 border-[#f5cf6b] bg-[#082f21]/85 shadow-[0_0_32px_rgba(245,207,107,0.34)]'
+                        ? 'border-[#f5cf6b] bg-[#082f21]/85 shadow-[0_0_32px_rgba(245,207,107,0.34)]'
                         : isMultiSeatLayout
-                          ? 'border border-[#d6b25e]/30 bg-[#051d14]/60'
-                          : 'border border-transparent'
+                          ? 'border-[#d6b25e]/30 bg-[#051d14]/60'
+                          : 'border-transparent'
                     }`}
                   >
                     {/* Active Hand Spotlight + Inline GTO Coach Optimal Move Pill */}
@@ -1527,7 +1524,7 @@ export function BlackjackGame() {
                     ) : (
                       <div
                         className={`flex max-w-full items-center justify-center ${
-                          useCompactCardSize ? 'min-h-[124px] sm:min-h-[136px]' : 'min-h-[136px] sm:min-h-[148px]'
+                          useCompactCardSize ? 'h-[124px] sm:h-[136px]' : 'h-[136px] sm:h-[148px]'
                         }`}
                       >
                         {hand.cards.map((card, cardIdx) => (
@@ -1571,7 +1568,7 @@ export function BlackjackGame() {
                       side213={poker213Stake}
                     />
 
-                    <div className="flex flex-wrap items-center justify-center gap-1.5">
+                    <div className="flex min-h-[28px] flex-wrap items-center justify-center gap-1.5">
                       <span className="text-[11px] font-extrabold uppercase tracking-[0.16em] text-[#d6c28e]">
                         {isMultiSeatLayout
                           ? hand.isSplit
@@ -1600,12 +1597,12 @@ export function BlackjackGame() {
                         </span>
                       )}
                     </div>
-                  </motion.div>
+                  </div>
                 )
               })}
             </div>
 
-            {/* Sleek Horizontal GTO Basic-Strategy Coach Strip */}
+            {/* Sleek Horizontal GTO Basic-Strategy Coach Strip (fixed height so Deal/Stand causes 0px shift) */}
             <AnimatePresence>
               {coachEnabled && (
                 <motion.aside
@@ -1613,29 +1610,29 @@ export function BlackjackGame() {
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: 8 }}
                   aria-label="Live GTO Basic Strategy Coach"
-                  className="w-full rounded-2xl border border-[#d6b25e]/40 bg-[#061e15]/92 px-3.5 py-2.5 shadow-[0_10px_28px_rgba(0,0,0,0.45)] backdrop-blur-sm"
+                  className="flex h-[88px] w-full flex-col justify-start overflow-hidden rounded-2xl border border-[#d6b25e]/40 bg-[#061e15]/92 px-3.5 py-2.5 shadow-[0_10px_28px_rgba(0,0,0,0.45)] backdrop-blur-sm sm:h-[64px]"
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.16em] text-[#f5cf6b]">
-                        <Brain className="h-3.5 w-3.5" />
+                  <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
+                    <div className="flex h-6 shrink-0 flex-nowrap items-center gap-1.5 overflow-hidden whitespace-nowrap sm:w-[270px]">
+                      <span className="inline-flex shrink-0 items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.16em] text-[#f5cf6b]">
+                        <Brain className="h-3.5 w-3.5 shrink-0" />
                         GTO Coach · 6D S17
                       </span>
                       {strategyHint && (
                         <span
-                          className={`inline-flex items-center rounded-lg border px-2.5 py-0.5 text-[11px] font-black tracking-[0.14em] ${ACTION_BADGE_STYLES[strategyHint.action]}`}
+                          className={`inline-flex shrink-0 items-center rounded-lg border px-2 py-0.5 text-[10px] font-black tracking-[0.14em] ${ACTION_BADGE_STYLES[strategyHint.action]}`}
                         >
                           {strategyHint.action}
                         </span>
                       )}
                       {strategyHint && (
-                        <span className="text-[11px] font-bold capitalize text-[#c7ddd0] tabular-nums">
+                        <span className="truncate text-[10.5px] font-bold capitalize text-[#c7ddd0] tabular-nums">
                           {strategyHint.handType} {strategyHint.total} vs {dealer[0]?.rank}
                         </span>
                       )}
                     </div>
 
-                    <p className="text-[11px] text-[#e2ece6]">
+                    <p className="min-w-0 flex-1 line-clamp-2 text-[11px] leading-snug text-[#e2ece6] sm:text-right">
                       {strategyHint
                         ? strategyHint.rationale
                         : insurancePrompt

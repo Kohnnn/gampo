@@ -795,8 +795,8 @@ export function LimboGame() {
             </div>
           </div>
 
-          {/* Clean High-Contrast Win / Miss Readout Strip */}
-          <div className="relative z-10 mt-1 flex min-h-[38px] w-full items-center justify-center px-2">
+          {/* Clean High-Contrast Win / Miss Readout Strip (fixed single-row height for 0px shift) */}
+          <div className="relative z-10 mt-1 flex h-[40px] w-full items-center justify-center overflow-hidden px-2">
             <AnimatePresence mode="wait">
               {lastSummary && !rolling ? (
                 <motion.div
@@ -807,7 +807,7 @@ export function LimboGame() {
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0 }}
                   transition={{ duration: turboMode ? 0.08 : 0.2 }}
-                  className={`inline-flex max-w-full flex-wrap items-center justify-center gap-x-2.5 gap-y-1 rounded-xl border px-3.5 py-1.5 text-xs font-extrabold tabular-nums shadow-lg ${
+                  className={`inline-flex max-w-full flex-nowrap items-center justify-center gap-x-2.5 overflow-hidden whitespace-nowrap rounded-xl border px-3.5 py-1.5 text-xs font-extrabold tabular-nums shadow-lg ${
                     lastSummary.won
                       ? lastSummary.overdrive
                         ? 'border-amber-300/85 bg-[#231904]/95 text-amber-100 shadow-[0_0_24px_rgba(255,206,0,0.34)]'

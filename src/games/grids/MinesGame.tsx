@@ -796,20 +796,20 @@ export function MinesGame() {
           {/* Compact Next Multiplier + Safe % + Total Profit Readout */}
           <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/80 p-2.5">
             <div className="grid grid-cols-2 gap-2">
-              <div>
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              <div className="min-w-0">
+                <p className="truncate whitespace-nowrap text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                   Next · {nextSafePct}% Safe
                 </p>
-                <p className="mt-0.5 text-sm font-black tabular-nums text-[var(--accent-gold)]">
+                <p className="mt-0.5 truncate text-sm font-black tabular-nums text-[var(--accent-gold)]">
                   {formatMultiplier(nextTileMultiplier)}
                 </p>
               </div>
-              <div className="border-l border-[var(--border)] pl-2.5">
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  Total Profit ({formatMultiplier(multiplier)})
+              <div className="min-w-0 border-l border-[var(--border)] pl-2.5">
+                <p className="truncate whitespace-nowrap text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  Profit ({formatMultiplier(multiplier)})
                 </p>
                 <p
-                  className={`mt-0.5 text-sm font-black tabular-nums ${
+                  className={`mt-0.5 truncate text-sm font-black tabular-nums ${
                     profit > 0 ? 'text-[var(--accent-primary)]' : 'text-white'
                   }`}
                 >
@@ -820,14 +820,14 @@ export function MinesGame() {
           </div>
 
           {/* 1-Click Pattern Presets (Corners | Cross | Perimeter | Lucky Pick) */}
-          <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/75 p-2.5 space-y-2">
-            <div className="flex items-center justify-between text-[10.5px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-              <span className="inline-flex items-center gap-1">
-                <Crosshair className="h-3 w-3 text-amber-300" />
-                <span>1-Click Pattern Presets</span>
+          <div className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--bg-canvas)]/75 p-2.5">
+            <div className="flex h-4 flex-nowrap items-center justify-between gap-1 overflow-hidden text-[10.5px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+              <span className="inline-flex min-w-0 items-center gap-1 truncate">
+                <Crosshair className="h-3 w-3 shrink-0 text-amber-300" />
+                <span className="truncate">Pattern Presets</span>
               </span>
-              <span className="text-[10px] font-semibold normal-case text-[var(--text-muted)]">
-                {inRound ? 'Hover to preview' : 'Start round'}
+              <span className="shrink-0 whitespace-nowrap text-[10px] font-semibold normal-case text-[var(--text-muted)]">
+                {inRound ? 'Hover preview' : 'Start round'}
               </span>
             </div>
 
@@ -1175,40 +1175,42 @@ export function MinesGame() {
           </motion.div>
         </div>
 
-        {/* Compact In-Round Quick-Pattern Bar directly below board for effortless mobile/desktop tap */}
-        {inRound && (
-          <div
-            aria-label="Quick mines pattern controls"
-            className="flex w-full max-w-[476px] flex-wrap items-center justify-center gap-1.5"
+        {/* Compact Quick-Pattern Bar directly below board (permanently mounted for 0px shift between rounds) */}
+        <div
+          aria-label="Quick mines pattern controls"
+          className={`flex min-h-[34px] w-full max-w-[476px] flex-wrap items-center justify-center gap-1.5 transition-opacity ${
+            inRound ? 'opacity-100' : 'opacity-45'
+          }`}
+        >
+          {MINES_PATTERN_META.map((pat) => {
+            const remaining = MINES_PATTERN_TILES[pat.id].filter((i) => !cells[i]?.revealed).length
+            return (
+              <button
+                key={`stage-${pat.id}`}
+                type="button"
+                disabled={!inRound || patternSweeping || remaining === 0}
+                onMouseEnter={() => {
+                  if (inRound) setHoveredPattern(pat.id)
+                }}
+                onMouseLeave={() => setHoveredPattern(null)}
+                onClick={() => runPatternPreset(pat.id)}
+                className="inline-flex items-center gap-1 rounded-full border border-amber-400/35 bg-[#121925]/90 px-3 py-1 text-[11px] font-extrabold text-amber-100 transition hover:border-amber-300/75 hover:bg-amber-400/15 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <span>{pat.label}</span>
+                <span className="text-[10px] text-amber-300/90 tabular-nums">({remaining})</span>
+              </button>
+            )
+          })}
+          <button
+            type="button"
+            disabled={!inRound || patternSweeping}
+            onClick={pickRandomTile}
+            className="inline-flex items-center gap-1 rounded-full border border-[#00e701]/45 bg-[#00e701]/14 px-3 py-1 text-[11px] font-extrabold text-[#86efac] transition hover:bg-[#00e701]/24 disabled:cursor-not-allowed disabled:opacity-40"
           >
-            {MINES_PATTERN_META.map((pat) => {
-              const remaining = MINES_PATTERN_TILES[pat.id].filter((i) => !cells[i]?.revealed).length
-              return (
-                <button
-                  key={`stage-${pat.id}`}
-                  type="button"
-                  disabled={patternSweeping || remaining === 0}
-                  onMouseEnter={() => setHoveredPattern(pat.id)}
-                  onMouseLeave={() => setHoveredPattern(null)}
-                  onClick={() => runPatternPreset(pat.id)}
-                  className="inline-flex items-center gap-1 rounded-full border border-amber-400/35 bg-[#121925]/90 px-3 py-1 text-[11px] font-extrabold text-amber-100 transition hover:border-amber-300/75 hover:bg-amber-400/15 disabled:opacity-40"
-                >
-                  <span>{pat.label}</span>
-                  <span className="text-[10px] text-amber-300/90 tabular-nums">({remaining})</span>
-                </button>
-              )
-            })}
-            <button
-              type="button"
-              disabled={patternSweeping}
-              onClick={pickRandomTile}
-              className="inline-flex items-center gap-1 rounded-full border border-[#00e701]/45 bg-[#00e701]/14 px-3 py-1 text-[11px] font-extrabold text-[#86efac] transition hover:bg-[#00e701]/24 disabled:opacity-40"
-            >
-              <Shuffle className="h-3 w-3" />
-              <span>Lucky Pick</span>
-            </button>
-          </div>
-        )}
+            <Shuffle className="h-3 w-3" />
+            <span>Lucky Pick</span>
+          </button>
+        </div>
       </div>
 
       <AutoStrategyPanel

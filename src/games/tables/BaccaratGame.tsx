@@ -648,7 +648,7 @@ export function BaccaratGame() {
                 compact
                 className="w-full sm:w-auto sm:max-w-[268px]"
               />
-              <span className="rounded-full border border-[#e2c06e]/40 bg-[#1a050b]/90 px-3.5 py-1.5 text-xs font-bold text-[#f3e7d3] shadow-md">
+              <span className="max-w-full truncate rounded-full border border-[#e2c06e]/40 bg-[#1a050b]/90 px-3.5 py-1.5 text-xs font-bold text-[#f3e7d3] shadow-md">
                 {message}
               </span>
               <button
@@ -667,15 +667,6 @@ export function BaccaratGame() {
                 <Eye className="h-3.5 w-3.5" />
                 <span>Squeeze Mode: {squeezeMode ? 'ON' : 'OFF'}</span>
               </button>
-              {squeezing && (
-                <button
-                  type="button"
-                  onClick={snapRevealSqueeze}
-                  className="rounded-full border border-[#fde68a] bg-[#f5cf6b] px-3 py-1 text-[11px] font-black uppercase tracking-wider text-[#1e1204] shadow-md transition hover:brightness-110"
-                >
-                  Reveal Now
-                </button>
-              )}
             </div>
             <div className="flex items-center gap-2 rounded-xl border border-[#e2c06e]/45 bg-[#1a050b]/90 px-3 py-1.5 text-xs shadow-md">
               <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#e2c06e]">
@@ -685,7 +676,18 @@ export function BaccaratGame() {
             </div>
           </div>
 
-          {/* Natural 8 / Natural 9 Golden Shimmer Callout */}
+          {/* Floating Squeeze Reveal CTA (out-of-flow so top bar never wraps on mobile) */}
+          {squeezing && (
+            <button
+              type="button"
+              onClick={snapRevealSqueeze}
+              className="absolute right-4 top-16 z-30 rounded-full border border-[#fde68a] bg-[#f5cf6b] px-3.5 py-1.5 text-[11px] font-black uppercase tracking-wider text-[#1e1204] shadow-xl transition hover:brightness-110"
+            >
+              Reveal Now
+            </button>
+          )}
+
+          {/* Natural 8 / Natural 9 Golden Shimmer Callout (floating out-of-flow so cards never shift) */}
           <AnimatePresence>
             {naturalBanner && !squeezing && (
               <motion.div
@@ -694,7 +696,7 @@ export function BaccaratGame() {
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 exit={{ opacity: 0 }}
                 transition={turboMode ? { duration: 0.08 } : { type: 'spring', stiffness: 340, damping: 20 }}
-                className="relative z-20 mx-auto inline-flex items-center gap-2 rounded-full border-2 border-[#fde68a] bg-gradient-to-r from-[#b8861d] via-[#f8d774] to-[#c49222] px-5 py-1.5 text-xs font-black uppercase tracking-[0.2em] text-[#1c1303] shadow-[0_0_32px_rgba(245,207,107,0.62)]"
+                className="pointer-events-none absolute left-1/2 top-14 z-30 inline-flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full border-2 border-[#fde68a] bg-gradient-to-r from-[#b8861d] via-[#f8d774] to-[#c49222] px-5 py-1.5 text-xs font-black uppercase tracking-[0.2em] text-[#1c1303] shadow-[0_0_32px_rgba(245,207,107,0.62)]"
               >
                 <Sparkles className="h-3.5 w-3.5" />
                 <span>{naturalBanner}!</span>
@@ -726,7 +728,7 @@ export function BaccaratGame() {
               {player.length === 0 ? (
                 <IdleCardSlots label="Player card slots" />
               ) : (
-                <div className="flex min-h-[124px] flex-wrap items-center justify-center gap-2.5">
+                <div className="flex h-[124px] flex-nowrap items-center justify-center -space-x-3 sm:space-x-0 sm:gap-2.5">
                   {player.map((card, index) => (
                     <PlayingCard
                       key={`${dealCount}-p-${index}`}
@@ -767,7 +769,7 @@ export function BaccaratGame() {
               {banker.length === 0 ? (
                 <IdleCardSlots label="Banker card slots" />
               ) : (
-                <div className="flex min-h-[124px] flex-wrap items-center justify-center gap-2.5">
+                <div className="flex h-[124px] flex-nowrap items-center justify-center -space-x-3 sm:space-x-0 sm:gap-2.5">
                   {banker.map((card, index) => (
                     <PlayingCard
                       key={`${dealCount}-b-${index}`}
@@ -866,7 +868,7 @@ export function BaccaratGame() {
           {/* Authentic Live Macau Casino Scoreboards: Bead Plate + Big Road + Big Eye Boy + % Stats */}
           <div className="relative z-10 space-y-3 rounded-2xl border border-[#e2c06e]/40 bg-[#140509]/92 p-3.5 shadow-inner">
             {/* Live Percentage Distribution Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex min-h-[26px] flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex flex-wrap items-center gap-3">
                 <span className="inline-flex items-center gap-1.5 font-bold text-[#fda4af] tabular-nums">
                   <span className="h-2.5 w-2.5 rounded-full bg-[#ef4466]" />
@@ -881,30 +883,27 @@ export function BaccaratGame() {
                   Tie {stats.tieCount} ({stats.tiePct}%)
                 </span>
               </div>
-              {selectedCoup && (
-                <span className="rounded-md border border-[#e2c06e]/25 bg-[#230710] px-2.5 py-1 text-[11px] font-semibold text-[#ebd7c3] tabular-nums">
-                  Coup #{selectedCoup.coupNumber}: {selectedCoup.outcome} (P {selectedCoup.playerScore} – B {selectedCoup.bankerScore})
-                  {selectedCoup.natural ? ' · Natural' : ''}
-                </span>
-              )}
+              <span className="max-w-full truncate rounded-md border border-[#e2c06e]/25 bg-[#230710] px-2.5 py-0.5 text-[11px] font-semibold text-[#ebd7c3] tabular-nums">
+                {selectedCoup
+                  ? `Coup #${selectedCoup.coupNumber}: ${selectedCoup.outcome} (P ${selectedCoup.playerScore} – B ${selectedCoup.bankerScore})${selectedCoup.natural ? ' · Natural' : ''}`
+                  : 'Deal a coup to inspect roadmap history'}
+              </span>
             </div>
 
-            {coups.length > 0 && (
-              <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-[#2a0c14]">
-                <div
-                  className="h-full bg-[#ef4466] transition-all duration-300"
-                  style={{ width: `${stats.bankerPct}%` }}
-                />
-                <div
-                  className="h-full bg-[#10b981] transition-all duration-300"
-                  style={{ width: `${stats.tiePct}%` }}
-                />
-                <div
-                  className="h-full bg-[#3b82f6] transition-all duration-300"
-                  style={{ width: `${stats.playerPct}%` }}
-                />
-              </div>
-            )}
+            <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-[#2a0c14]">
+              <div
+                className="h-full bg-[#ef4466] transition-all duration-300"
+                style={{ width: `${coups.length > 0 ? stats.bankerPct : 0}%` }}
+              />
+              <div
+                className="h-full bg-[#10b981] transition-all duration-300"
+                style={{ width: `${coups.length > 0 ? stats.tiePct : 0}%` }}
+              />
+              <div
+                className="h-full bg-[#3b82f6] transition-all duration-300"
+                style={{ width: `${coups.length > 0 ? stats.playerPct : 0}%` }}
+              />
+            </div>
 
             <div className="grid gap-3 lg:grid-cols-3">
               {/* Bead Plate */}
@@ -1056,17 +1055,17 @@ export function BaccaratGame() {
               </div>
             </div>
 
-            {results.length > 0 && (
-              <div className="flex items-center justify-between text-[11px] text-[#cbb0a0]">
-                <span>
-                  Last return:{' '}
-                  <strong className="text-[#6ee7b7] tabular-nums">{formatCredits(results[0].payout)}</strong>
-                </span>
-                <span>
-                  Active side: <strong className="text-[#fde68a]">{selection}</strong>
-                </span>
-              </div>
-            )}
+            <div className="flex min-h-[18px] items-center justify-between text-[11px] text-[#cbb0a0]">
+              <span>
+                Last return:{' '}
+                <strong className="text-[#6ee7b7] tabular-nums">
+                  {results.length > 0 ? formatCredits(results[0].payout) : '—'}
+                </strong>
+              </span>
+              <span>
+                Active side: <strong className="text-[#fde68a]">{selection}</strong>
+              </span>
+            </div>
           </div>
         </div>
       </div>

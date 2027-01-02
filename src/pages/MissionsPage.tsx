@@ -871,7 +871,11 @@ export default function MissionsPage() {
         </div>
 
         {banner && (
-          <div className="mt-4 flex items-center gap-2 rounded-xl border border-[#00e701]/45 bg-[#00e701]/12 px-4 py-2.5 text-xs font-bold text-[#00e701]">
+          <div
+            role="status"
+            aria-live="polite"
+            className="fixed bottom-20 left-1/2 z-50 flex w-[min(460px,calc(100vw-2rem))] -translate-x-1/2 items-center gap-2 rounded-xl border border-[#00e701]/55 bg-[#071f11]/95 px-4 py-2.5 text-xs font-bold text-[#00e701] shadow-2xl backdrop-blur-md md:bottom-6"
+          >
             <Zap className="h-4 w-4 shrink-0" />
             <span>{banner}</span>
           </div>

@@ -1311,19 +1311,18 @@ export function BonusBattlesGame() {
           </div>
         </div>
 
-        {/* Settled Winner Banner */}
-        <AnimatePresence>
-          {phase === 'settled' && battleResultSummary && (
-            <motion.div
-              initial={{ opacity: 0, y: -8, scale: 0.98 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -6 }}
-              className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-3.5 shadow-xl ${
-                battleResultSummary.playerWon
-                  ? 'border-emerald-400/60 bg-gradient-to-r from-emerald-950/90 via-emerald-900/55 to-slate-950/90'
-                  : 'border-rose-500/45 bg-gradient-to-r from-rose-950/85 via-slate-900/80 to-slate-950/90'
-              }`}
-            >
+        {/* Arena Status & Settled Winner Banner (permanently reserved slot so battle settle causes 0px shift) */}
+        <div
+          className={`flex min-h-[68px] flex-wrap items-center justify-between gap-3 rounded-2xl border p-3.5 shadow-xl transition-colors ${
+            phase === 'settled' && battleResultSummary
+              ? battleResultSummary.playerWon
+                ? 'border-emerald-400/60 bg-gradient-to-r from-emerald-950/90 via-emerald-900/55 to-slate-950/90'
+                : 'border-rose-500/45 bg-gradient-to-r from-rose-950/85 via-slate-900/80 to-slate-950/90'
+              : 'border-[var(--border)] bg-[var(--bg-panel)]/75'
+          }`}
+        >
+          {phase === 'settled' && battleResultSummary ? (
+            <>
               <div className="flex items-center gap-3">
                 <div
                   className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl border ${
@@ -1375,9 +1374,27 @@ export function BonusBattlesGame() {
                   Rematch
                 </button>
               </div>
-            </motion.div>
+            </>
+          ) : (
+            <div className="flex w-full items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-white/10 bg-black/35 text-amber-300">
+                  <Swords className="h-5 w-5" />
+                </div>
+                <div>
+                  <p className="text-[10px] font-black uppercase tracking-[0.16em] text-slate-400">
+                    {phase === 'running' ? 'Battle In Progress' : 'Arena Standby'}
+                  </p>
+                  <p className="text-sm font-bold text-slate-200">
+                    {phase === 'running'
+                      ? 'Synchronized bonus cabinets spinning…'
+                      : 'Select slot & launch Bonus Battle to compete for the combined pot'}
+                  </p>
+                </div>
+              </div>
+            </div>
           )}
-        </AnimatePresence>
+        </div>
 
         {/* Multi-Cabinet Synchronized Arena Grid */}
         <div className={`grid gap-3 ${seatGridColsClass}`}>

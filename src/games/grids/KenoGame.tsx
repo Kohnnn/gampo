@@ -432,23 +432,27 @@ export function KenoGame() {
     >
       {/* 40-Tile Neon Lottery Matrix Container */}
       <div className="relative mx-auto flex w-full max-w-[760px] flex-col gap-4 overflow-hidden rounded-2xl border border-cyan-400/25 bg-[radial-gradient(ellipse_at_50%_18%,rgba(139,92,246,0.16),rgba(11,22,34,0.96)_58%,#081019_100%)] p-4 shadow-[0_22px_54px_rgba(0,0,0,0.5)] sm:p-5">
-        {/* Top Row: Quick Controls (Auto-Pick / Clear / Risk) + Live Orb Telemetry */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-400/35 bg-cyan-500/12 px-3 py-1 font-extrabold text-cyan-200 tabular-nums">
-              <Sparkles className="h-3.5 w-3.5 text-cyan-300" />
+        {/* Top Row: Quick Controls (Auto-Pick / Clear / Risk) + Live Orb Telemetry (single non-wrapping row) */}
+        <div className="flex h-8 flex-nowrap items-center justify-between gap-2 overflow-hidden">
+          <div className="no-scrollbar flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto text-xs">
+            <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-cyan-400/35 bg-cyan-500/12 px-2.5 py-1 font-extrabold text-cyan-200 tabular-nums">
+              <Sparkles className="h-3.5 w-3.5 shrink-0 text-cyan-300" />
               {inRound ? `Orb ${drawIndex}/10` : `${selected.length}/10 Picked`}
             </span>
-            {(inRound || drawIndex > 0) && (
-              <span className="rounded-full border border-[#00e701]/50 bg-[#00e701]/15 px-3 py-1 font-black text-[#00e701] tabular-nums shadow-[0_0_16px_rgba(0,231,1,0.22)]">
-                {matches} Hit{matches === 1 ? '' : 's'} · {formatMultiplier(liveMultiplier)}
-              </span>
-            )}
+            <span
+              className={`shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 font-black tabular-nums transition-opacity ${
+                inRound || drawIndex > 0
+                  ? 'border-[#00e701]/50 bg-[#00e701]/15 text-[#00e701] shadow-[0_0_16px_rgba(0,231,1,0.22)]'
+                  : 'border-white/10 bg-white/[0.04] text-slate-400'
+              }`}
+            >
+              {matches} Hit{matches === 1 ? '' : 's'} · {formatMultiplier(liveMultiplier)}
+            </span>
             <button
               type="button"
               disabled={inRound}
               onClick={() => autoPick()}
-              className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/[0.06] px-2.5 py-1 text-[11px] font-bold text-slate-200 transition hover:border-cyan-400/60 hover:text-white disabled:opacity-40"
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-white/15 bg-white/[0.06] px-2.5 py-1 text-[11px] font-bold text-slate-200 transition hover:border-cyan-400/60 hover:text-white disabled:opacity-40"
             >
               <Shuffle className="h-3 w-3 text-cyan-300" />
               Auto-Pick
@@ -457,14 +461,14 @@ export function KenoGame() {
               type="button"
               disabled={inRound}
               onClick={clearTable}
-              className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/[0.06] px-2.5 py-1 text-[11px] font-bold text-slate-300 transition hover:border-rose-400/50 hover:text-white disabled:opacity-40"
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-white/15 bg-white/[0.06] px-2.5 py-1 text-[11px] font-bold text-slate-300 transition hover:border-rose-400/50 hover:text-white disabled:opacity-40"
             >
               <RotateCcw className="h-3 w-3" />
               Clear
             </button>
           </div>
 
-          <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
+          <div className="no-scrollbar hidden shrink-0 items-center gap-1.5 overflow-x-auto sm:flex">
             {results.slice(0, 7).map((item) => (
               <span
                 key={item.id}
@@ -480,44 +484,41 @@ export function KenoGame() {
           </div>
         </div>
 
-        {/* Staggered Golden Drawn Orb Cascade Strip */}
-        <AnimatePresence>
-          {drawn.length > 0 && (
-            <motion.div
-              initial={reducedMotion ? { opacity: 1 } : { opacity: 0, y: -4 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0 }}
-              className="flex items-center gap-2 rounded-xl border border-amber-400/20 bg-black/30 px-2.5 py-2"
-            >
-              <span className="shrink-0 text-[10px] font-black uppercase tracking-[0.16em] text-amber-300/90">
-                Orbs
+        {/* Staggered Golden Drawn Orb Cascade Strip (fixed height so first draw causes 0px board shift) */}
+        <div className="flex h-10 items-center gap-2 rounded-xl border border-amber-400/20 bg-black/30 px-2.5">
+          <span className="shrink-0 text-[10px] font-black uppercase tracking-[0.16em] text-amber-300/90">
+            Orbs
+          </span>
+          <div className="no-scrollbar flex flex-1 items-center gap-1.5 overflow-x-auto">
+            {drawn.length === 0 ? (
+              <span className="text-[11px] font-semibold text-[var(--text-muted)]">
+                Drawn orbs appear here
               </span>
-              <div className="no-scrollbar flex flex-1 items-center gap-1.5 overflow-x-auto">
-                {drawn.map((orbNum, orbIdx) => {
-                  const orbHit = selectedSet.has(orbNum)
-                  const isNewest = orbIdx === drawn.length - 1
-                  return (
-                    <motion.span
-                      key={`orb-${orbNum}-${orbIdx}`}
-                      initial={reducedMotion ? { opacity: 1, scale: 1 } : { opacity: 0, scale: 0.55, y: -4 }}
-                      animate={{ opacity: 1, scale: isNewest && !reducedMotion ? [1.14, 1] : 1, y: 0 }}
-                      transition={{ duration: reducedMotion ? 0 : turboMode ? 0.08 : 0.22 }}
-                      className={`inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full border px-1.5 text-[11px] font-black tabular-nums ${
-                        orbHit
-                          ? 'border-amber-300 bg-gradient-to-b from-[#00e701]/35 to-amber-400/25 text-white shadow-[0_0_12px_rgba(0,231,1,0.55)]'
-                          : isNewest
-                            ? 'border-amber-300/80 bg-amber-400/20 text-amber-200 shadow-[0_0_10px_rgba(251,191,36,0.45)]'
-                            : 'border-white/15 bg-white/[0.06] text-slate-300'
-                      }`}
-                    >
-                      {orbNum}
-                    </motion.span>
-                  )
-                })}
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+            ) : (
+              drawn.map((orbNum, orbIdx) => {
+                const orbHit = selectedSet.has(orbNum)
+                const isNewest = orbIdx === drawn.length - 1
+                return (
+                  <motion.span
+                    key={`orb-${orbNum}-${orbIdx}`}
+                    initial={reducedMotion ? { opacity: 1, scale: 1 } : { opacity: 0, scale: 0.55, y: -4 }}
+                    animate={{ opacity: 1, scale: isNewest && !reducedMotion ? [1.14, 1] : 1, y: 0 }}
+                    transition={{ duration: reducedMotion ? 0 : turboMode ? 0.08 : 0.22 }}
+                    className={`inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full border px-1.5 text-[11px] font-black tabular-nums ${
+                      orbHit
+                        ? 'border-amber-300 bg-gradient-to-b from-[#00e701]/35 to-amber-400/25 text-white shadow-[0_0_12px_rgba(0,231,1,0.55)]'
+                        : isNewest
+                          ? 'border-amber-300/80 bg-amber-400/20 text-amber-200 shadow-[0_0_10px_rgba(251,191,36,0.45)]'
+                          : 'border-white/15 bg-white/[0.06] text-slate-300'
+                    }`}
+                  >
+                    {orbNum}
+                  </motion.span>
+                )
+              })
+            )}
+          </div>
+        </div>
 
         {/* 5×8 (40-Tile) Neon Lottery Matrix with Cascading Orb-Draw Highlights */}
         <div className="relative">
@@ -666,43 +667,36 @@ export function KenoGame() {
           </AnimatePresence>
         </div>
 
-        {/* Dynamic Hit-Payout Heat Strip */}
-        <div className="relative rounded-xl border border-cyan-400/20 bg-[#0a1522]/95 p-3">
+        {/* Dynamic Hit-Payout Heat Strip (fixed min-height so picking first tile causes 0px shift) */}
+        <div className="relative flex min-h-[188px] flex-col justify-start rounded-xl border border-cyan-400/20 bg-[#0a1522]/95 p-3">
           {payoutLadder.length === 0 ? (
             <div className="py-2 text-center text-xs font-bold text-[var(--text-muted)]">
               Select 1 – 10 numbers (or tap Auto-Pick) to activate the Hit-Payout Heat Strip
             </div>
           ) : (
             <>
-              <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[10px] font-extrabold uppercase tracking-[0.16em]">
-                <span className="inline-flex items-center gap-1.5 text-amber-300">
-                  <Flame className="h-3.5 w-3.5 text-orange-400" />
-                  Live Hit-Payout Heat Strip ({risk})
+              <div className="mb-2 flex h-6 flex-nowrap items-center justify-between gap-2 overflow-hidden whitespace-nowrap text-[10px] font-extrabold uppercase tracking-[0.16em]">
+                <span className="inline-flex min-w-0 shrink items-center gap-1.5 truncate text-amber-300">
+                  <Flame className="h-3.5 w-3.5 shrink-0 text-orange-400" />
+                  <span className="truncate">Live Hit-Payout ({risk})</span>
                 </span>
-                <div className="flex flex-wrap items-center gap-2">
-                  {drawIndex > 0 && (
-                    <motion.span
-                      key={`live-ladder-pill-${matches}`}
-                      initial={reducedMotion ? false : { scale: 0.88, opacity: 0.7 }}
-                      animate={{ scale: 1, opacity: 1 }}
-                      transition={{ duration: 0.18 }}
-                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-black tracking-wider tabular-nums ${
-                        liveMultiplier > 0
-                          ? 'border-amber-300 bg-gradient-to-r from-[#00e701]/25 to-amber-400/25 text-[#00e701] shadow-[0_0_16px_rgba(0,231,1,0.35)]'
-                          : 'border-cyan-400/40 bg-cyan-500/12 text-cyan-200'
-                      }`}
-                    >
-                      <span>LIVE TIER</span>
-                      <span>·</span>
-                      <span>{matches} HIT{matches === 1 ? '' : 'S'}</span>
-                      <span>→</span>
-                      <span className="text-amber-200">{formatMultiplier(liveMultiplier)}</span>
-                      {liveProjectedPayout > 0 && (
-                        <span className="text-white">({formatCredits(liveProjectedPayout)})</span>
-                      )}
-                    </motion.span>
-                  )}
-                  <span className="text-emerald-300 tabular-nums">
+                <div className="flex shrink-0 flex-nowrap items-center gap-2">
+                  <span
+                    className={`hidden shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-black tracking-wider tabular-nums sm:inline-flex ${
+                      drawIndex > 0 && liveMultiplier > 0
+                        ? 'border-amber-300 bg-gradient-to-r from-[#00e701]/25 to-amber-400/25 text-[#00e701] shadow-[0_0_16px_rgba(0,231,1,0.35)]'
+                        : drawIndex > 0
+                          ? 'border-cyan-400/40 bg-cyan-500/12 text-cyan-200'
+                          : 'border-white/10 bg-white/[0.04] text-slate-400'
+                    }`}
+                  >
+                    <span>{matches} HIT{matches === 1 ? '' : 'S'}</span>
+                    <span>→</span>
+                    <span className={drawIndex > 0 ? 'text-amber-200' : 'text-slate-400'}>
+                      {formatMultiplier(liveMultiplier)}
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-emerald-300 tabular-nums">
                     Heat: {matches}/{selected.length} ({hitRatioPct}%)
                   </span>
                 </div>
@@ -717,23 +711,23 @@ export function KenoGame() {
                 />
               </div>
 
-              {/* Probability Tooltip for Hovered / Focused Tier */}
-              <AnimatePresence>
-                {hoveredTier !== null && payoutLadder[hoveredTier] && (
-                  <motion.div
-                    initial={{ opacity: 0, y: 4 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: 4 }}
-                    transition={{ duration: reducedMotion ? 0 : 0.12 }}
-                    className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-cyan-400/25 bg-[var(--bg-canvas)] px-3 py-1.5 text-[11px]"
-                  >
-                    <span className="font-bold text-[var(--text-secondary)]">
+              {/* Probability Tooltip for Hovered / Focused Tier (fixed height so hover causes 0px shift) */}
+              <div
+                className={`mb-2 flex h-8 items-center justify-between gap-2 overflow-hidden rounded-lg border px-3 text-[11px] transition-colors ${
+                  hoveredTier !== null && payoutLadder[hoveredTier]
+                    ? 'border-cyan-400/30 bg-[var(--bg-canvas)]'
+                    : 'border-white/10 bg-[var(--bg-canvas)]/60'
+                }`}
+              >
+                {hoveredTier !== null && payoutLadder[hoveredTier] ? (
+                  <>
+                    <span className="truncate font-bold text-[var(--text-secondary)]">
                       {payoutLadder[hoveredTier].hits} Hits · Payout{' '}
                       <strong className="text-[var(--accent-primary)] tabular-nums">
                         {payoutLadder[hoveredTier].mult.toFixed(2)}×
                       </strong>
                     </span>
-                    <span className="font-bold text-[var(--text-secondary)] tabular-nums">
+                    <span className="shrink-0 font-bold text-[var(--text-secondary)] tabular-nums">
                       Hit Chance:{' '}
                       <strong className="text-[var(--text-primary)]">
                         {payoutLadder[hoveredTier].probPct < 0.01
@@ -741,9 +735,13 @@ export function KenoGame() {
                           : `${payoutLadder[hoveredTier].probPct.toFixed(2)}%`}
                       </strong>
                     </span>
-                  </motion.div>
+                  </>
+                ) : (
+                  <span className="truncate text-[10.5px] font-semibold text-[var(--text-muted)]">
+                    Hover or focus any hit tier for exact probability
+                  </span>
                 )}
-              </AnimatePresence>
+              </div>
 
               {/* Top Multiplier Row + Bottom Hit-Count Row (mobile-safe horizontal scroll) */}
               <div className="no-scrollbar overflow-x-auto pb-0.5">

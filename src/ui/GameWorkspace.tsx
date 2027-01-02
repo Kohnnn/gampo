@@ -421,10 +421,35 @@ export function GameWorkspace({
             </section>
           </div>
 
+          {/* Floating Non-Blocking Studio Hype Chip (out-of-flow so utility bar never shifts or wraps) */}
+          <div className="pointer-events-none absolute bottom-[54px] left-3 z-30 sm:left-4">
+            <AnimatePresence mode="wait">
+              {hypeChip && (
+                <motion.span
+                  key={hypeChip.id}
+                  aria-live="polite"
+                  initial={reducedMotion ? { opacity: 1 } : { opacity: 0, scale: 0.84, y: 4 }}
+                  animate={reducedMotion ? { opacity: 1 } : { opacity: 1, scale: 1, y: 0 }}
+                  exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.9, y: -4 }}
+                  transition={{ duration: reducedMotion ? 0.08 : 0.22, ease: [0.22, 1, 0.36, 1] }}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-black uppercase tracking-[0.12em] shadow-lg backdrop-blur-md"
+                  style={{
+                    borderColor: `${hypeChip.accentHex}70`,
+                    backgroundColor: `${hypeChip.accentHex}22`,
+                    color: hypeChip.accentHex,
+                  }}
+                >
+                  <Sparkles className="h-3 w-3 shrink-0" />
+                  {hypeChip.label}
+                </motion.span>
+              )}
+            </AnimatePresence>
+          </div>
+
           {/* Slim 48px Utility Bar directly attached to bottom of game frame */}
-          <div className="relative flex min-h-[48px] flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] bg-[var(--bg-panel)] px-3 py-1.5 sm:px-4">
-            {/* Left: Pure V1 Script GamPo Wordmark + Game Title + Live Boosted RTP + Win-Streak + Studio Hype Chip */}
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <div className="relative flex h-12 min-h-[48px] flex-nowrap items-center justify-between gap-2 border-t border-[var(--border)] bg-[var(--bg-panel)] px-3 sm:px-4">
+            {/* Left: Pure V1 Script GamPo Wordmark + Game Title + Live Boosted RTP + Win-Streak */}
+            <div className="no-scrollbar flex min-w-0 flex-1 flex-nowrap items-center gap-2 overflow-x-auto">
               <Link
                 to="/"
                 title="Back to Lobby"
@@ -436,7 +461,7 @@ export function GameWorkspace({
 
               <span className="h-4 w-px shrink-0 bg-[var(--border)]" aria-hidden="true" />
 
-              <h1 className="truncate text-sm font-extrabold tracking-tight text-[var(--text-primary)]">
+              <h1 className="shrink-0 whitespace-nowrap text-sm font-extrabold tracking-tight text-[var(--text-primary)]">
                 {info.title}
               </h1>
 
@@ -475,32 +500,10 @@ export function GameWorkspace({
                   🔥 {winStreak}× STREAK
                 </span>
               )}
-
-              <AnimatePresence mode="wait">
-                {hypeChip && (
-                  <motion.span
-                    key={hypeChip.id}
-                    aria-live="polite"
-                    initial={reducedMotion ? { opacity: 1 } : { opacity: 0, scale: 0.84, y: 4 }}
-                    animate={reducedMotion ? { opacity: 1 } : { opacity: 1, scale: 1, y: 0 }}
-                    exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.9, y: -4 }}
-                    transition={{ duration: reducedMotion ? 0.08 : 0.22, ease: [0.22, 1, 0.36, 1] }}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-black uppercase tracking-[0.12em] shadow-sm"
-                    style={{
-                      borderColor: `${hypeChip.accentHex}70`,
-                      backgroundColor: `${hypeChip.accentHex}22`,
-                      color: hypeChip.accentHex,
-                    }}
-                  >
-                    <Sparkles className="h-3 w-3 shrink-0" />
-                    {hypeChip.label}
-                  </motion.span>
-                )}
-              </AnimatePresence>
             </div>
 
             {/* Right: Instant/Turbo, Sound, Theater Wide, Live Stats, Pin, Info Popover, Fairness Shield */}
-            <div className="flex items-center gap-1">
+            <div className="flex shrink-0 flex-nowrap items-center gap-1">
               {/* Instant / Turbo Lightning toggle */}
               <button
                 type="button"

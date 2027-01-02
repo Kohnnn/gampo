@@ -487,29 +487,33 @@ export function CluckNBoomGame() {
             </div>
           </div>
 
-          {/* Random Safe Pick & Cash Out Practice Controls */}
-          {inRound && (
-            <div className="space-y-2">
-              <button
-                type="button"
-                onClick={pickRandomSafe}
-                className="flex w-full items-center justify-center gap-2 rounded-lg border border-[#344254] bg-[#222c38] px-3 py-2.5 text-xs font-extrabold text-white transition hover:border-[#00e701]/60 hover:bg-[#2a3646]"
-              >
-                <Shuffle className="h-3.5 w-3.5 text-[#00e701]" />
-                Random Safe Pick
-              </button>
-              {canCashOut && (
-                <button
-                  type="button"
-                  onClick={() => cashOut()}
-                  className="flex w-full items-center justify-center gap-2 rounded-lg border border-[#00e701]/60 bg-[#00e701]/15 px-3 py-2.5 text-xs font-black text-[#00e701] transition hover:bg-[#00e701]/25"
-                >
-                  <ShieldCheck className="h-4 w-4" />
-                  Cash Out Practice ({formatCredits(liveReturn)})
-                </button>
-              )}
-            </div>
-          )}
+          {/* Random Safe Pick & Cash Out Practice Controls (always rendered in fixed 2-col row for 0px dock shift) */}
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              disabled={!inRound}
+              onClick={pickRandomSafe}
+              className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#344254] bg-[#222c38] px-2.5 py-2 text-[11px] font-extrabold text-white transition hover:border-[#00e701]/60 hover:bg-[#2a3646] disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <Shuffle className="h-3.5 w-3.5 shrink-0 text-[#00e701]" />
+              <span className="truncate">Random Pick</span>
+            </button>
+            <button
+              type="button"
+              disabled={!canCashOut}
+              onClick={() => cashOut()}
+              className={`flex w-full items-center justify-center gap-1.5 rounded-lg border px-2.5 py-2 text-[11px] font-black transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                canCashOut
+                  ? 'border-[#00e701]/60 bg-[#00e701]/15 text-[#00e701] hover:bg-[#00e701]/25'
+                  : 'border-[#344254] bg-[#1a222d] text-slate-400'
+              }`}
+            >
+              <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">
+                {canCashOut ? `Collect ${formatCredits(liveReturn)}` : 'Collect'}
+              </span>
+            </button>
+          </div>
         </div>
       }
     >
@@ -645,38 +649,40 @@ export function CluckNBoomGame() {
           </div>
         </div>
 
-        {/* Bottom Status & Action Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] px-4 py-3 text-xs font-bold">
-          <div className="flex items-center gap-2 text-[var(--text-secondary)]">
+        {/* Bottom Status & Action Bar (fixed height with persistent controls so round start/end causes 0px shift) */}
+        <div className="flex min-h-[48px] flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-panel)] px-4 py-2 text-xs font-bold">
+          <div className="flex min-w-0 items-center gap-2 text-[var(--text-secondary)]">
             {inRound ? (
               <Sparkles className="h-4 w-4 shrink-0 text-[#00e701]" />
             ) : (
               <Bomb className="h-4 w-4 shrink-0 text-[#de4c41]" />
             )}
-            <span>{statusMessage}</span>
+            <span className="truncate">{statusMessage}</span>
           </div>
 
-          {inRound && (
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={pickRandomSafe}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-1.5 text-[11px] font-extrabold text-white transition hover:border-[#00e701]/60"
-              >
-                <Shuffle className="h-3.5 w-3.5 text-[#00e701]" />
-                Random Pick
-              </button>
-              {canCashOut && (
-                <button
-                  type="button"
-                  onClick={() => cashOut()}
-                  className="stake-cta-primary rounded-lg px-3.5 py-1.5 text-[11px] font-black"
-                >
-                  Cash Out Practice · {formatCredits(liveReturn)}
-                </button>
-              )}
-            </div>
-          )}
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              disabled={!inRound}
+              onClick={pickRandomSafe}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-1.5 text-[11px] font-extrabold text-white transition hover:border-[#00e701]/60 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <Shuffle className="h-3.5 w-3.5 text-[#00e701]" />
+              Random Pick
+            </button>
+            <button
+              type="button"
+              disabled={!canCashOut}
+              onClick={() => cashOut()}
+              className={`rounded-lg px-3.5 py-1.5 text-[11px] font-black transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                canCashOut
+                  ? 'stake-cta-primary'
+                  : 'border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-muted)]'
+              }`}
+            >
+              {canCashOut ? `Collect · ${formatCredits(liveReturn)}` : 'Collect'}
+            </button>
+          </div>
         </div>
       </div>
 
